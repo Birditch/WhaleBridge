@@ -279,6 +279,8 @@ func lapse(e error) string {
 	switch {
 	case e == nil:
 		return "对端发来意外的控制字节"
+	case errors.Is(e, syscall.ETIMEDOUT):
+		return "对端不再应答"
 	case errors.Is(e, os.ErrDeadlineExceeded) || errors.As(e, &ne) && ne.Timeout():
 		return "心跳应答超时"
 	case errors.Is(e, io.EOF), errors.Is(e, io.ErrUnexpectedEOF):

@@ -23,11 +23,13 @@ func (g *engine) startDevice() {
 
 // attend answers the relay's pings on a presence connection until it fails
 // and says why. The first ping was read during registration. state yields the
-// byte that follows each answer.
+// byte that follows each answer. The pings come a heartbeat apart. A relay
+// that falls silent in between is noticed by the keep-alive of the connection.
 func (g *engine) attend(t *tunnel, c *tls.Conn, state func() byte) string {
 	stop := context.AfterFunc(g.ctx, func() { c.NetConn().Close() })
 	defer stop()
 	raw := c.NetConn()
+	vigil(raw, g.KeepAlive)
 	t.mu.Lock()
 	t.link = raw
 	t.mu.Unlock()

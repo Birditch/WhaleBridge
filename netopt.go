@@ -15,6 +15,34 @@ func probes(budget time.Duration) net.KeepAliveConfig {
 	return net.KeepAliveConfig{Enable: true, Idle: max(budget/2, time.Second), Interval: max(budget/6, time.Second), Count: 3}
 }
 
+// watching is the keep-alive of a presence connection as the dialling side
+// sets it. A device or an access side holds one such connection per tunnel,
+// and that is how it learns that its path to the relay is gone: until then a
+// device keeps slots that lead nowhere and dials no new ones. A path that
+// dies without a word, because a router forgot the mapping or the relay
+// lost power, is otherwise only found when the relay's next ping stays away,
+// a whole heartbeat later at worst. So the kernel asks much more often here:
+// after two thirtieths of the budget without a sound, then every thirtieth,
+// and it gives up when five questions in a row went unanswered. That is seven
+// seconds at the default budget. A path that merely loses packets does not
+// lose five in a row, and an interruption of a few seconds is ridden out.
+// The relay's end is left as it is: it learns the same from its own pings
+// and from the requests it cannot place, and need not ask twice as often.
+func watching(budget time.Duration) net.KeepAliveConfig {
+	if budget <= 0 {
+		return net.KeepAliveConfig{}
+	}
+	step := max(budget/30, time.Second)
+	return net.KeepAliveConfig{Enable: true, Idle: 2 * step, Interval: step, Count: 5}
+}
+
+// vigil puts a presence connection under that keep-alive. Tests replace it.
+var vigil = func(c net.Conn, budget time.Duration) {
+	if tc := tcpOf(c); tc != nil && budget > 0 {
+		_ = tc.SetKeepAliveConfig(watching(budget))
+	}
+}
+
 // tune bounds how long an idle TCP connection may be silently dead. Where the
 // platform can do so without harming a slow but live peer, the same budget
 // also bounds how long written data may stay unacknowledged.

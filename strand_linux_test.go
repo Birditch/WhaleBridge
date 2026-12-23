@@ -171,6 +171,54 @@ func TestKernelFindsADeadPath(t *testing.T) {
 	}
 }
 
+// A presence connection whose path swallows everything is given up by the
+// kernel after the seven seconds that watching allows at the default budget:
+// two of silence, then five probes a second apart that nobody answers.
+func TestKernelGivesUpASilentPresence(t *testing.T) {
+	near, _ := loopPair(t)
+	vigil(near, 30*time.Second)
+	// Long enough for a first probe to have been answered.
+	time.Sleep(2500 * time.Millisecond)
+	if p := felt(t, near); p.silent > time.Second {
+		t.Fatalf("路径完好时探测没有得到应答：%+v", p)
+	}
+	cutLoopback(t)
+	begun := time.Now()
+	near.SetReadDeadline(begun.Add(12 * time.Second))
+	_, e := near.Read(make([]byte, 1))
+	after := time.Since(begun)
+	// The last answer came up to two seconds before the cut.
+	if !errors.Is(e, syscall.ETIMEDOUT) || after < 4500*time.Millisecond || after > 7500*time.Millisecond {
+		t.Fatalf("静默的监测连接在 %v 以 %v 结束", after, e)
+	}
+	if why := lapse(e); why != "对端不再应答" {
+		t.Fatalf("原因写成了 %q", why)
+	}
+	t.Logf("静默的监测连接在 %.1fs 由内核结束：%v", after.Seconds(), e)
+}
+
+// An interruption of three seconds leaves it alone: fewer than five probes
+// went unanswered, and the next one is.
+func TestKernelKeepsAPresenceThroughAShortOutage(t *testing.T) {
+	near, far := loopPair(t)
+	vigil(near, 30*time.Second)
+	vigil(far, 30*time.Second)
+	time.Sleep(2500 * time.Millisecond)
+	heal := cutLoopback(t)
+	time.Sleep(3 * time.Second)
+	heal()
+	time.Sleep(3 * time.Second)
+	if p := felt(t, near); p.silent > 2500*time.Millisecond {
+		t.Fatalf("恢复 3 秒后仍然没有听到对端：%+v", p)
+	}
+	_, e := far.Write([]byte("k"))
+	must(t, e)
+	near.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if _, e = near.Read(make([]byte, 1)); e != nil {
+		t.Fatalf("断网 3 秒之后监测连接没有保住：%v", e)
+	}
+}
+
 // When the path comes back in time the kernel's next resend gets through,
 // the peer is heard from again and nothing is ended.
 func TestKernelHearsThePeerAgainAfterAShortOutage(t *testing.T) {

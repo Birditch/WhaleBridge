@@ -4,6 +4,7 @@ import (
 	"maps"
 	"net"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 )
@@ -145,6 +146,58 @@ func TestBlackholedDevicePathIsNoticedEarly(t *testing.T) {
 		t.Fatalf("恢复后有 %d 个请求失败，首个：%v", n, first)
 	}
 	w.audit(t, out)
+}
+
+// A device and an access side each hold one presence connection per tunnel
+// and put it under the closer keep-alive. That is what tells them within
+// seconds that the path to the relay has fallen silent. The kernel's part is
+// tested where there is a kernel to cut off, see
+// TestKernelGivesUpASilentPresence.
+func TestPresenceIsWatchedClosely(t *testing.T) {
+	var mu sync.Mutex
+	watched := map[time.Duration]int{}
+	real := vigil
+	t.Cleanup(func() { vigil = real })
+	vigil = func(c net.Conn, budget time.Duration) {
+		mu.Lock()
+		if tcpOf(c) == nil {
+			watched[-1]++ // not a connection the kernel could watch
+		}
+		watched[budget]++
+		mu.Unlock()
+		real(c, budget)
+	}
+	w := stage(t, func(_ string, c *Config) { c.KeepAlive = 30 * time.Second })
+	// The device's monitor and the access side's presence.
+	within(t, 5*time.Second, "设备端和接入端的监测连接都交给内核看护", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return watched[30*time.Second] >= 2
+	})
+	mu.Lock()
+	if n := watched[-1]; n != 0 {
+		t.Errorf("有 %d 条监测连接不是内核能看护的 TCP 连接", n)
+	}
+	mu.Unlock()
+	if _, e := w.ask(); e != nil {
+		t.Fatalf("受看护之后请求失败：%v", e)
+	}
+
+	k := watching(30 * time.Second)
+	if !k.Enable || k.Idle != 2*time.Second || k.Interval != time.Second || k.Count != 5 {
+		t.Fatalf("30 秒预算下的看护参数：%+v", k)
+	}
+	// Given up after seven seconds of silence, well inside one heartbeat, and
+	// not before five seconds: a short interruption is ridden out.
+	if total := k.Idle + time.Duration(k.Count)*k.Interval; total != 7*time.Second || total >= defaults().Heartbeat {
+		t.Fatalf("静默 %v 后放弃，心跳周期 %v", total, defaults().Heartbeat)
+	}
+	if k = watching(3 * time.Second); k.Idle != 2*time.Second || k.Interval != time.Second {
+		t.Fatalf("预算很小时探测间隔不低于 1 秒：%+v", k)
+	}
+	if k = watching(0); k.Enable || k.Idle != 0 {
+		t.Fatalf("keepalive 为 0 时不改动系统默认值：%+v", k)
+	}
 }
 
 // Requests issued into a black hole fail, and they fail cleanly: nothing is
