@@ -315,7 +315,7 @@ func copyFile(from, to string) error {
 		return e
 	}
 	defer in.Close()
-	out, e := os.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0755)
+	out, e := os.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0755) //nolint:gosec // G302: a copy of the program, which has to be executable
 	if e != nil {
 		return e
 	}
@@ -473,7 +473,7 @@ func upgrade(ctx context.Context, p *portal, r *manifest, exe, dir string, auto 
 		return "", errors.New("程序所在的目录不可写，无法自动更新：" + filepath.Dir(exe))
 	}
 	staged := tmp.Name()
-	defer os.Remove(staged)
+	defer func() { _ = os.Remove(staged) }()
 	sum := sha256.New()
 	e = p.fetch(ctx, "/dl/"+assetName()+"?v="+r.Version, f.Size, io.MultiWriter(tmp, sum))
 	size, _ := tmp.Seek(0, io.SeekCurrent)
@@ -489,11 +489,11 @@ func upgrade(ctx context.Context, p *portal, r *manifest, exe, dir string, auto 
 	if size != f.Size || hex.EncodeToString(sum.Sum(nil)) != strings.ToLower(f.SHA256) {
 		return "", errors.New("下载的程序和签名清单不一致，已丢弃")
 	}
-	if e = os.Chmod(staged, 0755); e != nil {
+	if e = os.Chmod(staged, 0755); e != nil { //nolint:gosec // G302: the program file has to be executable
 		return "", e
 	}
 	check, cancel := context.WithTimeout(ctx, 20*time.Second)
-	out, e := exec.CommandContext(check, staged, "version").Output()
+	out, e := exec.CommandContext(check, staged, "version").Output() //nolint:gosec // G204: the program just downloaded, whose digest the signed manifest vouches for
 	cancel()
 	if e != nil || !strings.HasPrefix(string(out), "WhaleBridge "+r.Version+" ") {
 		return "", errors.New("新版本的程序在这台电脑上不能运行，已丢弃")

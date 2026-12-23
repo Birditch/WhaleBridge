@@ -3,6 +3,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"syscall"
 )
@@ -16,19 +17,19 @@ func hold(path string) (release func(), ok bool, err error) {
 	}
 	for {
 		e = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
-		if e != syscall.EINTR {
+		if !errors.Is(e, syscall.EINTR) {
 			break
 		}
 	}
 	if e != nil {
-		f.Close()
-		if e == syscall.EWOULDBLOCK {
+		_ = f.Close()
+		if errors.Is(e, syscall.EWOULDBLOCK) {
 			return nil, false, nil
 		}
 		return nil, false, e
 	}
 	return func() {
-		syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
-		f.Close()
+		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+		_ = f.Close()
 	}, true, nil
 }

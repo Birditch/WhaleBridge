@@ -29,7 +29,7 @@ const (
 
 // tool runs a system command and returns what it printed. Tests replace it.
 var tool = func(name string, args ...string) (string, error) {
-	out, e := exec.Command(name, args...).CombinedOutput()
+	out, e := exec.Command(name, args...).CombinedOutput() //nolint:gosec // G204: the service manager of the system, by its fixed name, with arguments this program composes; no shell reads them
 	return strings.TrimSpace(string(out)), e
 }
 
@@ -132,7 +132,7 @@ func (b *background) unit() string { return b.units()[0] }
 
 func escape(s string) string {
 	var out bytes.Buffer
-	xml.EscapeText(&out, []byte(s))
+	_ = xml.EscapeText(&out, []byte(s))
 	return out.String()
 }
 
@@ -335,7 +335,7 @@ func writeFile(path string, data []byte, mode os.FileMode) error {
 		e = os.Rename(tmp, path)
 	}
 	if e != nil {
-		os.Remove(tmp)
+		_ = os.Remove(tmp)
 		return e
 	}
 	syncDir(dir)
@@ -346,8 +346,8 @@ func writeFile(path string, data []byte, mode os.FileMode) error {
 // lets a directory be flushed.
 func syncDir(dir string) {
 	if d, e := os.Open(dir); e == nil {
-		d.Sync()
-		d.Close()
+		_ = d.Sync()
+		_ = d.Close()
 	}
 }
 
@@ -433,7 +433,7 @@ func (b *background) ensure() error {
 			}
 			return nil
 		}
-		if os.MkdirAll(filepath.Dir(b.plist()), 0755) != nil || os.MkdirAll(filepath.Dir(logPathFor(b.dir)), 0700) != nil {
+		if os.MkdirAll(filepath.Dir(b.plist()), 0755) != nil || os.MkdirAll(filepath.Dir(logPathFor(b.dir)), 0700) != nil { //nolint:gosec // G301: ~/Library/LaunchAgents is the system's directory, which it makes with 0755 itself
 			return errors.New("不能创建 ~/Library/LaunchAgents 或日志目录，请检查权限")
 		}
 		if e := b.unload(); e != nil {
@@ -443,7 +443,7 @@ func (b *background) ensure() error {
 			return errors.New("不能写入 " + b.plist())
 		}
 		if off {
-			enable()
+			_, _ = enable()
 		}
 		var out string
 		var e error
@@ -454,7 +454,7 @@ func (b *background) ensure() error {
 			// What is switched off cannot be read on every system, and a refusal
 			// may be just that. It is switched on in this one domain, once.
 			if attempt == 0 && !off {
-				enable()
+				_, _ = enable()
 			}
 			time.Sleep(loadRetry)
 		}
@@ -491,7 +491,7 @@ func (b *background) ensure() error {
 				// A unit an earlier run left in the other place would only confuse.
 				for _, other := range b.units() {
 					if other != path && os.Remove(other) == nil {
-						tool("systemctl", "--user", "daemon-reload")
+						_, _ = tool("systemctl", "--user", "daemon-reload")
 					}
 				}
 				break
@@ -526,16 +526,16 @@ func (b *background) install(path, want string) error {
 	}
 	undo := func() {
 		if old {
-			writeFile(path, had, 0644)
+			_ = writeFile(path, had, 0644)
 		} else {
-			os.Remove(path)
+			_ = os.Remove(path)
 		}
 		for _, d := range made {
-			os.Remove(d)
+			_ = os.Remove(d)
 		}
-		tool("systemctl", "--user", "daemon-reload")
+		_, _ = tool("systemctl", "--user", "daemon-reload")
 	}
-	if os.MkdirAll(filepath.Dir(path), 0755) != nil || writeFile(path, []byte(want), 0644) != nil {
+	if os.MkdirAll(filepath.Dir(path), 0755) != nil || writeFile(path, []byte(want), 0644) != nil { //nolint:gosec // G301: the directory systemd reads units from, made the way systemd and the distributions make it
 		undo()
 		return errors.New("不能写入 " + path)
 	}
@@ -593,7 +593,7 @@ func (b *background) remove(last bool) (gone []string, err error) {
 				return 0
 			})
 			for _, l := range found {
-				tool("/bin/launchctl", "bootout", l.domain+"/"+serviceLabel)
+				_, _ = tool("/bin/launchctl", "bootout", l.domain+"/"+serviceLabel)
 			}
 		}
 	case "linux":
@@ -602,9 +602,9 @@ func (b *background) remove(last bool) (gone []string, err error) {
 			return nil, nil
 		}
 		if last {
-			tool("systemctl", "--user", "disable", serviceUnit)
+			_, _ = tool("systemctl", "--user", "disable", serviceUnit)
 		} else {
-			tool("systemctl", "--user", "disable", "--now", serviceUnit)
+			_, _ = tool("systemctl", "--user", "disable", "--now", serviceUnit)
 		}
 		for _, u := range held {
 			if e := os.Remove(u); e == nil {
@@ -613,14 +613,14 @@ func (b *background) remove(last bool) (gone []string, err error) {
 				err = errors.Join(err, errors.New("不能删除 "+u+"，请手动删除"))
 			}
 		}
-		tool("systemctl", "--user", "daemon-reload")
+		_, _ = tool("systemctl", "--user", "daemon-reload")
 		if last {
-			tool("systemctl", "--user", "stop", "--no-block", serviceUnit)
+			_, _ = tool("systemctl", "--user", "stop", "--no-block", serviceUnit)
 			break
 		}
 		// A unit whose file was already gone is not stopped by disabling it.
 		if _, running, _ := b.state(); running {
-			tool("systemctl", "--user", "stop", serviceUnit)
+			_, _ = tool("systemctl", "--user", "stop", serviceUnit)
 		}
 		for end := time.Now().Add(unloadWait); ; time.Sleep(100 * time.Millisecond) {
 			if _, running, _ := b.state(); !running {

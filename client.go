@@ -141,9 +141,9 @@ func clearDir(dir string, list []string, inner map[string][]string) (gone bool, 
 	}
 	if len(left) == 0 {
 		if finder {
-			os.Remove(filepath.Join(dir, ".DS_Store"))
+			_ = os.Remove(filepath.Join(dir, ".DS_Store"))
 		}
-		os.Remove(dir)
+		_ = os.Remove(dir)
 	}
 	return gone, left
 }
@@ -194,7 +194,7 @@ func roomFor(dir string) error {
 	if e != nil {
 		return fmt.Errorf("目录 %s 不可写，登记无法保存。请检查权限，或用 WHALE_HOME 指定别的目录", parent)
 	}
-	os.Remove(probe)
+	_ = os.Remove(probe)
 	return nil
 }
 
@@ -228,11 +228,11 @@ func parked(dir string) string {
 func park(dir, how string) {
 	path := filepath.Join(dir, "no-service")
 	if how == "" {
-		os.Remove(path)
+		_ = os.Remove(path)
 		return
 	}
 	if parked(dir) != how {
-		writeFile(path, []byte(how+"\n"), 0600)
+		_ = writeFile(path, []byte(how+"\n"), 0600)
 	}
 }
 
@@ -583,14 +583,14 @@ var browse = func(address string) bool {
 		if os.Getenv("SSH_CONNECTION") != "" {
 			return false
 		}
-		return exec.Command("/usr/bin/open", address).Start() == nil
+		return exec.Command("/usr/bin/open", address).Start() == nil //nolint:gosec // G204: the system's own opener, given the hub address this program composed; no shell reads it
 	case "windows":
-		return exec.Command("rundll32", "url.dll,FileProtocolHandler", address).Start() == nil
+		return exec.Command("rundll32", "url.dll,FileProtocolHandler", address).Start() == nil //nolint:gosec // G204: as above
 	}
 	if os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == "" {
 		return false
 	}
-	return exec.Command("xdg-open", address).Start() == nil
+	return exec.Command("xdg-open", address).Start() == nil //nolint:gosec // G204: as above
 }
 
 // computerName is what this computer is called in its owner's list. Tests
@@ -895,7 +895,7 @@ func up(ctx context.Context, o upOptions) (*standing, error) {
 		if forgotten(e) && again(ctx, m) {
 			say("这台电脑的登记已经失效（在面板里被移除、被吊销，或被另一台电脑用 --replace 接管），重新登记。")
 			if b, e := newBackground(); e == nil {
-				b.remove(false)
+				_, _ = b.remove(false)
 			}
 			if o.hub, o.resume = m.note.Hub, m.note.Bridge; o.target == "" {
 				o.target = targetOf(dir)
@@ -1089,8 +1089,8 @@ func size(n int64) string {
 }
 
 func (o *standing) print(w io.Writer) {
-	line := func(k, v string) { fmt.Fprintf(w, "  %s  %s\n", k, v) }
-	fmt.Fprintf(w, "鲸桥 %s\n", o.Version)
+	line := func(k, v string) { _, _ = fmt.Fprintf(w, "  %s  %s\n", k, v) }
+	_, _ = fmt.Fprintf(w, "鲸桥 %s\n", o.Version)
 	if !o.Enrolled {
 		line("状态    ", "这台电脑还没有登记。运行 whale up 开始")
 		return
@@ -1262,7 +1262,7 @@ func pair(ctx context.Context, mobile bool, extra []string) error {
 	case !ownAddress(m.note.Hub, now.Address):
 		return fmt.Errorf("门户给出的地址不是 %s 上的鲸桥地址，没有交给 Orca：%s", m.note.Hub, plain(now.Address))
 	case now.Orca == "unreachable":
-		return fmt.Errorf("Orca 没有在这台电脑上运行（%s 连不上）。请先打开 Orca，再运行 whale pair", now.Target)
+		return fmt.Errorf("Orca 没有在这台电脑上运行（%s 连不上）。请先打开 Orca，再运行 whale pair", now.Target) //nolint:staticcheck // ST1005: the sentence begins with the name of a product
 	}
 	switch {
 	case now.Online:
@@ -1285,10 +1285,10 @@ func pair(ctx context.Context, mobile bool, extra []string) error {
 	}
 	args = append(append(args, "--address", address), extra...)
 	say("正在让 Orca 生成访问链接（通告地址是这台电脑的鲸桥地址）。\n链接等同于密码，请只交给你自己的设备。\n")
-	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd := exec.CommandContext(ctx, bin, args...) //nolint:gosec // G204: Orca's own command line, found on this computer, with the options the person wrote; no shell reads them
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	if e = cmd.Run(); e != nil {
-		return errors.New("Orca 没有生成链接。请确认 Orca 已经打开，并且是较新的版本")
+		return errors.New("Orca 没有生成链接。请确认 Orca 已经打开，并且是较新的版本") //nolint:staticcheck // ST1005: the sentence begins with the name of a product
 	}
 	say("\n在另一台设备的 Orca 里粘贴这条链接，手机直接扫码。对方不需要安装鲸桥。")
 	return nil
@@ -1408,7 +1408,7 @@ func purge(ctx context.Context, self bool) (done, trouble, next []string) {
 	if e != nil {
 		return nil, []string{e.Error()}, nil
 	}
-	m, e := openMachine(dir)
+	m, _ := openMachine(dir)
 	if m != nil {
 		var last error
 		for attempt := 0; attempt < 3; attempt++ {
@@ -1482,7 +1482,7 @@ func purge(ctx context.Context, self bool) (done, trouble, next []string) {
 			}
 		}
 		// The program an update kept to go back to is this program's as well.
-		os.Remove(previousOf(exe))
+		_ = os.Remove(previousOf(exe))
 		if e := os.Remove(exe); e == nil {
 			done = append(done, "已删除程序 "+exe)
 		} else if !errors.Is(e, os.ErrNotExist) {
@@ -1491,7 +1491,7 @@ func purge(ctx context.Context, self bool) (done, trouble, next []string) {
 	}
 	if b != nil && self {
 		// Last, because launchd ends this process when the service goes.
-		b.remove(true)
+		_, _ = b.remove(true)
 	}
 	return done, trouble, next
 }

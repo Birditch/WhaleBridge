@@ -66,7 +66,7 @@ func TestDaemonRunByHand(t *testing.T) {
 	}
 	// The service the system keeps holds the same lock, and is not taken for
 	// one run by hand.
-	s = d.start()
+	d.start()
 	eventually(t, online)
 	d.live = true
 	if now = survey(ctx, dir, mustOpen(t, dir)); now.Service.ByHand || !now.Service.Running {

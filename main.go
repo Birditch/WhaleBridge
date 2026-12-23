@@ -33,7 +33,7 @@ func finish(e error, w io.Writer) int {
 	case errors.Is(e, errSaid):
 		return 1
 	}
-	fmt.Fprintln(w, e)
+	_, _ = fmt.Fprintln(w, e)
 	return 1
 }
 
@@ -49,7 +49,7 @@ func parse(f *flag.FlagSet, args []string) error {
 		f.PrintDefaults()
 		return flag.ErrHelp
 	case e != nil:
-		return fmt.Errorf("选项不对：%v\n查看可用的选项：whale %s -h", e, f.Name())
+		return fmt.Errorf("选项不对：%w\n查看可用的选项：whale %s -h", e, f.Name())
 	}
 	return nil
 }

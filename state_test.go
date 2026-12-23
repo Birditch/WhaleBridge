@@ -254,13 +254,13 @@ func TestServiceIsToldItsStateDirectory(t *testing.T) {
 	}
 	// The service, started with nothing but what its file gives it, arrives
 	// at the same directory and the same log.
-	command, service := logPath(), ""
+	command := logPath()
 	t.Setenv("XDG_DATA_HOME", "")
 	t.Setenv("WHALE_HOME", b.env["WHALE_HOME"])
 	if got, _ := stateDir(); got != dir {
 		t.Fatalf("服务算出的状态目录应当和安装它的命令一致：%s / %s", got, dir)
 	}
-	if service = logPath(); service != command || service != logPathFor(dir) {
+	if service := logPath(); service != command || service != logPathFor(dir) {
 		t.Fatalf("服务和命令应当指向同一份日志：%s / %s", service, command)
 	}
 	if runtime.GOOS == "darwin" {

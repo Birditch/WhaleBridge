@@ -2,7 +2,10 @@
 
 package main
 
-import "syscall"
+import (
+	"errors"
+	"syscall"
+)
 
 // sharingViolation is what Windows answers when a file is open elsewhere in a
 // way that excludes this opener.
@@ -18,10 +21,10 @@ func hold(path string) (release func(), ok bool, err error) {
 	}
 	h, e := syscall.CreateFile(name, syscall.GENERIC_READ|syscall.GENERIC_WRITE, 0, nil, syscall.OPEN_ALWAYS, syscall.FILE_ATTRIBUTE_NORMAL, 0)
 	if e != nil {
-		if e == sharingViolation {
+		if errors.Is(e, sharingViolation) {
 			return nil, false, nil
 		}
 		return nil, false, e
 	}
-	return func() { syscall.CloseHandle(h) }, true, nil
+	return func() { _ = syscall.CloseHandle(h) }, true, nil
 }

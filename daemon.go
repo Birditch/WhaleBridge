@@ -171,7 +171,7 @@ func trimLog(path string) {
 		tail = tail[i+1:]
 	}
 	if writeFile(path+".1", tail, 0600) == nil {
-		os.Truncate(path, 0)
+		_ = os.Truncate(path, 0)
 	}
 }
 
@@ -328,7 +328,7 @@ func (k *keeper) tick(ctx context.Context, now time.Time) (stop bool) {
 			log.Print("门户确认这台电脑已经从账号里移除：删除本机的登记并停止后台服务。需要时重新运行 whale up")
 			clearState(k.m.dir)
 			if b, e := newBackground(); e == nil {
-				b.remove(true)
+				_, _ = b.remove(true)
 			}
 			return true
 		}
@@ -380,7 +380,7 @@ func (k *keeper) tick(ctx context.Context, now time.Time) (stop bool) {
 			case missingDeleted:
 				log.Print("程序文件 ", k.exe, " 不见了。这台电脑的登记和密钥都保留，后台服务停止并取消自动启动。重新安装后运行 whale up 即可恢复")
 				if b, e := newBackground(); e == nil {
-					b.remove(true)
+					_, _ = b.remove(true)
 				}
 				return true
 			}
@@ -538,7 +538,7 @@ func daemonIn(ctx context.Context, dir, exe string, brewed bool) error {
 		// that it is not started over and over.
 		log.Print("这台电脑没有登记，后台服务自行移除。需要时运行 whale up")
 		if b, e := newBackground(); e == nil {
-			b.remove(true)
+			_, _ = b.remove(true)
 		}
 		return nil
 	}
