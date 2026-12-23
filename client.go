@@ -87,22 +87,110 @@ func logPath() string {
 }
 
 // stateFiles are the names this program writes into its state directory.
-// Only these are ever deleted from it.
-var stateFiles = []string{"bridge.yaml", "bridge.yaml.new", "identity.key", "identity.crt", "identity.crt.new", "ca.crt", "issuer.crt", "join.json", "join.json.new"}
+// Only these, and what it leaves beside them while writing, are ever deleted
+// from it.
+var stateFiles = []string{"bridge.yaml", "identity.key", "identity.crt", "ca.crt", "issuer.crt", "join.json", "update.json", "no-service", "daemon.lock"}
 
-// clearState removes this program's files from the state directory, and the
-// directory itself once nothing else is in it.
-func clearState(dir string) (gone bool) {
-	for _, name := range stateFiles {
-		if os.Remove(filepath.Join(dir, name)) == nil {
-			gone = true
+// logFiles are the service's log and the cut-off end kept beside it.
+var logFiles = []string{"whale.log", "whale.log.1"}
+
+// own reports whether a name is one this program made: a file from the list,
+// or the copy it writes beside one before putting it in place.
+func own(name string, list []string) bool {
+	for _, f := range list {
+		if name == f || name == f+".new" || strings.HasPrefix(name, "."+f+".whale-") {
+			return true
 		}
 	}
-	if logs := filepath.Join(dir, "logs"); exists(logs) && os.RemoveAll(logs) == nil {
-		gone = true
+	return false
+}
+
+// clearDir deletes this program's files from one of its directories, and the
+// directory itself once nothing is left in it but Finder's note about how to
+// show it. inner names subdirectories that are this program's as well. It
+// reports whether anything went, and which names stayed because they are
+// somebody else's: a directory given with WHALE_HOME may hold more than this
+// program put there.
+func clearDir(dir string, list []string, inner map[string][]string) (gone bool, left []string) {
+	entries, e := os.ReadDir(dir)
+	if e != nil {
+		return false, nil
 	}
-	os.Remove(dir)
-	return gone
+	finder := false
+	for _, f := range entries {
+		name := f.Name()
+		path := filepath.Join(dir, name)
+		switch {
+		case f.IsDir() && inner[name] != nil:
+			g, l := clearDir(path, inner[name], nil)
+			if gone = gone || g; len(l) > 0 || exists(path) {
+				left = append(left, name)
+			}
+		case !f.IsDir() && name == ".DS_Store":
+			finder = true
+		case !f.IsDir() && own(name, list) && os.Remove(path) == nil:
+			gone = true
+		default:
+			left = append(left, name)
+		}
+	}
+	if len(left) == 0 {
+		if finder {
+			os.Remove(filepath.Join(dir, ".DS_Store"))
+		}
+		os.Remove(dir)
+	}
+	return gone, left
+}
+
+// clearState removes this program's files from the state directory.
+func clearState(dir string) (gone bool, left []string) {
+	return clearDir(dir, stateFiles, map[string][]string{"logs": logFiles})
+}
+
+// roomFor reports what stands in the way of enrolling into dir: something in
+// it that is not this program's, or a place that cannot be written to. It is
+// asked before the hub is, so that nothing is registered there which cannot
+// be kept here.
+func roomFor(dir string) error {
+	entries, e := os.ReadDir(dir)
+	switch {
+	case errors.Is(e, os.ErrNotExist):
+	case e != nil:
+		return fmt.Errorf("目录 %s 无法读取，请检查权限，或用 WHALE_HOME 指定别的目录", dir)
+	}
+	var foreign []string
+	for _, f := range entries {
+		name := f.Name()
+		switch {
+		case !f.IsDir() && (name == ".DS_Store" || own(name, stateFiles)):
+		case f.IsDir() && name == "logs":
+			inside, _ := os.ReadDir(filepath.Join(dir, name))
+			for _, l := range inside {
+				if l.IsDir() || l.Name() != ".DS_Store" && !own(l.Name(), logFiles) {
+					foreign = append(foreign, name+"/"+l.Name())
+				}
+			}
+		default:
+			foreign = append(foreign, name)
+		}
+	}
+	if len(foreign) > 0 {
+		if len(foreign) > 3 {
+			foreign = append(foreign[:3], "…")
+		}
+		return fmt.Errorf("目录 %s 里有不属于本程序的文件（%s），不会覆盖。请先移走，或用 WHALE_HOME 指定别的目录", dir, plain(strings.Join(foreign, "、")))
+	}
+	parent := filepath.Dir(dir)
+	if os.MkdirAll(parent, 0700) != nil {
+		return fmt.Errorf("不能创建目录 %s，请检查权限，或用 WHALE_HOME 指定别的目录", parent)
+	}
+	probe, e := os.MkdirTemp(parent, ".whale-probe-*")
+	if e != nil {
+		return fmt.Errorf("目录 %s 不可写，登记无法保存。请检查权限，或用 WHALE_HOME 指定别的目录", parent)
+	}
+	os.Remove(probe)
+	return nil
 }
 
 func exists(path string) bool {
@@ -625,6 +713,9 @@ func enlist(ctx context.Context, dir string, o upOptions, say func(string, ...an
 		return nil, e
 	}
 	defer p.client.CloseIdleConnections()
+	if e = roomFor(dir); e != nil {
+		return nil, e
+	}
 	name, named := computerName(), o.name != ""
 	if named {
 		var ok bool
@@ -660,15 +751,41 @@ func enlist(ctx context.Context, dir string, o upOptions, say func(string, ...an
 	}
 	// Whatever an earlier, removed enrolment left behind makes way.
 	clearState(dir)
-	if _, e = os.Lstat(dir); e == nil {
-		return nil, fmt.Errorf("目录 %s 里有不属于本程序的文件，请先移走", dir)
-	}
 	note := joined{Hub: p.base, Bridge: out.Bridge.ID, Name: out.Bridge.Name, Identity: out.Identity, Role: "device", At: time.Now().UTC().Truncate(time.Second)}
-	if _, e = settle(dir, c, key, out, note); e != nil {
-		return nil, e
+	if exists(dir) {
+		e = fmt.Errorf("目录 %s 里有不属于本程序的文件，请先移走", dir)
+	} else {
+		_, e = settle(dir, c, key, out, note)
+	}
+	if e != nil {
+		// What the hub has just registered cannot be kept here. It is taken
+		// back, so that no computer without a key stays on the account.
+		if withdraw(ctx, p, key, out) == nil {
+			return nil, fmt.Errorf("%w\n登记没能保存在这台电脑上，门户上的登记已经撤销", e)
+		}
+		return nil, fmt.Errorf("%w\n登记没能保存在这台电脑上。门户上留下了一台没有用的电脑“%s”，请到 %s/app 移除", e, plain(out.Bridge.Name), p.base)
 	}
 	say("已登记：%s", plain(out.Bridge.Name))
 	return openMachine(dir)
+}
+
+// withdraw takes back an enrolment the hub has just made, with the key it was
+// made for.
+func withdraw(ctx context.Context, p *portal, key ed25519.PrivateKey, out *enrolled) error {
+	block, _ := pem.Decode([]byte(out.Certificate))
+	if block == nil {
+		return errors.New("门户签发的证书无法解析")
+	}
+	leaf, e := x509.ParseCertificate(block.Bytes)
+	if e != nil {
+		return e
+	}
+	m := &machine{note: joined{Identity: out.Identity}, key: key, leaf: leaf, hub: p}
+	// Also when the person has just pressed Ctrl-C: that is no reason to leave
+	// the registration behind.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+	defer cancel()
+	return m.call(ctx, "/api/v1/machine/leave", nil, nil)
 }
 
 // --- what the commands print ---------------------------------------------------------------
@@ -892,11 +1009,20 @@ func purge(ctx context.Context, self bool) (done, trouble []string) {
 		}
 	}
 	logs := filepath.Dir(logPath())
-	if clearState(dir) {
+	gone, left := clearState(dir)
+	if gone {
 		done = append(done, "已删除登记和密钥 "+dir)
 	}
-	if exists(logs) && os.RemoveAll(logs) == nil {
+	if len(left) > 0 {
+		trouble = append(trouble, "目录 "+dir+" 里还有不属于本程序的文件（"+plain(strings.Join(left, "、"))+"），没有删除")
+	} else if exists(dir) {
+		trouble = append(trouble, "目录 "+dir+" 没能删除，请手动删除")
+	}
+	if gone, left = clearDir(logs, logFiles, nil); gone {
 		done = append(done, "已删除日志 "+logs)
+	}
+	if len(left) > 0 {
+		trouble = append(trouble, "目录 "+logs+" 里还有不属于本程序的文件（"+plain(strings.Join(left, "、"))+"），没有删除")
 	}
 	if home, e := os.UserHomeDir(); e == nil {
 		for _, f := range profiles(home) {
