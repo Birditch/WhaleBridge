@@ -412,3 +412,23 @@ func TestUpRenewsACertificateThatRanOut(t *testing.T) {
 		t.Fatalf("证书还没生效时应当提示校准时间：%d %q", code, said)
 	}
 }
+
+// A program asked whether it could run this computer does not fail for a
+// certificate that ran out: the one at work can do no more with it.
+func TestCheckWithACertificateThatRanOut(t *testing.T) {
+	r := hubStage(t, nil)
+	_, dir, _ := enrolDesk(t, r, "mini")
+	now := time.Now()
+	r.reissue(dir, now.Add(-400*day), now.Add(-35*day))
+	var e error
+	out := printed(t, func() { e = selfCheck(context.Background()) })
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if line := lines[len(lines)-1]; !errors.Is(e, errSaid) || line != "whale-check: relay" {
+		t.Fatalf("证书过期时应当报告连不上中继，而不是读不了本机的登记：%q %v", line, e)
+	}
+	// Which is no reason to give a version up, while the service at work is
+	// not connected either.
+	if judge("relay", "", false, "") != checkUnsure {
+		t.Fatal("后台服务自己也没连上时，这样的结果不应算在新版本头上")
+	}
+}

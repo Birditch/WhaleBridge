@@ -627,6 +627,14 @@ func selfCheck(ctx context.Context) error {
 		return fail("state", e)
 	}
 	defer m.hub.client.CloseIdleConnections()
+	// A certificate that has run out is nothing this program could do better
+	// with than the one at work: the relay takes it from neither, and the
+	// configuration loads for neither. That is no verdict on the program, so
+	// it is reported as the relay being out of reach, which is held against a
+	// new version only while the running one is connected.
+	if !m.usable(time.Now()) {
+		return fail("relay", errors.New("这台电脑的证书不在有效期内，中继不会接纳它。等后台服务续期之后再检查"))
+	}
 	cfg, e := load(filepath.Join(dir, "bridge.yaml"))
 	if e == nil && cfg.Role != "device" {
 		e = errors.New("本机的配置不是由 whale up 写的")
