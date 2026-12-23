@@ -207,9 +207,10 @@ type engine struct {
 // hub. The relay only ever asks it who may use which route; it cannot name a
 // destination, which stays fixed in the device's own configuration.
 type directory interface {
-	// admits reports whether this exact certificate is registered for the
-	// route, as its device or as one of its access identities.
-	admits(route, identity, fingerprint string, device bool) bool
+	// admits reports whether a certificate belongs to an identity registered
+	// for the route, as its device or as one of its access identities. It is
+	// given the pin of the certificate and the pin of its key.
+	admits(route, identity, fingerprint, key string, device bool) bool
 	// paused reports whether the route is switched off for the time being.
 	paused(route string) bool
 	// streams caps the simultaneous requests of one route, 0 for no cap.

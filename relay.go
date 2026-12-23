@@ -134,7 +134,7 @@ func (g *engine) incoming(raw net.Conn) {
 			return
 		}
 	} else {
-		if !g.dir.admits(route, name, fingerprint, device) {
+		if !g.dir.admits(route, name, fingerprint, keyPin(cert), device) {
 			return
 		}
 		// State for a hub route exists only once an admitted peer shows up.
@@ -161,7 +161,7 @@ func (g *engine) incoming(raw net.Conn) {
 	// Revoking an identity closes its registered connections. Asking the hub
 	// again after registering leaves no gap between the two: a connection is
 	// either registered before the revocation and closed by it, or sees it here.
-	if t.dynamic && (!g.dir.admits(route, name, fingerprint, device) || t.dropped.Load()) {
+	if t.dynamic && (!g.dir.admits(route, name, fingerprint, keyPin(cert), device) || t.dropped.Load()) {
 		return
 	}
 	g.peer(name, func(p *PeerState) { p.Conns++; p.LastSeen, p.Expires = time.Now().UTC(), cert.NotAfter })

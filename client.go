@@ -186,10 +186,12 @@ func (m *machine) status() (*machineView, error) {
 	return v, nil
 }
 
-// forgotten reports whether the hub no longer knows this computer.
+// forgotten reports whether the hub says it has removed this computer. It is
+// the one answer that ends an enrolment. An account that is switched off, a
+// request the hub could not check and every kind of failure leave it alone.
 func forgotten(e error) bool {
 	var fail *apiError
-	return errors.As(e, &fail) && fail.code == "unknown_machine"
+	return errors.As(e, &fail) && fail.status == 410 && fail.code == "machine_removed"
 }
 
 // renew gets a fresh certificate for the same key and puts it in place.

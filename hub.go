@@ -415,10 +415,6 @@ type hubUser struct {
 type hubIdentity struct {
 	ID, Bridge, Role, Label, Fingerprint string
 	Created, Expires                     time.Time
-	// The certificate a renewal has just replaced, admitted a little longer.
-	// Kept in memory only.
-	prior      string
-	priorUntil time.Time
 }
 
 type hubBridge struct {
@@ -647,7 +643,9 @@ func (h *hub) apply(next *hubSettings) error {
 
 // --- the relay's directory ----------------------------------------------------
 
-func (h *hub) admits(route, identity, fingerprint string, device bool) bool {
+// admits answers the relay, which has checked the certificate itself: issued
+// by this hub and not expired.
+func (h *hub) admits(route, identity, fingerprint, key string, device bool) bool {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 	b, id := h.bridges[route], h.ids[identity]
@@ -657,12 +655,16 @@ func (h *hub) admits(route, identity, fingerprint string, device bool) bool {
 	if u := h.users[b.User]; u == nil || u.Disabled {
 		return false
 	}
-	now := time.Now()
-	if !now.Before(id.Expires) {
-		return false
-	}
-	return subtle.ConstantTimeCompare([]byte(id.Fingerprint), []byte(fingerprint)) == 1 ||
-		id.prior != "" && now.Before(id.priorUntil) && subtle.ConstantTimeCompare([]byte(id.prior), []byte(fingerprint)) == 1
+	return id.holds(fingerprint, key)
+}
+
+// holds reports whether a certificate is this identity's. An identity is its
+// key: every certificate the hub issued for that key counts until it expires,
+// so renewing never leaves a computer with a certificate nobody accepts.
+// Records written before keys were pinned name one certificate instead.
+func (id *hubIdentity) holds(fingerprint, key string) bool {
+	return id.Fingerprint != "" && (subtle.ConstantTimeCompare([]byte(id.Fingerprint), []byte(key)) == 1 ||
+		subtle.ConstantTimeCompare([]byte(id.Fingerprint), []byte(fingerprint)) == 1)
 }
 
 func (h *hub) paused(route string) bool {
@@ -806,7 +808,8 @@ func openHubCA(dir string) (*authority, []byte, error) {
 }
 
 // certify signs a machine's own public key as the given identity. Nothing but
-// the key is taken from the request.
+// the key is taken from the request. The fingerprint it returns is the pin of
+// that key.
 func (h *hub) certify(request, identity string) (certificate []byte, fingerprint string, expires time.Time, err error) {
 	bad := errors.New("csr 需要是本机生成的 Ed25519 证书签名请求（PEM）")
 	block, _ := pem.Decode([]byte(request))
@@ -840,7 +843,7 @@ func (h *hub) certify(request, identity string) (certificate []byte, fingerprint
 	if e != nil {
 		return nil, "", expires, e
 	}
-	return encode("CERTIFICATE", der), pin(cert), cert.NotAfter.UTC(), nil
+	return encode("CERTIFICATE", der), keyPin(cert), cert.NotAfter.UTC(), nil
 }
 
 // --- changes -------------------------------------------------------------------

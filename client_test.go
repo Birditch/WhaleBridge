@@ -6,10 +6,14 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
+	"math/big"
 	"net/http"
 	"net/url"
 	"os"
@@ -392,6 +396,24 @@ func TestMachineSpeaksForItself(t *testing.T) {
 	}); code != 401 {
 		t.Fatalf("同一个请求不能用第二次：%d", code)
 	}
+	// When no more requests can be remembered, none is acted on: one that
+	// cannot be told from a repeated one is not let through.
+	r.hub.fmu.Lock()
+	seen := r.hub.replays
+	r.hub.replays = make(map[string]time.Time, replayLimit)
+	for i := range replayLimit {
+		r.hub.replays[strconv.Itoa(i)] = time.Now().Add(time.Minute)
+	}
+	r.hub.fmu.Unlock()
+	if code := send(nil); code != 503 {
+		t.Fatalf("记不下更多请求时应当暂时拒绝：%d", code)
+	}
+	r.hub.fmu.Lock()
+	r.hub.replays = seen
+	r.hub.fmu.Unlock()
+	if code := send(nil); code != 200 {
+		t.Fatalf("腾出地方后应当恢复：%d", code)
+	}
 	_, stranger, _ := ed25519.GenerateKey(rand.Reader)
 	for name, change := range map[string]func(map[string]string){
 		"别人的签名": func(h map[string]string) {
@@ -415,27 +437,79 @@ func TestMachineSpeaksForItself(t *testing.T) {
 		}
 	}
 
-	// Renewal: a later certificate for the same key, and the old one is still
-	// admitted while the service switches over.
+	// Renewal: a later certificate for the same key. Nothing is taken away by
+	// it, so an answer that never arrives leaves the computer as it was.
 	before := pin(m.leaf)
+	was, e := os.ReadFile(filepath.Join(dir, "identity.crt"))
+	must(t, e)
 	time.Sleep(1100 * time.Millisecond) // certificates carry whole seconds
 	must(t, m.renew())
 	after, e := openMachine(dir)
 	must(t, e)
-	if pin(after.leaf) == before || !after.leaf.NotAfter.After(time.Now().AddDate(0, 11, 0)) {
-		t.Fatal("续期应当换成一张新证书")
+	if pin(after.leaf) == before || keyPin(after.leaf) != keyPin(m.leaf) || !after.leaf.NotAfter.After(time.Now().AddDate(0, 11, 0)) {
+		t.Fatal("续期应当为同一把密钥换成一张新证书")
 	}
 	if _, e = after.status(); e != nil {
 		t.Fatalf("新证书应当能自证：%v", e)
 	}
-	if !r.hub.admits(m.note.Bridge, m.note.Identity, before, true) || !r.hub.admits(m.note.Bridge, m.note.Identity, pin(after.leaf), true) {
-		t.Fatal("续期后的一小段时间里，新旧证书都应当被中继接受")
+	lost := &machine{dir: m.dir, note: m.note, key: m.key, hub: m.hub}
+	lost.leaf, e = x509.ParseCertificate(mustBlock(t, "CERTIFICATE", was))
+	must(t, e)
+	if pin(lost.leaf) != before {
+		t.Fatal("测试用的旧证书不对")
 	}
+	if _, e = lost.status(); e != nil {
+		t.Fatalf("没收到续期回应的电脑，手里的证书到期前仍应有效：%v", e)
+	}
+	if !r.hub.admits(m.note.Bridge, m.note.Identity, before, keyPin(lost.leaf), true) || !r.hub.admits(m.note.Bridge, m.note.Identity, pin(after.leaf), keyPin(after.leaf), true) {
+		t.Fatal("续期前后的证书都应当被中继接受")
+	}
+	// The register survives a restart of the hub, the old certificate with it.
 	r.hub.mu.Lock()
-	r.hub.ids[m.note.Identity].priorUntil = time.Now().Add(-time.Second)
+	record := *r.hub.ids[m.note.Identity]
 	r.hub.mu.Unlock()
-	if r.hub.admits(m.note.Bridge, m.note.Identity, before, true) {
-		t.Fatal("宽限期过后旧证书应当失效")
+	var pinned string
+	must(t, r.hub.store.row([]any{&pinned}, "SELECT fingerprint FROM wb_identities WHERE id = ?", m.note.Identity))
+	if pinned != keyPin(m.leaf) || record.Fingerprint != pinned || !record.holds(before, keyPin(lost.leaf)) {
+		t.Fatalf("登记里记的应当是密钥：%s", pinned)
+	}
+	// A record from before keys were pinned names one certificate, and still
+	// lets that certificate in.
+	legacy := hubIdentity{Fingerprint: before}
+	if !legacy.holds(before, keyPin(lost.leaf)) || legacy.holds(pin(after.leaf), "") || record.holds(before, "") {
+		t.Fatal("旧登记只认它记下的那张证书，新登记只认密钥")
+	}
+	// Another key cannot be slipped in by renewing.
+	_, other, _ := ed25519.GenerateKey(rand.Reader)
+	foreign, e := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{Subject: pkix.Name{CommonName: "whalebridge"}}, other)
+	must(t, e)
+	var fail *apiError
+	if e = after.call("/api/v1/machine/renew", map[string]string{"csr": string(encode("CERTIFICATE REQUEST", foreign))}, nil); !errors.As(e, &fail) || fail.status != 422 {
+		t.Fatalf("续期不能换成别的密钥：%v", e)
+	}
+	// A certificate this hub never issued proves nothing, whatever it says.
+	forged := &machine{dir: m.dir, note: m.note, key: other, hub: m.hub}
+	forged.leaf = selfSigned(t, other, m.note.Identity)
+	if _, e = forged.status(); !errors.As(e, &fail) || fail.code != "unverified" || forgotten(e) {
+		t.Fatalf("不是门户签发的证书不应被接受：%v", e)
+	}
+
+	// An account that is switched off keeps its computers: they are told so
+	// and wait, because it can be switched on again.
+	captain := browser()
+	r.signIn(captain, 1, "captain", "")
+	if code := r.do(captain, "PATCH", "/api/v1/admin/users/2001", map[string]bool{"disabled": true}, nil); code != 200 {
+		t.Fatalf("停用账号返回 %d", code)
+	}
+	if _, e = after.status(); !errors.As(e, &fail) || fail.code != "account_disabled" || fail.status != 403 || forgotten(e) {
+		t.Fatalf("账号被停用时，电脑应当被告知而不是被当作已移除：%v", e)
+	}
+	if code := r.do(captain, "PATCH", "/api/v1/admin/users/2001", map[string]bool{"disabled": false}, nil); code != 200 {
+		t.Fatalf("恢复账号返回 %d", code)
+	}
+	r.signIn(alice, 2001, "alice", "")
+	if _, e = after.status(); e != nil {
+		t.Fatalf("账号恢复后电脑应当照常：%v", e)
 	}
 
 	// Uninstalling takes the computer off the account and leaves nothing.
@@ -474,6 +548,29 @@ func TestMachineSpeaksForItself(t *testing.T) {
 }
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
+
+// mustBlock returns the contents of the first PEM block of a kind.
+func mustBlock(t *testing.T, kind string, text []byte) []byte {
+	t.Helper()
+	b, _ := pem.Decode(text)
+	if b == nil || b.Type != kind {
+		t.Fatalf("需要一段 %s", kind)
+	}
+	return b.Bytes
+}
+
+// selfSigned is a certificate anybody can make: the right name, a key of
+// their own, and nobody's signature but theirs.
+func selfSigned(t *testing.T, key ed25519.PrivateKey, name string) *x509.Certificate {
+	t.Helper()
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(7), Subject: pkix.Name{CommonName: name},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour)}
+	der, e := x509.CreateCertificate(rand.Reader, tmpl, tmpl, key.Public(), key)
+	must(t, e)
+	cert, e := x509.ParseCertificate(der)
+	must(t, e)
+	return cert
+}
 
 // The service registers with the system's own service manager, in the user's
 // own directories.

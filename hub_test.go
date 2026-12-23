@@ -436,7 +436,7 @@ func TestHubEndToEnd(t *testing.T) {
 		t.Fatalf("删除隧道后全站累计倒退：%d → %d", before, after.Bytes)
 	}
 	time.Sleep(500 * time.Millisecond)
-	if r.hub.admits(id, got.Device.ID, "", true) || r.relay.engine().peek(id) != nil {
+	if r.hub.admits(id, got.Device.ID, "", "", true) || r.relay.engine().peek(id) != nil {
 		t.Fatal("被删除的隧道又被重新接纳")
 	}
 }
@@ -716,7 +716,7 @@ func TestHubQuotaAndReplace(t *testing.T) {
 		got, _ := r.bridge(b, id)
 		return got.Device != nil && got.Device.ID != old && got.Device.Label == "second" && got.Device.Online
 	})
-	if r.hub.admits(id, old, "", true) {
+	if r.hub.admits(id, old, "", "", true) {
 		t.Fatal("被替换的设备仍被接纳")
 	}
 

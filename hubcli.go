@@ -3,7 +3,6 @@ package main
 import (
 	"crypto/ed25519"
 	"crypto/sha256"
-	"crypto/subtle"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
@@ -30,7 +29,8 @@ const (
 	grantLife  = 10 * time.Minute // a code waits this long to be confirmed
 	ticketLife = 10 * time.Minute
 	clockSkew  = 10 * time.Minute // how far a machine's clock may be off
-	graceLife  = 10 * time.Minute // a renewed certificate's predecessor still gets in
+
+	replayLimit = 200000 // signed requests remembered so that none counts twice
 )
 
 var (
@@ -397,18 +397,32 @@ type machineCall struct {
 	identity string
 	owner    *hubUser
 	body     []byte
+	cert     *x509.Certificate
 }
 
+// What a computer is told when the hub does not do as it asks. The three are
+// kept apart because the computer acts on them: only the first one makes it
+// give up its enrolment.
+var (
+	// The hub once enrolled this key and has no record of it any more.
+	errMachineGone = refusal(410, "machine_removed", "这台电脑的登记已被移除。需要时重新运行 whale up。")
+	// The owner's account may not use the hub right now. That can be undone.
+	errMachineBarred = refusal(403, "account_disabled", "这个账号现在不能使用门户，这台电脑的登记仍然保留。")
+	// The request does not prove anything: wrong key, damaged, or sent twice.
+	errMachineUnproven = refusal(401, "unverified", "请求没有通过验证。请确认这台电脑的时钟正确，并且 whale 是最新版本。")
+)
+
 // machine admits a request signed with the key of an enrolled computer. The
-// certificate comes with the request; it counts only when it is the very one
-// registered for that identity.
+// certificate comes with the request and shows which key that is: it has to
+// be one this hub issued, for the key the identity was enrolled with.
 func (h *hub) machine(f func(*machineCall)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		cfg := h.cfg.Load()
 		secure(w, cfg)
 		c := &hubCall{h: h, w: w, r: r, cfg: cfg, from: cfg.caller(r)}
-		bad := refusal(401, "unknown_machine", "门户不认识这台电脑：登记可能已被移除或已过期。请重新运行 whale up。")
-		if !h.meter.allow("ip/"+c.from, 900, time.Minute) || !h.meter.allow("try/"+c.from, 120, time.Minute) {
+		// Counted apart from the guesses at keys and addresses: a computer
+		// asking after itself does not use up what those are allowed.
+		if !h.meter.allow("ip/"+c.from, 900, time.Minute) || !h.meter.allow("sig/"+c.from, 120, time.Minute) {
 			c.fail(refusal(429, "rate_limited", "请求过于频繁，请稍后再试。"))
 			return
 		}
@@ -422,7 +436,7 @@ func (h *hub) machine(f func(*machineCall)) http.HandlerFunc {
 		sig, e2 := base64.StdEncoding.DecodeString(r.Header.Get("X-Whale-Signature"))
 		sec, e3 := strconv.ParseInt(at, 10, 64)
 		if e1 != nil || e2 != nil || e3 != nil || !validID.MatchString(name) || !validNonce.MatchString(nonce) || len(sig) != ed25519.SignatureSize || len(der) > 4096 {
-			c.fail(bad)
+			c.fail(errMachineUnproven)
 			return
 		}
 		now := time.Now()
@@ -430,48 +444,60 @@ func (h *hub) machine(f func(*machineCall)) http.HandlerFunc {
 			c.fail(refusal(401, "clock", "这台电脑的时钟和服务器相差太多，请校准系统时间后重试。"))
 			return
 		}
-		sum := sha256.Sum256(der)
-		h.mu.RLock()
-		id := h.ids[name]
-		var b *hubBridge
-		var owner *hubUser
-		known := false
-		if id != nil && id.Role == "device" && now.Before(id.Expires) {
-			b = h.bridges[id.Bridge]
-			known = subtle.ConstantTimeCompare([]byte(id.Fingerprint), []byte(hex.EncodeToString(sum[:]))) == 1
-		}
-		if b != nil {
-			owner = h.users[b.User]
-		}
-		route := ""
-		if b != nil {
-			route = b.ID
-		}
-		h.mu.RUnlock()
-		if !known || owner == nil || owner.Disabled || !cfg.welcome(owner.Login, owner.ID) {
-			c.fail(bad)
-			return
-		}
+		// First that the request is what it claims to be: signed by the key of
+		// a certificate this hub issued under that name. The certificate may
+		// have expired; a computer that was away for long renews it this way.
 		cert, e := x509.ParseCertificate(der)
-		if e != nil {
-			c.fail(bad)
+		if e != nil || cert.Subject.CommonName != name || cert.CheckSignatureFrom(h.ca.cert) != nil {
+			c.fail(errMachineUnproven)
 			return
 		}
 		pub, ok := cert.PublicKey.(ed25519.PublicKey)
 		if !ok || !ed25519.Verify(pub, machineMessage(cfg.origin, r.Method, r.URL.Path, at, nonce, body), sig) {
-			c.fail(bad)
+			c.fail(errMachineUnproven)
+			return
+		}
+		// Then what the hub knows about it today.
+		h.mu.RLock()
+		id := h.ids[name]
+		var b *hubBridge
+		var owner *hubUser
+		held := false
+		if id != nil && id.Role == "device" {
+			b, held = h.bridges[id.Bridge], id.holds(pin(cert), keyPin(cert))
+		}
+		route := ""
+		if b != nil {
+			owner, route = h.users[b.User], b.ID
+		}
+		h.mu.RUnlock()
+		switch {
+		case id == nil || b == nil || owner == nil:
+			c.fail(errMachineGone)
+			return
+		case !held:
+			c.fail(errMachineUnproven)
+			return
+		case owner.Disabled || !cfg.welcome(owner.Login, owner.ID):
+			c.fail(errMachineBarred)
 			return
 		}
 		// A request is good once. Whoever recorded it cannot send it again.
+		// When no more can be remembered, none is let through.
 		mark := hex.EncodeToString(sig)
 		h.fmu.Lock()
 		_, again := h.replays[mark]
-		if !again && len(h.replays) < 200000 {
+		full := !again && len(h.replays) >= replayLimit
+		if !again && !full {
 			h.replays[mark] = time.Unix(sec, 0).Add(clockSkew + time.Minute)
 		}
 		h.fmu.Unlock()
+		if full {
+			c.fail(refusal(503, "busy", "门户暂时繁忙，请稍后再试。"))
+			return
+		}
 		if again {
-			c.fail(bad)
+			c.fail(errMachineUnproven)
 			return
 		}
 		if !h.meter.allow("machine/"+name, 240, time.Minute) {
@@ -479,7 +505,7 @@ func (h *hub) machine(f func(*machineCall)) http.HandlerFunc {
 			return
 		}
 		c.user = owner
-		f(&machineCall{hubCall: c, bridge: route, identity: name, owner: owner, body: body})
+		f(&machineCall{hubCall: c, bridge: route, identity: name, owner: owner, body: body, cert: cert})
 	}
 }
 
@@ -494,7 +520,7 @@ func (m *machineCall) status() {
 	}
 	h.mu.RUnlock()
 	if b == nil {
-		m.fail(refusal(401, "unknown_machine", "门户不认识这台电脑：登记可能已被移除。请重新运行 whale up。"))
+		m.fail(errMachineGone)
 		return
 	}
 	view := cp.view(nil, false)
@@ -504,9 +530,10 @@ func (m *machineCall) status() {
 	m.json(200, view)
 }
 
-// machineRenew signs a fresh certificate for the same identity. The one it
-// replaces keeps working for a short while, so the computer can switch over
-// without a gap.
+// machineRenew signs a fresh certificate for the key the computer already
+// has. Nothing is taken away by it: the certificate in use stays good until
+// its own date, so an answer that gets lost costs nothing and is asked for
+// again.
 func (m *machineCall) renew() {
 	var in struct {
 		CSR string `json:"csr"`
@@ -520,9 +547,13 @@ func (m *machineCall) renew() {
 		m.fail(refusal(429, "rate_limited", "续期过于频繁，请稍后再试。"))
 		return
 	}
-	cert, fingerprint, expires, e := h.certify(in.CSR, m.identity)
+	cert, key, expires, e := h.certify(in.CSR, m.identity)
 	if e != nil {
 		m.fail(refusal(422, "invalid", e.Error()))
+		return
+	}
+	if key != keyPin(m.cert) {
+		m.fail(refusal(422, "invalid", "续期只能用这台电脑登记时的密钥。要换密钥，请重新运行 whale up。"))
 		return
 	}
 	h.wmu.Lock()
@@ -531,17 +562,18 @@ func (m *machineCall) renew() {
 	id := h.ids[m.identity]
 	h.mu.RUnlock()
 	if id == nil {
-		m.fail(refusal(401, "unknown_machine", "门户不认识这台电脑：登记可能已被移除。请重新运行 whale up。"))
+		m.fail(errMachineGone)
 		return
 	}
-	expires = expires.Truncate(time.Second)
-	if h.store.exec("UPDATE wb_identities SET fingerprint = ?, expires = ? WHERE id = ?", fingerprint, expires.Unix(), id.ID) != nil {
+	if expires = expires.Truncate(time.Second); expires.Before(id.Expires) {
+		expires = id.Expires
+	}
+	if h.store.exec("UPDATE wb_identities SET fingerprint = ?, expires = ? WHERE id = ?", key, expires.Unix(), id.ID) != nil {
 		m.fail(errUnavailable)
 		return
 	}
 	h.mu.Lock()
-	id.prior, id.priorUntil = id.Fingerprint, time.Now().Add(graceLife)
-	id.Fingerprint, id.Expires = fingerprint, expires
+	id.Fingerprint, id.Expires = key, expires
 	h.mu.Unlock()
 	h.audit(m.owner.ID, "identity.renew", id.ID, m.from)
 	m.json(200, map[string]any{"certificate": string(cert), "expires": stamp(expires)})

@@ -195,6 +195,12 @@ func (c Config) validate() error {
 	return nil
 }
 func pin(cert *x509.Certificate) string { return fmt.Sprintf("%x", sha256.Sum256(cert.Raw)) }
+
+// keyPin names the key a certificate was issued for. It stays the same when
+// the certificate is renewed for that key.
+func keyPin(cert *x509.Certificate) string {
+	return fmt.Sprintf("%x", sha256.Sum256(cert.RawSubjectPublicKeyInfo))
+}
 func load(path string) (*settings, error) {
 	s := &settings{Config: defaults(), dir: filepath.Dir(path)}
 	h := sha256.New()
