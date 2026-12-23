@@ -1,6 +1,7 @@
 #!/bin/sh
 # Cross-compile the six release targets, or only the os/arch pairs given as arguments.
 #   VERSION=x.y.z  override main.version    DIST=dir  write there instead of dist
+#   REVISION=id    override the source revision shown by "whale version"
 set -eu
 cd "$(dirname "$0")/.."
 out=${DIST:-dist}
@@ -8,10 +9,16 @@ export CGO_ENABLED=0 LC_ALL=C
 
 flags="-s -w"
 # The revision is shown by "whale version": which source a program was built from.
-if revision=$(git rev-parse --short=12 HEAD 2>/dev/null); then
+# REVISION names it when building from an exported tree that has no repository.
+revision=${REVISION:-}
+if [ -z "$revision" ] && revision=$(git rev-parse --short=12 HEAD 2>/dev/null); then
     [ -z "$(git status --porcelain --untracked-files=no 2>/dev/null)" ] || revision="$revision-dirty"
-    flags="$flags -X main.revision=$revision"
 fi
+case $revision in *[!0-9A-Za-z._-]*)
+    echo "REVISION 只能包含字母、数字、点、下划线和连字符" >&2
+    exit 2 ;;
+esac
+[ -z "$revision" ] || flags="$flags -X main.revision=$revision"
 if [ -n "${VERSION:-}" ]; then
     case $VERSION in *[!0-9.]*) valid=no ;; *) valid=yes ;; esac
     if [ "$valid" = no ] || ! echo "$VERSION" | grep -Eqx '(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}'; then
