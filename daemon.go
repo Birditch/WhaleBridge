@@ -221,7 +221,7 @@ func (k *keeper) tick(ctx context.Context, now time.Time) (stop bool) {
 	}
 	if !now.Before(k.look) {
 		k.look = now.Add(20 * time.Second)
-		trimLog(logPath())
+		trimLog(logPathFor(k.m.dir))
 		// Someone ran whale up again while this process was running: it starts
 		// over with what is on disk now.
 		if same, sure := k.current(); sure && !same {
@@ -291,7 +291,7 @@ func daemon(ctx context.Context) error {
 func daemonIn(ctx context.Context, dir, exe string, brewed bool) error {
 	// First of all, so that a service which ends at once, over and over, does
 	// not fill the disk with what it says each time.
-	trimLog(logPath())
+	trimLog(logPathFor(dir))
 	m, e := openMachine(dir)
 	if errors.Is(e, errNotEnrolled) && !exists(filepath.Dir(dir)) {
 		// The place the enrolment is kept in is not there at all: a disk that

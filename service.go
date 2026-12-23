@@ -41,7 +41,8 @@ var errNoService = errors.New("这个系统上还不能自动安装后台服务"
 type background struct {
 	exe  string // the program the service starts
 	home string
-	env  map[string]string // passed on to the service, for a state directory in an unusual place
+	dir  string            // the state directory of the computer it runs
+	env  map[string]string // passed on to the service
 }
 
 // program is the path a service should start, and whether Homebrew manages
@@ -75,22 +76,31 @@ func newBackground() (*background, error) {
 	if e != nil {
 		return nil, errors.New("找不到用户主目录")
 	}
-	b := &background{exe: exe, home: home, env: map[string]string{}}
-	if v := os.Getenv("WHALE_HOME"); v != "" {
-		if abs, e := filepath.Abs(v); e == nil {
-			b.env["WHALE_HOME"] = abs
-		}
+	dir, e := stateDir()
+	if e != nil {
+		return nil, e
 	}
-	return b, nil
+	// The service is always told where its state is. Left to work it out, it
+	// might arrive somewhere else than the command that installed it: a
+	// service manager does not pass on XDG_DATA_HOME or WHALE_HOME.
+	return &background{exe: exe, home: home, dir: dir, env: map[string]string{"WHALE_HOME": dir}}, nil
 }
 
 func (b *background) plist() string {
 	return filepath.Join(b.home, "Library", "LaunchAgents", serviceLabel+".plist")
 }
 
-func (b *background) unit() string {
-	return filepath.Join(b.home, ".config", "systemd", "user", serviceUnit)
+// units are the places a unit of this user is looked for by systemd, the one
+// this program writes to first.
+func (b *background) units() []string {
+	list := []string{filepath.Join(b.home, ".config", "systemd", "user", serviceUnit)}
+	if d := os.Getenv("XDG_CONFIG_HOME"); filepath.IsAbs(d) && filepath.Clean(d) != filepath.Join(b.home, ".config") {
+		list = slices.Insert(list, 0, filepath.Join(d, "systemd", "user", serviceUnit))
+	}
+	return list
 }
+
+func (b *background) unit() string { return b.units()[0] }
 
 func escape(s string) string {
 	var out bytes.Buffer
@@ -111,7 +121,7 @@ func (b *background) launchAgent() string {
 		}
 		env += "  </dict>\n"
 	}
-	log := escape(logPath())
+	log := escape(logPathFor(b.dir))
 	return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -201,9 +211,7 @@ func (b *background) state() (installed, running bool, pid int) {
 		pid, _ = strconv.Atoi(field(report, "pid"))
 		running = field(report, "state") == "running" && pid > 0
 	case "linux":
-		if _, e := os.Stat(b.unit()); e == nil {
-			installed = true
-		}
+		installed = slices.ContainsFunc(b.units(), exists)
 		out, _ := tool("systemctl", "--user", "show", serviceUnit, "--property=ActiveState,MainPID")
 		for _, line := range strings.Split(out, "\n") {
 			if v, ok := strings.CutPrefix(strings.TrimSpace(line), "MainPID="); ok {
@@ -283,7 +291,7 @@ func (b *background) ensure() error {
 		if _, running, _ := b.state(); running && string(have) == want {
 			return nil
 		}
-		if os.MkdirAll(filepath.Dir(b.plist()), 0755) != nil || os.MkdirAll(filepath.Dir(logPath()), 0700) != nil {
+		if os.MkdirAll(filepath.Dir(b.plist()), 0755) != nil || os.MkdirAll(filepath.Dir(logPathFor(b.dir)), 0700) != nil {
 			return errors.New("不能创建 ~/Library/LaunchAgents 或日志目录，请检查权限")
 		}
 		b.unload()
@@ -314,7 +322,7 @@ func (b *background) ensure() error {
 			}
 			time.Sleep(100 * time.Millisecond)
 		}
-		return errors.New("后台服务没有启动起来，请查看日志 " + logPath() + "\n也请确认“系统设置 → 通用 → 登录项与扩展”里的 whale 是打开的")
+		return errors.New("后台服务没有启动起来，请查看日志 " + logPathFor(b.dir) + "\n也请确认“系统设置 → 通用 → 登录项与扩展”里的 whale 是打开的")
 	case "linux":
 		want := b.systemdUnit()
 		have, _ := os.ReadFile(b.unit())

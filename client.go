@@ -72,19 +72,23 @@ func stateDir() (string, error) {
 	return filepath.Join(home, ".local", "share", "whalebridge"), nil
 }
 
-// logPath is the file the macOS service writes to. On Linux the journal keeps
-// the log, and this is only the place a foreground run would use.
-func logPath() string {
-	if d := os.Getenv("WHALE_HOME"); d != "" {
-		abs, _ := filepath.Abs(d)
-		return filepath.Join(abs, "logs", "whale.log")
-	}
-	home, _ := os.UserHomeDir()
+// logPathFor is the file the service of the computer enrolled in dir writes
+// to. On Linux the journal keeps the log, and this is only the place a
+// foreground run would use. It depends on nothing but the directory: the
+// command that installs the service and the service itself agree on it,
+// whatever their environments are.
+func logPathFor(dir string) string {
 	if runtime.GOOS == "darwin" {
-		return filepath.Join(home, "Library", "Logs", "WhaleBridge", "whale.log")
+		if home, e := os.UserHomeDir(); e == nil && dir == filepath.Join(home, "Library", "Application Support", "WhaleBridge") {
+			return filepath.Join(home, "Library", "Logs", "WhaleBridge", "whale.log")
+		}
 	}
-	dir, _ := stateDir()
 	return filepath.Join(dir, "logs", "whale.log")
+}
+
+func logPath() string {
+	dir, _ := stateDir()
+	return logPathFor(dir)
 }
 
 // stateFiles are the names this program writes into its state directory.
@@ -227,7 +231,7 @@ func sweep(dir, exe string, brewed bool, age time.Duration) (gone []string) {
 	}
 	beside(dir, stateFiles)
 	beside(filepath.Join(dir, "logs"), logFiles)
-	beside(filepath.Dir(logPath()), logFiles)
+	beside(filepath.Dir(logPathFor(dir)), logFiles)
 	if b, e := newBackground(); e == nil {
 		beside(filepath.Dir(b.plist()), []string{serviceLabel + ".plist"})
 		beside(filepath.Dir(b.unit()), []string{serviceUnit})
@@ -1078,7 +1082,7 @@ func purge(ctx context.Context, self bool) (done, trouble []string) {
 			trouble = append(trouble, e.Error())
 		}
 	}
-	logs := filepath.Dir(logPath())
+	logs := filepath.Dir(logPathFor(dir))
 	// What an interrupted run left lying about goes as well, however new.
 	sweep(dir, exe, brewed, 0)
 	gone, left := clearState(dir)

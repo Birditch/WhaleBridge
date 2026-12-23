@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -218,5 +219,54 @@ func TestServiceWaitsForItsPlace(t *testing.T) {
 	}
 	if exists((&background{home: d.home}).plist()) {
 		t.Fatal("没有登记时后台服务应当自行移除")
+	}
+}
+
+// The service is told where its state is, in so many words: left to work it
+// out from its own environment it might look somewhere else than the command
+// that installed it.
+func TestServiceIsToldItsStateDirectory(t *testing.T) {
+	d := sit(t, "mini")
+	t.Setenv("WHALE_HOME", "")
+	t.Setenv("XDG_DATA_HOME", filepath.Join(d.home, "data"))
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(d.home, "conf"))
+	dir, e := stateDir()
+	must(t, e)
+	b, e := newBackground()
+	must(t, e)
+	if b.dir != dir || b.env["WHALE_HOME"] != dir || !filepath.IsAbs(dir) {
+		t.Fatalf("服务应当被明确告知状态目录：%+v（%s）", b, dir)
+	}
+	if unit := b.systemdUnit(); !strings.Contains(unit, `Environment="WHALE_HOME=`+dir+`"`) {
+		t.Fatalf("systemd 单元里应当写明状态目录：\n%s", unit)
+	}
+	if agent := b.launchAgent(); !strings.Contains(agent, "<key>WHALE_HOME</key><string>"+dir+"</string>") || !strings.Contains(agent, "<string>"+logPathFor(dir)+"</string>") {
+		t.Fatalf("LaunchAgent 里应当写明状态目录和同一份日志：\n%s", agent)
+	}
+	// The unit goes where systemd looks for it, and an earlier one in the
+	// usual place is still found.
+	if want := filepath.Join(d.home, "conf", "systemd", "user", serviceUnit); b.unit() != want || len(b.units()) != 2 || b.units()[1] != filepath.Join(d.home, ".config", "systemd", "user", serviceUnit) {
+		t.Fatalf("单元文件的位置应当跟随 XDG_CONFIG_HOME：%v", b.units())
+	}
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(d.home, ".config"))
+	if len(b.units()) != 1 {
+		t.Fatalf("XDG_CONFIG_HOME 就是默认位置时只有一处：%v", b.units())
+	}
+	// The service, started with nothing but what its file gives it, arrives
+	// at the same directory and the same log.
+	command, service := logPath(), ""
+	t.Setenv("XDG_DATA_HOME", "")
+	t.Setenv("WHALE_HOME", b.env["WHALE_HOME"])
+	if got, _ := stateDir(); got != dir {
+		t.Fatalf("服务算出的状态目录应当和安装它的命令一致：%s / %s", got, dir)
+	}
+	if service = logPath(); service != command || service != logPathFor(dir) {
+		t.Fatalf("服务和命令应当指向同一份日志：%s / %s", service, command)
+	}
+	if runtime.GOOS == "darwin" {
+		home, _ := os.UserHomeDir()
+		if got := logPathFor(filepath.Join(home, "Library", "Application Support", "WhaleBridge")); got != filepath.Join(home, "Library", "Logs", "WhaleBridge", "whale.log") {
+			t.Fatalf("默认位置的日志应当在 ~/Library/Logs：%s", got)
+		}
 	}
 }

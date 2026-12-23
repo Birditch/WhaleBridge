@@ -597,7 +597,7 @@ func TestBackgroundService(t *testing.T) {
 			t.Fatalf("LaunchAgent 里缺少 %s：\n%s", want, text)
 		}
 	}
-	odd := &background{exe: `/Users/a&b/"x"/whale`, home: d.home, env: map[string]string{"WHALE_HOME": "/tmp/<x>"}}
+	odd := &background{exe: `/Users/a&b/"x"/whale`, home: d.home, dir: "/tmp/<x>", env: map[string]string{"WHALE_HOME": "/tmp/<x>"}}
 	if s := odd.launchAgent(); !strings.Contains(s, "/Users/a&amp;b/&#34;x&#34;/whale") || !strings.Contains(s, "/tmp/&lt;x&gt;") {
 		t.Fatalf("路径里的特殊字符应当转义：\n%s", s)
 	}
