@@ -206,7 +206,7 @@ func (h *hub) enter(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.Header().Set("Connection", "close")
 		w.WriteHeader(status)
-		io.WriteString(w, text+"\n")
+		w.Write([]byte(text + "\n"))
 	}
 	if !h.meter.allow("ip/"+from, 900, time.Minute) {
 		deny(429, "请求过于频繁，请稍后再试。")
@@ -272,7 +272,7 @@ func (h *hub) enter(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The client may already have sent more than the request head.
-	early, _ := rw.Reader.Peek(rw.Reader.Buffered())
+	early, _ := rw.Peek(rw.Reader.Buffered())
 	c := &linkConn{TCPConn: tcp, head: io.MultiReader(bytes.NewReader(head), bytes.NewReader(bytes.Clone(early)), tcp)}
 	// The address may be replaced while this request is on its way in.
 	current := func() bool {
@@ -286,8 +286,9 @@ func (h *hub) enter(w http.ResponseWriter, r *http.Request) {
 		if !current() {
 			status, text = 404, "这个地址无效，或者已经被更换。"
 		}
-		tcp.SetWriteDeadline(time.Now().Add(5 * time.Second))
-		fmt.Fprintf(tcp, "HTTP/1.1 %d %s\r\nContent-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s\n",
+		// The connection is closed either way; a caller that is gone misses the answer.
+		_ = tcp.SetWriteDeadline(time.Now().Add(5 * time.Second))
+		_, _ = fmt.Fprintf(tcp, "HTTP/1.1 %d %s\r\nContent-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s\n",
 			status, http.StatusText(status), len(text)+1, text)
 	}
 }

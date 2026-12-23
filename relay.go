@@ -78,7 +78,7 @@ func refuse(c net.Conn, why byte) {
 		return
 	}
 	c.SetWriteDeadline(time.Now().Add(2 * time.Second))
-	send(c, why)
+	_ = send(c, why) // the connection is closed next; a peer that is gone misses the reason
 }
 
 func (g *engine) incoming(raw net.Conn, from string) {
@@ -501,7 +501,7 @@ func (g *engine) serveWorker(t *tunnel, c *tls.Conn, raw net.Conn, name string, 
 			}
 			if b == ctlReady && !cl.probe {
 				cl.sess.pump(cl.visitor, c, &t.down)
-				cl.sess.wait()
+				_ = cl.sess.wait() // how the stream ended is reported by the side that carried the visitor
 			}
 			return
 		default:
@@ -844,7 +844,7 @@ func (g *engine) serveVisitor(t *tunnel, c *tls.Conn, probe bool) {
 	}
 	if probe {
 		c.SetWriteDeadline(time.Now().Add(g.Pong))
-		send(c, ctlReady)
+		_ = send(c, ctlReady) // a probe that is gone has its own time limit
 		return
 	}
 	t.streams.Add(1)

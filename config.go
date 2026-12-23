@@ -229,7 +229,7 @@ func load(path string) (*settings, error) {
 		loc := regexp.MustCompile(`line [0-9]+(:( field [A-Za-z0-9_-]+)?)?`).FindString(err.Error())
 		return nil, fmt.Errorf("YAML %s 请核对字段拼写、缩进和类型，时长带单位", loc)
 	}
-	if dec.Decode(new(any)) != io.EOF {
+	if !errors.Is(dec.Decode(new(any)), io.EOF) {
 		return nil, errors.New("YAML 只允许一个文档")
 	}
 	if s.Role == "relay" {

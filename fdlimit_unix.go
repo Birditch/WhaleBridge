@@ -11,5 +11,5 @@ func descriptors() uint64 {
 	if syscall.Getrlimit(syscall.RLIMIT_NOFILE, &lim) != nil {
 		return 0
 	}
-	return uint64(lim.Cur)
+	return uint64(lim.Cur) //nolint:unconvert // the field is signed on some of the systems this file is built for
 }

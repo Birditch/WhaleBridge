@@ -252,7 +252,7 @@ func (g *engine) openTarget(t *tunnel, c *tls.Conn) {
 	target, e := (&net.Dialer{Timeout: g.Dial}).DialContext(g.life, "tcp", t.Target)
 	now := time.Now().UTC()
 	if e != nil {
-		send(c, ctlFailed)
+		_ = send(c, ctlFailed) // a relay that does not hear it gives up on this slot by itself
 		t.update(func(s *Status) { s.Target, s.Checked = "不可达", now })
 		t.fail("target_unreachable", "无法连接本机固定目标服务，已告知中继")
 		return

@@ -71,7 +71,7 @@ func reason(b byte) string {
 }
 
 func preface(role byte, name string) []byte {
-	return append([]byte{'W', 'B', 1, role, byte(len(name))}, name...)
+	return append([]byte{'W', 'B', 1, role, byte(len(name))}, name...) //nolint:gosec // G115: a route name is at most 40 bytes, checked when the configuration is read
 }
 
 // hello is exchanged once per presence connection when both ends speak wb2.
@@ -90,7 +90,7 @@ func localHello(heartbeat time.Duration) hello {
 
 func helloBytes(h hello) []byte {
 	b, _ := json.Marshal(h)
-	return append(binary.BigEndian.AppendUint16(nil, uint16(len(b))), b...)
+	return append(binary.BigEndian.AppendUint16(nil, uint16(len(b))), b...) //nolint:gosec // G115: three short fields, far below helloLimit
 }
 
 func writeHello(c io.Writer, h hello) error {

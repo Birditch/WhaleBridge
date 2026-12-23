@@ -444,10 +444,6 @@ func (g *engine) start() {
 	}
 }
 
-// retire stops everything idle and lets confirmed streams run on. The caller
-// decides how long they may continue.
-func (g *engine) retire() { g.cancel() }
-
 func (g *engine) stop(grace bool) {
 	g.cancel()
 	if !grace {
@@ -666,7 +662,7 @@ func (g *engine) networkChanged(present map[string]bool) {
 	}
 	g.cmu.Unlock()
 	for _, c := range gone {
-		c.Close()
+		_ = c.Close()
 	}
 	g.log.add("info", "", "", "network_changed", fmt.Sprintf("本机网络地址发生变化，已关闭 %d 条源地址失效的连接并复核其余连接", len(gone)))
 	g.reverify()

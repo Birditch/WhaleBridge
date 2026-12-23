@@ -134,6 +134,7 @@ func serve(cfg *settings, container bool) (*service, error) {
 	s.current.log = s.journal
 	if cfg.Role == "relay" {
 		// Fully loaded, every device slot and every visitor holds a file.
+		//nolint:gosec // G115: limit and queue are bounded when the configuration is read
 		if have, need := descriptors(), uint64(2*cfg.Limit+cfg.Queue+256); have != 0 && have < need {
 			s.journal.add("warn", "", "", "file_limit", fmt.Sprintf("本进程最多能打开 %d 个文件，按 limit %d 满载需要约 %d 个：请调高 nofile（compose 的 ulimits、systemd 的 LimitNOFILE），或调低 limit", have, cfg.Limit, need))
 		}

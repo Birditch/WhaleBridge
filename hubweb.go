@@ -149,7 +149,7 @@ const (
 func (c *hubCall) json(status int, v any) {
 	c.w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	c.w.WriteHeader(status)
-	json.NewEncoder(c.w).Encode(v)
+	_ = json.NewEncoder(c.w).Encode(v) // the status line has gone out; a caller that left misses the rest
 }
 
 func (c *hubCall) fail(e *hubError) {
@@ -196,6 +196,7 @@ func (s *hubSettings) cookie(name string) string {
 }
 
 func (s *hubSettings) setCookie(w http.ResponseWriter, name, value string, life time.Duration) {
+	//nolint:gosec // G124: Secure follows the hub's own address, which has to be https unless it is this machine
 	c := &http.Cookie{Name: s.cookie(name), Value: value, Path: "/", HttpOnly: true, Secure: s.secure, SameSite: http.SameSiteLaxMode, MaxAge: int(life / time.Second)}
 	if life <= 0 {
 		c.MaxAge = -1
@@ -321,8 +322,10 @@ func (h *hub) sessionUser(r *http.Request, cfg *hubSettings) (*hubUser, *hubErro
 		return nil, errSignedOut
 	}
 	if now.Unix()-seen > 300 {
-		h.store.exec("UPDATE wb_sessions SET seen = ? WHERE hash = ?", now.Unix(), hash)
-		h.store.exec("UPDATE wb_users SET seen = ? WHERE id = ?", now.Unix(), uid)
+		// When somebody was last seen is for display. Missing a round of it
+		// is no reason to turn the request away.
+		_ = h.store.exec("UPDATE wb_sessions SET seen = ? WHERE hash = ?", now.Unix(), hash)
+		_ = h.store.exec("UPDATE wb_users SET seen = ? WHERE id = ?", now.Unix(), uid)
 		h.mu.Lock()
 		u.Seen = now.UTC()
 		h.mu.Unlock()
@@ -388,7 +391,7 @@ func (h *hub) keyOwner(secret string) (*hubUser, *hubKey, *hubError) {
 	if gone || !h.cfg.Load().welcome(u.Login, u.ID) {
 		return nil, nil, bad
 	}
-	h.store.exec("UPDATE wb_keys SET used = ?, used_count = used_count + 1 WHERE id = ?", time.Now().Unix(), k.ID)
+	_ = h.store.exec("UPDATE wb_keys SET used = ?, used_count = used_count + 1 WHERE id = ?", time.Now().Unix(), k.ID) // for display, as above
 	return u, k, nil
 }
 

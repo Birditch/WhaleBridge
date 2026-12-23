@@ -450,7 +450,7 @@ func (g *engine) reach(ctx context.Context, t *tunnel) (*tls.Conn, byte) {
 		}
 		t.update(func(s *Status) { s.Failovers++ })
 		var sub context.Context
-		sub, stop = context.WithCancel(ctx)
+		sub, stop = context.WithCancel(ctx) //nolint:gosec // G118: every way out of reach calls stop, directly or through spare
 		ch := make(chan *tls.Conn, 1)
 		second = ch
 		g.wg.Go(func() { ch <- g.visit(sub, t) })

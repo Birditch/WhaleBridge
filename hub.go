@@ -367,10 +367,13 @@ func hubDeadline() (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.Background(), 5*time.Second)
 }
 
+// Every statement handed to the store is written out in this program, joined
+// at most with a constant list of columns or a formatted number. What comes
+// from outside travels in args.
 func (s *hubStore) exec(query string, args ...any) error {
 	ctx, cancel := hubDeadline()
 	defer cancel()
-	_, e := s.db.ExecContext(ctx, s.q(query), args...)
+	_, e := s.db.ExecContext(ctx, s.q(query), args...) //nolint:gosec // G701: see above
 	return e
 }
 
@@ -386,7 +389,7 @@ func (s *hubStore) tx(f func(run func(query string, args ...any) error) error) e
 		_, e := tx.ExecContext(ctx, s.q(query), args...)
 		return e
 	}); e != nil {
-		tx.Rollback()
+		_ = tx.Rollback() // the statement's own failure is the one to report
 		return e
 	}
 	return tx.Commit()
@@ -395,7 +398,7 @@ func (s *hubStore) tx(f func(run func(query string, args ...any) error) error) e
 func (s *hubStore) row(dest []any, query string, args ...any) error {
 	ctx, cancel := hubDeadline()
 	defer cancel()
-	return s.db.QueryRowContext(ctx, s.q(query), args...).Scan(dest...)
+	return s.db.QueryRowContext(ctx, s.q(query), args...).Scan(dest...) //nolint:gosec // G701: see exec
 }
 
 func (s *hubStore) rows(scan func(*sql.Rows) error, query string, args ...any) error {
@@ -636,9 +639,11 @@ const auditKeep = 180 * 24 * time.Hour
 // sweep forgets what has run out: sessions, old audit records, and the
 // sign-ins, tickets and seen signatures that live in memory only.
 func (h *hub) sweep(now time.Time) {
-	h.store.exec("DELETE FROM wb_sessions WHERE expires < ?", now.Unix())
+	// What a round leaves behind, the next one takes: an expired session is
+	// refused whether its row is gone or not.
+	_ = h.store.exec("DELETE FROM wb_sessions WHERE expires < ?", now.Unix())
 	if last := h.pruned.Load(); now.Unix()-last >= 3600 && h.pruned.CompareAndSwap(last, now.Unix()) {
-		h.store.exec("DELETE FROM wb_audit WHERE at < ?", now.Add(-auditKeep).UnixMilli())
+		_ = h.store.exec("DELETE FROM wb_audit WHERE at < ?", now.Add(-auditKeep).UnixMilli())
 	}
 	h.fmu.Lock()
 	for k, f := range h.flows {
@@ -655,7 +660,7 @@ func (h *hub) close() {
 	close(h.stop)
 	if h.web != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		h.web.Shutdown(ctx)
+		_ = h.web.Shutdown(ctx) // whatever is still open after that is closed below
 		cancel()
 		h.web.Close()
 	}
@@ -801,7 +806,8 @@ func (h *hub) retire(route string, t *tunnel) {
 	h.totals[""] = h.totals[""].plus(c)
 	h.dirty[""] = true
 	h.mu.Unlock()
-	h.store.exec("DELETE FROM wb_totals WHERE route = ?", route)
+	// A row that stays behind belongs to no bridge and is counted nowhere.
+	_ = h.store.exec("DELETE FROM wb_totals WHERE route = ?", route)
 }
 
 // --- the enrolment authority ----------------------------------------------------
