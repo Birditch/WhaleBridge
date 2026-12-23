@@ -289,8 +289,12 @@ func (t *tunnel) activate(w *worker) {
 		t.joining[0]--
 	}
 	t.idle = append(t.idle, w)
+	missed := w.verified.Load() <= t.suspect
 	t.dispatchLocked()
 	t.mu.Unlock()
+	if missed {
+		w.probe(false) // the pool was re-verified just before this slot joined it
+	}
 }
 
 func (t *tunnel) dropLocked(w *worker) bool {

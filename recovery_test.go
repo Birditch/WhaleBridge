@@ -424,6 +424,44 @@ func TestReconnectSortsLiveSlotsFromDead(t *testing.T) {
 	}
 }
 
+// A connection that registers while the pool is being re-verified is in doubt
+// but was not in the pool to be pinged. It must be pinged as it joins, not at
+// its own first beat, which may be a whole heartbeat away. The test puts the
+// moment of doubt slightly ahead so that it falls into that gap every time.
+func TestJoiningDuringReverifyIsPinged(t *testing.T) {
+	w := stage(t, func(_ string, c *Config) { c.Heartbeat = 10 * time.Minute })
+
+	w.device.close()
+	w.device = nil
+	within(t, 5*time.Second, "设备离线", w.gone)
+	g := newEngine(loadTest(t, w.path("device")))
+	defer g.stop(false)
+	rt := w.relay.current.routes["orca"]
+	rt.mu.Lock()
+	rt.suspect = w.relay.current.now() + int64(time.Minute)
+	rt.mu.Unlock()
+	c, e := g.connect(g.routes["orca"], roleWorker)
+	must(t, e)
+	defer c.Close()
+	timeout(c, 5*time.Second)
+	for _, want := range []byte{ctlReady, ctlPing} {
+		if b, e := one(c); e != nil || b != want {
+			t.Fatalf("设备通道入池：期望 %q，得到 %q（%v）", want, b, e)
+		}
+	}
+
+	a := newEngine(loadTest(t, w.path("access")))
+	defer a.stop(false)
+	at := a.routes["orca"]
+	c = a.register(at, roleStandby)
+	at.mu.Lock()
+	at.doubt = a.now() + int64(time.Minute)
+	at.mu.Unlock()
+	sb := &standby{g: a, t: at, c: c, result: make(chan byte, 1)}
+	a.wg.Go(func() { sb.serve() })
+	within(t, 5*time.Second, "预热连接入池时被复核", func() bool { return at.snapshot().RTTms > 0 })
+}
+
 // While the relay is unreachable a device makes one attempt per backoff
 // interval, not one per slot, and the whole pool is back right after the
 // first attempt that succeeds.

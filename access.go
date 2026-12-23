@@ -183,7 +183,11 @@ func (sb *standby) serve() (taken bool) {
 	defer stop()
 	t.mu.Lock()
 	t.warm = append(t.warm, sb)
+	missed := sb.verified.Load() <= t.doubt
 	t.mu.Unlock()
+	if missed {
+		sb.probe() // the pool was re-verified just before this one joined it
+	}
 	for {
 		b, e := one(sb.c)
 		if e != nil {
