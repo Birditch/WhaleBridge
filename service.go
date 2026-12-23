@@ -302,6 +302,15 @@ func (b *background) state() (installed, running bool, pid int) {
 	return installed, running, pid
 }
 
+// logs says where what the service writes can be read: a file, or on Linux
+// the command that shows it, as the journal keeps it there.
+func (b *background) logs() string {
+	if b.system == "linux" {
+		return "journalctl --user -u " + serviceUnit
+	}
+	return logPathFor(b.dir)
+}
+
 // writeFile replaces a file in one step. What it writes is on the disk before
 // it takes the place of what was there, so that a power cut leaves the old
 // file or the new one and never an empty one. The copy it writes first has a

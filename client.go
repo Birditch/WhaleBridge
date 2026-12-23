@@ -719,6 +719,7 @@ type standing struct {
 	Problem     string `json:"problem,omitempty"`
 	Reason      string `json:"reason,omitempty"` // why the hub gave no status: unreachable, machine_removed, account_disabled, unverified, clock, …
 	Awake       string `json:"awake,omitempty"`  // macOS: when the service keeps the computer from idle sleep: mains (and while someone is connected) or never
+	log         string // where the log of the service is read, when one is installed
 	manual      bool   // enrolled with --no-service: the person runs the daemon
 	stopped     bool   // the person stopped the service with down
 	streams     int64
@@ -809,6 +810,7 @@ func survey(ctx context.Context, dir string, m *machine) *standing {
 	if b, e := newBackground(); e == nil {
 		o.Service.Installed, o.Service.Running, o.Service.PID = b.state()
 		o.Service.Disabled = o.Service.Installed && b.disabled()
+		o.log = b.logs()
 	}
 	if m == nil {
 		return o
@@ -1143,13 +1145,18 @@ func (o *standing) print(w io.Writer) {
 	case o.Service.Disabled:
 		line("后台服务", "已在“系统设置 → 通用 → 登录项与扩展”里被关闭，所以没有运行。在那里重新打开，或运行 whale up")
 	case o.Service.Installed:
-		line("后台服务", "已安装，但没有在运行。日志："+logPath())
+		line("后台服务", "已安装，但没有在运行。原因见下面的日志")
 	case o.manual:
 		line("后台服务", "没有安装（按你的要求）")
 	case o.stopped:
 		line("后台服务", "已经用 whale down 停掉，不会自动启动。whale up 会重新安装并启动")
 	default:
 		line("后台服务", "没有安装（whale up 会安装并启动）")
+	}
+	// Wherever a service is installed, however it is doing: when something is
+	// wrong, this is where to look.
+	if o.Service.Installed && o.log != "" {
+		line("日志    ", o.log)
 	}
 	if o.streams > 0 || o.up+o.down > 0 {
 		line("流量    ", fmt.Sprintf("收 %s，发 %s，共 %d 次连接", size(o.up), size(o.down), o.streams))
