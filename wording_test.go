@@ -28,3 +28,21 @@ func TestStatusDoesNotGuessAboutOrca(t *testing.T) {
 		}
 	}
 }
+
+// The hub turns a computer away for good when it was removed, when its
+// enrolment was revoked, or when another computer took its place. It does not
+// do so for a certificate that ran out, and an address is not always lost
+// with it: neither is claimed.
+func TestStatusOfAnEnrolmentThatEnded(t *testing.T) {
+	out := statusOf(standing{Reason: "machine_removed", Problem: "x"})
+	for _, want := range []string{"登记已经失效", "被移除", "被吊销", "--replace", "运行 whale up 重新登记"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("登记失效时应当说明可能的原因，缺少 %q：%q", want, out)
+		}
+	}
+	// The line about the certificate further down is another matter.
+	state, _, _ := strings.Cut(out, "后台服务")
+	if strings.Contains(state, "过期") || strings.Contains(state, "地址已经失效") {
+		t.Fatalf("门户不会因为证书过期而移除登记，地址也不一定失效：%q", state)
+	}
+}

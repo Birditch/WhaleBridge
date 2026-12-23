@@ -891,7 +891,7 @@ func up(ctx context.Context, o upOptions) (*standing, error) {
 			known = v.Name
 		}
 		if forgotten(e) && again(ctx, m) {
-			say("这台电脑的登记已经被移除，重新登记。")
+			say("这台电脑的登记已经失效（在面板里被移除、被吊销，或被另一台电脑用 --replace 接管），重新登记。")
 			if b, e := newBackground(); e == nil {
 				b.remove(false)
 			}
@@ -1100,7 +1100,7 @@ func (o *standing) print(w io.Writer) {
 	line("这台电脑", name)
 	switch {
 	case o.Reason == "machine_removed":
-		line("状态    ", "这台电脑的登记已被移除，原来的地址已经失效。运行 whale up 重新登记")
+		line("状态    ", "这台电脑的登记已经失效：在面板里被移除、被吊销，或被另一台电脑用 --replace 接管。运行 whale up 重新登记")
 	case o.Reason == "account_disabled":
 		line("状态    ", "账号已被停用，这台电脑暂时不能使用。登记保留，恢复后自动接上")
 	case o.Reason == "unverified":
