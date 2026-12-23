@@ -1004,6 +1004,37 @@ func TestHubWebSignInsPerOrigin(t *testing.T) {
 	}
 }
 
+// TestHubAuditIsPruned: the record of who did what, and from where, is kept
+// for half a year and looked over once an hour.
+func TestHubAuditIsPruned(t *testing.T) {
+	r := hubStage(t, nil)
+	h, now := r.hub, time.Now()
+	put := func(action string, age time.Duration) {
+		must(t, h.store.exec("INSERT INTO wb_audit (at, uid, action, subject, origin) VALUES (?, ?, ?, ?, ?)", now.Add(-age).UnixMilli(), 1, action, "", "192.0.2.1"))
+	}
+	has := func(action string) bool {
+		var n int
+		must(t, h.store.row([]any{&n}, "SELECT COUNT(*) FROM wb_audit WHERE action = ?", action))
+		return n > 0
+	}
+	put("test.old", auditKeep+time.Hour)
+	put("test.kept", auditKeep-2*time.Hour)
+	h.sweep(now)
+	if has("test.old") || !has("test.kept") {
+		t.Fatalf("应只清掉超过保留期的记录：旧的还在=%v 新的还在=%v", has("test.old"), has("test.kept"))
+	}
+	// Not on every round: the table is large and the answer rarely changes.
+	put("test.late", auditKeep+time.Hour)
+	h.sweep(now.Add(59 * time.Minute))
+	if !has("test.late") {
+		t.Fatal("一小时内不应再清理一次")
+	}
+	h.sweep(now.Add(time.Hour))
+	if has("test.late") || !has("test.kept") {
+		t.Fatalf("满一小时应再清理一次：旧的还在=%v 新的还在=%v", has("test.late"), has("test.kept"))
+	}
+}
+
 func TestHubCapacity(t *testing.T) {
 	r := hubStage(t, func(c *HubConfig) { c.Limits.Bridges = 10 })
 	r.restart(func(c *Config) { c.Limit, c.Pool = 24, 4 })

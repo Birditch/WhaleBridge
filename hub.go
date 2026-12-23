@@ -498,7 +498,8 @@ type hub struct {
 	stop     chan struct{}
 	done     sync.WaitGroup
 	brief    atomic.Pointer[hubBrief]
-	shelf    shelf // the programs offered for download
+	shelf    shelf        // the programs offered for download
+	pruned   atomic.Int64 // when old audit records were last removed, in Unix seconds
 }
 
 const idAlphabet = "0123456789abcdefghjkmnpqrstvwxyz"
@@ -629,10 +630,17 @@ func (h *hub) start() {
 	})
 }
 
-// sweep forgets what has run out: sessions, and the sign-ins, tickets and
-// seen signatures that live in memory only.
+// auditKeep is how long the record of who did what is kept. It holds the
+// addresses people came from, which is no reason to keep it for ever.
+const auditKeep = 180 * 24 * time.Hour
+
+// sweep forgets what has run out: sessions, old audit records, and the
+// sign-ins, tickets and seen signatures that live in memory only.
 func (h *hub) sweep(now time.Time) {
 	h.store.exec("DELETE FROM wb_sessions WHERE expires < ?", now.Unix())
+	if last := h.pruned.Load(); now.Unix()-last >= 3600 && h.pruned.CompareAndSwap(last, now.Unix()) {
+		h.store.exec("DELETE FROM wb_audit WHERE at < ?", now.Add(-auditKeep).UnixMilli())
+	}
 	h.fmu.Lock()
 	for k, f := range h.flows {
 		if now.After(f.expires) {
