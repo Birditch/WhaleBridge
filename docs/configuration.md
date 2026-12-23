@@ -190,8 +190,8 @@ routes:
 | `proxy_header` | 空 | 请求头名称 | 反向代理写入真实来源 IP 的请求头，例如 `X-Real-IP` |
 | `github.client_id` | 空 | 8 到 80 个字符 | GitHub OAuth App 的 Client ID。填了它，就必须有 `github.secret` 文件。不填则无法登录 |
 | `admins` | 空 | GitHub 数字 ID；也接受用户名，但不建议 | 管理员：可以看全部电脑、用户和审计，可以停用账号。有按用户名写的条目时，启动和每次重新加载都会记一条 `admin_by_name` 警告事件 |
-| `allow` | 空 | 同上 | 留空表示任何 GitHub 账号都可以登录。非空时只有名单里的账号和管理员可以登录，首页显示为邀请制 |
-| `block` | 空 | 同上 | 禁止登录的账号。优先于 `allow` 和 `admins` |
+| `allow` | 空 | 同上 | 留空表示任何 GitHub 账号都可以使用。非空时只有名单里的账号和管理员可以使用，首页显示为邀请制 |
+| `block` | 空 | 同上 | 禁止使用的账号。优先于 `allow` 和 `admins` |
 | `limits.bridges` | 5 | 1 到 1000 | 每个账号最多几台电脑 |
 | `limits.access` | 8 | 1 到 128 | 每台电脑最多几个接入端登记（私有模式经门户登记时） |
 | `limits.keys` | 10 | 1 到 100 | 每个账号最多几个 API 密钥 |
@@ -207,7 +207,7 @@ routes:
 
 **管理员请一律写数字 ID。** GitHub 用户名可以更改，让出来的名字谁都能注册；按用户名写的管理员，就是今天拿着那个名字的人。数字 ID 不会变，打开 `https://api.github.com/users/<用户名>`，返回里的 `id` 就是它。`allow` 与 `block` 同理。
 
-`allow` 与 `block` 只在登录、登记和电脑自证时检查。已经登记的电脑不会因为账号被写进 `block` 而断开，只是证书不再能续期，最迟到证书到期时失效。要立即切断请在面板里停用账号：停用后名下的电脑全部按暂停处理，恢复后自动连回。详见 [operations.md](operations.md#滥用处置)。
+`allow` 与 `block` 管的是“能不能使用这个门户”，不只是能不能登录。一个账号被名单挡在外面时，效果与在面板里停用它相同：名下电脑的连接立即断开，中继不再接纳它们，公开地址回答“已暂停使用”（403），登录、登记和电脑自证都被拒绝。登记保留；名单重新放行后电脑自己连回，地址不变。名单变化时容器日志里有一条 `accounts_barred` 事件。把一个公开的门户改成邀请制（给 `allow` 填上内容）会因此断开所有不在名单里的账号，动手之前请先想清楚。详见 [operations.md](operations.md#滥用处置)。
 
 ### 旁路文件
 
@@ -268,7 +268,7 @@ GitHub OAuth App 的回调地址填 `<url>/auth/github/callback`。
 
 | 改动 | 生效方式 |
 |---|---|
-| `admins`、`allow`、`block`、`limits`、`region`、`repo`、`proxies`、`proxy_header`、`relay`、`github.client_id`、`github.secret` | 3 秒内自动生效，不影响已有连接 |
+| `admins`、`allow`、`block`、`limits`、`region`、`repo`、`proxies`、`proxy_header`、`relay`、`github.client_id`、`github.secret` | 3 秒内自动生效。除了被 `allow`、`block` 新挡在外面的账号，不影响已有连接 |
 | `url`、`listen`、`database`、`database.secret` | 需要重启。重启前进程会报配置错误并沿用旧配置 |
 | 增加或移除 `hub.yaml` | 需要重启 |
 

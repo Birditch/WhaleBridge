@@ -691,7 +691,29 @@ func (h *hub) apply(next *hubSettings) error {
 	h.cfg.Store(next)
 	h.caution(next)
 	h.brief.Store(nil)
+	// An account the new lists shut out loses what it has connected, as one
+	// an administrator switches off does. Its computers stay enrolled, and
+	// come back by themselves once the lists let the account in again.
+	h.mu.RLock()
+	routes := map[string]bool{}
+	for _, b := range h.bridges {
+		if u := h.users[b.User]; u != nil && !u.Disabled && old.welcome(u.Login, u.ID) && !next.welcome(u.Login, u.ID) {
+			routes[b.ID] = true
+		}
+	}
+	h.mu.RUnlock()
+	if len(routes) > 0 && h.svc != nil {
+		h.cut(func(route, _ string) bool { return routes[route] })
+		h.svc.journal.add("warn", "", "", "accounts_barred", fmt.Sprintf("hub.yaml 的名单变化后，%d 台电脑所属的账号不再被允许使用：已断开它们的连接，登记保留", len(routes)))
+	}
 	return nil
+}
+
+// barred reports whether an account may not use the hub right now: switched
+// off by an administrator, or shut out by the lists in hub.yaml. What it has
+// enrolled stays, and nothing of it is carried.
+func (h *hub) barred(u *hubUser) bool {
+	return u == nil || u.Disabled || !h.cfg.Load().welcome(u.Login, u.ID)
 }
 
 // --- the relay's directory ----------------------------------------------------
@@ -705,7 +727,7 @@ func (h *hub) admits(route, identity, fingerprint, key string, device bool) bool
 	if b == nil || id == nil || id.Bridge != route || (id.Role == "device") != device {
 		return false
 	}
-	if u := h.users[b.User]; u == nil || u.Disabled {
+	if h.barred(h.users[b.User]) {
 		return false
 	}
 	return id.holds(fingerprint, key)
@@ -727,11 +749,10 @@ func (h *hub) paused(route string) bool {
 	if b == nil || b.Paused {
 		return true
 	}
-	// An account that is switched off has all its bridges switched off. The
-	// relay asks this again after registering a stream, which is what stops
-	// one that came in while the account was being closed.
-	u := h.users[b.User]
-	return u == nil || u.Disabled
+	// An account that is switched off or shut out has all its bridges switched
+	// off. The relay asks this again after registering a stream, which is what
+	// stops one that came in while the account was being closed.
+	return h.barred(h.users[b.User])
 }
 
 func (h *hub) streams(string) int { return h.cfg.Load().Limits.Streams }

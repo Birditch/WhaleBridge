@@ -2,15 +2,21 @@ package main
 
 import (
 	"bufio"
+	"crypto/x509"
+	"encoding/pem"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"go.yaml.in/yaml/v3"
 )
 
 // webTarget stands in for the service behind a bridge: an HTTP server that
@@ -298,6 +304,128 @@ func TestHubLink(t *testing.T) {
 // letting a visitor in and the relay registering the stream. Whatever takes
 // the permission away in that moment closes the registered streams; the one
 // that was not registered yet has to be stopped by asking again.
+// The lists in hub.yaml decide who may use the hub. An account they shut out
+// loses what it has connected at once, as one an administrator switches off
+// does, and gets it back when the lists let it in again.
+func TestListsShutOutEnrolledComputers(t *testing.T) {
+	r := hubStage(t, nil)
+	target := newWebTarget(t)
+	r.target = target.l.Addr().String()
+	owner, other := browser(), browser()
+	r.signIn(owner, 2001, "alice", "")
+	r.signIn(other, 2002, "bob", "")
+	kept, e := r.enlist(r.newKey(owner), "书房的 Mac", "device", "mini", false)
+	must(t, e)
+	_, e = r.enlist(r.newKey(other), "客厅的 Mac", "device", "studio", false)
+	must(t, e)
+	b, theirs := list0(t, r, owner), list0(t, r, other)
+	eventually(t, func() bool { got, _ := r.bridge(owner, b.ID); return got.State == "ready" })
+	eventually(t, func() bool { got, _ := r.bridge(other, theirs.ID); return got.State == "ready" })
+	// admitted asks the hub what the relay asks it about the first computer.
+	raw, e := os.ReadFile(filepath.Join(kept, "identity.crt"))
+	must(t, e)
+	block, _ := pem.Decode(raw)
+	if block == nil {
+		t.Fatal("证书文件无法解析")
+	}
+	leaf, e := x509.ParseCertificate(block.Bytes)
+	must(t, e)
+	admitted := func() bool { return r.hub.admits(b.ID, leaf.Subject.CommonName, pin(leaf), keyPin(leaf), true) }
+	if !admitted() {
+		t.Fatal("名单变化之前，这台电脑应被接纳")
+	}
+	address := *b.Address
+	path := strings.TrimPrefix(address, "ws://"+strings.TrimPrefix(r.base, "http://"))
+	g := r.relay.engine()
+	online := func(id string) bool {
+		route := g.peek(id)
+		return route != nil && route.snapshot().Online
+	}
+	c, br, status := r.open(address, "")
+	if status != "HTTP/1.1 101 Switching Protocols" {
+		t.Fatalf("握手应答不对：%q", status)
+	}
+	expectEcho(t, c, br, "", "early")
+	expectEcho(t, c, br, "before", "before")
+	near, nbr, status := r.open(*theirs.Address, "")
+	if status != "HTTP/1.1 101 Switching Protocols" {
+		t.Fatalf("握手应答不对：%q", status)
+	}
+	expectEcho(t, near, nbr, "", "early")
+
+	// lists rewrites hub.yaml the way its operator would, and has it read again.
+	dir := filepath.Join(r.root, "kit", "relay")
+	lists := func(edit func(*HubConfig)) {
+		t.Helper()
+		raw, e := os.ReadFile(filepath.Join(dir, "hub.yaml"))
+		must(t, e)
+		var c HubConfig
+		must(t, yaml.Unmarshal(raw, &c))
+		edit(&c)
+		raw, e = yaml.Marshal(c)
+		must(t, e)
+		must(t, os.WriteFile(filepath.Join(dir, "hub.yaml"), raw, 0600))
+		next, e := loadHub(dir)
+		must(t, e)
+		must(t, r.hub.apply(next))
+	}
+
+	lists(func(c *HubConfig) { c.Block = []string{"2001"} })
+	// What was connected through the address is closed, and the computer is
+	// not let back in while the list names its account.
+	expectClosed(t, c, br)
+	eventually(t, func() bool { return !online(b.ID) })
+	if !r.hub.paused(b.ID) {
+		t.Fatal("账号被名单拒绝后，它的隧道应算作已暂停")
+	}
+	if code := r.status(path); code != 403 {
+		t.Fatalf("账号被名单拒绝后，地址应回答 403，得到 %d", code)
+	}
+	if admitted() || online(b.ID) {
+		t.Fatal("被名单拒绝的账号的电脑不应再被中继接纳")
+	}
+	if n := r.relay.journal.count("accounts_barred"); n != 1 {
+		t.Fatalf("名单把账号挡在外面时应记一条事件，记了 %d 条", n)
+	}
+	// Nobody else is touched by it.
+	expectEcho(t, near, nbr, "neighbour", "neighbour")
+	if !online(theirs.ID) || r.hub.paused(theirs.ID) {
+		t.Fatal("名单没有提到的账号不应受影响")
+	}
+
+	// Taken off the list, the computer comes back by itself and the address
+	// works as before: nothing was removed.
+	lists(func(c *HubConfig) { c.Block = nil })
+	if !admitted() {
+		t.Fatal("放回名单后，这台电脑应重新被接纳")
+	}
+	eventually(t, func() bool { return online(b.ID) })
+	eventually(t, func() bool {
+		c, br, status = r.open(address, "")
+		return status == "HTTP/1.1 101 Switching Protocols"
+	})
+	expectEcho(t, c, br, "", "early")
+	expectEcho(t, c, br, "after", "after")
+	c.Close()
+	if n := r.relay.journal.count("accounts_barred"); n != 1 {
+		t.Fatalf("放回名单不应再记一条，共 %d 条", n)
+	}
+
+	// A list of who is let in works the same way for whoever is left off it.
+	lists(func(c *HubConfig) { c.Allow = []string{"2002"} })
+	eventually(t, func() bool { return !online(b.ID) })
+	if admitted() {
+		t.Fatal("不在准入名单里的账号的电脑不应被接纳")
+	}
+	if code := r.status(path); code != 403 {
+		t.Fatalf("不在准入名单里的账号，地址应回答 403，得到 %d", code)
+	}
+	expectEcho(t, near, nbr, "still here", "still here")
+	near.Close()
+	lists(func(c *HubConfig) { c.Allow = nil })
+	eventually(t, func() bool { return online(b.ID) })
+}
+
 func TestLinkGateHoldsAfterRegistering(t *testing.T) {
 	r := hubStage(t, nil)
 	target := newWebTarget(t)
