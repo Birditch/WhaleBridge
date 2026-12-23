@@ -1,0 +1,270 @@
+package main
+
+import (
+	"context"
+	"crypto/tls"
+	"net"
+	"time"
+)
+
+// The device dials out only: one presence connection and a pool of idle slots
+// per route. It never takes a destination from the wire. A claimed slot is
+// connected to the one target the route's own configuration names.
+
+func (g *engine) startDevice() {
+	for _, t := range g.routes {
+		g.wg.Go(func() { g.keepMonitor(t) })
+		g.wg.Go(func() { g.pool(t, roleWorker, g.Pool) })
+		if n := g.extraSlots(); n > 0 {
+			g.wg.Go(func() { g.pool(t, roleBurst, n) })
+		}
+	}
+}
+
+// attend answers the relay's pings on a presence connection until it fails
+// and says why. The first ping was read during registration. state yields the
+// byte that follows each answer.
+func (g *engine) attend(c *tls.Conn, state func() byte) string {
+	stop := context.AfterFunc(g.ctx, func() { c.NetConn().Close() })
+	defer stop()
+	for {
+		c.SetWriteDeadline(time.Now().Add(g.Pong))
+		if e := send(c, ctlPing); e != nil {
+			return lapse(e)
+		}
+		b := state()
+		c.SetWriteDeadline(time.Now().Add(g.Pong))
+		if e := send(c, b); e != nil {
+			return lapse(e)
+		}
+		c.SetReadDeadline(time.Now().Add(g.patience()))
+		if v, e := one(c); e != nil {
+			return lapse(e)
+		} else if v != ctlPing {
+			return lapse(nil)
+		}
+	}
+}
+
+func (g *engine) keepMonitor(t *tunnel) {
+	for first := true; ; first = false {
+		c := g.register(t, roleMonitor)
+		if c == nil {
+			return
+		}
+		t.update(func(s *Status) { s.Online, s.Since = true, time.Now().UTC() })
+		if !first {
+			t.update(func(s *Status) { s.Reconnects++ })
+			t.note("info", "", "monitor_back", "监测连接已重新建立")
+			t.distrust()
+		}
+		why := g.attend(c, func() byte { return g.probeTarget(t) })
+		c.Close()
+		t.gate.left()
+		t.update(func(s *Status) {
+			s.Online, s.Since = false, time.Now().UTC()
+			s.ReconnectReason, s.ReconnectAt = why, s.Since
+		})
+		if g.ctx.Err() != nil {
+			return
+		}
+		t.fail("monitor_lost", "与中继的监测连接中断："+why)
+	}
+}
+
+// probeTarget reports whether the fixed target accepts a TCP connection. A
+// stream opened within the last heartbeat already answers that.
+func (g *engine) probeTarget(t *tunnel) byte {
+	if at := t.reached.Load(); at != 0 && g.now()-at < int64(g.Heartbeat) {
+		return ctlReady
+	}
+	c, e := (&net.Dialer{Timeout: g.Dial}).DialContext(g.ctx, "tcp", t.Target)
+	now := time.Now().UTC()
+	if e != nil {
+		if g.ctx.Err() == nil {
+			t.update(func(s *Status) {
+				if s.Target != "不可达" {
+					s.LastError, s.ErrorCode, s.ErrorAt = "本机固定目标服务拒绝连接或无响应", "target_down", now
+				}
+				s.Target, s.Checked = "不可达", now
+			})
+		}
+		return ctlFailed
+	}
+	c.Close()
+	t.reached.Store(g.now())
+	t.update(func(s *Status) { s.Target, s.Checked = "可达", now })
+	return ctlReady
+}
+
+// distrust is called when the presence connection had to be re-established.
+// A wb2 relay pings every idle slot at that moment, so a slot that stays
+// silent is dead and is replaced after one pong limit instead of a full
+// heartbeat. Slots pinged a moment ago may have their answer still in flight
+// and are left alone.
+func (t *tunnel) distrust() {
+	g := t.g
+	if !g.relayV2.Load() {
+		return
+	}
+	now := time.Now()
+	t.mu.Lock()
+	for c, pinged := range t.holding {
+		if now.Sub(pinged) > time.Second {
+			c.SetReadDeadline(now.Add(g.Pong))
+		}
+	}
+	t.mu.Unlock()
+}
+
+// pool keeps n idle slots registered. A claimed slot is replaced at once; a
+// lost one keeps its place while the gate decides when to dial again.
+func (g *engine) pool(t *tunnel, kind byte, n int) {
+	slots := make(chan struct{}, n)
+	for {
+		select {
+		case <-g.ctx.Done():
+			return
+		case slots <- struct{}{}:
+		}
+		for kind == roleBurst && !t.expanded() {
+			select {
+			case <-g.ctx.Done():
+				return
+			case <-t.grow:
+			}
+		}
+		select {
+		case <-g.ctx.Done():
+			return
+		case g.limit <- struct{}{}:
+		}
+		g.wg.Go(func() {
+			defer release(g.limit)
+			g.slot(t, kind, func() { release(slots) })
+		})
+	}
+}
+
+// slot keeps one place in the pool filled until the relay claims or retires
+// it. vacate runs exactly once, as soon as the place may be refilled.
+func (g *engine) slot(t *tunnel, kind byte, vacate func()) {
+	for young := 0; ; {
+		if kind == roleBurst && !t.expanded() {
+			break
+		}
+		c := g.register(t, kind)
+		if c == nil {
+			break
+		}
+		began := time.Now()
+		verdict, e := g.hold(t, c)
+		t.gate.left()
+		if verdict == ctlOpen {
+			t.claim(time.Now(), max(2, g.Pool), g.BurstHold)
+			vacate()
+			g.openTarget(t, c)
+			c.Close()
+			return
+		}
+		c.Close()
+		if verdict == ctlRetire || g.ctx.Err() != nil {
+			break
+		}
+		t.fail("slot_lost", "空闲通道断开（"+lapse(e)+"），正在重连")
+		// A slot the relay accepts and drops at once must not turn into a dial
+		// loop.
+		if time.Since(began) >= g.RetryMin {
+			young = 0
+		} else if young++; !g.pause(g.backoff(young - 1)) {
+			break
+		}
+	}
+	vacate()
+}
+
+// hold serves one registered idle slot: it answers pings until the relay
+// claims the slot (ctlOpen) or retires it (ctlRetire). Any other outcome is a
+// failure with verdict 0.
+func (g *engine) hold(t *tunnel, c *tls.Conn) (verdict byte, err error) {
+	stop := context.AfterFunc(g.ctx, func() { c.NetConn().Close() })
+	t.mu.Lock()
+	t.holding[c] = time.Now()
+	t.mu.Unlock()
+	defer func() {
+		t.mu.Lock()
+		delete(t.holding, c)
+		t.mu.Unlock()
+		// A stopping engine has closed the connection under us. A claim that
+		// arrived first is not honoured: nothing was sent on it yet.
+		if !stop() && verdict == ctlOpen {
+			verdict, err = 0, errStopping
+		}
+	}()
+	c.SetReadDeadline(time.Now().Add(g.patience()))
+	for {
+		v, e := one(c)
+		if e != nil {
+			return 0, e
+		}
+		switch v {
+		case ctlOpen, ctlRetire:
+			return v, nil
+		case ctlPing:
+			now := time.Now()
+			t.mu.Lock()
+			t.holding[c] = now
+			c.SetReadDeadline(now.Add(g.patience()))
+			t.mu.Unlock()
+			c.SetWriteDeadline(now.Add(g.Pong))
+			if e = send(c, ctlPing); e != nil {
+				return 0, e
+			}
+		default:
+			return 0, errProtocol
+		}
+	}
+}
+
+// openTarget connects a claimed slot to the route's fixed target and reports
+// the outcome before a single business byte flows. The claim outlives a
+// graceful stop: the relay has already promised this slot to a client.
+func (g *engine) openTarget(t *tunnel, c *tls.Conn) {
+	c.SetDeadline(time.Now().Add(g.Dial + g.Pong))
+	target, e := (&net.Dialer{Timeout: g.Dial}).DialContext(g.life, "tcp", t.Target)
+	now := time.Now().UTC()
+	if e != nil {
+		send(c, ctlFailed)
+		t.update(func(s *Status) { s.Target, s.Checked = "不可达", now })
+		t.fail("target_unreachable", "无法连接本机固定目标服务，已告知中继")
+		return
+	}
+	defer target.Close()
+	tune(target, g.KeepAlive)
+	t.reached.Store(g.now())
+	t.update(func(s *Status) { s.Target, s.Checked = "可达", now })
+	sess := g.newSession(t, c, target)
+	if send(c, ctlReady) != nil {
+		return
+	}
+	t.streams.Add(1)
+	t.update(func(s *Status) { s.Active++ })
+	g.wg.Go(func() { sess.pump(c, target, &t.down) })
+	sess.pump(target, c, &t.up)
+	err := sess.wait()
+	t.update(func(s *Status) { s.Active-- })
+	t.closed(sess, err)
+}
+
+// closed records how a stream ended. A stream that never carried a byte is a
+// dial check by the relay or by doctor and is not worth a line.
+func (t *tunnel) closed(s *session, err error) {
+	if !s.carried() {
+		return
+	}
+	if code, text, broken := ending(err); broken {
+		t.fail(code, text)
+	} else if text != "" {
+		t.note("info", "", code, text)
+	}
+}

@@ -92,34 +92,52 @@ func openManagement(dir string) (*management, error) {
 	ok = true
 	return m, nil
 }
-func (m *management) enter(c net.Conn, p peer) bool {
+
+// enter admits an authenticated, authorised connection, or returns the reason
+// it is declined: whyPaused or whyCap.
+func (m *management) enter(c net.Conn, p peer) byte {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	r := m.rules["route/"+p.route]
 	if r.Paused || m.rules["peer/"+p.identity].Paused {
-		return false
+		return whyPaused
 	}
 	if p.visitor {
 		if r.Cap != 0 && m.visits[p.route] >= r.Cap {
-			return false
+			return whyCap
 		}
 		m.visits[p.route]++
 	}
 	m.peers[c] = p
-	return true
+	return 0
 }
-func (m *management) activate(c net.Conn) bool {
+
+// activate turns an admitted warm connection into a visitor, or returns the
+// reason it may not become one.
+func (m *management) activate(c net.Conn) byte {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	p, ok := m.peers[c]
 	r := m.rules["route/"+p.route]
-	if !ok || p.visitor || r.Paused || m.rules["peer/"+p.identity].Paused || r.Cap > 0 && m.visits[p.route] >= r.Cap {
-		return false
+	switch {
+	case !ok || p.visitor:
+		return whyClosing
+	case r.Paused || m.rules["peer/"+p.identity].Paused:
+		return whyPaused
+	case r.Cap > 0 && m.visits[p.route] >= r.Cap:
+		return whyCap
 	}
 	p.visitor = true
 	m.peers[c] = p
 	m.visits[p.route]++
-	return true
+	return 0
+}
+
+// paused reports whether the route or its device identity is paused.
+func (m *management) paused(route, device string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.rules["route/"+route].Paused || m.rules["peer/"+device].Paused
 }
 func (m *management) leave(c net.Conn) {
 	m.mu.Lock()

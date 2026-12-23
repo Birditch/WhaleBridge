@@ -50,6 +50,10 @@ type Config struct {
 	Drain     time.Duration
 	RetryMin  time.Duration `yaml:"retry_min"`
 	RetryMax  time.Duration `yaml:"retry_max"`
+	// Added in 0.3. Both are written to a generated file only when they differ
+	// from the default, so a 0.2 binary can still read it after a rollback.
+	KeepAlive time.Duration `yaml:"keepalive,omitempty"` // dead-peer budget for TCP keep-alive, 0 keeps the system default
+	SelfTest  time.Duration `yaml:"selftest,omitempty"`  // relay: interval of the end-to-end self check, 0 disables it
 }
 type settings struct {
 	Config
@@ -61,7 +65,7 @@ type settings struct {
 }
 
 func defaults() Config {
-	return Config{Pool: 8, BurstHold: 45 * time.Second, Limit: 256, Queue: 32, Rate: 512 << 20, Dial: 5 * time.Second, Handshake: 8 * time.Second, Wait: 12 * time.Second, Heartbeat: 15 * time.Second, Pong: 6 * time.Second, Idle: 12 * time.Hour, Drain: 20 * time.Second, RetryMin: 500 * time.Millisecond, RetryMax: 30 * time.Second}
+	return Config{Pool: 8, BurstHold: 45 * time.Second, Limit: 256, Queue: 32, Rate: 512 << 20, Dial: 5 * time.Second, Handshake: 8 * time.Second, Wait: 12 * time.Second, Heartbeat: 15 * time.Second, Pong: 6 * time.Second, Idle: 12 * time.Hour, Drain: 20 * time.Second, RetryMin: 500 * time.Millisecond, RetryMax: 5 * time.Second, KeepAlive: 30 * time.Second, SelfTest: time.Minute}
 }
 
 var validHost = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9.-]*$`)
@@ -125,6 +129,12 @@ func (c Config) validate() error {
 	}
 	if c.RetryMin > c.RetryMax {
 		return errors.New("retry_max 不能小于 retry_min")
+	}
+	if c.KeepAlive != 0 && (c.KeepAlive < 3*time.Second || c.KeepAlive > 10*time.Minute) {
+		return errors.New("keepalive 请设为 3s..10m，或 0 沿用系统默认")
+	}
+	if c.SelfTest != 0 && (c.SelfTest < 5*time.Second || c.SelfTest > 24*time.Hour) {
+		return errors.New("selftest 请设为 5s..24h，或 0 关闭中继端到端自检")
 	}
 	if len(c.Routes) == 0 || len(c.Routes) > 64 {
 		return errors.New("routes 需要 1..64 条隧道")
@@ -231,7 +241,9 @@ func load(path string) (*settings, error) {
 	if e != nil {
 		return nil, errors.New("identity.crt 请重新签发")
 	}
-	s.tls = &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: roots, Certificates: []tls.Certificate{pair}, DynamicRecordSizingDisabled: true}
+	// The ALPN protocol only announces the 0.3 extensions. A 0.2 peer offers
+	// and selects none, and the handshake then succeeds without one.
+	s.tls = &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: roots, Certificates: []tls.Certificate{pair}, DynamicRecordSizingDisabled: true, NextProtos: []string{alpn}}
 	usage := x509.ExtKeyUsageClientAuth
 	if s.Role == "relay" {
 		usage = x509.ExtKeyUsageServerAuth

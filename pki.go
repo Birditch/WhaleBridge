@@ -36,6 +36,15 @@ func save(dir, name string, b []byte) error {
 	return nil
 }
 func saveConfig(dir string, c Config) error {
+	// Keys a 0.2 binary does not know are left out while they hold their
+	// default, which keeps a generated kit usable after a rollback.
+	d := defaults()
+	if c.KeepAlive == d.KeepAlive {
+		c.KeepAlive = 0
+	}
+	if c.SelfTest == d.SelfTest {
+		c.SelfTest = 0
+	}
 	b, e := yaml.Marshal(c)
 	if e != nil {
 		return e

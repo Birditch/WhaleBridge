@@ -1,11 +1,6 @@
 package main
 
-import (
-	"errors"
-	"time"
-)
-
-var errRetire = errors.New("idle burst slot retired")
+import "time"
 
 // Keep the baseline available to every configured route. Extra connections
 // may use at most half the remaining budget, leaving room for active sessions.

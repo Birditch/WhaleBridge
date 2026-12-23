@@ -1,0 +1,967 @@
+package main
+
+import (
+	"context"
+	"crypto/tls"
+	"errors"
+	"io"
+	"net"
+	"os"
+	"slices"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+// The relay keeps every idle device connection as an explicit slot and reads
+// it continuously, so a close or reset by the device is seen as it arrives
+// instead of at the next heartbeat. A request is given only to a slot whose
+// liveness was proven after the latest sign of trouble, and no business byte
+// is forwarded until the device has confirmed its target connection on that
+// very slot. Until then a failed slot is replaced silently; afterwards a
+// failure ends the stream and nothing is ever replayed.
+
+const (
+	slotIdle      = iota // registered, readable, may be pinged or claimed
+	slotClaimed          // asked to open, awaiting the device's dial result
+	slotStreaming        // confirmed, owned by a session
+	slotDead
+)
+
+// claimAttempts bounds how many slots one request may try before any business
+// data has been sent.
+const claimAttempts = 4
+
+type worker struct {
+	g     *engine
+	t     *tunnel
+	c     *tls.Conn
+	raw   net.Conn
+	extra bool
+
+	verified atomic.Int64 // engine clock of the latest proof of life
+	pinged   atomic.Int64 // engine clock of the unanswered ping, 0 if none
+	gone     atomic.Bool  // set once the slot can never be assigned again
+
+	mu    sync.Mutex // guards state, claim, timers and every control write
+	state int
+	claim *claim
+	ping  *time.Timer
+	pong  *time.Timer
+}
+
+type claim struct {
+	result  chan byte     // ctlReady, ctlFailed, or 0 when the slot died first
+	abandon chan struct{} // closed when the device registered anew meanwhile
+	probe   bool
+	visitor net.Conn
+	sess    *session
+}
+
+type waiter struct{ slot chan *worker }
+
+type presence struct{ raw net.Conn }
+
+func (g *engine) startRelay() {
+	if g.SelfTest <= 0 {
+		return
+	}
+	for _, t := range g.routes {
+		g.wg.Go(func() { g.selfTestLoop(t) })
+	}
+}
+
+func refuse(c net.Conn, why byte) {
+	if why == 0 {
+		return
+	}
+	c.SetWriteDeadline(time.Now().Add(2 * time.Second))
+	send(c, why)
+}
+
+func (g *engine) incoming(raw net.Conn) {
+	holding := true
+	defer func() {
+		if holding {
+			release(g.handshakes)
+		}
+	}()
+	c := tls.Server(raw, g.tls)
+	timeout(c, g.Handshake)
+	if c.HandshakeContext(g.ctx) != nil {
+		return
+	}
+	defer c.Close()
+	var header [5]byte
+	if _, e := io.ReadFull(c, header[:]); e != nil || string(header[:3]) != "WB\x01" || header[4] > 40 {
+		return
+	}
+	id := make([]byte, header[4])
+	if _, e := io.ReadFull(c, id); e != nil {
+		return
+	}
+	t := g.routes[string(id)]
+	if t == nil {
+		return
+	}
+	state := c.ConnectionState()
+	if len(state.VerifiedChains) == 0 || len(state.PeerCertificates) == 0 {
+		return
+	}
+	cert := state.PeerCertificates[0]
+	if time.Now().After(cert.NotAfter) || time.Now().After(g.leaf.NotAfter) {
+		return
+	}
+	name := cert.Subject.CommonName
+	kind := header[3]
+	if !slices.Contains(g.Pins[name], pin(cert)) {
+		return
+	}
+	switch kind {
+	case roleVisitor, roleStandby, roleProbe, rolePresence:
+		if !slices.Contains(t.Access, name) {
+			return
+		}
+	case roleWorker, roleBurst, roleMonitor:
+		if name != t.Device {
+			return
+		}
+	default:
+		return
+	}
+	v2 := state.NegotiatedProtocol == alpn
+	if kind == rolePresence && !v2 {
+		return
+	}
+	// The peer is authenticated and authorised for this route. From here on a
+	// refusal carries a reason; everything above stays silent.
+	if why := g.management.enter(raw, peer{t.Name, name, kind == roleVisitor || kind == roleProbe}); why != 0 {
+		refuse(c, why)
+		return
+	}
+	defer g.management.leave(raw)
+	g.peer(name, func(p *PeerState) { p.Conns++; p.LastSeen, p.Expires = time.Now().UTC(), cert.NotAfter })
+	defer g.peer(name, func(p *PeerState) { p.Conns--; p.LastSeen = time.Now().UTC() })
+	t.update(func(s *Status) {
+		s.Expires[name] = cert.NotAfter
+		s.Handshakes++
+		if state.DidResume {
+			s.Resumed++
+		}
+	})
+	expiry := time.AfterFunc(min(time.Until(cert.NotAfter), time.Until(g.leaf.NotAfter)), func() { raw.Close() })
+	defer expiry.Stop()
+	release(g.handshakes)
+	holding = false
+	var remote hello
+	if v2 && (kind == roleMonitor || kind == rolePresence) {
+		var e error
+		var odd byte
+		if remote, odd, e = readHello(c); e != nil || odd != 0 || writeHello(c, localHello(g.Heartbeat)) != nil {
+			return
+		}
+	}
+	if kind == roleStandby {
+		if !g.standby(t, c) {
+			return
+		}
+		kind = roleVisitor
+	}
+	switch kind {
+	case roleMonitor:
+		g.serveMonitor(t, c, raw, name, remote)
+	case rolePresence:
+		g.servePresence(t, c, name, remote)
+	case roleWorker, roleBurst:
+		if !acquire(g.limit) {
+			refuse(c, whyFull)
+			t.fail("device_limit", "设备连接达到上限")
+			return
+		}
+		defer release(g.limit)
+		g.serveWorker(t, c, raw, kind == roleBurst)
+	case roleVisitor, roleProbe:
+		g.serveVisitor(t, c, kind == roleProbe)
+	}
+}
+
+// --- idle pool ---------------------------------------------------------------
+
+func (g *engine) capacity(extra bool) int {
+	if extra {
+		return g.extraSlots()
+	}
+	return g.Pool
+}
+
+// usable reports whether a slot may be handed to a request: it proved alive
+// after the latest sign of trouble and is not sitting on an overdue ping.
+func (t *tunnel) usable(w *worker, now int64) bool {
+	if w.gone.Load() || w.verified.Load() <= t.suspect {
+		return false
+	}
+	sent := w.pinged.Load()
+	return sent == 0 || now-sent < t.late.Load()
+}
+
+// reserve books room for a registering slot before it is told it is welcome.
+// A full pool means the relay holds a slot the device no longer counts: the
+// device only dials when it is short. The least recently verified slot is
+// then replaced, at a bounded rate so two processes sharing one identity
+// cannot evict each other forever.
+func (t *tunnel) reserve(extra bool) (victim *worker, ok bool) {
+	g, now := t.g, t.g.now()
+	limit, kind := g.capacity(extra), 0
+	if extra {
+		kind = 1
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	n := t.joining[kind]
+	for _, w := range t.idle {
+		if w.extra != extra || w.gone.Load() {
+			continue
+		}
+		n++
+		if victim == nil || w.verified.Load() < victim.verified.Load() {
+			victim = w
+		}
+	}
+	if n < limit {
+		t.joining[kind]++
+		return nil, true
+	}
+	if victim == nil {
+		return nil, false
+	}
+	if now-t.evictFrom > int64(10*time.Second) {
+		t.evictFrom, t.evictions = now, 0
+	}
+	if t.evictions >= 4*limit+8 {
+		return nil, false
+	}
+	t.evictions++
+	t.status.Evictions++
+	t.dropLocked(victim)
+	t.joining[kind]++
+	return victim, true
+}
+
+func (t *tunnel) unreserve(extra bool) {
+	t.mu.Lock()
+	if extra {
+		t.joining[1]--
+	} else {
+		t.joining[0]--
+	}
+	t.mu.Unlock()
+}
+
+func (t *tunnel) activate(w *worker) {
+	t.mu.Lock()
+	if w.extra {
+		t.joining[1]--
+	} else {
+		t.joining[0]--
+	}
+	t.idle = append(t.idle, w)
+	t.dispatchLocked()
+	t.mu.Unlock()
+}
+
+func (t *tunnel) dropLocked(w *worker) bool {
+	if i := slices.Index(t.idle, w); i >= 0 {
+		t.idle = slices.Delete(t.idle, i, i+1)
+		return true
+	}
+	return false
+}
+
+func (t *tunnel) remove(w *worker) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.dropLocked(w)
+}
+
+// pickLocked takes the most recently verified usable slot out of the pool.
+func (t *tunnel) pickLocked() *worker {
+	now := t.g.now()
+	var best *worker
+	t.idle = slices.DeleteFunc(t.idle, func(w *worker) bool { return w.gone.Load() })
+	for _, w := range t.idle {
+		if t.usable(w, now) && (best == nil || w.verified.Load() > best.verified.Load()) {
+			best = w
+		}
+	}
+	if best != nil {
+		t.dropLocked(best)
+	}
+	return best
+}
+
+func (t *tunnel) dispatchLocked() {
+	for len(t.waiters) > 0 {
+		w := t.pickLocked()
+		if w == nil {
+			return
+		}
+		t.waiters[0].slot <- w
+		t.waiters = t.waiters[1:]
+		t.status.Waiting--
+	}
+}
+
+// restore returns an unclaimed slot. A slot that died meanwhile is pruned by
+// the next pick.
+func (t *tunnel) restore(w *worker) {
+	t.mu.Lock()
+	t.idle = append(t.idle, w)
+	t.dispatchLocked()
+	t.mu.Unlock()
+}
+
+// acquire hands out a usable slot, queueing in arrival order until deadline.
+func (t *tunnel) acquire(deadline time.Time) (*worker, byte) {
+	g := t.g
+	t.mu.Lock()
+	if w := t.pickLocked(); w != nil {
+		t.mu.Unlock()
+		return w, 0
+	}
+	wait := time.Until(deadline)
+	if wait <= 0 || g.ctx.Err() != nil {
+		online := t.status.Online
+		t.mu.Unlock()
+		if g.ctx.Err() != nil {
+			return nil, whyClosing
+		}
+		if online {
+			return nil, whyWait
+		}
+		return nil, whyOffline
+	}
+	if !acquire(g.waiting) {
+		t.mu.Unlock()
+		return nil, whyFull
+	}
+	defer release(g.waiting)
+	q := &waiter{slot: make(chan *worker, 1)}
+	t.waiters = append(t.waiters, q)
+	t.status.Waiting++
+	t.mu.Unlock()
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	why := byte(whyWait)
+	select {
+	case w := <-q.slot:
+		return w, 0
+	case <-timer.C:
+	case <-g.ctx.Done():
+		why = whyClosing
+	}
+	t.mu.Lock()
+	if i := slices.Index(t.waiters, q); i >= 0 {
+		t.waiters = slices.Delete(t.waiters, i, i+1)
+		t.status.Waiting--
+		if why == whyWait && !t.status.Online {
+			why = whyOffline
+		}
+		t.mu.Unlock()
+		return nil, why
+	}
+	t.mu.Unlock()
+	return <-q.slot, 0 // a slot was assigned while the timer fired
+}
+
+// suspectAll withholds every idle slot until it answers a fresh ping. It is
+// called on any sign that slots may have died without the relay being told.
+// When the device has just registered anew, requests still waiting on an
+// older slot are moved on as well. Bursts of calls are coalesced.
+func (t *tunnel) suspectAll(reregistered bool) bool {
+	now := t.g.now()
+	t.mu.Lock()
+	if !reregistered && now-t.suspect < int64(50*time.Millisecond) {
+		t.mu.Unlock()
+		return false
+	}
+	t.suspect = now
+	slots := slices.Clone(t.idle)
+	if reregistered {
+		for c := range t.pending {
+			close(c.abandon)
+			delete(t.pending, c)
+		}
+	}
+	t.mu.Unlock()
+	for _, w := range slots {
+		w.probe()
+	}
+	return true
+}
+
+// --- device slots ------------------------------------------------------------
+
+func (g *engine) serveWorker(t *tunnel, c *tls.Conn, raw net.Conn, extra bool) {
+	victim, ok := t.reserve(extra)
+	if !ok {
+		refuse(c, whyFull)
+		t.note("warn", t.Device, "pool_full", "设备空闲通道数超出配置且顶替过于频繁，疑似同一身份有多个设备进程")
+		return
+	}
+	if victim != nil {
+		victim.discard()
+		t.note("info", t.Device, "slot_replaced", "空闲池已满，新注册的通道顶替了最久未确认的一条")
+	}
+	c.SetDeadline(time.Now().Add(g.Pong))
+	if send(c, ctlReady) != nil {
+		t.unreserve(extra)
+		return
+	}
+	c.SetDeadline(time.Time{})
+	w := &worker{g: g, t: t, c: c, raw: raw, extra: extra}
+	w.verified.Store(g.now())
+	w.mu.Lock()
+	w.ping = time.AfterFunc(g.phase(), w.tick)
+	w.mu.Unlock()
+	stop := context.AfterFunc(g.ctx, w.discard)
+	defer stop()
+	defer w.discard()
+	t.activate(w)
+	for {
+		b, e := one(c)
+		if e != nil {
+			w.lost(e)
+			return
+		}
+		switch b {
+		case ctlPing:
+			if !w.ponged() {
+				w.lost(nil)
+				return
+			}
+		case ctlReady, ctlFailed:
+			cl := w.confirmed(b)
+			if cl == nil {
+				w.lost(nil)
+				return
+			}
+			if b == ctlReady && !cl.probe {
+				cl.sess.pump(cl.visitor, c, &t.down)
+				cl.sess.wait()
+			}
+			return
+		default:
+			w.lost(nil)
+			return
+		}
+	}
+}
+
+func (w *worker) kill() { w.raw.Close() }
+
+// discard retires a slot that is not carrying a stream. Claimed and streaming
+// slots are owned by their request and are left alone.
+func (w *worker) discard() {
+	w.mu.Lock()
+	idle := w.state == slotIdle
+	if idle {
+		w.state = slotDead
+	}
+	if w.state == slotDead {
+		w.gone.Store(true)
+		w.ping.Stop()
+		if w.pong != nil {
+			w.pong.Stop()
+		}
+	}
+	w.mu.Unlock()
+	if idle {
+		w.t.remove(w)
+		w.kill()
+	}
+}
+
+// lost handles the end of the control channel: a read error, or with a nil
+// error a byte the protocol does not allow in the current state.
+func (w *worker) lost(e error) {
+	w.mu.Lock()
+	prev, cl := w.state, w.claim
+	w.state = slotDead
+	w.gone.Store(true)
+	w.mu.Unlock()
+	w.kill()
+	switch prev {
+	case slotIdle:
+		// An idle slot closed without the relay asking. Its siblings may have
+		// gone the same way without a FIN reaching us yet.
+		if w.t.remove(w) && w.g.ctx.Err() == nil && w.t.suspectAll(false) {
+			w.t.note("info", w.t.Device, "slot_lost", "设备空闲通道断开（"+lapse(e)+"），已立即复核其余通道")
+		}
+	case slotClaimed:
+		cl.result <- 0
+	}
+}
+
+// tick is the slot's own heartbeat. Each slot keeps the phase it drew when it
+// registered, so the pool's pings stay spread over the interval and a silent
+// failure of the whole path shows on some slot after a fraction of it.
+func (w *worker) tick() {
+	w.probe()
+	w.mu.Lock()
+	if w.state == slotIdle {
+		w.ping.Reset(w.g.Heartbeat)
+	}
+	w.mu.Unlock()
+}
+
+// probe pings an idle slot, or retires it when it is a quiet temporary one.
+func (w *worker) probe() {
+	g := w.g
+	w.mu.Lock()
+	if w.state != slotIdle || w.pinged.Load() != 0 {
+		w.mu.Unlock()
+		return
+	}
+	w.c.SetWriteDeadline(time.Now().Add(g.Pong))
+	retire := w.extra && w.t.quiet(g.BurstHold)
+	b := byte(ctlPing)
+	if retire {
+		b = ctlRetire
+	}
+	if send(w.c, b) != nil || retire {
+		w.state = slotDead
+		w.gone.Store(true)
+		w.mu.Unlock()
+		w.t.remove(w)
+		w.kill()
+		return
+	}
+	sent := g.now()
+	w.pinged.Store(sent)
+	early := time.Duration(w.t.late.Load())
+	w.pong = time.AfterFunc(early, func() { w.overdue(sent, early) })
+	w.mu.Unlock()
+}
+
+// overdue fires twice for a ping that stays unanswered. First when the answer
+// is merely late: the slot is no longer assigned and its siblings are asked to
+// prove themselves now instead of at their own next beat. Then at the pong
+// limit, when the slot is removed.
+func (w *worker) overdue(sent int64, waited time.Duration) {
+	w.mu.Lock()
+	if w.pinged.Load() != sent || w.state != slotIdle {
+		w.mu.Unlock()
+		return
+	}
+	if rest := w.g.Pong - waited; rest > 0 {
+		w.pong = time.AfterFunc(rest, func() { w.overdue(sent, w.g.Pong) })
+		w.mu.Unlock()
+		w.t.suspectAll(false)
+		return
+	}
+	w.state = slotDead
+	w.gone.Store(true)
+	w.mu.Unlock()
+	w.t.remove(w)
+	w.kill()
+	w.t.fail("slot_silent", "空闲通道心跳超时，已移除")
+	w.t.suspectAll(false)
+}
+
+func (w *worker) ponged() bool {
+	now := w.g.now()
+	w.mu.Lock()
+	sent := w.pinged.Load()
+	if sent == 0 {
+		w.mu.Unlock()
+		return false
+	}
+	w.pinged.Store(0)
+	w.pong.Stop()
+	idle := w.state == slotIdle
+	w.mu.Unlock()
+	w.verified.Store(now)
+	w.t.sample(time.Duration(now - sent))
+	if idle {
+		w.t.mu.Lock()
+		w.t.dispatchLocked()
+		w.t.mu.Unlock()
+	}
+	return true
+}
+
+// open asks the device to dial its target on this slot. The control write is
+// serialised with pings: after this byte everything the relay writes on the
+// connection is business data.
+func (w *worker) open(cl *claim) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.state != slotIdle {
+		return false
+	}
+	w.ping.Stop()
+	w.c.SetWriteDeadline(time.Now().Add(w.g.Pong))
+	if send(w.c, ctlOpen) != nil {
+		w.state = slotDead
+		w.gone.Store(true)
+		w.kill()
+		return false
+	}
+	w.c.SetWriteDeadline(time.Time{})
+	w.state, w.claim = slotClaimed, cl
+	return true
+}
+
+func (w *worker) confirmed(b byte) *claim {
+	w.mu.Lock()
+	if w.state != slotClaimed {
+		w.mu.Unlock()
+		return nil
+	}
+	cl := w.claim
+	if b == ctlReady && !cl.probe {
+		w.state = slotStreaming
+	} else {
+		w.state = slotDead
+	}
+	w.mu.Unlock()
+	cl.result <- b
+	return cl
+}
+
+// cancel withdraws an unconfirmed claim. It fails when the device's answer
+// won the race, in which case the caller must honour that answer.
+func (w *worker) cancel() bool {
+	w.mu.Lock()
+	ok := w.state == slotClaimed
+	if ok {
+		w.state = slotDead
+		w.gone.Store(true)
+	}
+	w.mu.Unlock()
+	if ok {
+		w.kill()
+	}
+	return ok
+}
+
+// --- requests ----------------------------------------------------------------
+
+// claimSlot obtains one slot on which the device has confirmed its target
+// connection. told runs once, after a slot was assigned and before the device
+// is asked to open, and lets the caller release its own peer early; returning
+// false gives the slot back untouched. Until the confirmation arrives nothing
+// but control bytes has been written, so a slot that fails first is replaced.
+func (g *engine) claimSlot(t *tunnel, probe bool, visitor net.Conn, told func() bool) (*worker, *claim, byte) {
+	deadline := time.Now().Add(g.Wait)
+	why := byte(whyWait)
+	for attempt := 0; attempt < claimAttempts; attempt++ {
+		w, refused := t.acquire(deadline)
+		if w == nil {
+			if attempt == 0 {
+				why = refused
+			}
+			break
+		}
+		if told != nil {
+			if !told() {
+				t.restore(w)
+				return nil, nil, 0
+			}
+			told = nil
+		}
+		cl := &claim{result: make(chan byte, 1), abandon: make(chan struct{}), probe: probe, visitor: visitor}
+		if !probe {
+			cl.sess = g.newSession(t, w.c, visitor)
+			// Real demand keeps temporary slots alive. A dial check does not.
+			t.mu.Lock()
+			t.lastClaim = time.Now()
+			t.mu.Unlock()
+		}
+		if !w.open(cl) {
+			t.failover("空闲通道在占用前已失效")
+			continue
+		}
+		t.mu.Lock()
+		t.pending[cl] = struct{}{}
+		t.mu.Unlock()
+		timer := time.NewTimer(g.Dial + g.Pong)
+		var r byte
+		late, closing := false, false
+		select {
+		case r = <-cl.result:
+		case <-cl.abandon:
+			if !w.cancel() {
+				r = <-cl.result
+			}
+		case <-timer.C:
+			if late = w.cancel(); !late {
+				r = <-cl.result
+			}
+		case <-g.ctx.Done():
+			if closing = w.cancel(); !closing {
+				r = <-cl.result
+			}
+		}
+		timer.Stop()
+		t.mu.Lock()
+		delete(t.pending, cl)
+		t.mu.Unlock()
+		switch {
+		case r == ctlReady:
+			t.update(func(s *Status) { s.Probe = Probe{State: "ok", At: time.Now().UTC(), Ms: s.Probe.Ms} })
+			return w, cl, ctlReady
+		case r == ctlFailed:
+			t.update(func(s *Status) { s.Target, s.Checked = "不可达", time.Now().UTC() })
+			return nil, nil, ctlFailed
+		case closing:
+			return nil, nil, whyClosing
+		case late:
+			t.fail("confirm_timeout", "设备未在限期内确认通道，未发送任何业务数据")
+			t.suspectAll(false)
+			return nil, nil, whyWait
+		}
+		t.failover("空闲通道在设备确认前失效")
+	}
+	t.update(func(s *Status) { s.QueueTimeouts++ })
+	switch why {
+	case whyOffline:
+		t.fail("device_offline", "设备离线，没有可用通道")
+	case whyFull:
+		t.fail("queue_full", "等待队列已满")
+	case whyClosing:
+	default:
+		t.fail("wait_timeout", "等待空闲通道超时")
+	}
+	return nil, nil, why
+}
+
+func (t *tunnel) failover(what string) {
+	t.update(func(s *Status) { s.Failovers++ })
+	t.note("info", "", "failover", what+"，改用其他通道，未发送任何业务数据")
+	t.suspectAll(false)
+}
+
+func (g *engine) serveVisitor(t *tunnel, c *tls.Conn, probe bool) {
+	if !acquire(g.visitors) {
+		refuse(c, whyFull)
+		t.fail("visitor_limit", "接入达到上限")
+		return
+	}
+	defer release(g.visitors)
+	told := false
+	var early func() bool
+	if !probe {
+		// The go-ahead is written before the device is asked to open, so it
+		// always precedes the first downstream business byte.
+		early = func() bool {
+			c.SetWriteDeadline(time.Now().Add(g.Pong))
+			told = send(c, ctlReady) == nil
+			return told
+		}
+	}
+	w, cl, r := g.claimSlot(t, probe, c, early)
+	if w == nil {
+		if !told {
+			refuse(c, r)
+		}
+		return
+	}
+	if probe {
+		c.SetWriteDeadline(time.Now().Add(g.Pong))
+		send(c, ctlReady)
+		return
+	}
+	t.streams.Add(1)
+	t.update(func(s *Status) { s.Active++ })
+	cl.sess.pump(w.c, c, &t.up)
+	err := cl.sess.wait()
+	t.update(func(s *Status) { s.Active-- })
+	if code, text, broken := ending(err); broken {
+		t.fail(code, text)
+	} else if text != "" {
+		t.note("info", "", code, text)
+	}
+}
+
+// selfTest runs one end-to-end dial through a real slot: the device connects
+// to its fixed target and the slot is then closed without business data.
+func (g *engine) selfTest(t *tunnel) Probe {
+	begin := time.Now()
+	p := Probe{State: "ok"}
+	if _, _, r := g.claimSlot(t, true, nil, nil); r != ctlReady {
+		p.State, p.Error = "fail", reason(r)
+	}
+	p.At, p.Ms = time.Now().UTC(), float64(time.Since(begin).Microseconds())/1000
+	t.update(func(s *Status) { s.Probe = p })
+	return p
+}
+
+func (g *engine) selfTestLoop(t *tunnel) {
+	for g.pause(g.SelfTest/2 + time.Duration(g.now()%int64(g.SelfTest/2+1))) {
+		t.mu.Lock()
+		online, last := t.status.Online, t.status.Probe
+		t.mu.Unlock()
+		paused := g.management != nil && g.management.paused(t.Name, t.Device)
+		// A real stream confirmed recently already proves the path.
+		if !online || paused || last.State == "ok" && time.Since(last.At) < g.SelfTest {
+			continue
+		}
+		g.selfTest(t)
+	}
+}
+
+// --- presence ----------------------------------------------------------------
+
+// keepPresence pings one presence connection until it fails and says why. The
+// rest between beats is spent reading, so a close by the peer ends the loop
+// at once rather than at the next heartbeat.
+func (g *engine) keepPresence(c *tls.Conn, report func(rtt time.Duration, state byte)) string {
+	stop := context.AfterFunc(g.ctx, func() { c.NetConn().Close() })
+	defer stop()
+	for {
+		c.SetDeadline(time.Now().Add(g.Pong))
+		begin := time.Now()
+		if e := send(c, ctlPing); e != nil {
+			return lapse(e)
+		}
+		if v, e := one(c); e != nil || v != ctlPing {
+			return lapse(e)
+		}
+		rtt := time.Since(begin)
+		c.SetReadDeadline(time.Now().Add(g.Dial + g.Pong))
+		state, e := one(c)
+		if e != nil || state != ctlReady && state != ctlFailed {
+			return lapse(e)
+		}
+		report(rtt, state)
+		c.SetReadDeadline(time.Now().Add(g.beat()))
+		if _, e = one(c); !errors.Is(e, os.ErrDeadlineExceeded) {
+			return lapse(e)
+		}
+	}
+}
+
+func (g *engine) serveMonitor(t *tunnel, c *tls.Conn, raw net.Conn, name string, remote hello) {
+	m := &presence{raw: raw}
+	t.mu.Lock()
+	old := t.monitor
+	t.monitor = m
+	if t.everSeen {
+		t.status.Reconnects++
+	}
+	t.everSeen = true
+	t.status.Online, t.status.Since = true, time.Now().UTC()
+	t.status.Version, t.status.Platform = remote.Version, remote.Platform
+	t.mu.Unlock()
+	if old != nil {
+		// The newest presence connection wins: the device only dials one when
+		// it believes the previous one is gone.
+		old.raw.Close()
+	}
+	g.peer(name, func(p *PeerState) {
+		p.presence++
+		p.Online = true
+		p.Version, p.Platform = remote.Version, remote.Platform
+	})
+	t.note("info", name, "device_online", "设备上线，监测连接已建立")
+	t.suspectAll(true)
+	why := g.keepPresence(c, func(rtt time.Duration, state byte) {
+		ms := float64(rtt.Microseconds()) / 1000
+		g.peer(name, func(p *PeerState) { p.RTTms, p.LastSeen = ms, time.Now().UTC() })
+		t.sample(rtt)
+		t.update(func(s *Status) {
+			s.RTTms, s.Checked = ms, time.Now().UTC()
+			if state == ctlReady {
+				s.Target = "可达"
+			} else {
+				s.Target = "不可达"
+				s.LastError, s.ErrorCode, s.ErrorAt = "目标探测失败", "target_down", s.Checked
+			}
+		})
+	})
+	g.peer(name, func(p *PeerState) {
+		if p.presence--; p.presence == 0 {
+			p.Online, p.RTTms = false, 0
+		}
+	})
+	t.mu.Lock()
+	current := t.monitor == m
+	if current {
+		t.monitor = nil
+		t.status.Online, t.status.Since, t.status.Target, t.status.RTTms = false, time.Now().UTC(), "未知", 0
+		t.status.ReconnectReason, t.status.ReconnectAt = why, time.Now().UTC()
+	}
+	t.mu.Unlock()
+	if !current {
+		t.note("info", name, "monitor_replaced", "设备建立了新的监测连接，旧连接已关闭")
+		return
+	}
+	if g.ctx.Err() == nil {
+		t.fail("monitor_lost", "设备监测连接中断："+why)
+		t.suspectAll(false)
+	}
+}
+
+// servePresence tracks one access identity. It carries no authority: it only
+// tells the operator whether the access side is connected and how far away.
+func (g *engine) servePresence(t *tunnel, c *tls.Conn, name string, remote hello) {
+	g.peer(name, func(p *PeerState) {
+		p.presence++
+		p.Online = true
+		p.Version, p.Platform = remote.Version, remote.Platform
+	})
+	defer g.peer(name, func(p *PeerState) {
+		if p.presence--; p.presence == 0 {
+			p.Online, p.RTTms = false, 0
+		}
+	})
+	g.keepPresence(c, func(rtt time.Duration, _ byte) {
+		g.peer(name, func(p *PeerState) { p.RTTms, p.LastSeen = float64(rtt.Microseconds())/1000, time.Now().UTC() })
+	})
+}
+
+// --- access standby ----------------------------------------------------------
+
+// Standby connections are authenticated, but do not consume a device slot,
+// initiate target traffic or count toward a route's active visitor cap. The
+// relay only answers them. A vanished peer is reaped by TCP keep-alive and by
+// this generous read limit, which does not depend on the two heartbeat
+// settings agreeing.
+func (g *engine) standby(t *tunnel, c *tls.Conn) bool {
+	if !acquire(g.warmLimit) {
+		refuse(c, whyFull)
+		return false
+	}
+	defer release(g.warmLimit)
+	stop := context.AfterFunc(g.ctx, func() { c.NetConn().Close() })
+	defer stop()
+	c.SetWriteDeadline(time.Now().Add(g.Pong))
+	if send(c, ctlReady) != nil {
+		return false
+	}
+	t.update(func(s *Status) { s.Warm++ })
+	defer t.update(func(s *Status) { s.Warm-- })
+	for {
+		c.SetReadDeadline(time.Now().Add(max(3*g.Heartbeat, time.Minute) + g.Pong))
+		cmd, e := one(c)
+		if e != nil {
+			return false
+		}
+		c.SetWriteDeadline(time.Now().Add(g.Pong))
+		switch cmd {
+		case ctlPing:
+			if send(c, ctlPing) != nil {
+				return false
+			}
+		case ctlActivate:
+			if why := g.management.activate(c.NetConn()); why != 0 {
+				refuse(c, why)
+				return false
+			}
+			return send(c, ctlActivate) == nil
+		default:
+			return false
+		}
+	}
+}

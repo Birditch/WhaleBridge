@@ -1,0 +1,359 @@
+package main
+
+import (
+	"context"
+	"crypto/tls"
+	"errors"
+	"math/rand/v2"
+	"sync"
+	"time"
+)
+
+var errRefused = errors.New("relay declined the registration")
+
+// gate paces every dial one process makes to the relay for one route.
+//
+// While the relay answers, each slot dials on its own. Once a dial fails with
+// no supervised connection left, the gate shuts: a single prober retries with
+// backoff and every other slot waits for it, so an outage costs one attempt
+// per interval instead of one per slot, and the whole pool returns the moment
+// the first connection is accepted rather than as each private timer expires.
+// On a device only the presence connection probes, which also makes it the
+// first to register and to learn the relay's heartbeat.
+type gate struct {
+	g      *engine
+	t      *tunnel
+	leader bool
+
+	mu      sync.Mutex
+	shut    bool
+	probing bool
+	fails   int
+	live    int // registered connections whose liveness is being supervised
+	wake    chan struct{}
+	poke    chan struct{}
+}
+
+func newGate(g *engine, t *tunnel, leader bool) *gate {
+	return &gate{g: g, t: t, leader: leader, shut: leader, wake: make(chan struct{}), poke: make(chan struct{}, 1)}
+}
+
+// enter blocks until the caller may dial. probe is true for the one caller
+// that tests a shut gate.
+func (gt *gate) enter(lead bool) (probe, ok bool) {
+	g := gt.g
+	for {
+		gt.mu.Lock()
+		if !gt.shut {
+			gt.mu.Unlock()
+			return false, g.ctx.Err() == nil
+		}
+		if !gt.probing && (lead || !gt.leader) {
+			gt.probing = true
+			var wait time.Duration
+			switch {
+			case gt.fails == 1:
+				wait = g.RetryMin/2 + time.Duration(rand.Int64N(int64(g.RetryMin)/2+1))
+			case gt.fails > 1:
+				wait = g.backoff(gt.fails - 2)
+			}
+			gt.mu.Unlock()
+			if gt.rest(wait) {
+				return true, true
+			}
+			gt.mu.Lock()
+			gt.probing = false
+			gt.mu.Unlock()
+			return false, false
+		}
+		wake := gt.wake
+		gt.mu.Unlock()
+		select {
+		case <-g.ctx.Done():
+			return false, false
+		case <-wake:
+		}
+		// The path is back. Spread the returning pool over a short window.
+		if !g.pause(time.Duration(rand.Int64N(int64(min(g.RetryMin, 200*time.Millisecond)) + 1))) {
+			return false, false
+		}
+	}
+}
+
+func (gt *gate) rest(d time.Duration) bool {
+	if d <= 0 {
+		return gt.g.ctx.Err() == nil
+	}
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-gt.g.ctx.Done():
+		return false
+	case <-timer.C:
+	case <-gt.poke:
+	}
+	return true
+}
+
+// settle records the outcome of one attempt. A success counts one supervised
+// connection, which the caller gives back with left.
+func (gt *gate) settle(probe, ok bool, why string) {
+	opened, closed := false, false
+	gt.mu.Lock()
+	if probe {
+		gt.probing = false
+	}
+	switch {
+	case ok:
+		gt.live++
+		if gt.shut {
+			opened = gt.fails > 0
+			gt.shut, gt.fails = false, 0
+			close(gt.wake)
+			gt.wake = make(chan struct{})
+		}
+	case gt.shut:
+		if probe {
+			gt.fails++
+		}
+	case gt.live == 0:
+		gt.shut, gt.fails, closed = true, 1, true
+	}
+	gt.mu.Unlock()
+	if opened {
+		gt.t.note("info", "", "relay_reached", "已重新连上中继，正在恢复全部连接")
+	}
+	if closed {
+		gt.t.fail("relay_unreachable", "连不上中继（"+why+"），改为单连接退避探测")
+	}
+}
+
+func (gt *gate) left() {
+	gt.mu.Lock()
+	gt.live--
+	gt.mu.Unlock()
+}
+
+// state reports whether the gate is shut and how many supervised connections
+// are registered.
+func (gt *gate) state() (shut bool, live int) {
+	gt.mu.Lock()
+	defer gt.mu.Unlock()
+	return gt.shut, gt.live
+}
+
+// await blocks until the gate is open.
+func (gt *gate) await(ctx context.Context) bool {
+	for {
+		gt.mu.Lock()
+		if !gt.shut {
+			gt.mu.Unlock()
+			return ctx.Err() == nil
+		}
+		wake := gt.wake
+		gt.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return false
+		case <-wake:
+		}
+	}
+}
+
+// kick makes a waiting prober try now: after a resume from sleep, or because
+// a local client is waiting for the answer.
+func (gt *gate) kick() {
+	gt.mu.Lock()
+	gt.fails = min(gt.fails, 1)
+	gt.mu.Unlock()
+	select {
+	case gt.poke <- struct{}{}:
+	default:
+	}
+}
+
+// dial opens one authenticated connection and sends the preface, together
+// with the hello where both ends speak wb2 on a presence role. The handshake
+// deadline stays armed for the caller's first read.
+func (g *engine) dial(ctx context.Context, t *tunnel, role byte) (*tls.Conn, error) {
+	raw, e := g.dialTCP(ctx, g.Server)
+	if e != nil {
+		return nil, e
+	}
+	c := tls.Client(raw, g.tls)
+	stop := context.AfterFunc(g.life, func() { raw.Close() })
+	defer stop()
+	timeout(c, g.Handshake)
+	if e = c.HandshakeContext(ctx); e == nil {
+		first := preface(role, t.Name)
+		v2 := speaksV2(c)
+		g.relaySpeaks(v2)
+		if v2 && (role == roleMonitor || role == rolePresence) {
+			first = append(first, helloBytes(localHello(0))...)
+		}
+		_, e = c.Write(first)
+	}
+	if e != nil {
+		raw.Close()
+		return nil, e
+	}
+	return c, nil
+}
+
+func (g *engine) connect(t *tunnel, role byte) (*tls.Conn, error) { return g.dial(g.ctx, t, role) }
+
+// enroll makes one registration attempt. A refusal byte means the relay
+// answered and declined; errRefused alone means it closed without a word,
+// which is how it treats an identity it does not authorise.
+func (g *engine) enroll(t *tunnel, role byte) (c *tls.Conn, refused byte, err error) {
+	if c, err = g.connect(t, role); err != nil {
+		return nil, 0, err
+	}
+	want := byte(ctlReady)
+	if role == roleMonitor || role == rolePresence {
+		want = ctlPing // the first ping doubles as the welcome
+		switch {
+		case speaksV2(c):
+			var h hello
+			if h, refused, err = readHello(c); err == nil && refused == 0 {
+				g.learn(h)
+			}
+		case role == rolePresence:
+			err = errRefused // an older relay has no such role
+		default:
+			g.learn(hello{})
+		}
+	}
+	if err == nil && refused == 0 {
+		var b byte
+		if b, err = one(c); err == nil && b != want {
+			refused = b
+		}
+	}
+	if err != nil || refused != 0 {
+		c.Close()
+		var ce *tls.CertificateVerificationError
+		if err == nil || !errors.As(err, &ce) {
+			err = errors.Join(errRefused, err)
+		}
+		return nil, refused, err
+	}
+	return c, 0, nil
+}
+
+// register dials until the relay accepts one connection of the given role.
+// It returns nil when the engine stops. For presence roles the first ping has
+// already been read.
+func (g *engine) register(t *tunnel, role byte) *tls.Conn {
+	lead := role == roleMonitor
+	for attempt := 0; ; attempt++ {
+		if role == rolePresence && !g.awaitV2() {
+			return nil
+		}
+		probe, ok := t.gate.enter(lead)
+		if !ok {
+			return nil
+		}
+		c, refused, e := g.enroll(t, role)
+		why := g.diagnose(refused, e)
+		t.gate.settle(probe, c != nil, why)
+		if c != nil {
+			return c
+		}
+		if g.ctx.Err() != nil {
+			return nil
+		}
+		if attempt == 0 || attempt%20 == 0 {
+			t.note("warn", "", "register_failed", "未能在中继注册（"+why+"）")
+		}
+		if shut, _ := t.gate.state(); probe || shut {
+			continue // the gate paces what follows
+		}
+		// Others still get through, or the relay declined this role only.
+		if !g.pause(g.backoff(attempt)) {
+			return nil
+		}
+	}
+}
+
+// diagnose turns a failed attempt into one actionable sentence. It never
+// includes an address or any credential material.
+func (g *engine) diagnose(refused byte, e error) string {
+	var ce *tls.CertificateVerificationError
+	switch {
+	case e == nil:
+		return ""
+	case g.leaf != nil && time.Now().After(g.leaf.NotAfter):
+		return "本机证书已过期，请重新签发并在中继登记新指纹"
+	case refused != 0:
+		return reason(refused)
+	case errors.As(e, &ce):
+		return "中继证书校验失败，核对 server 名称、ca.crt 和系统时间"
+	case errors.Is(e, context.Canceled):
+		return "正在停止"
+	case errors.Is(e, errRefused):
+		return "中继未接受本机身份，检查指纹登记、隧道名称和证书有效期"
+	}
+	return "网络不可达或握手超时"
+}
+
+// learn records what a wb2 relay announced. Its heartbeat is authoritative
+// for every connection that waits on relay pings, including those already
+// idle, so the three configurations need not agree.
+func (g *engine) learn(h hello) {
+	beat := time.Duration(h.Heartbeat) * time.Millisecond
+	if beat < 50*time.Millisecond || beat > 7*24*time.Hour {
+		beat = 0
+	}
+	if h.Version == "" {
+		g.relayInfo.Store(nil)
+	} else {
+		g.relayInfo.Store(&h)
+	}
+	if time.Duration(g.relayBeat.Swap(int64(beat))) == beat {
+		return
+	}
+	limit := time.Now().Add(g.patience())
+	for _, t := range g.routes {
+		t.mu.Lock()
+		for c := range t.holding {
+			c.SetReadDeadline(limit)
+		}
+		t.mu.Unlock()
+	}
+}
+
+// relaySpeaks tracks whether the relay negotiated wb2 on the latest dial and
+// wakes whoever waits for that.
+func (g *engine) relaySpeaks(v2 bool) {
+	if g.relayV2.Swap(v2) == v2 {
+		return
+	}
+	g.pmu.Lock()
+	if v2 && g.v2 != nil {
+		close(g.v2)
+		g.v2 = nil
+	}
+	g.pmu.Unlock()
+}
+
+// awaitV2 blocks until the relay is known to speak wb2.
+func (g *engine) awaitV2() bool {
+	for {
+		g.pmu.Lock()
+		if g.relayV2.Load() {
+			g.pmu.Unlock()
+			return g.ctx.Err() == nil
+		}
+		if g.v2 == nil {
+			g.v2 = make(chan struct{})
+		}
+		ch := g.v2
+		g.pmu.Unlock()
+		select {
+		case <-g.ctx.Done():
+			return false
+		case <-ch:
+		}
+	}
+}
