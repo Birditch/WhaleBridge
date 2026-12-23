@@ -145,6 +145,22 @@ func (r *hubRig) tune(path string) {
 	writeTest(r.t, path, c)
 }
 
+// restart stops the relay with its hub and starts it again, with the relay's
+// configuration changed on the way when asked.
+func (r *hubRig) restart(change func(*Config)) {
+	r.t.Helper()
+	path := filepath.Join(r.root, "kit", "relay", "bridge.yaml")
+	r.relay.close()
+	if change != nil {
+		c := loadTest(r.t, path).Config
+		change(&c)
+		writeTest(r.t, path, c)
+	}
+	r.relay = launch(r.t, path)
+	r.hub = r.relay.hub
+	r.hub.endpoint.authorize, r.hub.endpoint.token, r.hub.endpoint.user = r.github.URL+"/authorize", r.github.URL+"/token", r.github.URL+"/user"
+}
+
 // browser is an HTTP client that keeps cookies and never follows redirects.
 func browser() *http.Client {
 	jar, _ := cookiejar.New(nil)
@@ -846,5 +862,33 @@ func TestHubConfig(t *testing.T) {
 	req.RemoteAddr = "198.51.100.7:5000"
 	if got := s.caller(req); got != "198.51.100.7" {
 		t.Fatalf("非代理来源伪造的请求头被采用了：%s", got)
+	}
+}
+
+// The hub stops taking computers while the relay still has connections for
+// the ones it took: each needs its idle pool, and as much again while it is
+// in use.
+func TestHubCapacity(t *testing.T) {
+	r := hubStage(t, func(c *HubConfig) { c.Limits.Bridges = 10 })
+	r.restart(func(c *Config) { c.Limit, c.Pool = 24, 4 })
+	alice := browser()
+	r.signIn(alice, 2001, "alice", "")
+	var made []string
+	for i := range 3 {
+		var b bridgeJSON
+		if code := r.do(alice, "POST", "/api/v1/bridges", map[string]string{"name": "电脑 " + strconv.Itoa(i)}, &b); code != 201 {
+			t.Fatalf("第 %d 台应当能创建：%d", i+1, code)
+		}
+		made = append(made, b.ID)
+	}
+	var refusal map[string]any
+	if code := r.do(alice, "POST", "/api/v1/bridges", map[string]string{"name": "多出来的"}, &refusal); code != 409 || !strings.Contains(asText(refusal), "容量已满") {
+		t.Fatalf("超出中继容量时应当拒绝并说明：%d %v", code, refusal)
+	}
+	if code := r.do(alice, "DELETE", "/api/v1/bridges/"+made[0], nil, nil); code != 204 {
+		t.Fatalf("删除返回 %d", code)
+	}
+	if code := r.do(alice, "POST", "/api/v1/bridges", map[string]string{"name": "补上的"}, nil); code != 201 {
+		t.Fatalf("腾出位置后应当能再创建：%d", code)
 	}
 }

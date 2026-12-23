@@ -113,8 +113,8 @@ func (c Config) validate() error {
 	default:
 		return errors.New("role 请选择 relay、device 或 access")
 	}
-	if c.Limit < 1 || c.Limit > 4096 {
-		return errors.New("limit 请设为 1..4096")
+	if c.Limit < 1 || c.Limit > 32768 {
+		return errors.New("limit 请设为 1..32768")
 	}
 	if c.Pool < 1 || c.Pool > c.Limit {
 		return errors.New("pool 必须为正且不超过 limit")
@@ -122,8 +122,8 @@ func (c Config) validate() error {
 	if c.BurstPool < 0 || c.BurstPool > 128 || c.BurstHold < time.Second || c.BurstHold > 10*time.Minute {
 		return errors.New("burst_pool 需在 0..128，burst_hold 请设为 1s..10m")
 	}
-	if c.Queue < 1 || c.Queue > 4096 {
-		return errors.New("queue 请设为 1..4096")
+	if c.Queue < 1 || c.Queue > 8192 {
+		return errors.New("queue 请设为 1..8192")
 	}
 	if c.Rate < 4096 || c.Rate > 1<<40 {
 		return errors.New("rate 请设为 4096..1099511627776 字节/秒")

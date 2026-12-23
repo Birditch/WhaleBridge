@@ -343,7 +343,9 @@ func initializeHub(o options) error {
 	}
 	c := defaults()
 	c.Role, c.BurstPool, c.Listen, c.Admin, c.hub = "relay", 16, o.listen, o.admin, true
-	c.Limit = 1024
+	// Room for about a thousand computers: each keeps its idle pool and, in
+	// use, as many connections again. See (*hub).room.
+	c.Limit, c.Queue = 16384, 2048
 	c.Routes = []Route{}
 	if e = c.validate(); e != nil {
 		return e

@@ -907,8 +907,10 @@ func (h *hub) count(uid int64) (n int) {
 	return n
 }
 
-// room is how many bridges the relay can still hold: every bridge needs its
-// base pool of idle slots out of the relay's connection limit.
+// room is how many bridges the relay can still hold. Out of the relay's
+// connection limit every bridge needs its base pool of idle slots, and as
+// much again for the slots that are carrying a stream while the device tops
+// the pool up.
 func (h *hub) room() int {
 	g := h.svc.engine()
 	if g == nil {
@@ -916,7 +918,7 @@ func (h *hub) room() int {
 	}
 	h.mu.RLock()
 	defer h.mu.RUnlock()
-	return g.Limit/max(g.Pool, 1) - len(g.routes) - len(h.bridges)
+	return g.Limit/(2*max(g.Pool, 1)) - len(g.routes) - len(h.bridges)
 }
 
 func (h *hub) createBridge(u *hubUser, name, origin string) (*hubBridge, *hubError) {
