@@ -1,0 +1,282 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log"
+	"math/rand/v2"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+// The daemon is what the background service runs: the device side of this
+// computer's bridge, and the housekeeping that lets it be left alone for
+// years. It renews its certificate, takes a new version when one is
+// published, and removes every trace of itself when its program is deleted.
+
+const (
+	idleBefore   = time.Minute         // how long no stream may be active before a restart is not noticed
+	restartLimit = 24 * time.Hour      // a due restart does not wait for an idle moment longer than this
+	absentLimit  = 3 * time.Minute     // a program file missing this long has been uninstalled
+	renewBefore  = 30 * 24 * time.Hour // a certificate is renewed this long before it expires
+	renewForce   = 7 * 24 * time.Hour  // and without waiting for an idle moment this close to it
+	logLimit     = 4 << 20             // the log is cut back when it grows past this
+	logKeep      = 512 << 10           // and this much of its end is kept
+	updateEvery  = 6 * time.Hour
+)
+
+type keeper struct {
+	m      *machine
+	svc    *service
+	exe    string
+	brewed bool
+	sleep  bool        // the configuration lets the computer sleep
+	born   os.FileInfo // the program file as it was when this process started
+
+	offline time.Time // since when the relay has not had this computer
+	ask     time.Time // next time the hub is asked whether it still knows this computer
+	denied  int       // how often in a row it said no
+	absent  time.Time // since when the program file has been missing
+	quiet   time.Time // since when no stream has been active
+	wanted  time.Time // since when a restart has been due
+	look    time.Time // next look at the program file and the log
+	renewal time.Time // next attempt to renew the certificate
+	update  time.Time // next look for a new version
+	awake   func()    // set while streams hold the computer awake
+}
+
+func newKeeper(m *machine, svc *service, sleep bool) *keeper {
+	k := &keeper{m: m, svc: svc, sleep: sleep}
+	k.exe, k.brewed, _ = program()
+	k.born, _ = os.Stat(k.exe)
+	now := time.Now()
+	k.update = now.Add(2*time.Minute + time.Duration(rand.Int64N(int64(3*time.Minute))))
+	k.renewal = now.Add(time.Minute)
+	return k
+}
+
+// trimLog keeps the service's log file from growing without bound. The file
+// stays the same one, because the system holds it open for appending.
+func trimLog(path string) {
+	st, e := os.Stat(path)
+	if e != nil || st.Size() <= logLimit {
+		return
+	}
+	f, e := os.Open(path)
+	if e != nil {
+		return
+	}
+	defer f.Close()
+	if _, e = f.Seek(-logKeep, io.SeekEnd); e != nil {
+		return
+	}
+	tail, e := io.ReadAll(f)
+	if e != nil {
+		return
+	}
+	if i := strings.IndexByte(string(tail), '\n'); i >= 0 {
+		tail = tail[i+1:]
+	}
+	if writeFile(path+".1", tail, 0600) == nil {
+		os.Truncate(path, 0)
+	}
+}
+
+// installed reports whether the place the program lived in is still there.
+// When it is and the program is not, the program was uninstalled; when the
+// whole place is gone, a disk is merely not mounted.
+func (k *keeper) installed() bool {
+	dir := filepath.Dir(k.exe)
+	if prefix, _, ok := strings.Cut(k.exe, "/opt/"); ok && k.brewed {
+		dir = filepath.Join(prefix, "bin")
+	}
+	st, e := os.Stat(dir)
+	return e == nil && st.IsDir()
+}
+
+// automatic reports whether this computer updates itself.
+func (k *keeper) automatic() bool {
+	if k.brewed {
+		return false
+	}
+	var note joined
+	raw, e := os.ReadFile(filepath.Join(k.m.dir, "join.json"))
+	return e == nil && json.Unmarshal(raw, &note) == nil && note.Update != "off"
+}
+
+// tick does whatever is due and reports whether the process should end, to be
+// started again by the system or because it has just removed itself.
+func (k *keeper) tick(ctx context.Context, now time.Time) (stop bool) {
+	g := k.svc.engine()
+	busy := g != nil && g.active() > 0
+	switch {
+	case busy:
+		k.quiet = time.Time{}
+	case k.quiet.IsZero():
+		k.quiet = now
+	}
+	idle := !k.quiet.IsZero() && now.Sub(k.quiet) >= idleBefore
+	// Someone is working on this computer from afar: it does not doze off
+	// under them, on battery either.
+	if busy && k.awake == nil && !k.sleep {
+		if release, ok := caffeinate("-i"); ok {
+			k.awake = release
+		}
+	} else if idle && k.awake != nil {
+		k.awake()
+		k.awake = nil
+	}
+	// A computer the relay keeps turning away may have been removed from its
+	// owner's account. The hub is asked, twice to be sure, and then this
+	// computer stops trying and forgets its enrolment. The program stays.
+	online := false
+	if g != nil {
+		for _, t := range g.tunnels() {
+			online = online || t.snapshot().Online
+		}
+	}
+	switch {
+	case online:
+		k.offline, k.denied = time.Time{}, 0
+	case k.offline.IsZero():
+		k.offline = now
+	case now.Sub(k.offline) >= time.Minute && !now.Before(k.ask):
+		k.ask = now.Add(5 * time.Minute)
+		if _, e := k.m.status(); !forgotten(e) {
+			k.denied = 0
+		} else if k.denied++; k.denied < 2 {
+			k.ask = now.Add(time.Minute)
+		} else {
+			log.Print("这台电脑已经从账号里移除：删除本机的登记并停止后台服务。需要时重新运行 whale up")
+			clearState(k.m.dir)
+			if b, e := newBackground(); e == nil {
+				b.remove(true)
+			}
+			return true
+		}
+	}
+	if !now.Before(k.look) {
+		k.look = now.Add(20 * time.Second)
+		trimLog(logPath())
+		switch st, e := os.Stat(k.exe); {
+		case errors.Is(e, os.ErrNotExist):
+			if k.absent.IsZero() {
+				k.absent = now
+			}
+			if now.Sub(k.absent) >= absentLimit && k.installed() {
+				log.Print("本程序已被卸载：注销这台电脑并清理全部文件")
+				purge(true)
+				return true
+			}
+		case e == nil:
+			k.absent = time.Time{}
+			if k.wanted.IsZero() && k.born != nil && (!os.SameFile(st, k.born) || st.Size() != k.born.Size() || !st.ModTime().Equal(k.born.ModTime())) {
+				k.wanted = now
+				log.Print("程序文件已更新，空闲时换用新版本")
+			}
+		}
+	}
+	if !k.wanted.IsZero() && (idle || now.Sub(k.wanted) >= restartLimit) {
+		log.Print("重新启动以换用新版本")
+		return true
+	}
+	if left := k.m.leaf.NotAfter.Sub(now); !now.Before(k.renewal) && left < renewBefore && (idle || left < renewForce) {
+		k.renewal = now.Add(updateEvery)
+		if e := k.m.renew(); e != nil {
+			log.Print("证书续期没有成功，稍后再试：", e)
+		} else {
+			log.Print("证书已续期，到期 ", k.m.leaf.NotAfter.UTC().Format("2006-01-02"))
+		}
+	}
+	if !now.Before(k.update) {
+		k.update = now.Add(updateEvery + time.Duration(rand.Int64N(int64(time.Hour))))
+		if k.automatic() && k.wanted.IsZero() {
+			if r, e := latest(ctx, k.m.hub); e == nil && newer(r.Version, version) {
+				if e := upgrade(ctx, k.m.hub, r, k.exe); e != nil {
+					log.Print("自动更新到 ", r.Version, " 没有成功：", e)
+				} else {
+					log.Print("已下载并校验新版本 ", r.Version)
+					k.look = now
+				}
+			}
+		}
+	}
+	return false
+}
+
+func daemon(ctx context.Context) error {
+	dir, e := stateDir()
+	if e != nil {
+		return e
+	}
+	return daemonIn(ctx, dir)
+}
+
+// daemonIn runs the service of the computer enrolled in dir.
+func daemonIn(ctx context.Context, dir string) error {
+	m, e := openMachine(dir)
+	if errors.Is(e, errNotEnrolled) {
+		// Started by the system with nothing to run. The registration goes, so
+		// that it is not started over and over.
+		log.Print("这台电脑没有登记，后台服务自行移除。需要时运行 whale up")
+		if b, e := newBackground(); e == nil {
+			b.remove(true)
+		}
+		return nil
+	}
+	if e != nil {
+		return e
+	}
+	path := filepath.Join(dir, "bridge.yaml")
+	cfg, e := load(path)
+	if e != nil {
+		return e
+	}
+	if cfg.Role != "device" {
+		return errors.New("本机的配置不是由 whale up 写的")
+	}
+	svc, e := serve(cfg, false)
+	if e != nil {
+		return e
+	}
+	defer svc.close()
+	log.Printf("%s 已启动：%s", banner(), m.note.Name)
+	if !cfg.AllowSleep {
+		// On mains power the computer stays reachable. On battery it sleeps as
+		// it always did, unless someone is connected.
+		if release, ok := caffeinate("-s"); ok {
+			defer release()
+		}
+	}
+	k := newKeeper(m, svc, cfg.AllowSleep)
+	defer func() {
+		if k.awake != nil {
+			k.awake()
+		}
+	}()
+	tick := time.NewTicker(3 * time.Second)
+	defer tick.Stop()
+	failed := false
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case now := <-tick.C:
+			e := svc.reload(path)
+			if e != nil && !failed {
+				log.Print("配置没有通过校验，保留上一份：", e)
+			}
+			if e == nil && failed {
+				log.Print("配置校验已恢复")
+			}
+			failed = e != nil
+			if k.tick(ctx, now) {
+				return nil
+			}
+		}
+	}
+}

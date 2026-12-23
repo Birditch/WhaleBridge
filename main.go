@@ -5,11 +5,11 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"log"
 	"net"
 	"os"
 	"os/signal"
 	"runtime"
+	"slices"
 	"syscall"
 )
 
@@ -20,10 +20,11 @@ var revision = ""
 
 func main() {
 	if e := execute(os.Args[1:]); e != nil {
-		log.Print(e)
+		fmt.Fprintln(os.Stderr, e)
 		os.Exit(1)
 	}
 }
+
 // banner is the line "version" prints. Scripts read the first two words.
 func banner() string {
 	s := "WhaleBridge " + version
@@ -32,16 +33,23 @@ func banner() string {
 	}
 	return s + " " + runtime.GOOS + " " + runtime.GOARCH + " " + runtime.Version()
 }
+
 func execute(args []string) error {
 	if len(args) == 0 {
-		return errors.New("用法 whale init|issue|join|check|probe|doctor|run|health|diagnose|version [-h]")
+		return errors.New(usage)
 	}
 	f := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	cmd := args[0]
 	var o options
-	if cmd == "version" {
+	switch cmd {
+	case "version", "--version", "-v":
 		fmt.Println(banner())
 		return nil
+	case "help", "--help", "-h":
+		fmt.Println(usage)
+		return nil
+	case "up", "pair", "status", "down", "update", "uninstall", "daemon":
+		return command(args)
 	}
 	if cmd == "join" {
 		var j joinOptions
@@ -103,6 +111,9 @@ func execute(args []string) error {
 		}
 		return e
 	}
+	if !slices.Contains([]string{"doctor", "probe", "check", "health", "diagnose", "run"}, cmd) {
+		return errors.New("没有 " + plain(cmd) + " 这个命令。\n\n" + usage)
+	}
 	path := f.String("config", "bridge.yaml", "配置文件")
 	container := f.Bool("container", false, "仅限专用 Docker bridge 网络的中继")
 	if e := f.Parse(args[1:]); e != nil {
@@ -151,5 +162,5 @@ func execute(args []string) error {
 		defer stop()
 		return run(ctx, s, *path, *container)
 	}
-	return errors.New("未知命令，请运行 whale 查看用法")
+	return errors.New(usage)
 }

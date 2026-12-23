@@ -1,0 +1,956 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/base64"
+	"encoding/json"
+	"encoding/pem"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"go.yaml.in/yaml/v3"
+)
+
+// What a person types on the computer that runs Orca:
+//
+//	whale up      sign in, enrol this computer, keep it connected
+//	whale pair    hand the computer's address to Orca, which prints the link
+//
+// The other side installs nothing. It opens that link in its own Orca and
+// connects straight to the hub, which passes the connection on.
+
+// officialHub is where a freshly installed program signs in.
+var officialHub = "https://bridge.birditch.net"
+
+// orcaPort is where Orca listens on the computer it runs on.
+const orcaPort = "127.0.0.1:6768"
+
+var errNotEnrolled = errors.New("这台电脑还没有登记，请先运行 whale up")
+
+// stateDir is where this computer keeps what it was enrolled with. It is
+// apart from the directories of hand-made configurations, so removing it
+// never touches those.
+func stateDir() (string, error) {
+	if d := os.Getenv("WHALE_HOME"); d != "" {
+		return filepath.Abs(d)
+	}
+	home, e := os.UserHomeDir()
+	if e != nil {
+		return "", errors.New("找不到用户主目录")
+	}
+	switch runtime.GOOS {
+	case "darwin":
+		return filepath.Join(home, "Library", "Application Support", "WhaleBridge"), nil
+	case "windows":
+		if d := os.Getenv("LocalAppData"); d != "" {
+			return filepath.Join(d, "WhaleBridge"), nil
+		}
+		return filepath.Join(home, "AppData", "Local", "WhaleBridge"), nil
+	}
+	if d := os.Getenv("XDG_DATA_HOME"); filepath.IsAbs(d) {
+		return filepath.Join(d, "whalebridge"), nil
+	}
+	return filepath.Join(home, ".local", "share", "whalebridge"), nil
+}
+
+// logPath is the file the macOS service writes to. On Linux the journal keeps
+// the log, and this is only the place a foreground run would use.
+func logPath() string {
+	if d := os.Getenv("WHALE_HOME"); d != "" {
+		abs, _ := filepath.Abs(d)
+		return filepath.Join(abs, "logs", "whale.log")
+	}
+	home, _ := os.UserHomeDir()
+	if runtime.GOOS == "darwin" {
+		return filepath.Join(home, "Library", "Logs", "WhaleBridge", "whale.log")
+	}
+	dir, _ := stateDir()
+	return filepath.Join(dir, "logs", "whale.log")
+}
+
+// stateFiles are the names this program writes into its state directory.
+// Only these are ever deleted from it.
+var stateFiles = []string{"bridge.yaml", "bridge.yaml.new", "identity.key", "identity.crt", "identity.crt.new", "ca.crt", "issuer.crt", "join.json", "join.json.new"}
+
+// clearState removes this program's files from the state directory, and the
+// directory itself once nothing else is in it.
+func clearState(dir string) (gone bool) {
+	for _, name := range stateFiles {
+		if os.Remove(filepath.Join(dir, name)) == nil {
+			gone = true
+		}
+	}
+	if logs := filepath.Join(dir, "logs"); exists(logs) && os.RemoveAll(logs) == nil {
+		gone = true
+	}
+	os.Remove(dir)
+	return gone
+}
+
+func exists(path string) bool {
+	_, e := os.Lstat(path)
+	return e == nil
+}
+
+// --- an enrolled computer ------------------------------------------------------------
+
+type machine struct {
+	dir  string
+	note joined
+	key  ed25519.PrivateKey
+	leaf *x509.Certificate
+	hub  *portal
+}
+
+func openMachine(dir string) (*machine, error) {
+	raw, e := os.ReadFile(filepath.Join(dir, "join.json"))
+	if errors.Is(e, os.ErrNotExist) {
+		return nil, errNotEnrolled
+	}
+	broken := errors.New("本机的登记文件已经损坏。请运行 whale uninstall 清理，再运行 whale up")
+	m := &machine{dir: dir}
+	if e != nil || json.Unmarshal(raw, &m.note) != nil || m.note.Role != "device" || !validID.MatchString(m.note.Identity) {
+		return nil, broken
+	}
+	if m.hub, e = newPortal(m.note.Hub); e != nil {
+		return nil, broken
+	}
+	block := func(name string) []byte {
+		b, _ := os.ReadFile(filepath.Join(dir, name))
+		p, _ := pem.Decode(b)
+		if p == nil {
+			return nil
+		}
+		return p.Bytes
+	}
+	parsed, e := x509.ParsePKCS8PrivateKey(block("identity.key"))
+	key, ok := parsed.(ed25519.PrivateKey)
+	if e != nil || !ok {
+		return nil, broken
+	}
+	if m.leaf, e = x509.ParseCertificate(block("identity.crt")); e != nil {
+		return nil, broken
+	}
+	if pub, ok := m.leaf.PublicKey.(ed25519.PublicKey); !ok || !pub.Equal(key.Public()) {
+		return nil, broken
+	}
+	m.key = key
+	return m, nil
+}
+
+// call sends a request this computer signs with its own key.
+func (m *machine) call(path string, in, out any) error {
+	body := []byte("{}")
+	if in != nil {
+		body, _ = json.Marshal(in)
+	}
+	at, nonce := strconv.FormatInt(time.Now().Unix(), 10), token(16)
+	sig := ed25519.Sign(m.key, machineMessage(m.hub.base, "POST", path, at, nonce, body))
+	return m.hub.send(path, map[string]string{"X-Whale-Machine": m.note.Identity, "X-Whale-Time": at, "X-Whale-Nonce": nonce,
+		"X-Whale-Certificate": base64.StdEncoding.EncodeToString(m.leaf.Raw), "X-Whale-Signature": base64.StdEncoding.EncodeToString(sig)}, body, out)
+}
+
+// machineView is what the hub knows about this computer.
+type machineView struct {
+	ID, Name, State, Address, Account, Hub, Offered string
+	Paused                                          bool
+	Device                                          *struct {
+		Online bool
+		Target string
+		Since  *time.Time
+	}
+	Traffic struct{ Up, Down, Streams int64 }
+}
+
+func (m *machine) status() (*machineView, error) {
+	v := &machineView{}
+	if e := m.call("/api/v1/machine/status", nil, v); e != nil {
+		return nil, e
+	}
+	return v, nil
+}
+
+// forgotten reports whether the hub no longer knows this computer.
+func forgotten(e error) bool {
+	var fail *apiError
+	return errors.As(e, &fail) && fail.code == "unknown_machine"
+}
+
+// renew gets a fresh certificate for the same key and puts it in place.
+func (m *machine) renew() error {
+	csr, e := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{Subject: pkix.Name{CommonName: "whalebridge"}}, m.key)
+	if e != nil {
+		return e
+	}
+	var out struct {
+		Certificate string
+	}
+	if e = m.call("/api/v1/machine/renew", map[string]string{"csr": string(encode("CERTIFICATE REQUEST", csr))}, &out); e != nil {
+		return e
+	}
+	block, _ := pem.Decode([]byte(out.Certificate))
+	if block == nil {
+		return errors.New("门户签发的证书无法解析")
+	}
+	leaf, e := x509.ParseCertificate(block.Bytes)
+	if e != nil {
+		return errors.New("门户签发的证书无法解析")
+	}
+	if pub, ok := leaf.PublicKey.(ed25519.PublicKey); !ok || !pub.Equal(m.key.Public()) || !leaf.NotAfter.After(m.leaf.NotAfter) {
+		return errors.New("门户签发的证书不属于这台电脑")
+	}
+	if e = writeFile(filepath.Join(m.dir, "identity.crt"), []byte(out.Certificate), 0600); e != nil {
+		return errors.New("新证书没能写入 " + m.dir)
+	}
+	m.leaf = leaf
+	return nil
+}
+
+// --- signing in ------------------------------------------------------------------------
+
+// browse opens an address in the person's browser. Tests replace it.
+var browse = func(address string) {
+	if os.Getenv("WHALE_NO_BROWSER") != "" {
+		return
+	}
+	switch runtime.GOOS {
+	case "darwin":
+		exec.Command("/usr/bin/open", address).Start()
+	case "windows":
+		exec.Command("rundll32", "url.dll,FileProtocolHandler", address).Start()
+	default:
+		if os.Getenv("DISPLAY") != "" || os.Getenv("WAYLAND_DISPLAY") != "" {
+			exec.Command("xdg-open", address).Start()
+		}
+	}
+}
+
+// computerName is what this computer is called in its owner's list. Tests
+// replace it.
+var computerName = func() string {
+	name := ""
+	if runtime.GOOS == "darwin" {
+		if out, e := exec.Command("/usr/sbin/scutil", "--get", "ComputerName").Output(); e == nil {
+			name = strings.TrimSpace(string(out))
+		}
+	}
+	if name == "" {
+		name, _ = os.Hostname()
+		for _, suffix := range []string{".local", ".lan", ".home"} {
+			name = strings.TrimSuffix(name, suffix)
+		}
+	}
+	if r := []rune(name); len(r) > 48 {
+		name = string(r[:48])
+	}
+	if clean, ok := cleanName(name, 48); ok {
+		return clean
+	}
+	return "我的电脑"
+}
+
+// signIn has the person in front of this computer approve it in a browser and
+// returns the ticket that enrols it.
+func signIn(ctx context.Context, p *portal, name, resume string, replace, named bool, say func(string, ...any)) (ticket string, err error) {
+	body, _ := json.Marshal(map[string]any{"name": name, "platform": runtime.GOOS + "/" + runtime.GOARCH, "version": version, "replace": replace, "named": named, "resume": resume})
+	var start struct {
+		Secret, Code, URL string
+		Interval          int
+		Expires           time.Time
+	}
+	if e := p.send("/api/v1/cli/start", nil, body, &start); e != nil {
+		return "", e
+	}
+	if !validPoll.MatchString(start.Secret) || !strings.HasPrefix(start.URL, p.base+"/") || start.Code == "" {
+		return "", errors.New("门户的回答格式不对，请确认两边版本一致")
+	}
+	say("请在浏览器里用 GitHub 登录并确认这台电脑（已尝试为你打开）：\n\n  %s\n\n验证码  %s\n\n等待确认…（Ctrl-C 取消）", start.URL, start.Code)
+	browse(start.URL)
+	wait := time.Duration(min(max(start.Interval, 1), 10)) * time.Second
+	if v := os.Getenv("WHALE_POLL_MS"); v != "" { // tests do not wait whole seconds
+		if ms, e := strconv.Atoi(v); e == nil && ms > 0 {
+			wait = time.Duration(ms) * time.Millisecond
+		}
+	}
+	ask, _ := json.Marshal(map[string]string{"secret": start.Secret})
+	for failures := 0; ; {
+		select {
+		case <-ctx.Done():
+			return "", errors.New("已取消")
+		case <-time.After(wait):
+		}
+		var got struct{ State, Ticket, Login string }
+		if e := p.send("/api/v1/cli/poll", nil, ask, &got); e != nil {
+			var fail *apiError
+			if errors.As(e, &fail) && fail.status == 404 {
+				return "", errors.New("等待超时，这次登录已经过期。请重新运行 whale up")
+			}
+			if failures++; failures > 30 {
+				return "", e
+			}
+			continue
+		}
+		failures = 0
+		switch got.State {
+		case "approved":
+			if !validTicket.MatchString(got.Ticket) {
+				return "", errors.New("门户的回答格式不对，请确认两边版本一致")
+			}
+			say("已确认，账号 %s。", plain(got.Login))
+			return got.Ticket, nil
+		case "refused":
+			return "", errors.New("你在浏览器里拒绝了这次登录")
+		}
+	}
+}
+
+// --- up ------------------------------------------------------------------------------------
+
+type upOptions struct {
+	hub, name, target string
+	replace           bool
+	sleep             bool   // let the computer idle-sleep even on mains power
+	resume            string // the bridge this computer had before the hub forgot it
+	foreground        bool   // enrol only; the person runs "whale daemon" themselves
+	say               func(string, ...any)
+}
+
+// standing is the state of this computer as status and up report it.
+type standing struct {
+	Version  string `json:"version"`
+	Enrolled bool   `json:"enrolled"`
+	Name     string `json:"name,omitempty"`
+	Account  string `json:"account,omitempty"`
+	Hub      string `json:"hub,omitempty"`
+	Address  string `json:"address,omitempty"`
+	State    string `json:"state,omitempty"`  // as the hub sees it: ready, device_offline, target_down, no_slots, paused
+	Online   bool   `json:"online"`           // connected to the hub's relay
+	Orca     string `json:"orca,omitempty"`   // reachable, unreachable or unknown
+	Target   string `json:"target,omitempty"` // where this computer forwards to
+	Service  struct {
+		Installed bool `json:"installed"`
+		Running   bool `json:"running"`
+		PID       int  `json:"pid,omitempty"`
+	} `json:"service"`
+	Certificate string `json:"certificate,omitempty"` // expiry
+	Offered     string `json:"offered,omitempty"`     // the version the hub hands out
+	AutoUpdate  bool   `json:"autoUpdate"`
+	Managed     string `json:"managed,omitempty"` // "homebrew" when a package manager owns the program
+	Problem     string `json:"problem,omitempty"`
+	Awake       string `json:"awake,omitempty"` // macOS: when the service keeps the computer from idle sleep
+	streams     int64
+	up, down    int64
+	since       *time.Time
+}
+
+// target reads where an enrolled computer forwards to.
+func targetOf(dir string) string {
+	raw, e := os.ReadFile(filepath.Join(dir, "bridge.yaml"))
+	c := defaults()
+	if e != nil || yaml.Unmarshal(raw, &c) != nil || len(c.Routes) != 1 {
+		return ""
+	}
+	return c.Routes[0].Target
+}
+
+// retarget points an enrolled computer at another local service. The running
+// service picks the change up by itself.
+func retarget(dir, target string) error {
+	path := filepath.Join(dir, "bridge.yaml")
+	raw, e := os.ReadFile(path)
+	c := defaults()
+	if e != nil || yaml.Unmarshal(raw, &c) != nil || len(c.Routes) != 1 {
+		return errors.New("本机的配置无法读取。请运行 whale uninstall 清理，再运行 whale up")
+	}
+	if c.Routes[0].Target == target {
+		return nil
+	}
+	c.Routes[0].Target = target
+	if e = c.validate(); e != nil {
+		return e
+	}
+	d := defaults()
+	if c.KeepAlive == d.KeepAlive {
+		c.KeepAlive = 0
+	}
+	if c.SelfTest == d.SelfTest {
+		c.SelfTest = 0
+	}
+	text, e := yaml.Marshal(c)
+	if e != nil {
+		return e
+	}
+	return writeFile(path, text, 0600)
+}
+
+// survey gathers what is known about this computer right now.
+func survey(dir string, m *machine) *standing {
+	o := &standing{Version: version, Enrolled: m != nil}
+	_, brewed, _ := program()
+	if brewed {
+		o.Managed = "homebrew"
+	}
+	if b, e := newBackground(); e == nil {
+		o.Service.Installed, o.Service.Running, o.Service.PID = b.state()
+	}
+	if m == nil {
+		return o
+	}
+	o.Name, o.Hub, o.Target, o.AutoUpdate = m.note.Name, m.note.Hub, targetOf(dir), m.note.Update != "off" && !brewed
+	o.Certificate = m.leaf.NotAfter.UTC().Format("2006-01-02")
+	v, e := m.status()
+	if e != nil {
+		o.Problem = e.Error()
+		return o
+	}
+	o.Name, o.Account, o.Address, o.State, o.Offered = v.Name, v.Account, v.Address, v.State, v.Offered
+	if d := v.Device; d != nil {
+		o.Online, o.Orca, o.since = d.Online, d.Target, d.Since
+	}
+	o.streams, o.up, o.down = v.Traffic.Streams, v.Traffic.Up, v.Traffic.Down
+	return o
+}
+
+func up(ctx context.Context, o upOptions) (*standing, error) {
+	say := o.say
+	if say == nil {
+		say = func(string, ...any) {}
+	}
+	dir, e := stateDir()
+	if e != nil {
+		return nil, e
+	}
+	if o.target != "" && !addr(o.target, false) {
+		return nil, errors.New("target 请填写这台电脑上 Orca 的地址，例如 127.0.0.1:6768")
+	}
+	m, e := openMachine(dir)
+	if e != nil && !errors.Is(e, errNotEnrolled) {
+		return nil, e
+	}
+	if m != nil {
+		if o.hub != "" {
+			if p, e := newPortal(o.hub); e != nil {
+				return nil, e
+			} else if p.base != m.note.Hub {
+				return nil, fmt.Errorf("这台电脑已经登记在 %s。要换一个门户，请先运行 whale uninstall", m.note.Hub)
+			}
+		}
+		if _, e := m.status(); forgotten(e) {
+			say("这台电脑的登记已经被移除或已过期，重新登记。")
+			if b, e := newBackground(); e == nil {
+				b.remove(false)
+			}
+			if o.hub, o.resume = m.note.Hub, m.note.Bridge; o.target == "" {
+				o.target = targetOf(dir)
+			}
+			clearState(dir)
+			m = nil
+		}
+	}
+	if m == nil {
+		if m, e = enlist(ctx, dir, o, say); e != nil {
+			return nil, e
+		}
+	} else if o.target != "" {
+		if e = retarget(dir, o.target); e != nil {
+			return nil, e
+		}
+	}
+	if !o.foreground {
+		b, e := newBackground()
+		if e == nil {
+			e = b.ensure()
+		}
+		switch {
+		case errors.Is(e, errNoService):
+			say("%v。\n请让下面这条命令一直运行（例如放进你自己的服务管理器）：\n  %s daemon", e, quoted(b.exe))
+			return survey(dir, m), nil
+		case e != nil:
+			return nil, e
+		}
+		if runtime.GOOS == "linux" && !lingering() {
+			say("提示：要让它在你退出登录后继续运行，请执行一次 sudo loginctl enable-linger %s", os.Getenv("USER"))
+		}
+	}
+	// The service needs a moment to reach the relay.
+	var now *standing
+	for i := 0; ; i++ {
+		now = survey(dir, m)
+		if o.foreground || now.Online || now.Problem != "" || i >= 40 {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return now, nil
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
+	return now, nil
+}
+
+// enlist enrols this computer: with an API key from the environment, or with
+// the approval of the person in front of it.
+func enlist(ctx context.Context, dir string, o upOptions, say func(string, ...any)) (*machine, error) {
+	address := o.hub
+	if address == "" {
+		address = os.Getenv("WHALE_HUB")
+	}
+	if address == "" {
+		address = officialHub
+	}
+	p, e := newPortal(address)
+	if e != nil {
+		return nil, e
+	}
+	defer p.client.CloseIdleConnections()
+	name, named := computerName(), o.name != ""
+	if named {
+		var ok bool
+		if name, ok = cleanName(o.name, 48); !ok {
+			return nil, errors.New("name 需要 1–48 个字符")
+		}
+	}
+	target := o.target
+	if target == "" {
+		target = orcaPort
+	}
+	bearer := strings.TrimSpace(os.Getenv("WHALE_KEY"))
+	if bearer != "" && !validKey.MatchString(bearer) {
+		return nil, errors.New("环境变量 WHALE_KEY 不是有效的 API 密钥（形如 wbk_…）")
+	}
+	if bearer == "" {
+		if bearer, e = signIn(ctx, p, name, o.resume, o.replace, named, say); e != nil {
+			return nil, e
+		}
+	}
+	out, key, e := p.register(bearer, map[string]any{"bridge": name, "label": name, "role": "device", "create": true, "replace": o.replace, "unique": !named, "resume": o.resume})
+	if e != nil {
+		return nil, e
+	}
+	c := defaults()
+	c.Role, c.Server, c.BurstPool, c.Drain, c.AllowSleep = "device", out.Server, 16, 3*time.Second, o.sleep
+	if out.Pool > 0 && out.Pool < c.Pool {
+		c.Pool = out.Pool
+	}
+	c.Routes = []Route{{Name: out.Route, Target: target}}
+	if e = c.validate(); e != nil {
+		return nil, e
+	}
+	// Whatever an earlier, removed enrolment left behind makes way.
+	clearState(dir)
+	if _, e = os.Lstat(dir); e == nil {
+		return nil, fmt.Errorf("目录 %s 里有不属于本程序的文件，请先移走", dir)
+	}
+	note := joined{Hub: p.base, Bridge: out.Bridge.ID, Name: out.Bridge.Name, Identity: out.Identity, Role: "device", At: time.Now().UTC().Truncate(time.Second)}
+	if _, e = settle(dir, c, key, out, note); e != nil {
+		return nil, e
+	}
+	say("已登记：%s", plain(out.Bridge.Name))
+	return openMachine(dir)
+}
+
+// --- what the commands print ---------------------------------------------------------------
+
+func size(n int64) string {
+	switch {
+	case n >= 1<<30:
+		return fmt.Sprintf("%.1f GB", float64(n)/(1<<30))
+	case n >= 1<<20:
+		return fmt.Sprintf("%.1f MB", float64(n)/(1<<20))
+	case n >= 1<<10:
+		return fmt.Sprintf("%.1f KB", float64(n)/(1<<10))
+	}
+	return strconv.FormatInt(n, 10) + " B"
+}
+
+func (o *standing) print(w io.Writer) {
+	line := func(k, v string) { fmt.Fprintf(w, "  %s  %s\n", k, v) }
+	fmt.Fprintf(w, "鲸桥 %s\n", o.Version)
+	if !o.Enrolled {
+		line("状态    ", "这台电脑还没有登记。运行 whale up 开始")
+		return
+	}
+	name := o.Name
+	if o.Account != "" {
+		name += "（账号 " + o.Account + "）"
+	}
+	line("这台电脑", name)
+	switch {
+	case o.Problem != "":
+		line("状态    ", "暂时无法从门户取得状态："+o.Problem)
+	case o.State == "paused":
+		line("状态    ", "已在面板里暂停")
+	case !o.Online && !o.Service.Running:
+		line("状态    ", "没有连接：后台服务没有在运行。运行 whale up 启动")
+	case !o.Online:
+		line("状态    ", "没有连上服务器，正在重试")
+	case o.Orca == "unreachable":
+		line("状态    ", "已连上服务器，但 Orca 没有在这台电脑上运行（"+o.Target+" 连不上）。打开 Orca 就会接上")
+	default:
+		line("状态    ", "已连上服务器，Orca 可以被访问")
+	}
+	if o.Address != "" {
+		line("地址    ", o.Address)
+	}
+	switch {
+	case o.Service.Running:
+		line("后台服务", "运行中（进程 "+strconv.Itoa(o.Service.PID)+"），登录后自动启动")
+	case o.Service.Installed:
+		line("后台服务", "已安装，但没有在运行。日志："+logPath())
+	default:
+		line("后台服务", "没有安装（whale up 会安装并启动）")
+	}
+	if o.streams > 0 || o.up+o.down > 0 {
+		line("流量    ", fmt.Sprintf("收 %s，发 %s，共 %d 次连接", size(o.up), size(o.down), o.streams))
+	}
+	line("证书    ", o.Certificate+" 到期，到期前自动续期")
+	switch {
+	case o.Offered != "" && newer(o.Offered, o.Version) && o.Managed == "homebrew":
+		line("更新    ", "有新版本 "+o.Offered+"：brew upgrade whalebridge")
+	case o.Offered != "" && newer(o.Offered, o.Version) && o.AutoUpdate:
+		line("更新    ", "有新版本 "+o.Offered+"，空闲时自动安装（或运行 whale update）")
+	case o.Offered != "" && newer(o.Offered, o.Version):
+		line("更新    ", "有新版本 "+o.Offered+"：whale update")
+	}
+}
+
+// --- pair ----------------------------------------------------------------------------------
+
+// orcaCommand finds Orca's own command line. On Linux it is called orca-ide;
+// plain "orca" there is the GNOME screen reader and is never run.
+func orcaCommand() string {
+	if v := os.Getenv("WHALE_ORCA"); v != "" {
+		return v
+	}
+	name := "orca"
+	if runtime.GOOS == "linux" {
+		name = "orca-ide"
+	}
+	if p, e := exec.LookPath(name); e == nil {
+		return p
+	}
+	if runtime.GOOS == "darwin" {
+		if st, e := os.Stat("/usr/local/bin/orca"); e == nil && !st.IsDir() {
+			return "/usr/local/bin/orca"
+		}
+	}
+	return ""
+}
+
+func pair(ctx context.Context, mobile bool, extra []string) error {
+	say := func(format string, args ...any) { fmt.Printf(format+"\n", args...) }
+	now, e := up(ctx, upOptions{say: say})
+	if e != nil {
+		return e
+	}
+	switch {
+	case now.Problem != "":
+		return errors.New("暂时无法从门户取得这台电脑的地址：" + now.Problem)
+	case now.Address == "":
+		return errors.New("门户没有给出这台电脑的地址，请稍后再试")
+	case now.Orca == "unreachable":
+		return fmt.Errorf("Orca 没有在这台电脑上运行（%s 连不上）。请先打开 Orca，再运行 whale pair", now.Target)
+	}
+	bin := orcaCommand()
+	if bin == "" {
+		say("没有找到 Orca 的命令行。请在这台电脑的 Orca 里手动生成链接：\n\n  Settings → Remote Orca Servers → This computer → Share\n  “Who will open the link” 选 Custom address，填入下面的地址，再点 Create link\n\n  %s\n\n把生成的 Access link 交给另一台设备的 Orca 即可。", now.Address)
+		return nil
+	}
+	args := []string{"pair"}
+	if mobile {
+		args = append(args, "--mobile")
+	}
+	args = append(append(args, "--address", now.Address), extra...)
+	say("正在让 Orca 生成访问链接（通告地址是这台电脑的鲸桥地址）。\n链接等同于密码，请只交给你自己的设备。\n")
+	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	if e = cmd.Run(); e != nil {
+		return errors.New("Orca 没有生成链接。请确认 Orca 已经打开，并且是较新的版本")
+	}
+	say("\n在另一台设备的 Orca 里粘贴这条链接，手机直接扫码。对方不需要安装鲸桥。")
+	return nil
+}
+
+// --- uninstall ---------------------------------------------------------------------------------
+
+// profiles are the shell files the install script may have added a PATH line
+// to, between its two marker lines.
+func profiles(home string) []string {
+	list := []string{filepath.Join(home, ".zshrc"), filepath.Join(home, ".bash_profile"), filepath.Join(home, ".bashrc")}
+	if dir := os.Getenv("ZDOTDIR"); filepath.IsAbs(dir) && dir != home {
+		list = append(list, filepath.Join(dir, ".zshrc"))
+	}
+	return list
+}
+
+const (
+	profileBegin = "# >>> whale (WhaleBridge) >>>"
+	profileEnd   = "# <<< whale (WhaleBridge) <<<"
+)
+
+// unprofile takes the install script's block out of a shell file and reports
+// whether it found one. Nothing else in the file is touched.
+func unprofile(path string) bool {
+	raw, e := os.ReadFile(path)
+	if e != nil {
+		return false
+	}
+	text := string(raw)
+	i := strings.Index(text, profileBegin)
+	j := strings.Index(text, profileEnd)
+	if i < 0 || j < i {
+		return false
+	}
+	j += len(profileEnd)
+	if j < len(text) && text[j] == '\n' {
+		j++
+	}
+	// The blank line the script put in front goes too.
+	if i > 0 && strings.HasSuffix(text[:i], "\n\n") {
+		i--
+	}
+	st, e := os.Stat(path)
+	if e != nil {
+		return false
+	}
+	return writeFile(path, []byte(text[:i]+text[j:]), st.Mode().Perm()) == nil
+}
+
+// purge takes everything this program put on the computer away again, and
+// takes the computer off its owner's account. It reports what it did, line
+// by line, and what it could not do. With self set the caller is the
+// background service cleaning up after its program was deleted.
+func purge(self bool) (done, trouble []string) {
+	dir, e := stateDir()
+	if e != nil {
+		return nil, []string{e.Error()}
+	}
+	m, e := openMachine(dir)
+	if m != nil {
+		var last error
+		for attempt := 0; attempt < 3; attempt++ {
+			if last = m.call("/api/v1/machine/leave", nil, nil); last == nil || forgotten(last) {
+				break
+			}
+			time.Sleep(2 * time.Second)
+		}
+		if last == nil || forgotten(last) {
+			done = append(done, "已从账号里注销这台电脑“"+m.note.Name+"”，它的地址随之失效")
+		} else {
+			trouble = append(trouble, "没能通知门户（"+last.Error()+"）。这台电脑还留在你的账号里，请到 "+m.note.Hub+"/app 手动移除")
+		}
+		m.hub.client.CloseIdleConnections()
+	}
+	exe, brewed, _ := program()
+	b, e := newBackground()
+	if e == nil && !self {
+		gone, e := b.remove(false)
+		for _, f := range gone {
+			done = append(done, "已停止后台服务并删除 "+f)
+		}
+		if e != nil {
+			trouble = append(trouble, e.Error())
+		}
+	}
+	logs := filepath.Dir(logPath())
+	if clearState(dir) {
+		done = append(done, "已删除登记和密钥 "+dir)
+	}
+	if exists(logs) && os.RemoveAll(logs) == nil {
+		done = append(done, "已删除日志 "+logs)
+	}
+	if home, e := os.UserHomeDir(); e == nil {
+		for _, f := range profiles(home) {
+			if unprofile(f) {
+				done = append(done, "已从 "+f+" 里去掉安装时加的 PATH 设置")
+			}
+		}
+	}
+	switch {
+	case self:
+	case brewed:
+		trouble = append(trouble, "程序本身由 Homebrew 管理，请再运行：brew uninstall whalebridge")
+	case exe != "":
+		if e := os.Remove(exe); e == nil {
+			done = append(done, "已删除程序 "+exe)
+		} else if !errors.Is(e, os.ErrNotExist) {
+			trouble = append(trouble, "程序 "+exe+" 没能删除，请手动删除")
+		}
+	}
+	if b != nil && self {
+		// Last, because launchd ends this process when the service goes.
+		b.remove(true)
+	}
+	return done, trouble
+}
+
+// --- the command line ----------------------------------------------------------------------------
+
+const usage = `鲸桥 WhaleBridge：把这台电脑上的 Orca 安全地开放给你自己的其他设备。
+
+  whale up          登录并保持连接（第一次会打开浏览器）
+  whale pair        让 Orca 生成访问链接；加 --mobile 生成手机二维码
+  whale status      查看状态和地址；加 --json 输出给程序读
+  whale down        停止后台服务，取消自动启动（保留登记）
+  whale update      更新到最新版本
+  whale uninstall   注销这台电脑并彻底卸载
+  whale version     显示版本
+
+连接的那一方不需要安装任何东西：在它的 Orca 里粘贴链接或扫码即可。
+自建服务器等高级用法见 https://github.com/Birditch/WhaleBridge`
+
+// invocation is how to call this program from the person's shell: by name
+// when the shell finds it, by its path otherwise.
+func invocation() string {
+	exe, _, e := program()
+	if e != nil {
+		return "whale"
+	}
+	if found, e := exec.LookPath("whale"); e == nil {
+		if real, e := filepath.EvalSymlinks(found); e == nil {
+			if mine, e := filepath.EvalSymlinks(exe); e == nil && real == mine {
+				return "whale"
+			}
+		}
+	}
+	if home, e := os.UserHomeDir(); e == nil && strings.HasPrefix(exe, home+string(filepath.Separator)) {
+		return "~" + quoted(strings.TrimPrefix(exe, home))
+	}
+	return quoted(exe)
+}
+
+func interactive() bool {
+	st, e := os.Stdin.Stat()
+	return e == nil && st.Mode()&os.ModeCharDevice != 0
+}
+
+// command runs one of the everyday commands.
+func command(args []string) error {
+	cmd := args[0]
+	f := flag.NewFlagSet(cmd, flag.ContinueOnError)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	say := func(format string, a ...any) { fmt.Printf(format+"\n", a...) }
+	switch cmd {
+	case "up":
+		var o upOptions
+		f.StringVar(&o.name, "name", "", "这台电脑在你的列表里叫什么，默认取电脑名")
+		f.BoolVar(&o.replace, "replace", false, "接管账号里同名的那台电脑：它原来的登记失效，地址不变")
+		f.StringVar(&o.target, "target", "", "Orca 在这台电脑上的地址，默认 "+orcaPort)
+		f.StringVar(&o.hub, "hub", "", "门户地址，默认 "+officialHub)
+		f.BoolVar(&o.foreground, "no-service", false, "只登记，不安装后台服务；之后自行运行 whale daemon")
+		f.BoolVar(&o.sleep, "allow-sleep", false, "macOS：接着电源时也允许这台电脑闲置睡眠（睡着后连不上）")
+		asJSON := f.Bool("json", false, "以 JSON 输出结果")
+		if e := f.Parse(args[1:]); e != nil {
+			return e
+		}
+		if f.NArg() != 0 {
+			return errors.New("多余参数，请查看 whale up -h")
+		}
+		if o.say = say; *asJSON {
+			o.say = func(format string, a ...any) { fmt.Fprintf(os.Stderr, format+"\n", a...) }
+		}
+		now, e := up(ctx, o)
+		if e != nil {
+			return e
+		}
+		if *asJSON {
+			return json.NewEncoder(os.Stdout).Encode(now)
+		}
+		fmt.Println()
+		now.print(os.Stdout)
+		if now.Address != "" {
+			self := invocation()
+			fmt.Printf("\n下一步：让 Orca 生成访问链接\n  %s pair            给另一台电脑\n  %s pair --mobile   给手机（二维码）\n", self, self)
+		}
+		return nil
+	case "pair":
+		mobile := f.Bool("mobile", false, "给手机生成二维码")
+		if e := f.Parse(args[1:]); e != nil {
+			return e
+		}
+		return pair(ctx, *mobile, f.Args())
+	case "status":
+		asJSON := f.Bool("json", false, "以 JSON 输出")
+		if e := f.Parse(args[1:]); e != nil {
+			return e
+		}
+		dir, e := stateDir()
+		if e != nil {
+			return e
+		}
+		m, e := openMachine(dir)
+		if e != nil && !errors.Is(e, errNotEnrolled) {
+			return e
+		}
+		now := survey(dir, m)
+		if *asJSON {
+			return json.NewEncoder(os.Stdout).Encode(now)
+		}
+		now.print(os.Stdout)
+		return nil
+	case "down":
+		if e := f.Parse(args[1:]); e != nil {
+			return e
+		}
+		b, e := newBackground()
+		if e != nil {
+			return e
+		}
+		if _, e = b.remove(false); e != nil {
+			return e
+		}
+		say("已停止后台服务，并取消登录时自动启动。登记还在，whale up 随时恢复。")
+		return nil
+	case "uninstall":
+		yes := f.Bool("yes", false, "不询问，直接卸载")
+		if e := f.Parse(args[1:]); e != nil {
+			return e
+		}
+		if !*yes {
+			if !interactive() {
+				return errors.New("卸载会注销这台电脑并删除它的地址。确认要继续，请加 --yes")
+			}
+			fmt.Print("这会注销这台电脑、删除它的地址（已有的 Orca 链接全部失效），并删除本程序的全部文件。继续吗？[y/N] ")
+			answer, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+			if a := strings.ToLower(strings.TrimSpace(answer)); a != "y" && a != "yes" {
+				return errors.New("已取消，什么都没有改动")
+			}
+		}
+		done, trouble := purge(false)
+		for _, line := range done {
+			say("%s", line)
+		}
+		if len(done) == 0 && len(trouble) == 0 {
+			say("这台电脑上没有需要清理的东西。")
+		}
+		for _, line := range trouble {
+			say("注意：%s", line)
+		}
+		return nil
+	case "update":
+		return updateCommand(f, args[1:])
+	case "daemon":
+		if e := f.Parse(args[1:]); e != nil {
+			return e
+		}
+		return daemon(ctx)
+	}
+	return errors.New(usage)
+}
