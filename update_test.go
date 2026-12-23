@@ -373,46 +373,195 @@ func TestNewVersionHasToProveItself(t *testing.T) {
 }
 
 // A new version that runs on without the relay gives its start up, but only
-// while the hub answers: a computer without a network proves nothing.
+// when the hub keeps saying that nothing is wrong with the computer. Where the
+// hub explains why the relay does not have it, or cannot be asked, a start
+// proves nothing, however long it lasts.
 func TestNewVersionGivesUpAStartThatLeadsNowhere(t *testing.T) {
 	r := hubStage(t, nil)
 	d, dir, m := enrolDesk(t, r, "mini")
 	ctx := context.Background()
 	start := time.Now()
-	must(t, updateState{Pending: &updatePending{From: "0.2.9", To: version, Starts: 1}}.save(dir))
-	k := newKeeper(m, &service{}, true, d.exe, false)
-	k.update, k.pending = start.Add(24*time.Hour), true
-	for _, minute := range []int{0, 2, 9} {
-		if k.tick(ctx, start.Add(time.Duration(minute)*time.Minute)) || k.failed != "" {
-			t.Fatalf("还没到时候不应放弃这次启动（第 %d 分钟）", minute)
+	minute := func(n int) time.Time { return start.Add(time.Duration(n) * time.Minute) }
+	// trial is this program as a new version in its first start, with a relay
+	// that never has it.
+	trial := func() *keeper {
+		t.Helper()
+		must(t, updateState{Pending: &updatePending{From: "0.2.9", To: version, Starts: 1}}.save(dir))
+		k := newKeeper(m, &service{}, true, d.exe, false)
+		k.update, k.pending = start.Add(24*time.Hour), true
+		return k
+	}
+	unsettled := func(k *keeper, why string, at ...int) {
+		t.Helper()
+		for _, n := range at {
+			if k.tick(ctx, minute(n)) || k.failed != "" || !k.pending {
+				t.Fatalf("%s（第 %d 分钟）", why, n)
+			}
+		}
+		if st := readUpdate(dir); st.Pending == nil || st.Pending.Starts != 1 || st.Skip != "" || st.Doubts != 0 {
+			t.Fatalf("%s：这次启动不应有结论：%+v", why, st)
 		}
 	}
-	if !k.tick(ctx, start.Add(11*time.Minute)) || k.failed == "" {
-		t.Fatal("门户是通的而十分钟连不上中继，应当结束这次启动")
+	givenUp := func(k *keeper, why string, at int) {
+		t.Helper()
+		if !k.tick(ctx, minute(at)) || k.failed == "" {
+			t.Fatalf("%s（第 %d 分钟）", why, at)
+		}
+		if st := readUpdate(dir); st.Pending == nil || st.Pending.Starts != 1 {
+			t.Fatalf("这次启动应当算数：%+v", st)
+		}
 	}
-	if st := readUpdate(dir); st.Pending == nil || st.Pending.Starts != 1 {
-		t.Fatalf("这次启动应当算数：%+v", st)
+	captain, alice := browser(), browser()
+	r.signIn(captain, 1, "captain", "")
+	r.signIn(alice, 2001, "alice", "")
+	account := func(disabled bool) {
+		t.Helper()
+		if code := r.do(captain, "PATCH", "/api/v1/admin/users/2001", map[string]bool{"disabled": disabled}, nil); code != 200 {
+			t.Fatalf("停用或恢复账号返回 %d", code)
+		}
 	}
+	pause := func(paused bool) {
+		t.Helper()
+		if code := r.do(alice, "PATCH", "/api/v1/bridges/"+m.note.Bridge, map[string]bool{"paused": paused}, nil); code != 200 {
+			t.Fatalf("暂停或恢复这台电脑返回 %d", code)
+		}
+	}
+
+	// The hub knows the computer and has nothing against it, every time it is
+	// asked over ten minutes, and still the relay does not have it: that is
+	// for the program to answer. The start is given up on a fresh answer, not
+	// on one that is minutes old.
+	k := trial()
+	unsettled(k, "还没到时候不应放弃这次启动", 0, 2, 8, 12)
+	givenUp(k, "门户一直说这台电脑没有问题而它十分钟连不上中继，应当结束这次启动", 13)
+
+	// The account is switched off. The relay turns the computer away because
+	// of that, and the hub says so: the new version is not to blame, for as
+	// long as it lasts. Nothing is put back, and the version is not given up.
+	account(true)
+	k = trial()
+	unsettled(k, "账号被停用时不应把连不上算在新版本头上", 0, 2, 7, 12, 17, 30, 120, 600)
+	if k.told != "account_disabled" {
+		t.Fatalf("账号被停用应当记进日志：%q", k.told)
+	}
+	// Switched on again, the ten minutes begin there, not when the process
+	// started: the computer gets its time to come back.
+	account(false)
+	unsettled(k, "账号恢复后新版本应当重新有十分钟", 605, 610, 614)
+	givenUp(k, "账号恢复后门户一直说没有问题而仍然连不上，才应当结束这次启动", 615)
+
+	// One answer in between that explains the silence starts the count again.
+	k = trial()
+	unsettled(k, "还没到时候不应放弃这次启动", 0, 2, 7)
+	account(true)
+	unsettled(k, "中间有一次回答说明了原因，就应当重新算起", 12)
+	account(false)
+	unsettled(k, "重新算起后还没到十分钟", 17, 22, 26)
+	givenUp(k, "重新算起满十分钟应当结束这次启动", 27)
+
+	// Paused in the panel: the relay turns everyone away on purpose, though
+	// the hub has nothing against the computer.
+	r.signIn(alice, 2001, "alice", "")
+	pause(true)
+	k = trial()
+	unsettled(k, "电脑被暂停时不应把连不上算在新版本头上", 0, 2, 7, 12, 17, 60)
+	pause(false)
+	unsettled(k, "恢复后新版本应当重新有十分钟", 65, 70, 74)
+	givenUp(k, "恢复后仍然连不上才应当结束这次启动", 75)
+
 	// The hub cannot be reached either: the computer has no network.
 	dead := httptest.NewServer(http.NotFoundHandler())
 	dead.Close()
-	k = newKeeper(m, &service{}, true, d.exe, false)
-	k.update, k.pending = start.Add(24*time.Hour), true
+	k = trial()
 	hub := m.hub
 	m.hub, _ = newPortal(dead.URL)
-	for _, minute := range []int{0, 2, 9, 11, 30, 120} {
-		if k.tick(ctx, start.Add(time.Duration(minute)*time.Minute)) || k.failed != "" {
-			t.Fatalf("没有网络时不应把连不上算在新版本头上（第 %d 分钟）", minute)
-		}
-	}
+	unsettled(k, "没有网络时不应把连不上算在新版本头上", 0, 2, 7, 12, 17, 30, 120)
+	// Something answers that is not a hub: that settles as little.
+	lost := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(lost.Close)
+	k = trial()
+	m.hub, _ = newPortal(lost.URL)
+	unsettled(k, "门户的回答看不懂时不应把连不上算在新版本头上", 0, 2, 7, 12, 17, 30, 120)
 	m.hub = hub
+
 	// A version that is not on trial is never given up this way.
 	k = newKeeper(m, &service{}, true, d.exe, false)
 	k.update = start.Add(24 * time.Hour)
-	for _, minute := range []int{0, 2, 9, 11, 30} {
-		if k.tick(ctx, start.Add(time.Duration(minute)*time.Minute)) {
-			t.Fatalf("不在确认期的程序不应因为连不上而退出（第 %d 分钟）", minute)
+	for _, n := range []int{0, 2, 7, 12, 17, 30} {
+		if k.tick(ctx, minute(n)) || k.failed != "" {
+			t.Fatalf("不在确认期的程序不应因为连不上而退出（第 %d 分钟）", n)
 		}
+	}
+
+	// With the real service and the real relay: while the account is switched
+	// off the new version is neither confirmed nor put back, and once it is
+	// switched on again the computer is let in and the update is done.
+	account(true)
+	must(t, os.WriteFile(previousOf(d.exe), []byte("the one before"), 0755))
+	must(t, updateState{Pending: &updatePending{From: "0.2.9", To: version}}.save(dir))
+	program := content(d.exe)
+	d.serve(r)
+	eventually(t, func() bool { st := readUpdate(dir); return st.Pending != nil && st.Pending.Starts == 1 })
+	time.Sleep(time.Second)
+	if st := readUpdate(dir); st.Pending == nil || st.Pending.Starts != 1 || st.Skip != "" || !exists(previousOf(d.exe)) || content(d.exe) != program {
+		t.Fatalf("账号被停用期间，新版本应当一直等着：%+v", st)
+	}
+	if now := survey(ctx, dir, mustOpen(t, dir)); now.Online || now.Reason != "account_disabled" {
+		t.Fatalf("账号被停用时这台电脑不应在线：%s", asText(now))
+	}
+	account(false)
+	for until := time.Now().Add(20 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		if st := readUpdate(dir); st.Pending == nil && !exists(previousOf(d.exe)) {
+			break
+		}
+		if time.Now().After(until) {
+			t.Fatalf("账号恢复、连上服务器后应当确认更新并删除上一版：%+v", readUpdate(dir))
+		}
+	}
+	if content(d.exe) != program {
+		t.Fatal("确认更新不应改动程序")
+	}
+}
+
+// An account that is switched off does not keep a computer from updating:
+// what the hub says then is about the account, not about the new program.
+// Once in place the new version waits on trial, and is not put back for the
+// relay turning the computer away.
+func TestUpdateWhileTheAccountIsSwitchedOff(t *testing.T) {
+	r := hubStage(t, nil)
+	d, dir, m := enrolDesk(t, r, "mini")
+	ctx := context.Background()
+	shop := newPress(t, r)
+	captain := browser()
+	r.signIn(captain, 1, "captain", "")
+	if code := r.do(captain, "PATCH", "/api/v1/admin/users/2001", map[string]bool{"disabled": true}, nil); code != 200 {
+		t.Fatalf("停用账号返回 %d", code)
+	}
+	// The new program is told the same as the running one.
+	old, fresh := content(d.exe), pretend("9.9.9", "hub account_disabled", 1)
+	shop.publish("9.9.9", fresh)
+	if line := refresh(ctx, dir, d.exe); !strings.Contains(line, "已下载并校验新版本 9.9.9") {
+		t.Fatalf("账号被停用不是新版本的问题，应当照常采用：%q", line)
+	}
+	st := readUpdate(dir)
+	if content(d.exe) != fresh || content(previousOf(d.exe)) != old || st.Pending == nil || st.Pending.To != "9.9.9" || st.Skip != "" || st.Doubts != 0 {
+		t.Fatalf("采用新版本时应当留下上一版和待确认的记录：%+v", st)
+	}
+	// Its first start, and a long time with the account still off.
+	proving, reverted, _ := settleUpdate(dir, d.exe, "9.9.9")
+	if !proving || reverted {
+		t.Fatal("新版本的第一次启动应当进入确认期")
+	}
+	start := time.Now()
+	k := newKeeper(m, &service{}, true, d.exe, false)
+	k.update, k.pending = start.Add(240*time.Hour), true
+	for _, minute := range []int{0, 2, 7, 12, 17, 60, 600, 6000} {
+		if k.tick(ctx, start.Add(time.Duration(minute)*time.Minute)) || k.failed != "" || !k.pending {
+			t.Fatalf("账号被停用期间新版本应当一直等着（第 %d 分钟）", minute)
+		}
+	}
+	if st = readUpdate(dir); st.Pending == nil || st.Pending.Starts != 1 || st.Skip != "" || content(d.exe) != fresh || content(previousOf(d.exe)) != old {
+		t.Fatalf("账号被停用期间不应换回上一版，也不应跳过这个版本：%+v", st)
 	}
 }
 
@@ -567,6 +716,22 @@ func TestCheckOfANewProgram(t *testing.T) {
 		t.Fatalf("没通过检查时应当以非 0 结束：%d", code)
 	}
 	must(t, os.WriteFile(path, []byte(good), 0600))
+	// The account is switched off: the relay still takes the knock, and what
+	// the hub says is passed on as it said it.
+	captain := browser()
+	r.signIn(captain, 1, "captain", "")
+	for _, off := range []bool{true, false} {
+		if code := r.do(captain, "PATCH", "/api/v1/admin/users/2001", map[string]bool{"disabled": off}, nil); code != 200 {
+			t.Fatalf("停用或恢复账号返回 %d", code)
+		}
+		want := "whale-check: ok"
+		if off {
+			want = "whale-check: hub account_disabled"
+		}
+		if line, e := verdict(); errors.Is(e, errSaid) != off || line != want {
+			t.Fatalf("账号停用=%v 时应当报告 %q：%q %v", off, want, line, e)
+		}
+	}
 	// The hub no longer knows the computer: that is said as the hub said it.
 	owner := browser()
 	r.signIn(owner, 2001, "alice", "")

@@ -70,8 +70,7 @@ type keeper struct {
 
 	job     chan string // set while a new version is being fetched beside the loop; its outcome arrives here
 	pending bool        // this process is a new version that has not reached the relay yet
-	since   time.Time   // when this process first looked around
-	reached time.Time   // when the hub last answered at all
+	fine    time.Time   // since when the hub has said, every time it was asked, that nothing is wrong with this computer
 	failed  string      // why this start of a new version is given up
 }
 
@@ -208,9 +207,6 @@ func (k *keeper) automatic() bool {
 // tick does whatever is due and reports whether the process should end, to be
 // started again by the system or because it has just removed itself.
 func (k *keeper) tick(ctx context.Context, now time.Time) (stop bool) {
-	if k.since.IsZero() {
-		k.since = now
-	}
 	g := k.svc.engine()
 	busy := g != nil && g.active() > 0
 	switch {
@@ -242,17 +238,27 @@ func (k *keeper) tick(ctx context.Context, now time.Time) (stop bool) {
 			online = online || t.snapshot().Online
 		}
 	}
+	vouched := false // the hub has just said that nothing is wrong with this computer
 	switch {
 	case online:
-		k.offline, k.denied, k.deniedAt, k.told = time.Time{}, 0, time.Time{}, ""
+		k.offline, k.denied, k.deniedAt, k.told, k.fine = time.Time{}, 0, time.Time{}, "", time.Time{}
 	case k.offline.IsZero():
 		k.offline = now
 	case now.Sub(k.offline) >= time.Minute && !now.Before(k.ask):
 		k.ask = now.Add(askEvery)
-		_, e := k.m.status(ctx)
-		if reasonOf(e) != "unreachable" && !errors.Is(e, errStopped) {
-			k.reached = now
+		v, e := k.m.status(ctx)
+		// Does the hub explain why the relay does not have this computer? An
+		// account that is switched off, a computer that is paused or removed and
+		// a request the hub would not check all do, and a hub that cannot be
+		// asked settles nothing. Only when it knows the computer and has nothing
+		// against it is the relay's silence left for the program to answer for.
+		switch {
+		case e != nil || v.Paused || v.State == "paused":
+			k.fine = time.Time{}
+		case k.fine.IsZero():
+			k.fine = now
 		}
+		vouched = !k.fine.IsZero()
 		if !forgotten(e) {
 			k.denied, k.deniedAt = 0, time.Time{}
 			k.explain(e)
@@ -283,9 +289,13 @@ func (k *keeper) tick(ctx context.Context, now time.Time) (stop bool) {
 		}
 	}
 	// A new version has proved itself once the relay has this computer. One
-	// that runs on without it, while the hub can be reached, gives this start
-	// up: the next one counts again, and after the last the old program is put
-	// back. Without the hub nothing is concluded, as the network may be down.
+	// that runs on without it gives this start up, but only when the hub says
+	// that nothing is wrong with the computer, and has said so every time it
+	// was asked for ten minutes: the next start counts again, and after the
+	// last the old program is put back. Where the hub explains the relay's
+	// silence, or cannot be asked, nothing is concluded however long that
+	// lasts. The new version stays on trial until the computer is let in
+	// again.
 	if k.pending {
 		switch {
 		case online:
@@ -293,8 +303,8 @@ func (k *keeper) tick(ctx context.Context, now time.Time) (stop bool) {
 			if to := confirmUpdate(k.m.dir, k.exe); to != "" {
 				log.Print("新版本 ", to, " 已经连上服务器，更新完成")
 			}
-		case now.Sub(k.since) >= provingLimit && !k.reached.IsZero() && now.Sub(k.reached) <= 2*askEvery:
-			k.failed = "更新后的程序运行了十分钟仍然连不上服务器，而门户是通的：结束这次启动"
+		case vouched && now.Sub(k.fine) >= provingLimit:
+			k.failed = "更新后的程序一直连不上服务器，而门户这十分钟里每次都说这台电脑没有问题：结束这次启动"
 			return true
 		}
 	}

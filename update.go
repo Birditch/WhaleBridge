@@ -129,7 +129,7 @@ func latest(ctx context.Context, p *portal) (*manifest, error) {
 const (
 	startLimit   = 3                // a new version gets this many starts to reach the relay
 	doubtLimit   = 2                // a version is given up when its check fails this often beside a working service
-	provingLimit = 10 * time.Minute // how long one start of a new version may go on without the relay, while the hub answers
+	provingLimit = 10 * time.Minute // how long one start of a new version may go on without the relay, while the hub finds nothing wrong with the computer
 )
 
 // updateState is what this computer remembers about updating itself. It is
