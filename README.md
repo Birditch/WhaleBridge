@@ -143,7 +143,7 @@ mkdir -p ~/.local/bin && mv whale ~/.local/bin/whale
 
 ### Homebrew（尚未提供）
 
-Homebrew 安装随 0.3.0 正式发布提供，现在还不能用。公式名是 `whalebridge`，命令是 `brew install birditch/tap/whalebridge`，以发布说明为准。发布流程会为每个 Release 生成公式文件 `whalebridge.rb`，但存放公式的 tap 仓库还没有建立，公式也没有经过实际安装的验证。
+现在还不能用 Homebrew 安装。公式文件 `whalebridge.rb` 随每个 Release 生成，但存放公式的 tap 仓库还没有建立，公式也没有经过 `brew install` 的实际验证。tap 建好之后，预定的命令是 `brew install birditch/tap/whalebridge`，以[发布说明](RELEASE.md)为准。
 
 ## 安全模型
 
