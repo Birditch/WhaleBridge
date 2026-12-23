@@ -132,7 +132,9 @@ func (r *hubRig) approve(b *http.Client, allow bool, check func(code int, seen m
 		var seen map[string]any
 		status := r.do(b, "GET", "/api/v1/cli/request?code="+url.QueryEscape(code), nil, &seen)
 		if status == 200 {
-			status = r.do(b, "POST", "/api/v1/cli/approve", map[string]any{"code": strings.ToLower(strings.ReplaceAll(code, "-", " ")), "allow": allow}, &seen)
+			// The person ticks the box when the page asks them to.
+			place, _ := seen["place"].(map[string]any)
+			status = r.do(b, "POST", "/api/v1/cli/approve", map[string]any{"code": strings.ToLower(strings.ReplaceAll(code, "-", " ")), "allow": allow, "confirm": place["kind"] != "new"}, &seen)
 		}
 		if check != nil {
 			check(status, seen)

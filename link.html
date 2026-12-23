@@ -93,6 +93,8 @@ main{max-width:560px;padding:44px 16px 40px}
 label{display:block;font-weight:600;margin-top:18px}
 input{display:block;width:100%;margin-top:6px;min-height:48px;font:20px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.08em;text-transform:uppercase}
 input::placeholder{color:var(--ink3);opacity:1}
+.check{display:flex;align-items:flex-start;gap:10px;font-weight:550;line-height:1.45}
+.check input{flex:none;width:20px;height:20px;min-height:0;margin:1px 0 0;padding:0;accent-color:var(--link)}
 .box .wrong{color:var(--err)}
 .wrong:empty{display:none}
 @media(prefers-reduced-motion:no-preference){.spin{animation:spin 1.2s linear infinite}}
@@ -166,11 +168,11 @@ function ask(){
  }},h('label',0,'验证码',h('input',{name:'code',placeholder:'ABCD-EFGH',autocomplete:'off',autocapitalize:'characters',spellcheck:'false',maxlength:20})),err,h('div.acts',0,h('button.primary',0,'继续'))))
  $('box').querySelector('input').focus()
 }
-async function decide(code,allow,name){
+async function decide(code,allow,name,confirm){
  const err=$('box').querySelector('.wrong'),bs=[...$('box').querySelectorAll('button')]
  err.textContent='';bs.forEach(b=>b.disabled=true)
  try{
-  await call('POST','/api/v1/cli/approve',{code,allow})
+  await call('POST','/api/v1/cli/approve',{code,allow,confirm:!!confirm})
   if(allow)show('已批准，可以回到终端了','ok',h('p',0,`“${name}”正在连接，稍后会出现在面板里。这个页面可以关闭。`),panel())
   else show('已拒绝','off',h('p',0,'这台电脑没有获得你账号的任何权限。这个页面可以关闭。'))
  }catch(e){
@@ -190,14 +192,25 @@ async function start(){
   if(e.status===404)return expired()
   return show('暂时读取不到','warn',h('p',{role:'alert'},e.message),h('div.acts',0,h('button.primary',{type:'button',onclick:start},'重试')))
  }
- const me=await call('GET','/api/v1/me').catch(()=>null),row=(k,v)=>h('div',0,h('dt',0,k),h('dd',0,h('b',0,v||'未知'))),t=new Date(q.expires||'')
+ const me=await call('GET','/api/v1/me').catch(()=>null),row=(k,v,note)=>h('div',0,h('dt',0,k),h('dd',0,h('b',0,v||'未知'),note&&h('small',0,note))),t=new Date(q.expires||'')
+ // Where the computer ends up. Joining a place that exists hands over its
+ // address, so that has to be agreed to on its own.
+ const p=q.place||{kind:'new',name:q.name},keeps=p.kind!=='new'
+ const lands=q.blocked?'现在还不能批准，原因见下方':{new:`新增一台电脑“${p.name}”，分配一个新地址`,fill:`填进你账号里现有的“${p.name}”，沿用它的地址`,takeover:`接管你账号里的“${p.name}”，沿用它的地址`}[p.kind]
+ const paired='地址不变：以前用这个地址配对过的手机和电脑，之后会连到这台新电脑上。'
+ const yes=q.blocked?h('button.primary',{type:'button',onclick:start},'重新检查'):h('button.primary',{type:'button',disabled:keeps,onclick:()=>decide(q.code,true,p.name,keeps)},'批准')
  show('要让这台电脑使用你的账号吗？','',
   h('div.code',0,h('small',0,'验证码'),h('b',0,q.code),h('small',0,'请确认它和终端里显示的一致')),
-  h('dl.info',0,row('电脑名',q.name),row('系统',q.platform),row('来源 IP',q.from),q.version&&row('whale 版本',q.version),me?.login&&row('你的账号',me.login),+t>0&&row('有效期至',t.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'}))),
-  q.replace&&h('div.banner',{'data-s':'warn'},icon('warn'),h('p',0,`这会接管你账号里已有的“${q.name}”：原来那台电脑的登记立即失效，地址保持不变。`)),
+  h('dl.info',0,row('电脑名',q.name),row('系统',q.platform),
+   row('来源 IP',q.from,q.same_origin===false&&'和你现在上网的地址不同。如果你是远程登录到那台电脑上运行的 whale up，这是正常的；否则请拒绝。'),
+   q.version&&row('whale 版本',q.version),me?.login&&row('你的账号',me.login),row('批准后',lands),+t>0&&row('有效期至',t.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'}))),
+  q.blocked&&h('div.banner',{'data-s':'err'},icon('err'),h('p',0,q.blocked)),
+  p.kind==='takeover'&&h('div.banner',{'data-s':'warn'},icon('warn'),h('p',0,`“${p.name}”上原来那台电脑${p.online?'此刻还连着，它':''}的登记会立即失效。${paired}`)),
+  p.kind==='fill'&&h('div.banner',{'data-s':'warn'},icon('warn'),h('p',0,`“${p.name}”现在没有电脑。${paired}`)),
   h('div.banner',{'data-s':'warn'},icon('warn'),h('p',0,'只有在你自己刚刚运行了 whale up 时才批准。如果是别人把这个链接发给你的，请拒绝。')),
+  keeps&&h('label.check',0,h('input',{type:'checkbox',onchange:e=>{yes.disabled=!e.target.checked}}),h('span',0,'这是我自己的电脑，让它沿用这个地址')),
   h('p.wrong',{role:'alert'}),
-  h('div.acts',0,h('button',{type:'button',onclick:()=>decide(q.code,false)},'拒绝'),h('button.primary',{type:'button',onclick:()=>decide(q.code,true,q.name)},'批准')))
+  h('div.acts',0,h('button',{type:'button',onclick:()=>decide(q.code,false)},'拒绝'),yes))
 }
 window.onpageshow=e=>{if(e.persisted)location.reload()}
 // icons: i-auto i-light i-dark

@@ -879,7 +879,10 @@ func cleanName(s string, most int) (string, bool) {
 		return "", false
 	}
 	for _, r := range s {
-		if unicode.IsControl(r) || r == '\u2028' || r == '\u2029' || r == '\ufeff' {
+		// Invisible characters and the ones that reorder text would let one
+		// name pass for another on the page where a person decides. The two
+		// joiners stay: several scripts and emoji are written with them.
+		if unicode.IsControl(r) || r == '\u2028' || r == '\u2029' || unicode.Is(unicode.Cf, r) && r != '\u200c' && r != '\u200d' {
 			return "", false
 		}
 	}
@@ -929,7 +932,7 @@ func (h *hub) room() int {
 func (h *hub) createBridge(u *hubUser, name, origin string) (*hubBridge, *hubError) {
 	name, ok := cleanName(name, 48)
 	if !ok {
-		return nil, refusal(422, "invalid", "名字需要 1–48 个字符，不能包含换行等控制字符。")
+		return nil, refusal(422, "invalid", "名字需要 1–48 个字符，不能包含换行、不可见或改变文字方向的字符。")
 	}
 	h.wmu.Lock()
 	defer h.wmu.Unlock()
@@ -969,7 +972,7 @@ func (h *hub) editBridge(u *hubUser, id string, name *string, paused *bool, orig
 	if name != nil {
 		clean, ok := cleanName(*name, 48)
 		if !ok {
-			return refusal(422, "invalid", "名字需要 1–48 个字符，不能包含换行等控制字符。")
+			return refusal(422, "invalid", "名字需要 1–48 个字符，不能包含换行、不可见或改变文字方向的字符。")
 		}
 		h.mu.RLock()
 		other := h.owned(u.ID, clean)
@@ -1091,6 +1094,10 @@ type enrolAsk struct {
 	resume                string // a bridge of the account that lost its computer and gets this one back
 	create, replace       bool
 	unique                bool // take a free name when this one belongs to another computer
+	// Set for a sign-in somebody approved in the browser, which is for one
+	// outcome only: fresh never joins a bridge that exists, exact joins the
+	// one named by ref or nothing.
+	fresh, exact bool
 }
 
 // enrol registers one machine for a bridge and signs its key.
@@ -1104,7 +1111,7 @@ func (h *hub) enrol(u *hubUser, ask enrolAsk, origin string) (*enrolment, *hubEr
 	}
 	label, ok := cleanName(label, 48)
 	if !ok {
-		return nil, refusal(422, "invalid", "label 最多 48 个字符，不能包含控制字符。")
+		return nil, refusal(422, "invalid", "label 最多 48 个字符，不能包含换行、不可见或改变文字方向的字符。")
 	}
 	// Before anything is created: a request that cannot be signed must not
 	// leave an empty bridge behind.
@@ -1113,25 +1120,44 @@ func (h *hub) enrol(u *hubUser, ask enrolAsk, origin string) (*enrolment, *hubEr
 		return nil, refusal(422, "invalid", bad.Error())
 	}
 	ref = strings.TrimSpace(ref)
-	if again := h.vacant(u.ID, ask.resume); again != "" && role == "device" {
-		ref = again
-	} else if ask.unique && role == "device" && !replace {
-		ref = h.spare(u.ID, ref)
+	switch {
+	case ask.exact:
+	case ask.fresh && ask.unique:
+		ref = h.unused(u.ID, ref)
+	case ask.fresh:
+	default:
+		if again := h.vacant(u.ID, ask.resume); again != "" && role == "device" {
+			ref = again
+		} else if ask.unique && role == "device" && !replace {
+			ref = h.spare(u.ID, ref)
+		}
 	}
 	h.mu.RLock()
 	b := h.owned(u.ID, ref)
+	if ask.exact && (b == nil || b.ID != ref) {
+		b = nil
+	}
 	h.mu.RUnlock()
+	switch {
+	case b == nil && ask.exact:
+		return nil, refusal(404, "not_found", "你批准时的那台电脑刚刚被移除了。请重新运行 whale up。")
+	case b != nil && ask.fresh:
+		// It appeared after the person agreed to a new place. Its address
+		// is not part of what they agreed to.
+		return nil, refusal(409, "conflict", "这个名字刚刚被你账号里的另一台电脑占用了。请重新运行 whale up。")
+	}
 	if b == nil {
 		if !create {
 			return nil, refusal(404, "not_found", "找不到这台电脑，请核对名称，或加上 create 让门户新建。")
 		}
 		var e *hubError
 		if b, e = h.createBridge(u, ref, origin); e != nil {
-			// Two machines enrolling at once may both try to create it.
+			// Two machines enrolling at once may both try to create it. One
+			// that was promised a place of its own does not share it.
 			h.mu.RLock()
 			b = h.owned(u.ID, ref)
 			h.mu.RUnlock()
-			if b == nil {
+			if b == nil || ask.fresh {
 				return nil, e
 			}
 		}

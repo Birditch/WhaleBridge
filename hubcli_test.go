@@ -1,11 +1,16 @@
 package main
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/url"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -20,6 +25,25 @@ func (r *hubRig) begin(name string) (s pendingSignIn) {
 		r.t.Fatalf("发起登录返回 %d：%+v", code, s)
 	}
 	return s
+}
+
+// beginFrom is begin with everything the command line may say, arriving from
+// the given address when one is named.
+func (r *hubRig) beginFrom(from string, body map[string]any) (code int, s pendingSignIn) {
+	r.t.Helper()
+	raw, e := json.Marshal(body)
+	must(r.t, e)
+	req, e := http.NewRequest("POST", r.base+"/api/v1/cli/start", bytes.NewReader(raw))
+	must(r.t, e)
+	req.Header.Set("Content-Type", "application/json")
+	if from != "" {
+		req.Header.Set("X-Real-IP", from)
+	}
+	res, e := browser().Do(req)
+	must(r.t, e)
+	defer res.Body.Close()
+	json.NewDecoder(res.Body).Decode(&s)
+	return res.StatusCode, s
 }
 
 // ask is the command line asking whether somebody has agreed yet.
@@ -201,5 +225,200 @@ func TestHubTicketEnrolsOnce(t *testing.T) {
 	h.fmu.Unlock()
 	if tickets != 0 {
 		t.Fatalf("用过的凭据不应留在内存里：%d", tickets)
+	}
+}
+
+// Whoever approves a sign-in is told where the computer will end up. Joining
+// a place that already exists hands over its address, so that needs their
+// word for exactly that, and what they agreed to is what happens.
+func TestApprovalNamesThePlace(t *testing.T) {
+	r := hubStage(t, func(c *HubConfig) { c.Limits.Bridges = 20 })
+	alice := browser()
+	r.signIn(alice, 2001, "alice", "")
+	type shown struct {
+		Blocked    string
+		SameOrigin *bool `json:"same_origin"`
+		Place      *struct {
+			Kind, Name string
+			Online     bool
+		}
+	}
+	view := func(s pendingSignIn) (v shown) {
+		t.Helper()
+		if code := r.do(alice, "GET", "/api/v1/cli/request?code="+url.QueryEscape(s.Code), nil, &v); code != 200 {
+			t.Fatalf("读取登录请求返回 %d", code)
+		}
+		return v
+	}
+	approve := func(s pendingSignIn, confirm bool) (int, string) {
+		var out map[string]any
+		code := r.do(alice, "POST", "/api/v1/cli/approve", map[string]any{"code": s.Code, "allow": true, "confirm": confirm}, &out)
+		return code, asText(out)
+	}
+	type landed struct {
+		Bridge  struct{ ID, Name string }
+		Address string
+	}
+	enrol := func(s pendingSignIn, csr string) (int, landed, string) {
+		t.Helper()
+		code, state, ticket := r.ask(s)
+		if code != 200 || state != "approved" {
+			t.Fatalf("应当已经批准：%d %s", code, state)
+		}
+		var raw map[string]any
+		code = r.do(ticket, "POST", "/api/v1/enroll", map[string]any{"csr": csr}, &raw)
+		var out landed
+		text := asText(raw)
+		json.Unmarshal([]byte(text), &out)
+		return code, out, text
+	}
+	bridges := func() (list struct{ Bridges []bridgeJSON }) {
+		r.do(alice, "GET", "/api/v1/bridges", nil, &list)
+		return list
+	}
+
+	// A new computer gets a place of its own. Nothing to confirm.
+	first := r.begin("书房的 Mac mini")
+	if v := view(first); v.Place == nil || v.Place.Kind != "new" || v.Place.Name != "书房的 Mac mini" || v.Blocked != "" || v.SameOrigin == nil || !*v.SameOrigin {
+		t.Fatalf("新电脑应当得到自己的位置：%+v", v)
+	}
+	if code, text := approve(first, false); code != 204 {
+		t.Fatalf("新电脑的批准不需要额外确认：%d %s", code, text)
+	}
+	code, one, text := enrol(first, requestFor(t))
+	if code != 201 || one.Bridge.Name != "书房的 Mac mini" || one.Address == "" {
+		t.Fatalf("登记返回 %d：%s", code, text)
+	}
+
+	// A request that cannot be signed leaves nothing behind, and the ticket
+	// is still good afterwards.
+	second := r.begin("书房的 Mac mini")
+	if v := view(second); v.Place == nil || v.Place.Kind != "new" || v.Place.Name != "书房的 Mac mini-2" {
+		t.Fatalf("同名的另一台电脑应当另起一个名字：%+v", v)
+	}
+	if code, text := approve(second, false); code != 204 {
+		t.Fatalf("批准返回 %d %s", code, text)
+	}
+	_, _, ticket := r.ask(second)
+	if code := r.do(ticket, "POST", "/api/v1/enroll", map[string]any{"csr": "不是证书请求"}, nil); code != 422 || len(bridges().Bridges) != 1 {
+		t.Fatalf("签不了的请求不应留下空位：%d，账号里有 %d 台", code, len(bridges().Bridges))
+	}
+	var two landed
+	var raw map[string]any
+	if code := r.do(ticket, "POST", "/api/v1/enroll", map[string]any{"csr": requestFor(t)}, &raw); code != 201 {
+		t.Fatalf("登记返回 %d：%v", code, raw)
+	}
+	json.Unmarshal([]byte(asText(raw)), &two)
+	if two.Bridge.Name != "书房的 Mac mini-2" || two.Address == one.Address || two.Bridge.ID == one.Bridge.ID {
+		t.Fatalf("第二台应当是另一个位置、另一个地址：%+v / %+v", one, two)
+	}
+
+	// Taking over says which computer goes, and needs the word.
+	code, third := r.beginFrom("", map[string]any{"name": "书房的 Mac mini", "platform": "darwin/arm64", "version": version, "replace": true, "named": true})
+	if code != 201 {
+		t.Fatalf("发起接管返回 %d", code)
+	}
+	if v := view(third); v.Place == nil || v.Place.Kind != "takeover" || v.Place.Name != "书房的 Mac mini" || v.Place.Online {
+		t.Fatalf("接管时应当说明接管的是哪一台：%+v", v)
+	}
+	if code, text := approve(third, false); code != 409 || !strings.Contains(text, "勾选确认") || !strings.Contains(text, `"confirm"`) {
+		t.Fatalf("接管必须额外确认：%d %s", code, text)
+	}
+	if code, text := approve(third, true); code != 204 {
+		t.Fatalf("确认后应当能批准：%d %s", code, text)
+	}
+	code, taken, text := enrol(third, requestFor(t))
+	if code != 201 || taken.Bridge.ID != one.Bridge.ID || taken.Address != one.Address {
+		t.Fatalf("接管后位置和地址都不变：%d %s", code, text)
+	}
+
+	// So does filling a place that has no computer.
+	got, _ := r.bridge(alice, two.Bridge.ID)
+	if got.Device == nil {
+		t.Fatal("第二台应当有登记")
+	}
+	if code := r.do(alice, "DELETE", "/api/v1/bridges/"+two.Bridge.ID+"/identities/"+got.Device.ID, nil, nil); code != 204 {
+		t.Fatalf("吊销返回 %d", code)
+	}
+	fourth := r.begin("书房的 Mac mini-2")
+	if v := view(fourth); v.Place == nil || v.Place.Kind != "fill" || v.Place.Name != "书房的 Mac mini-2" {
+		t.Fatalf("填进空位时应当说明：%+v", v)
+	}
+	if code, _ := approve(fourth, false); code != 409 {
+		t.Fatalf("沿用空位的地址必须额外确认：%d", code)
+	}
+	if code, text := approve(fourth, true); code != 204 {
+		t.Fatalf("确认后应当能批准：%d %s", code, text)
+	}
+	if code, filled, text := enrol(fourth, requestFor(t)); code != 201 || filled.Bridge.ID != two.Bridge.ID || filled.Address != two.Address {
+		t.Fatalf("填进空位后地址不变：%d %s", code, text)
+	}
+
+	// A place that turns up between the yes and the enrolment was not part
+	// of the yes: the computer does not move into it.
+	fifth := r.begin("客厅的电脑")
+	if code, text := approve(fifth, false); code != 204 {
+		t.Fatalf("批准返回 %d %s", code, text)
+	}
+	var empty bridgeJSON
+	if code := r.do(alice, "POST", "/api/v1/bridges", map[string]string{"name": "客厅的电脑"}, &empty); code != 201 || empty.Address == nil {
+		t.Fatalf("创建空位返回 %d", code)
+	}
+	code, aside, text := enrol(fifth, requestFor(t))
+	if code != 201 || aside.Bridge.ID == empty.ID || aside.Address == *empty.Address || aside.Bridge.Name != "客厅的电脑-2" {
+		t.Fatalf("批准的是新位置，不应住进后来出现的空位：%d %s", code, text)
+	}
+	code, sixth := r.beginFrom("", map[string]any{"name": "卧室的电脑", "platform": "darwin/arm64", "version": version, "named": true})
+	if code != 201 {
+		t.Fatalf("发起登录返回 %d", code)
+	}
+	if code, text := approve(sixth, false); code != 204 {
+		t.Fatalf("批准返回 %d %s", code, text)
+	}
+	if code := r.do(alice, "POST", "/api/v1/bridges", map[string]string{"name": "卧室的电脑"}, nil); code != 201 {
+		t.Fatalf("创建空位返回 %d", code)
+	}
+	before := len(bridges().Bridges)
+	if code, _, text := enrol(sixth, requestFor(t)); code != 409 || !strings.Contains(text, "重新运行 whale up") || len(bridges().Bridges) != before {
+		t.Fatalf("特意起的名字被占用时应当说明，而不是住进去或改名：%d %s", code, text)
+	}
+
+	// The place that was agreed to is gone: nothing else is taken instead.
+	code, seventh := r.beginFrom("", map[string]any{"name": "书房的 Mac mini", "platform": "darwin/arm64", "version": version, "replace": true, "named": true})
+	if code != 201 {
+		t.Fatalf("发起接管返回 %d", code)
+	}
+	if code, text := approve(seventh, true); code != 204 {
+		t.Fatalf("批准返回 %d %s", code, text)
+	}
+	if code := r.do(alice, "DELETE", "/api/v1/bridges/"+one.Bridge.ID, nil, nil); code != 204 {
+		t.Fatalf("删除返回 %d", code)
+	}
+	before = len(bridges().Bridges)
+	if code, _, text := enrol(seventh, requestFor(t)); code != 404 || len(bridges().Bridges) != before {
+		t.Fatalf("批准时的那台已经不在了，不应另建：%d %s", code, text)
+	}
+
+	// What cannot be approved is said before anybody clicks.
+	code, eighth := r.beginFrom("203.0.113.9", map[string]any{"name": "书房的 Mac mini-2", "platform": "darwin/arm64", "version": version, "named": true})
+	if code != 201 {
+		t.Fatalf("发起登录返回 %d", code)
+	}
+	if v := view(eighth); v.Place != nil || !strings.Contains(v.Blocked, "--replace") || v.SameOrigin == nil || *v.SameOrigin {
+		t.Fatalf("重名时应当事先说明，并指出来源与浏览器不同：%+v", v)
+	}
+	if code, text := approve(eighth, true); code != 409 || !strings.Contains(text, "--replace") {
+		t.Fatalf("重名的批准应当被拒绝：%d %s", code, text)
+	}
+
+	// A name cannot hide what it is: nothing invisible, nothing that turns
+	// the text around. Scripts and emoji that need a joiner are fine.
+	for name, want := range map[string]int{
+		"mini\u202egnp.exe": 422, "mi\u200bni": 422, "\u2066mini\u2069": 422, "mini\u00ad": 422, "mini\ufeff": 422, "mi\nni": 422,
+		"家人 \U0001F468\u200d\U0001F469\u200d\U0001F467 的电脑": 201, "می\u200cخواهم": 201,
+	} {
+		if code, _ := r.beginFrom("198.51.100.7", map[string]any{"name": name, "platform": "darwin/arm64", "version": version}); code != want {
+			t.Fatalf("名字 %q 应当返回 %d，得到 %d", name, want, code)
+		}
 	}
 }

@@ -979,15 +979,19 @@ func (c *hubCall) enroll() {
 		c.fail(refusal(429, "rate_limited", "登记过于频繁，请一小时后再试。"))
 		return
 	}
+	ask := enrolAsk{ref: in.Bridge, role: in.Role, csr: in.CSR, label: in.Label, resume: in.Resume, create: in.Create, replace: in.Replace, unique: in.Unique}
 	if t := c.ticket; t != nil {
-		// What the person agreed to in the browser, not what the request says.
-		in.Bridge, in.Label, in.Role, in.Create, in.Replace, in.Unique, in.Resume = t.name, t.name, "device", true, t.replace, !t.named, t.resume
+		// What the person agreed to in the browser, not what the request
+		// says: a new place of its own, or exactly the one they were shown.
+		ask = enrolAsk{ref: t.name, role: "device", csr: in.CSR, label: t.name, create: true, unique: !t.named, fresh: true}
+		if t.place != "" {
+			ask.ref, ask.create, ask.unique, ask.fresh, ask.exact, ask.replace = t.place, false, false, false, true, t.replace
+		}
 	}
-	if in.Role == "" {
-		in.Role = "device"
+	if ask.role == "" {
+		ask.role = "device"
 	}
-	done, e := h.enrol(c.user, enrolAsk{ref: in.Bridge, role: in.Role, csr: in.CSR, label: in.Label, resume: in.Resume,
-		create: in.Create, replace: in.Replace, unique: in.Unique}, c.from)
+	done, e := h.enrol(c.user, ask, c.from)
 	if e != nil {
 		c.fail(e)
 		return
