@@ -1,89 +1,627 @@
-# 配置与协议参考
+# 配置参考
 
-同一可执行文件由 `bridge.yaml` 中的 `role` 选择职责。`examples/` 下的 YAML 仅展示字段。真实配置由 `init` 或 `issue` 在新目录里生成。禁止把示例的占位指纹当作授权。每个进程只装载自己的目录。
+本文列出 WhaleBridge 鲸桥 0.3.0 读取的每一个配置键、文件和环境变量。默认值与范围取自 `config.go` 和 `hub.go`，以源码为准。
 
-## 命令
+- 整体结构见 [architecture.md](architecture.md)，部署步骤见 [operations.md](operations.md)。
+- 普通用户不需要读这份文档：`whale up` 会写好一切。它面向自建门户、自管中继和排查问题的人。
 
-| 命令 | 用法及边界 |
-|---|---|
-| `version` | 打印程序版本、OS、CPU 架构和 Go 工具链 |
-| `init` | `-dir kit -server 127.0.0.1:24443 -listen 127.0.0.1:24443 -admin 127.0.0.1:19441 -route orca -target HOST:PORT -local 127.0.0.1:17681`。除必填的 `-target` 外表中均为默认值。生成离线 CA、一个中继、一台设备、一个访问身份 |
-| `issue` | `-ca 离线目录 -dir 新目录 -id 身份 -role device\|access\|relay -server 域名:端口 -route 隧道`。device 还需 `-target`，access 可改 `-local`。输出可公开的叶证书指纹，不改线上授权。relay 只签发证书文件 |
-| `check -config 文件` | 校验结构、地址、时长、身份材料、证书链和证书用途，不发起连接 |
-| `run -config 文件` | 前台运行。`-container` 只用于提供的 Docker bridge 模式中继 |
-| `probe -config 文件` | 仅 device 逐项 TCP 探测，第一个失败时返回非零 |
-| `doctor -config 文件` | 仅 access。经中继申请真实访客配额，设备拨通固定目标后才成功，不发送业务数据 |
-| `health -config 文件` | 仅 relay，经本机凭据访问 `/health`，未登录返回 401 |
-| `diagnose -config 文件` | 仅 relay，GET `/diagnose`。不主动拨号，不改变状态 |
+## 谁读哪个文件
 
-`-config` 默认值为当前目录的 `bridge.yaml`。检查命令也会校验磁盘配置。如果当前文件错误，运行中的管理网页仍可使用最后生效的凭据，优先修复文件。输入文件各自小于 1 MiB。只允许单个 YAML 文档，拒绝未知字段。私钥使用不带口令的 PKCS#8 PEM，依靠主机文件权限和磁盘加密保护。
-
-## YAML
-
-| 字段 | 默认值或范围 | 说明 |
+| 场景 | 进程 | 读取 |
 |---|---|---|
-| `role` | 必填 | `relay`、`device`、`access` |
-| `listen` | relay 必填 | 中继 mTLS 监听 IP:端口。容器内为 `0.0.0.0:24443` |
-| `admin` | relay 必填 | 回环 IP:端口，Compose 固定容器端口 19441 |
-| `pins` | relay 必填 | 身份 ID 到一个或多个叶证书 DER 的 SHA-256 小写 64 位十六进制指纹。ID 必须等于客户端证书 CN |
-| `server` | device / access 必填 | 中继 DNS 名或 IP 和端口。名称必须匹配服务端证书 SAN，无跳过验证选项 |
-| `routes` | 1–64 项 | 只使用下面本角色的字段 |
-| `routes[].name` | 三端相同 | 隧道 ID，进程内唯一。所有 ID 满足 `^[a-z][a-z0-9_-]{0,39}$` |
-| `routes[].device` | 仅 relay | 一台授权设备的 ID |
-| `routes[].access` | 仅 relay | 1–128 个独立访问身份，不能包含本隧道的 device。所有身份必须登记 pins |
-| `routes[].target` | 仅 device | 唯一预批准目标，固定 host:port。优先使用回环 IP。使用域名时信任该设备的解析结果 |
-| `routes[].local` | 仅 access | 唯一回环 IP:端口。建议 `127.0.0.1` 或 `[::1]`，不接受主机名或通配地址 |
-| `pool` | 8 | 每隧道设备基础空闲槽数，也是接入预热目标。relay 与 device 上的 `pool × 路由数` 不得超过 limit |
-| `limit` | 256，1–4096 | device 的拨号、空闲、活动合计，relay 的反向连接合计，access 的并发会话。不同类型的连接另有上限，见下文 |
-| `queue` | 32，1–4096 | relay 全局等待空闲工作连接的上限 |
-| `burst_pool` | 缺省 0，init 为 16 | 设备和中继每条隧道可增加的槽位数，范围 0–128。实际增量还受 (limit / 隧道数 − pool) / 2 向下取整限制。0 关闭弹性扩容 |
-| `burst_hold` | 45s | 保持扩容的空闲时长，1s–10m。设备约 1 秒内被领取至少 max(2,pool) 次时触发，持续有流量则续期。中继在静默期结束后的心跳上回收多余空闲槽，不中断活动会话 |
-| `rate` | 536870912 | 每段每连接单向字节/秒，4096–1099511627776。每方向最多预读 32 KiB，允许最多 100ms 且不超过 256 KiB 的突发。三段中较低设置约束整条路径 |
-| `dial` | 5s | 设备/接入端到中继、设备到目标的单次拨号超时。中继也用它限制等待目标的时间 |
-| `handshake` | 8s | TLS 握手与首条注册消息期限 |
-| `wait` | 12s | 等待工作连接的最长时间。接入端等候响应上限是 wait + dial + handshake |
-| `heartbeat` | 15s | 中继对空闲槽与独立监测连接的探测周期。每隧道每轮有一次空 TCP 目标探测 |
-| `pong` | 6s | 心跳应答超时。设备等待下一次空闲心跳允许 heartbeat + pong |
-| `idle` | 12h | 活动会话双向都没有字节进展时回收。单向连续传输可保持连接 |
-| `drain` | 20s | SIGTERM / 中断后停止接收、关闭空闲池，给现有传输的退出宽限期 |
-| `retry_min` | 500ms，至少 100ms | 设备首次重试在最小值至其两倍之间随机选择，受上限约束 |
-| `retry_max` | 30s | 每次失败后按指数增加等待窗口，在窗口上半段取抖动值，不超过该上限 |
+| 被连接的电脑（默认用法） | `whale daemon` | 状态目录里的 `bridge.yaml`、证书和 `join.json`，全部由 `whale up` 生成 |
+| 门户服务器 | `whale run`，角色 `relay` | 配置目录里的 `bridge.yaml`、`hub.yaml` 及旁路文件 |
+| 私有模式的中继 | `whale run`，角色 `relay` | 配置目录里的 `bridge.yaml`，没有 `hub.yaml` |
+| 私有模式的设备端、接入端 | `whale run`，角色 `device` 或 `access` | 各自目录里的 `bridge.yaml` 与证书 |
 
-端口范围 1–65535，IPv6 加方括号。所有时长都用 Go duration 字符串，通常为 50ms–168h。`retry_max` 不小于 `retry_min`。三端建议沿用同一组超时，握手或目标慢时同时检查 `dial`、`wait` 和 `pong`。某角色不使用的通用限额和时长仍需满足校验。
+通用规则：
 
-中继限制尚未认证的连接数为 `min(limit + 2 × queue + 隧道数, 8192)`，认证后的接入侧合计上限为 `limit + queue`，等待另受 `queue` 约束。监测每条隧道一条。接入预热全局额外限制为 limit，激活后再检查暂停状态和访客配额。设备监测与目标探测、活动会话两端套接字、管理 HTTP、数据库会额外消耗文件描述符。`limit` 不代表整个进程的文件描述符总数。接近上限前观察 RSS、CPU 和文件描述符余量，必要时下调。速率限制按连接计算，宿主机总带宽需另行约束。
+- 每个文件须小于 1 MiB。YAML 只允许一个文档，**出现未知键即拒绝加载**。
+- 时长写成 Go 的写法，例如 `500ms`、`15s`、`12h`。
+- 默认值在读文件之前就已填好，所以除身份、地址和路由外的键都可以省略。
+- 私钥是不带口令的 PKCS#8 PEM，靠文件权限（0600）和磁盘加密保护。
+- 改动前先在副本上运行 `whale check -config <文件>`，再原子替换。
 
-## 转发、状态与失败语义
+## bridge.yaml
 
-1. 中继和两类客户端都验证 TLS 1.3 证书。中继取已验证的客户端 CN，检查叶证书指纹、角色、隧道 ACL 和 SQLite 暂停状态。已认证的会话在任一端叶证书到期时关闭。
-2. TLS 内部首条消息是 `WB`、版本字节 1、角色字节、单字节名称长度和隧道 ID。M 用于监测，D 提供基础工作槽，B 提供临时工作槽，W 预热接入，A 申请访问，T 请求端到端拨号验证。没有目标地址字段。每个工作槽在收到打开指令后只拨本地配置的目标。TLS 1.3 会话缓存只在进程内有效，恢复时仍核对证书有效期、指纹和路由权限。Warm 为已预热接入连接数，Extra 是 Spare 中的弹性部分，Resumed 为复用 TLS 会话的注册次数。
-3. 中继分配通道后允许上行首包与设备拨号并行。下行先消费设备拨号结果，确认成功后才统计转发流量。失败时关闭连接，不重放业务。数据通道使用透明 TCP，包括原始 WebSocket Upgrade、帧和半关闭。两个方向各有一个串行写入循环，慢接收端通过有界缓冲和 TCP 背压影响对应连接。高流量会话不和其他会话复用同一条 TCP 连接。
-4. 设备启动分散初始拨号，槽被领取后补充空闲连接。故障期间槽位保留并退避。空闲心跳不混入活动数据。活动连接靠系统 TCP 保活、业务心跳和双向空闲计时发现断线。静默黑洞的检测可能明显慢于主动断开。
-5. `Online` 表示设备监测连接已登记。`Target` 由设备定时 TCP 拨号决定，`Checked` 为采样时间。`Ready` 还要求有可用空闲槽、至少一个允许的访问身份且未到隧道管理上限。它不代表国内客户端已连接。`LastOK` 是中继最近一次成功写出业务字节的时间。`Bytes` 是双向总字节数。`RTTms` 只测中继与设备之间的监测往返。`Retries` 是转发、等待和心跳等异常事件数，`Reconnects` 单独记录监测重连。`ErrorAt`、`LastError`、`ReconnectReason` 保留最近故障。状态和计数按进程当前配置周期计算，重启或重新载入会清零。
-6. **网络恢复只补回新连接的能力。** 中断的 TCP 无法原地恢复。由客户端重建 TCP/WebSocket，并在 Orca 中确认项目、终端、智能体和任务实际状态。没有业务缓存、自动重放或重复提交。目标端重启后的会话是否保留由 Orca 决定。
+### 身份与地址
 
-## 配置来源、管理权限和热更新
+| 键 | 默认 | 取值 | 说明 |
+|---|---|---|---|
+| `role` | 必填 | `relay`、`device`、`access` | 这个进程的职责 |
+| `server` | 设备端、接入端必填 | 域名或 IP，加端口 | 要拨的中继。主机部分必须出现在中继证书里，没有跳过校验的选项。中继不得填写 |
+| `listen` | 中继必填 | IP 加端口，不接受域名 | 中继监听地址。设备端、接入端不得填写 |
+| `admin` | 中继必填 | 回环 IP 加端口 | 管理端地址。只能是回环 |
+| `pins` | 无 | 身份名 → 指纹列表 | 仅中继。键是证书的名称（CN），值是一个或多个证书指纹：证书 DER 的 SHA-256，64 位小写十六进制。列表不得为空 |
 
-每 3 秒读取同目录下的配置、`ca.crt`、`identity.crt`、`identity.key` 与中继专用 `admin.token`。新文件全部验证成功后才切换。无效修改继续使用旧配置，运行中的中继显示 `ReloadFailed`。身份、授权、目标、参数或文件内容变化会替换连接池并关闭旧连接，以保证撤销生效。即使只改注释也会触发。角色、管理地址、监听地址或 access 监听映射变更必须计划重启。正式修改前先在副本上执行 `check`，再原子替换文件。语法和证书有效不保证远端可达。
+### 路由
 
-管理层 SQLite v1 只保存别名、暂停、隧道并发上限与编辑版本。原生中继在配置目录的 `data/management.db`，Docker 在专用数据卷 `/data/management.db`。首次启动自动建表，初始无覆盖记录。管理页每 5 秒刷新，编辑采用版本号冲突检查，HTTP 409 时关闭编辑窗口刷新再提交。管理端使用随机 Basic 口令，所有路径都要求认证。写操作还要求 JSON、自定义管理头和同源请求。此要求只适用于管理页面。
+`routes` 是一个列表，1 到 64 项。带 `hub.yaml` 的中继可以一项都没有。
 
-YAML 是唯一授权上界。SQLite 可以收紧权限，无法添加目标、签发密钥或越过证书 ACL。暂停会关闭相关连接，恢复后等待客户端重连。下调并发上限只影响新请求，0 表示沿用全局限制。移除 YAML 项目后其 SQLite 记录不再显示，同 ID 重新加入时旧限制再次生效。避免复用废弃 ID，不要多实例同时写同一管理库。诊断中包含 ID 和别名，请使用非敏感命名。
+| 键 | 用于 | 说明 |
+|---|---|---|
+| `routes[].name` | 全部 | 路由名，进程内唯一。格式 `^[a-z][a-z0-9_-]{0,39}$`。三端须一致 |
+| `routes[].device` | 中继 | 提供服务的设备身份，须已在 `pins` 里 |
+| `routes[].access` | 中继 | 1 到 128 个可以使用这条路由的接入身份，都须在 `pins` 里，不能包含 `device` 自己 |
+| `routes[].target` | 设备端 | **唯一的固定目标**，`host:port`。优先写回环 IP；写域名时以这台设备的解析结果为准 |
+| `routes[].local` | 接入端 | 本机监听地址，回环 IP 加端口，进程内唯一 |
 
-## 增加设备、隧道、撤销与轮换
+每个角色只能写属于自己的键。例如设备端的路由里出现 `local` 或 `device` 会被拒绝。
 
-在可信签发机用单独的 ID 和新目录签发。以下是第二台设备与独立接入端的例子。
+### 容量
 
-```sh
-whalebridge issue -ca kit/offline -dir desk-device -id desk -role device \
-  -server relay.example.invalid:24443 -route lab -target 127.0.0.1:18081
-whalebridge issue -ca kit/offline -dir desk-access -id laptop -role access \
-  -server relay.example.invalid:24443 -route lab -local 127.0.0.1:17682
+| 键 | 默认 | 范围 | 说明 |
+|---|---|---|---|
+| `pool` | 8 | 1 到 `limit` | 每条路由的基础空闲通道数。中继：每条路由接纳的基础通道上限。设备端：保持的基础通道数。接入端：预热连接数，实际取 `min(pool, limit ÷ 路由数)` |
+| `burst_pool` | 0 | 0 到 128 | 每条路由可临时增加的通道数，0 表示关闭。实际上限是 `min(burst_pool, max(0, (limit ÷ 路由数 − pool) ÷ 2))`。`init`、`issue`、`join` 和 `whale up` 为中继与设备端写 16 |
+| `burst_hold` | 45s | 1s 到 10m | 临时通道在最后一次占用后保留多久 |
+| `limit` | 256 | 1 到 4096 | 中继：全部设备通道（空闲加承载中）的总数。设备端：本进程通道总数。接入端：本机同时处理的连接数。中继与设备端须满足 `路由数 × pool ≤ limit` |
+| `queue` | 32 | 1 到 4096 | 中继：全局同时等待空闲通道的请求数 |
+| `rate` | 536870912 | 4096 到 1099511627776 | 每条流每个方向的字节每秒上限（默认 512 MiB/s）。每一段各自限速，整条路径受最低的一段约束。突发不超过 100 毫秒的量，且不超过 256 KiB |
+
+由这些键推出的其他上限（中继）：
+
+| 上限 | 值 |
+|---|---|
+| 尚未认证的握手 | `min(limit + 2 × queue + 路由数, 8192)` |
+| 已认证的访客（含排队） | `limit + queue` |
+| 接入端预热连接 | `limit` |
+| 带门户时可登记的电脑数 | `limit ÷ pool − 配置里的路由数`，见[容量与限额](operations.md#容量与限额) |
+
+`limit` 不是进程的文件描述符总数。监测连接、目标连接、管理端和数据库另外占用描述符。
+
+### 时间
+
+| 键 | 默认 | 范围 | 说明 |
+|---|---|---|---|
+| `dial` | 5s | 50ms 到 168h | 拨中继、拨固定目标的超时。中继等设备确认占用的期限是 `dial + pong` |
+| `handshake` | 8s | 同上 | TLS 握手加首条消息的期限 |
+| `wait` | 12s | 同上 | 中继：一次请求等到可用通道的总预算。接入端：从本地连接进来到中继放行的总预算 |
+| `heartbeat` | 15s | 同上 | 中继对空闲通道和监测连接的心跳周期。0.3 的中继会把它告诉对端，设备端和接入端以中继的为准；自己的值只在连 0.2 中继时起作用 |
+| `pong` | 6s | 同上 | 心跳应答的最后期限 |
+| `idle` | 12h | 同上 | 一条流两个方向都没有数据时的回收时间。每一段各自计时，最短的一段生效 |
+| `drain` | 20s | 同上 | 进程退出时等现有流自己结束的最长时间。`whale up` 写 3s |
+| `retry_min` | 500ms | 100ms 到 `retry_max` | 重连退避的下限 |
+| `retry_max` | 5s | `retry_min` 到 168h | 重连退避的上限。0.2.0 的默认是 30s |
+
+某个角色用不到的键也要通过范围校验。
+
+### 0.3 新增的键
+
+| 键 | 默认 | 范围 | 用于 | 说明 |
+|---|---|---|---|---|
+| `keepalive` | 30s | 0，或 3s 到 10m | 全部 | TCP 保活预算：空闲一半时间后首次探测，再探 3 次，间隔为预算的六分之一。macOS 上同时限制未确认数据的滞留时间。0 表示沿用系统默认 |
+| `selftest` | 1m | 0，或 5s 到 24h | 中继 | 让设备空拨一次固定目标的间隔，不发业务数据。近期有成功的流就跳过。0 表示关闭 |
+| `allow_sleep` | false | 布尔 | 设备端 | macOS：允许电脑照常闲置睡眠。写在其他角色里会被拒绝 |
+
+**回滚提示。** 0.2.0 同样拒绝未知键，读不了含这三个键的文件。程序自己生成配置时，值等于默认就不写出 `keepalive` 和 `selftest`，为的就是回滚后旧程序还能读。手工加上这些键之前，请先确认不再需要回滚到 0.2.0。
+
+### 各角色用到的键
+
+| 键 | 中继 | 设备端 | 接入端 |
+|---|---|---|---|
+| `role` | 必填 | 必填 | 必填 |
+| `server` | 禁止 | 必填 | 必填 |
+| `listen`、`admin` | 必填 | 禁止 | 禁止 |
+| `pins` | 有配置路由时需要 | 禁止 | 禁止 |
+| `routes[].device`、`routes[].access` | 使用 | 禁止 | 禁止 |
+| `routes[].target` | 禁止 | 必填 | 禁止 |
+| `routes[].local` | 禁止 | 禁止 | 必填 |
+| `pool` | 使用 | 使用 | 使用 |
+| `burst_pool`、`burst_hold` | 使用 | 使用 | 不用 |
+| `limit` | 使用 | 使用 | 使用 |
+| `queue` | 使用 | 不用 | 不用 |
+| `rate`、`idle`、`drain`、`handshake`、`keepalive` | 使用 | 使用 | 使用 |
+| `dial`、`pong` | 使用 | 使用 | 使用 |
+| `wait` | 使用 | 不用 | 使用 |
+| `heartbeat` | 使用，并通告给对端 | 以中继通告的为准。自己的值用于连 0.2 中继时，以及判断是否跳过一次目标探测 | 以中继通告的为准。预热连接的心跳取自己与中继两者中较短的 |
+| `retry_min`、`retry_max` | 不用 | 使用 | 使用 |
+| `selftest` | 使用 | 不用 | 不用 |
+| `allow_sleep` | 禁止 | 使用 | 禁止 |
+
+### 同目录的其他文件
+
+进程只读 `bridge.yaml` 所在的目录。
+
+| 文件 | 角色 | 内容 |
+|---|---|---|
+| `ca.crt` | 全部 | 信任根。设备端、接入端用它校验中继；中继用它校验私有模式的两端 |
+| `identity.crt` | 全部 | 本机证书。加载时校验有效期、用途和信任链，**过期即加载失败** |
+| `identity.key` | 全部 | 本机私钥，须与证书匹配 |
+| `issuer.crt` | 经门户登记的设备端、接入端 | 门户登记 CA 的证书。只用来解释本机证书，不用来信任中继 |
+| `admin.token` | 中继 | 管理端口令。单行，32 到 256 个字符 |
+| `hub.yaml` | 中继 | 存在即启用门户，见下一节 |
+| `data/` | 中继 | 可写的数据目录，见[数据目录](#数据目录) |
+
+设备端和接入端的证书名称必须符合路由名的格式。中继的证书须可用于服务器认证，其余的须可用于客户端认证。
+
+### 示例
+
+仓库的 [examples/](../examples) 里有三份只用于对照字段的示例，指纹是占位符，不能直接使用。真实的配置由 `whale init`、`whale issue`、`whale join` 或 `whale up` 生成。
+
+```yaml
+# 私有模式的中继
+role: relay
+listen: 0.0.0.0:24443
+admin: 127.0.0.1:19441
+pins:
+  desk: ["<设备证书指纹，64 位小写十六进制>"]
+  laptop: ["<接入端证书指纹>"]
+routes:
+  - name: orca
+    device: desk
+    access: [laptop]
+burst_pool: 16
 ```
 
-把输出指纹分别加到 relay 的 `pins.desk` 和 `pins.laptop` 数组，在 `routes` 增补 `{name: lab, device: desk, access: [laptop]}`。先校验中继，再分发两个新目录。同台设备多隧道时，可沿用其唯一身份，在设备配置增加固定 target、接入配置增加唯一 local，再分别授予路由权限。
+```yaml
+# 私有模式的设备端
+role: device
+server: relay.example.com:24443
+routes:
+  - name: orca
+    target: 127.0.0.1:6768
+burst_pool: 16
+```
 
-- **紧急撤销** 在管理页暂停身份，确认旧会话断开。移除对应指纹与 ACL，移除不再使用的路由。若只剩单一路由，保持暂停，签发替代身份并更新配置，或停用该中继。不要留下空的 pins 数组使校验失败。长期撤销必须落实到 YAML。
-- **正常轮换** 用原 ID、角色及目标签发到新目录。中继先同时保留新旧指纹，分发新叶证书和私钥，检查重新接入和回显，再从中继删除旧指纹。管理页显示最近见到的证书到期时间，30 天内提示，未连接的身份在各自机器用 `check` 检查。切换涉及重连，安排低峰执行。
-- **中继轮换** 用 `issue -role relay -id relay -server 同一域名:端口` 和原 CA 重签，保持原配置与管理口令，只替换证书对。服务器身份由独立 CA 和 SAN 验证，客户端没有单独的服务端指纹钉扎。若根密钥或中继私钥泄露，隔离服务、重新初始化整套信任并逐端切换。默认根证书 10 年，叶证书 1 年。
-- **管理口令** 独立随机生成至少 32 字符、最多 256 字符的单行口令，替换 `admin.token`，仅文件所有者可读。所有已保存的 Basic 登录凭据随之失效。
+```yaml
+# 私有模式的接入端
+role: access
+server: relay.example.com:24443
+routes:
+  - name: orca
+    local: 127.0.0.1:17681
+```
+
+## hub.yaml
+
+`hub.yaml` 放在中继的 `bridge.yaml` 旁边。**这个文件存在，门户就启用。** 增加或移除它需要重启进程。`whale init -hub <门户地址>` 会生成一份待填的模板。
+
+### 键
+
+| 键 | 默认 | 取值 | 说明 |
+|---|---|---|---|
+| `url` | 必填 | `https://域名`，不带路径 | 人们在浏览器里打开的地址，也是公开地址的前缀。只有回环地址可以用 `http`（本机调试） |
+| `listen` | 必填 | 回环 IP 加端口 | 门户的 HTTP 监听。公网的 HTTPS 交给反向代理 |
+| `relay` | 必填 | `host:port` | 设备端要拨的中继地址，会写进每台电脑的配置。主机部分必须在中继证书里 |
+| `database` | 空 | `postgres://用户@主机:端口/库名` | 留空用自带的 SQLite（`data/hub.db`）。**不能写口令**，口令放 `database.secret`。可以带查询参数，例如 `?sslmode=disable` |
+| `proxies` | 空 | IP 或 CIDR 的列表 | 哪些来源的 `proxy_header` 可信，见[来源地址](#来源地址proxies-与-proxy_header) |
+| `proxy_header` | 空 | 请求头名称 | 反向代理写入真实来源 IP 的请求头，例如 `X-Real-IP` |
+| `github.client_id` | 空 | 8 到 80 个字符 | GitHub OAuth App 的 Client ID。填了它，就必须有 `github.secret` 文件。不填则无法登录 |
+| `admins` | 空 | GitHub 登录名或数字 ID | 管理员：可以看全部电脑、用户和审计，可以停用账号 |
+| `allow` | 空 | 同上 | 留空表示任何 GitHub 账号都可以登录。非空时只有名单里的账号和管理员可以登录，首页显示为邀请制 |
+| `block` | 空 | 同上 | 禁止登录的账号。优先于 `allow` 和 `admins` |
+| `limits.bridges` | 5 | 1 到 1000 | 每个账号最多几台电脑 |
+| `limits.access` | 8 | 1 到 128 | 每台电脑最多几个接入端登记（私有模式经门户登记时） |
+| `limits.keys` | 10 | 1 到 100 | 每个账号最多几个 API 密钥 |
+| `limits.streams` | 32 | 1 到 4096 | 每台电脑同时进行的流数，含排队中的 |
+| `region` | 空 | 最多 32 个字符 | 显示在首页的地区说明 |
+| `repo` | `https://github.com/Birditch/WhaleBridge` | `https` 地址 | 项目地址。门户没有某个下载文件时，会把请求转到这里的发布页 |
+
+用登录名还是数字 ID：登录名可以改，数字 ID 不会变。长期名单建议写数字 ID。
+
+`allow` 与 `block` 只在登录、登记和电脑自证时检查。已经登记的电脑不会因为账号被写进 `block` 而立刻断开，要立即切断请在面板里停用账号。详见 [operations.md](operations.md#滥用处置)。
+
+### 旁路文件
+
+口令不进 YAML，各放一个只含一行的文件，权限 0600。
+
+| 文件 | 何时需要 | 要求 |
+|---|---|---|
+| `github.secret` | 填了 `github.client_id` | GitHub OAuth App 的 Client secret。16 到 256 个字符，不含空白 |
+| `database.secret` | `database` 指向的库需要口令 | 数据库口令。文件不存在或为空表示无口令 |
+
+GitHub OAuth App 的回调地址填 `<url>/auth/github/callback`。
+
+连接数据库时，门户会自动补上 `connect_timeout=5` 和 `application_name=whalebridge`（你已经写了就不覆盖）。数据库驱动是 `lib/pq`。它对 `sslmode` 的默认处理请以驱动文档为准；本项目只在测试编排里用过 `sslmode=disable` 连本机数据库，其余取值未在本项目验证。
+
+### 下载目录
+
+`<配置目录>/downloads/` 是门户对外提供的程序文件。没有这个目录时，下载请求会被转到 `repo` 的发布页。
+
+| 文件 | 用途 |
+|---|---|
+| `whalebridge-<系统>-<架构>` | 六个程序文件：`darwin`、`linux`、`windows` 与 `amd64`、`arm64` 的组合，Windows 的带 `.exe` |
+| `SHA256SUMS` | 安装脚本用它核对下载 |
+| `RELEASE.json` | 版本清单：版本号与每个程序文件的 SHA-256、大小 |
+| `RELEASE.json.sig` | 清单的 Ed25519 签名。**没有它，已安装的程序不会自动更新** |
+
+- 门户每 5 秒看一次 `RELEASE.json`，把其中的版本当作自己提供的版本。
+- 请求带 `?v=版本` 且与提供的版本不同，或文件不存在时，应答 302 到 `<repo>/releases/download/v<版本>/<文件>`；不带版本则到 `<repo>/releases/latest/download/<文件>`。
+- 文件须对容器用户（UID 65532）可读。[scripts/deploy-hub.sh](../scripts/deploy-hub.sh) 会整套替换这个目录并保留上一套。
+
+### 数据目录
+
+中继的数据目录是 `<配置目录>/data`。以 `-container` 运行时是 `/data`。它必须对进程可写。
+
+| 文件 | 内容 | 丢失的后果 |
+|---|---|---|
+| `management.db` | 本机控制台的规则（SQLite） | 暂停与并发上限规则丢失 |
+| `hub-ca.crt`、`hub-ca.key` | 登记 CA，两个文件都不存在时自动生成 | **所有已登记电脑的证书失效**，每台都要重新 `whale up` |
+| `hub.db` | 没配 `database` 时的门户数据库（SQLite） | 账号、电脑、登记全部丢失 |
+
+### 来源地址：proxies 与 proxy_header
+
+门户用来源 IP 做限流和审计。它怎样确定来源：
+
+1. 连接的对端地址在 `proxies` 里，并且设置了 `proxy_header`：取该请求头里**最右边**的一个值。
+2. 否则：就用连接的对端地址。
+
+由此带来两种配置错误，后果相反：
+
+| 错误 | 后果 |
+|---|---|
+| 门户在 nginx 后面，却没有配 `proxies` 和 `proxy_header` | 所有请求的来源都是 `127.0.0.1`。全站共用同一组限流额度，很快互相挤占；审计里的来源也没有意义 |
+| `proxies` 写得太宽（例如整个内网段或 `0.0.0.0/0`），而这些地址能直接连到门户 | 客户端可以自己写这个请求头来伪造来源，绕过按 IP 的限流，并污染审计 |
+
+与 [deploy/nginx-hub.conf](../deploy/nginx-hub.conf) 配套的写法是 `proxies: [127.0.0.1]` 与 `proxy_header: X-Real-IP`。模板里 nginx 用 `$remote_addr` 覆盖这个头，客户端自带的值不会传进来。门户前面还有一层代理或 CDN 时，要让 nginx 先把真实来源算对（例如用它的 realip 模块），再原样传给门户。
+
+### 哪些改动不用重启
+
+| 改动 | 生效方式 |
+|---|---|
+| `admins`、`allow`、`block`、`limits`、`region`、`repo`、`proxies`、`proxy_header`、`relay`、`github.client_id`、`github.secret` | 3 秒内自动生效，不影响已有连接 |
+| `url`、`listen`、`database`、`database.secret` | 需要重启。重启前进程会报配置错误并沿用旧配置 |
+| 增加或移除 `hub.yaml` | 需要重启 |
+
+`hub.yaml` 的摘要与 `bridge.yaml` 分开计算，所以改门户策略不会重建数据面。
+
+## whale up 写在本机的文件
+
+### 状态目录
+
+| 系统 | 位置 |
+|---|---|
+| macOS | `~/Library/Application Support/WhaleBridge/` |
+| Linux | `$XDG_DATA_HOME/whalebridge/`，未设置时为 `~/.local/share/whalebridge/` |
+| Windows | `%LocalAppData%\WhaleBridge\` |
+| 任何系统 | 设了 `WHALE_HOME` 就用它 |
+
+目录权限 0700，文件 0600。登记时先写进一个临时目录，校验通过后一次改名就位，不会留下半份配置。
+
+| 文件 | 内容 |
+|---|---|
+| `bridge.yaml` | 设备端配置，见下 |
+| `identity.key` | 本机生成的 Ed25519 私钥。从不离开这台电脑 |
+| `identity.crt` | 门户签发的证书，一年有效，自动续期 |
+| `ca.crt` | 用来校验中继的信任根 |
+| `issuer.crt` | 门户登记 CA 的证书 |
+| `join.json` | 登记记录，见下 |
+| `*.new` | 原子写入时的临时文件，正常情况下不会留下 |
+
+卸载和自清理只删除上表列出的文件名。目录里若有别的文件，程序不会动它们，也不会删除目录。
+
+### 生成的 bridge.yaml
+
+```yaml
+role: device
+server: <门户给出的中继地址>
+routes:
+  - name: <门户分配的电脑编号，b- 开头>
+    target: 127.0.0.1:6768
+pool: 8
+burst_pool: 16
+burst_hold: 45s
+limit: 256
+queue: 32
+rate: 536870912
+dial: 5s
+handshake: 8s
+wait: 12s
+heartbeat: 15s
+pong: 6s
+idle: 12h0m0s
+drain: 3s
+retry_min: 500ms
+retry_max: 5s
+```
+
+- `pool` 取 8 与门户给出的值中较小的一个。
+- `target` 默认是 Orca 的 `127.0.0.1:6768`，用 `whale up --target host:port` 修改。常驻进程 3 秒内自动载入，载入时会断开正在进行的流。
+- `whale up --allow-sleep` 会多写一行 `allow_sleep: true`。
+- 不建议手工编辑这个文件。写坏了，常驻进程会沿用上一份并在日志里提示。
+
+### join.json
+
+| 字段 | 含义 |
+|---|---|
+| `hub` | 登记所在的门户地址 |
+| `bridge` | 电脑编号（`b-…`） |
+| `name` | 电脑在列表里的名字 |
+| `identity` | 登记编号（`h-…`），也是证书的名称 |
+| `role` | 固定为 `device` |
+| `at` | 登记时间 |
+| `update` | 值为 `off` 时不自动更新。由 `whale update --auto off` 写入 |
+
+### 后台服务与日志
+
+| 系统 | 服务文件 | 日志 |
+|---|---|---|
+| macOS | `~/Library/LaunchAgents/net.birditch.whalebridge.plist`（LaunchAgent，标签 `net.birditch.whalebridge`） | `~/Library/Logs/WhaleBridge/whale.log`，超过 4 MiB 时把末尾 512 KiB 存为 `whale.log.1` 并清空原文件 |
+| Linux | `~/.config/systemd/user/whalebridge.service`（用户服务） | `journalctl --user -u whalebridge.service` |
+| Windows | 无。需自行让 `whale daemon` 保持运行 | 标准输出 |
+
+- 设了 `WHALE_HOME` 时，macOS 的日志在 `<WHALE_HOME>/logs/whale.log`，这个变量也会写进服务文件。
+- 服务运行的命令是 `<程序路径> daemon`。Homebrew 安装的程序通过 `opt` 链接引用。
+- Linux 上要让服务在退出登录后继续运行，需执行一次 `sudo loginctl enable-linger <用户名>`，`whale up` 会给出提示。
+- 以上服务文件由程序生成。它们在真实 launchd 与 systemd 上的行为尚未做过完整验证。
+
+### 安装脚本改动的文件
+
+| 内容 | 位置 |
+|---|---|
+| 程序 | `~/.local/bin/whale`，或 `WHALE_BIN` 指定的目录 |
+| PATH | 仅当装在默认目录且它不在 `PATH` 里时，往 shell 配置文件追加一个带标记的块。zsh 是 `~/.zshrc`（或 `$ZDOTDIR/.zshrc`），bash 在 macOS 是 `~/.bash_profile`，在 Linux 是 `~/.bashrc` |
+
+标记块以 `# >>> whale (WhaleBridge) >>>` 开始，以 `# <<< whale (WhaleBridge) <<<` 结束。`whale uninstall` 会把它去掉，文件的其余部分不动。
+
+## 环境变量
+
+### 运行时
+
+| 变量 | 读它的命令 | 作用 |
+|---|---|---|
+| `WHALE_KEY` | `whale up`、`whale join` | API 密钥（`wbk_…`，需要 `enroll` 权限）。`up` 有它就跳过浏览器登录；`join` 必须有它。不要写在命令行参数里 |
+| `WHALE_HUB` | `whale up`、`whale update` | 门户地址。优先级低于 `--hub`，高于内置的 `https://bridge.birditch.net` |
+| `WHALE_HOME` | 全部客户端命令 | 状态目录的位置 |
+| `WHALE_ORCA` | `whale pair` | Orca 命令行程序的路径。不设时 macOS 找 `orca`，Linux 找 `orca-ide` |
+| `WHALE_NO_BROWSER` | `whale up` | 非空时不尝试打开浏览器，只打印地址 |
+| `WHALE_POLL_MS` | `whale up` | 轮询间隔的毫秒数。仅供测试 |
+
+程序还会读这些系统变量：`SSH_CONNECTION`（macOS 上有它就不开浏览器）、`DISPLAY` 与 `WAYLAND_DISPLAY`（Linux 上都没有就不开浏览器）、`XDG_DATA_HOME`、`LocalAppData`、`ZDOTDIR`、`USER`。
+
+### 安装脚本
+
+| 变量 | 作用 |
+|---|---|
+| `WHALE_BIN` | 安装目录，默认 `~/.local/bin` |
+| `WHALE_NO_PATH` | 非空时不改动 shell 配置文件 |
+
+### 构建与发布
+
+| 变量 | 读它的脚本 | 作用 |
+|---|---|---|
+| `VERSION` | `scripts/build.sh` | 覆盖程序里的版本号，格式 `主.次.修订` |
+| `REVISION` | `scripts/build.sh` | 源码修订标识。不设时取 `git rev-parse --short=12 HEAD`，有未提交改动时加 `-dirty`。**从导出的源码树构建时必须显式给出** |
+| `DIST` | `scripts/build.sh` | 输出目录，默认 `dist` |
+| `SOURCE_DATE_EPOCH` | `scripts/release.sh` | 归档里的时间戳，用于可复现构建 |
+
+### 部署
+
+| 变量 | 用在哪 | 作用 |
+|---|---|---|
+| `WB_HOME` | `scripts/deploy-hub.sh` | 门户的部署目录，默认 `/opt/whalebridge` |
+| `WB_IMAGE` | 各 Compose 文件 | 镜像标签 |
+| `WB_RELAY_DIR` | `compose.yaml`、`deploy/compose.hub.yaml` | 中继配置目录 |
+| `WB_BIND`、`WB_PORT`、`WB_ADMIN_PORT` | `compose.yaml` | 私有中继的发布地址与端口，默认 `127.0.0.1`、`24443`、`19441` |
+| `WB_DEVICE_DIR` | `deploy/compose.device.yaml` | 设备端配置目录 |
+| `WB_SUBNET` | `deploy/compose.subnet.yaml` | Docker 默认网段用尽时指定的私有网段 |
+
+### 测试
+
+| 变量 | 作用 |
+|---|---|
+| `WHALEBRIDGE_TEST_POSTGRES`、`WHALEBRIDGE_TEST_POSTGRES_PASSWORD` | 让门户的测试连一个 PostgreSQL。只能指向测试库 |
+| `WBTEST_PG_PORT` | `scripts/compose.test-postgres.yaml` 发布的端口 |
+
+## 命令参考
+
+### 日常命令
+
+| 命令 | 参数 | 作用 |
+|---|---|---|
+| `whale up` | `--name`、`--replace`、`--target`、`--hub`、`--no-service`、`--allow-sleep`、`--json` | 登录并登记这台电脑，安装后台服务，等它连上。已登记时只确保服务在运行 |
+| `whale pair` | `--mobile`，其余参数原样交给 Orca | 先做一次 `up`，再运行 `orca pair --address <公开地址>` 生成访问链接 |
+| `whale status` | `--json` | 显示状态、地址、后台服务、证书到期日 |
+| `whale down` | 无 | 停止后台服务并取消自启，保留登记 |
+| `whale update` | `--check`、`--auto on\|off` | 检查并安装新版本；开关自动更新 |
+| `whale uninstall` | `--yes` | 向门户注销，移除服务、登记、日志、PATH 设置和程序 |
+| `whale version` | 无 | 输出 `WhaleBridge <版本> (<修订>) <系统> <架构> <Go 版本>` |
+| `whale daemon` | 无 | 后台服务运行的命令。`--no-service` 登记后需自行保持它运行 |
+
+`whale up` 的参数：
+
+| 参数 | 含义 |
+|---|---|
+| `--name` | 电脑在列表里的名字，默认取电脑名 |
+| `--replace` | 接管账号里同名的那台电脑：原来的登记失效，地址不变 |
+| `--target` | Orca 在这台电脑上的地址，默认 `127.0.0.1:6768` |
+| `--hub` | 门户地址，默认 `https://bridge.birditch.net` |
+| `--no-service` | 只登记，不安装后台服务 |
+| `--allow-sleep` | macOS：接着电源时也允许闲置睡眠 |
+| `--json` | 结果以 JSON 输出到标准输出，提示信息改走标准错误 |
+
+`whale status --json` 的字段：
+
+| 字段 | 含义 |
+|---|---|
+| `version` | 程序版本 |
+| `enrolled` | 是否已登记 |
+| `name`、`account`、`hub`、`address` | 电脑名、所属账号、门户、公开地址 |
+| `state` | 门户看到的状态：`ready`、`device_offline`、`target_down`、`no_slots`、`paused` |
+| `online` | 是否连上了中继 |
+| `orca` | 固定目标是否可达：`reachable`、`unreachable`、`unknown` |
+| `target` | 本机转发到的地址 |
+| `service.installed`、`service.running`、`service.pid` | 后台服务的状态 |
+| `certificate` | 证书到期日 |
+| `offered` | 门户当前提供的版本 |
+| `autoUpdate` | 是否自动更新 |
+| `managed` | 由 Homebrew 管理时为 `homebrew` |
+| `problem` | 无法从门户取得状态时的原因 |
+
+### 运维命令
+
+这些命令都接受 `-config <文件>`，默认是当前目录的 `bridge.yaml`。
+
+| 命令 | 适用角色 | 作用 |
+|---|---|---|
+| `whale check` | 全部 | 校验结构、地址、时长、证书链和用途，不发起连接。带门户时另外打印门户地址、监听、GitHub 登录是否配置、数据库类型 |
+| `whale run` | 全部 | 前台运行。`-container` 只用于专用 Docker 网络里的中继：它让管理端和门户监听所有地址，并要求进程确实在容器里 |
+| `whale health` | 中继 | 用 `admin.token` 访问管理端的 `/health`，成功输出 `ok` |
+| `whale diagnose` | 中继 | 输出管理端的 `/diagnose`（JSON）。不主动拨号，不改变状态 |
+| `whale probe` | 设备端 | 逐条路由对固定目标做一次 TCP 连接 |
+| `whale doctor` | 接入端 | 分四步定位到中继这条路上哪一段不通。最后一步让设备空拨一次固定目标，不发业务数据 |
+
+`whale diagnose` 的输出：
+
+| 字段 | 含义 |
+|---|---|
+| `Version` | 中继版本 |
+| `ReloadFailed` | 最近一次热重载是否失败。为真表示磁盘上的配置有错，进程在用上一份 |
+| `Expires` | 中继自身证书的到期时间 |
+| `Limit` | `limit` 的值 |
+| `Rules` | 本机控制台的规则 |
+| `Routes` | **只包含 `bridge.yaml` 里配置的路由**，不包含经门户登记的电脑。后者在门户面板里看 |
+
+`Routes` 里每一项的主要字段：
+
+| 字段 | 含义 |
+|---|---|
+| `Online`、`Since` | 设备的监测连接是否在，上次变化的时间 |
+| `Target`、`Checked` | 固定目标是否可达（`可达`、`不可达`、`未知`），采样时间 |
+| `Ready` | 在线、有可用空闲通道、目标可达，且没有被暂停或到达并发上限 |
+| `Spare`、`Extra`、`Unverified` | 可分配的空闲通道数、其中的临时通道数、等待复核的通道数 |
+| `Active`、`Waiting`、`Warm` | 进行中的流、排队的请求、接入端的预热连接 |
+| `Up`、`Down`、`Bytes`、`Streams` | 上行、下行、合计字节数，已确认的流数。按进程当前这份配置计，重启或重载后清零 |
+| `RTTms`、`RTTminMs`、`Beat` | 中继到设备的心跳往返、最小值、最近一次应答时间 |
+| `Handshakes`、`Resumed` | 已认证的连接数、其中复用 TLS 会话的次数 |
+| `Failovers`、`Evictions`、`QueueTimeouts` | 确认前换通道的次数、顶替旧通道的次数、等不到通道的请求数 |
+| `Reconnects`、`ReconnectReason`、`ReconnectAt` | 监测连接重建的次数与最近一次的原因、时间 |
+| `LastOK`、`LastError`、`ErrorCode`、`ErrorAt` | 最近一次成功转发业务字节的时间；最近一次故障 |
+| `Probe` | 最近一次端到端自检的结果、时间、耗时 |
+| `Version`、`Platform` | 设备端的版本和系统。0.2 的对端为空 |
+| `Expires` | 各身份最近一次连接时证书的到期时间 |
+
+### 签发命令
+
+| 命令 | 作用 |
+|---|---|
+| `whale init` | 生成一整套私有模式的材料：离线 CA、一个中继、一个设备端、一个接入端。加 `-hub <门户地址>` 时改为生成带门户的中继：离线 CA、中继目录和待填的 `hub.yaml` |
+| `whale issue` | 用离线 CA 为一个身份签发证书并生成它的目录。输出一行 `pins.<身份> = <指纹>` |
+| `whale join` | 用 API 密钥在门户登记一台私有模式的设备端或接入端 |
+
+`whale init` 的参数与默认值：
+
+| 参数 | 默认 | 含义 |
+|---|---|---|
+| `-dir` | `kit` | 输出目录，必须是新目录 |
+| `-server` | `127.0.0.1:24443` | 两端要拨的中继地址，也写进中继证书 |
+| `-listen` | `127.0.0.1:24443` | 中继监听地址 |
+| `-admin` | `127.0.0.1:19441` | 管理端地址 |
+| `-route` | `orca` | 路由名 |
+| `-target` | 无 | 设备端的固定目标。私有模式必填 |
+| `-local` | `127.0.0.1:17681` | 接入端的本机监听地址 |
+| `-alt` | 无 | 中继证书额外包含的域名或 IP，逗号分隔 |
+| `-hub` | 无 | 门户的访问地址。给了它就生成带门户的中继 |
+| `-web` | `127.0.0.1:19480` | 门户监听的回环地址，配合 `-hub` |
+
+`whale init` 的输出：
+
+| 目录 | 内容 |
+|---|---|
+| `offline/` | `ca.crt`、`ca.key`。CA 十年有效。**私钥离线保管，不要放到任何在线机器上** |
+| `relay/` | 中继的 `bridge.yaml`、证书、私钥、`admin.token`。带 `-hub` 时还有 `hub.yaml`，且 `limit` 为 1024、`routes` 为空 |
+| `device/`、`access/` | 设备端和接入端各自的目录。带 `-hub` 时没有这两个 |
+
+`init` 生成的身份名是固定的：设备端 `japan`、接入端 `home`、中继 `relay`。它们只是标识符，想用别的名字就用 `issue` 另行签发。
+
+`whale issue` 另有 `-ca <离线 CA 目录>`、`-id <身份名>`、`-role device|access|relay`。签出的证书一年有效。`-role relay` 只生成证书和私钥，不写 `bridge.yaml`。
+
+`whale join` 的参数：
+
+| 参数 | 默认 | 含义 |
+|---|---|---|
+| `-hub` | 必填 | 门户地址 |
+| `-bridge` | 必填 | 隧道名称，没有会自动创建 |
+| `-role` | 必填 | `device` 或 `access` |
+| `-target` | 无 | 设备端：本机要接出去的固定服务 |
+| `-local` | `127.0.0.1:17681` | 接入端：本机监听地址 |
+| `-dir` | `~/.config/whalebridge/<角色>` | 配置目录，必须不存在。Windows 上是用户配置目录下的 `WhaleBridge\<角色>` |
+| `-label` | 主机名 | 面板里显示的名字 |
+| `-replace` | 关 | 替换隧道上已有的设备端，或同名的接入端 |
+
+`join` 得到的是一个普通的配置目录，用 `whale run -config <目录>/bridge.yaml` 启动。它不安装后台服务，证书也不会自动续期。
+
+## 热更新
+
+每个长期运行的进程每 3 秒重新读一遍配置目录。
+
+| 情况 | 结果 |
+|---|---|
+| 内容没有变化 | 什么都不做 |
+| 新内容没通过校验 | 沿用上一份，日志提示一次。中继的 `ReloadFailed` 为真 |
+| `role`、`admin`、`listen` 或接入端的 `local` 变了 | 视为错误，需要重启 |
+| 增加或移除了 `hub.yaml` | 视为错误，需要重启 |
+| 其余任何变化，包括证书、私钥、`admin.token`，甚至只是注释 | 换上新引擎，**立即断开全部连接和正在进行的流** |
+| 只有 `hub.yaml` 及其旁路文件变了 | 门户策略即时生效，不动数据面 |
+
+断开全部连接是有意为之：这样撤销一个指纹或一条路由才会立刻生效。因此中继上的配置变更请安排在低峰。
+
+## 本机控制台与管理库
+
+中继的管理端（`admin`）除了 `/health` 和 `/diagnose`，还有一个本机控制台页面和它的写接口 `/rule`。
+
+- 所有路径都要 HTTP Basic 认证：用户 `admin`，口令是 `admin.token` 的内容。
+- 写操作另外要求 `POST`、`Content-Type: application/json`、请求头 `X-Whale-Admin: edit`，并且不是跨站请求。
+- 规则存在 `<数据目录>/management.db`，只有三样：别名、暂停、并发上限。
+- 规则的对象只能是 `bridge.yaml` 里的身份（`peer/<身份>`）和路由（`route/<路由>`）。并发上限只能设在路由上，且不超过 `limit`。
+- **规则只能收紧，不能放宽。** 它不能增加目标、签发密钥或越过证书授权。
+- 暂停会立即关闭相关连接。恢复后由对端自己重连。
+- 编辑带版本号；别人先保存时返回 409，刷新后再改。
+- 从 `bridge.yaml` 里移除的身份或路由，它的规则不再显示；同名的再加回来时旧规则重新生效。不要复用已经废弃的名字。
+- 经门户登记的电脑不归这里管，它们的暂停在门户面板里操作。
+
+## 私有模式：签发、撤销与轮换
+
+以下只适用于 `bridge.yaml` 里手工配置的路由。经门户登记的电脑由门户管理，证书自动续期。
+
+### 增加一台设备和一个接入端
+
+在保管离线 CA 的机器上，为每个身份签发到一个新目录：
+
+```sh
+whale issue -ca kit/offline -dir desk-device -id desk -role device \
+  -server relay.example.com:24443 -route lab -target 127.0.0.1:18081
+whale issue -ca kit/offline -dir desk-access -id laptop -role access \
+  -server relay.example.com:24443 -route lab -local 127.0.0.1:17682
+```
+
+1. 把两条输出的指纹分别加进中继的 `pins.desk` 和 `pins.laptop`。
+2. 在中继的 `routes` 里增加 `{name: lab, device: desk, access: [laptop]}`。
+3. 在副本上 `whale check`，通过后替换中继的 `bridge.yaml`。注意这会断开中继上现有的流。
+4. 把两个新目录分别送到两台电脑。
+
+同一台设备要提供多条路由时，沿用它的一个身份，在设备端配置里多写一条固定目标，在接入端多写一个本机地址，再在中继上分别授权。
+
+### 紧急撤销
+
+1. 在本机控制台暂停该身份，确认它的连接已断开。
+2. 从 `pins` 和 `routes` 里移除它；不再使用的路由一并移除。
+3. 不要留下空的指纹列表，那样配置通不过校验。只剩这一条路由时，保持暂停，签发替代身份后再改配置。
+
+暂停只是应急。长期的撤销必须落实到 `bridge.yaml`。
+
+### 正常轮换
+
+1. 用同一个身份名、角色和目标签发到新目录。
+2. 中继的 `pins` 里同时保留新旧两个指纹。
+3. 把新证书和私钥送到那台电脑，确认它用新证书连上了。
+4. 从 `pins` 里删除旧指纹。
+
+控制台会显示每个身份最近一次连接时证书的到期时间。没连接的身份在它自己的机器上用 `whale check` 查看。
+
+### 中继证书
+
+```sh
+whale issue -ca kit/offline -dir relay-new -id relay -role relay \
+  -server relay.example.com:24443
+```
+
+- 用原来的 CA、同样的域名和端口重签，只替换 `identity.crt` 和 `identity.key`，其余文件保持不变。
+- 两端靠 CA 和证书里的名称校验中继，没有单独钉住中继的指纹，所以换证书不需要改两端。
+- 证书一年有效。**到期后中继不再接受任何握手**，请提前续签，见 [operations.md](operations.md#证书)。
+- CA 私钥或中继私钥泄露时：停用服务，重新 `init` 一整套，逐端切换。
+
+### 管理口令
+
+生成一个 32 到 256 个字符的随机单行字符串，替换 `admin.token`（权限 0600）。3 秒内生效，同时会断开中继上现有的连接；浏览器里保存的旧口令随之失效。
