@@ -50,7 +50,7 @@ run() {
         n=$((n + 1))
         sleep 3
     done
-    echo "容器没有恢复正常，状态是 $state。最近的日志：" >&2
+    echo "容器没有恢复正常，状态是 ${state}。最近的日志：" >&2
     docker logs --tail 40 "$name" >&2 || true
     return 1
 }

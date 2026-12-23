@@ -102,7 +102,7 @@ jobs:
         run: |
           # The tag must still name the commit that passed the checks.
           if [ "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$TAG" --jq .sha)" != "$GITHUB_SHA" ]; then
-            echo "::error::标签 $TAG 已不指向通过检查的提交 $GITHUB_SHA，未发布"
+            echo "::error::标签 $TAG 已不指向通过检查的提交 ${GITHUB_SHA}，未发布"
             exit 1
           fi
           # gh uploads to a draft, publishes it once complete and refuses an existing release.

@@ -245,7 +245,7 @@ for stage in "$@"; do
             result=失败
             failed="$failed $name"
             if [ "${GITHUB_ACTIONS:-}" = true ]; then
-                echo "::error title=check.sh $name::退出码 $code，本地复现 ./scripts/check.sh $name"
+                echo "::error title=check.sh $name::退出码 ${code}，本地复现 ./scripts/check.sh $name"
             fi
         fi
         report="$report$(printf '%-12s %s %4ds' "$name" "$result" $((SECONDS - started)))"$'\n'

@@ -26,7 +26,7 @@ export SOURCE_DATE_EPOCH
 VERSION=$version ./scripts/build.sh
 reported=$("dist/whalebridge-$(go env GOHOSTOS)-$(go env GOHOSTARCH)" version)
 if [[ $reported != "WhaleBridge $version "* ]]; then
-    echo "程序报告的版本不是 $version：$reported" >&2
+    echo "程序报告的版本不是 ${version}：$reported" >&2
     exit 1
 fi
 
