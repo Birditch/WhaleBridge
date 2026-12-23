@@ -731,7 +731,14 @@ func TestSelfUpdate(t *testing.T) {
 	if m.Version != "9.9.9" || !newer(m.Version, version) || newer(version, m.Version) || newer("1.2.3", "1.2.3") || !newer("1.10.0", "1.9.9") || newer("x", "1.0.0") {
 		t.Fatalf("版本比较不对：%+v", m)
 	}
-	must(t, upgrade(ctx, p, m, d.exe))
+	// This computer is not enrolled: there is nothing a new program could be
+	// checked against, and nothing is kept to go back to.
+	dir, _ := stateDir()
+	_, e = upgrade(ctx, p, m, d.exe, dir, false)
+	must(t, e)
+	if exists(previousOf(d.exe)) || exists(dir) {
+		t.Fatal("没有登记的电脑更新时不应留下上一版程序或任何记录")
+	}
 	if now, _ := os.ReadFile(d.exe); string(now) != script("9.9.9") {
 		t.Fatal("程序应当已经换成新版本")
 	}
@@ -755,7 +762,7 @@ func TestSelfUpdate(t *testing.T) {
 	m, e = latest(ctx, p)
 	must(t, e)
 	r.stock(map[string]string{assetName(): script("6.6.6")})
-	if e = upgrade(ctx, p, m, d.exe); e == nil {
+	if _, e = upgrade(ctx, p, m, d.exe, dir, false); e == nil {
 		t.Fatal("和清单不一致的程序不应被采用")
 	}
 	// A program that does not run, or is not the version it claims.
@@ -763,7 +770,7 @@ func TestSelfUpdate(t *testing.T) {
 		publish("9.9.9", bad, key)
 		m, e = latest(ctx, p)
 		must(t, e)
-		if e = upgrade(ctx, p, m, d.exe); e == nil {
+		if _, e = upgrade(ctx, p, m, d.exe, dir, false); e == nil {
 			t.Fatal("不能运行或版本不符的程序不应被采用")
 		}
 	}

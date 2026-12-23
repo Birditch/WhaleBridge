@@ -634,6 +634,7 @@ type standing struct {
 	} `json:"service"`
 	Certificate string `json:"certificate,omitempty"` // expiry
 	Offered     string `json:"offered,omitempty"`     // the version the hub hands out
+	Skipped     string `json:"skipped,omitempty"`     // a version that failed on this computer and is not taken by itself again
 	AutoUpdate  bool   `json:"autoUpdate"`
 	Managed     string `json:"managed,omitempty"` // "homebrew" when a package manager owns the program
 	Problem     string `json:"problem,omitempty"`
@@ -707,6 +708,7 @@ func survey(ctx context.Context, dir string, m *machine) *standing {
 		o.stopped = true
 	}
 	o.Name, o.Hub, o.Target, o.AutoUpdate = m.note.Name, m.note.Hub, targetOf(dir), m.note.Update != "off" && !brewed
+	o.Skipped = readUpdate(dir).Skip
 	o.Certificate = m.leaf.NotAfter.UTC().Format("2006-01-02")
 	v, e := m.status(ctx)
 	if e != nil {
@@ -998,6 +1000,8 @@ func (o *standing) print(w io.Writer) {
 	switch {
 	case o.Offered != "" && newer(o.Offered, o.Version) && o.Managed == "homebrew":
 		line("更新    ", "有新版本 "+o.Offered+"：brew upgrade whalebridge")
+	case o.Offered != "" && newer(o.Offered, o.Version) && o.Skipped == o.Offered:
+		line("更新    ", "有新版本 "+o.Offered+"，但它在这台电脑上没有通过检查，已跳过，不再自动安装。可以运行 whale update 再试一次")
 	case o.Offered != "" && newer(o.Offered, o.Version) && o.AutoUpdate:
 		line("更新    ", "有新版本 "+o.Offered+"，空闲时自动安装（或运行 whale update）")
 	case o.Offered != "" && newer(o.Offered, o.Version):
@@ -1234,6 +1238,8 @@ func purge(ctx context.Context, self bool) (done, trouble, next []string) {
 	case brewed:
 		next = append(next, "程序本身由 Homebrew 管理，请再运行：brew uninstall whalebridge")
 	case exe != "":
+		// The program an update kept to go back to is this program's as well.
+		os.Remove(previousOf(exe))
 		if e := os.Remove(exe); e == nil {
 			done = append(done, "已删除程序 "+exe)
 		} else if !errors.Is(e, os.ErrNotExist) {
@@ -1424,8 +1430,13 @@ func command(args []string) error {
 		}
 		return nil
 	case "update":
-		return updateCommand(f, args[1:])
+		return updateCommand(ctx, f, args[1:])
 	case "daemon":
+		// Not among the options a person is shown: the running version asks a
+		// new one this before it lets itself be replaced.
+		if len(args) == 2 && args[1] == "--check" {
+			return selfCheck(ctx)
+		}
 		if e := parse(f, args[1:]); e != nil {
 			return e
 		}

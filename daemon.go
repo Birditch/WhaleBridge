@@ -59,6 +59,12 @@ type keeper struct {
 	renewal  time.Time // next attempt to renew the certificate
 	update   time.Time // next look for a new version
 	awake    func()    // set while streams hold the computer awake
+
+	job     chan string // set while a new version is being fetched beside the loop; its outcome arrives here
+	pending bool        // this process is a new version that has not reached the relay yet
+	since   time.Time   // when this process first looked around
+	reached time.Time   // when the hub last answered at all
+	failed  string      // why this start of a new version is given up
 }
 
 func newKeeper(m *machine, svc *service, sleep bool, exe string, brewed bool) *keeper {
@@ -172,6 +178,9 @@ func (k *keeper) automatic() bool {
 // tick does whatever is due and reports whether the process should end, to be
 // started again by the system or because it has just removed itself.
 func (k *keeper) tick(ctx context.Context, now time.Time) (stop bool) {
+	if k.since.IsZero() {
+		k.since = now
+	}
 	g := k.svc.engine()
 	busy := g != nil && g.active() > 0
 	switch {
@@ -211,6 +220,9 @@ func (k *keeper) tick(ctx context.Context, now time.Time) (stop bool) {
 	case now.Sub(k.offline) >= time.Minute && !now.Before(k.ask):
 		k.ask = now.Add(askEvery)
 		_, e := k.m.status(ctx)
+		if reasonOf(e) != "unreachable" && !errors.Is(e, errStopped) {
+			k.reached = now
+		}
 		if !forgotten(e) {
 			k.denied, k.deniedAt = 0, time.Time{}
 			k.explain(e)
@@ -237,6 +249,22 @@ func (k *keeper) tick(ctx context.Context, now time.Time) (stop bool) {
 			if b, e := newBackground(); e == nil {
 				b.remove(true)
 			}
+			return true
+		}
+	}
+	// A new version has proved itself once the relay has this computer. One
+	// that runs on without it, while the hub can be reached, gives this start
+	// up: the next one counts again, and after the last the old program is put
+	// back. Without the hub nothing is concluded, as the network may be down.
+	if k.pending {
+		switch {
+		case online:
+			k.pending = false
+			if to := confirmUpdate(k.m.dir, k.exe); to != "" {
+				log.Print("新版本 ", to, " 已经连上服务器，更新完成")
+			}
+		case now.Sub(k.since) >= provingLimit && !k.reached.IsZero() && now.Sub(k.reached) <= 2*askEvery:
+			k.failed = "更新后的程序运行了十分钟仍然连不上服务器，而门户是通的：结束这次启动"
 			return true
 		}
 	}
@@ -289,20 +317,41 @@ func (k *keeper) tick(ctx context.Context, now time.Time) (stop bool) {
 			log.Print("证书已续期，到期 ", k.m.leaf.NotAfter.UTC().Format("2006-01-02"))
 		}
 	}
-	if !now.Before(k.update) {
-		k.update = now.Add(updateEvery + time.Duration(rand.Int64N(int64(time.Hour))))
-		if k.automatic() && k.wanted.IsZero() {
-			if r, e := latest(ctx, k.m.hub); e == nil && newer(r.Version, version) {
-				if e := upgrade(ctx, k.m.hub, r, k.exe); e != nil {
-					log.Print("自动更新到 ", r.Version, " 没有成功：", e)
-				} else {
-					log.Print("已下载并校验新版本 ", r.Version)
-					k.look = now
-				}
+	// A new version is fetched and checked beside this loop: a download may
+	// take minutes, and the loop is what notices everything else.
+	if k.job != nil {
+		select {
+		case line := <-k.job:
+			k.job = nil
+			if line != "" {
+				log.Print(line)
 			}
+			k.look = now
+		default:
+		}
+	}
+	if !now.Before(k.update) && k.job == nil {
+		k.update = now.Add(updateEvery + time.Duration(rand.Int64N(int64(time.Hour))))
+		if k.automatic() && k.wanted.IsZero() && !k.pending {
+			done, dir, exe := make(chan string, 1), k.m.dir, k.exe
+			k.job = done
+			go func() { done <- refresh(ctx, dir, exe) }()
 		}
 	}
 	return false
+}
+
+// finish waits a moment for a fetch that is still going on. Its context has
+// ended by then, so it is on its way out.
+func (k *keeper) finish() {
+	if k.job == nil {
+		return
+	}
+	select {
+	case <-k.job:
+	case <-time.After(5 * time.Second):
+	}
+	k.job = nil
 }
 
 // lockRetry is how often a service that found another one at work looks
@@ -352,8 +401,8 @@ func daemonIn(ctx context.Context, dir, exe string, brewed bool) error {
 	// First of all, so that a service which ends at once, over and over, does
 	// not fill the disk with what it says each time.
 	trimLog(logPathFor(dir))
-	m, e := openMachine(dir)
-	if errors.Is(e, errNotEnrolled) && !exists(filepath.Dir(dir)) {
+	enrolled := exists(filepath.Join(dir, "join.json"))
+	if !enrolled && !exists(filepath.Dir(dir)) {
 		// The place the enrolment is kept in is not there at all: a disk that
 		// is not mounted yet. Nothing is concluded from that.
 		select {
@@ -362,7 +411,8 @@ func daemonIn(ctx context.Context, dir, exe string, brewed bool) error {
 		}
 		return fmt.Errorf("状态目录 %s 所在的位置不存在（磁盘可能还没有挂载），稍后重试", dir)
 	}
-	if e == nil {
+	proving := false
+	if enrolled {
 		release, held := alone(ctx, dir)
 		if errors.Is(held, errStopped) {
 			return nil
@@ -371,10 +421,20 @@ func daemonIn(ctx context.Context, dir, exe string, brewed bool) error {
 			return held
 		}
 		defer release()
-		// While this process waited its turn, the enrolment may have been
-		// replaced or removed.
-		m, e = openMachine(dir)
+		// Before anything of this version is relied on: it may be a new one
+		// that has failed to come up before.
+		var reverted bool
+		var note string
+		if proving, reverted, note = settleUpdate(dir, exe, version); note != "" {
+			log.Print(note)
+		}
+		if reverted {
+			return errors.New("程序已经换回上一版，由系统重新启动")
+		}
 	}
+	// While this process waited its turn, the enrolment may have been replaced
+	// or removed.
+	m, e := openMachine(dir)
 	if errors.Is(e, errNotEnrolled) {
 		// Started by the system with nothing to run. The registration goes, so
 		// that it is not started over and over.
@@ -412,9 +472,18 @@ func daemonIn(ctx context.Context, dir, exe string, brewed bool) error {
 		}
 	}
 	k := newKeeper(m, svc, cfg.AllowSleep, exe, brewed)
+	k.pending = proving
+	// What the keeper starts beside the loop ends with the loop.
+	work, cancel := context.WithCancel(ctx)
 	defer func() {
+		cancel()
+		k.finish()
 		if k.awake != nil {
 			k.awake()
+		}
+		// A start that was ended from outside says nothing about a new version.
+		if k.pending && k.failed == "" {
+			uncountStart(dir)
 		}
 	}()
 	tick := time.NewTicker(3 * time.Second)
@@ -433,7 +502,10 @@ func daemonIn(ctx context.Context, dir, exe string, brewed bool) error {
 				log.Print("配置校验已恢复")
 			}
 			failed = e != nil
-			if k.tick(ctx, now) {
+			if k.tick(work, now) {
+				if k.failed != "" {
+					return errors.New(k.failed)
+				}
 				return nil
 			}
 		}
