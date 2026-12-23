@@ -82,8 +82,10 @@
 | `pong` | 6s | 同上 | 心跳应答的最后期限 |
 | `idle` | 12h | 同上 | 一条流两个方向都没有数据时的回收时间。每一段各自计时，最短的一段生效 |
 | `drain` | 20s | 同上 | 进程退出时等现有流自己结束的最长时间。`whale up` 写 3s |
-| `retry_min` | 500ms | 100ms 到 `retry_max` | 重连退避的下限 |
-| `retry_max` | 5s | `retry_min` 到 168h | 重连退避的上限。0.2.0 的默认是 30s |
+| `retry_min` | 500ms | 100ms 到 `retry_max` | 设备端、接入端：两次重连尝试之间的最短间歇。首次失败后歇它的一半到全部。拨号毫无应答（连 TCP 都没有建立）的头 5 分钟里，每次歇 `retry_min` 到 `2 × retry_min`，不退避 |
+| `retry_max` | 5s | `retry_min` 到 168h | 最长间歇。中继应答过却没有接受，或者断线已满 5 分钟时，从 `2 × retry_min` 指数退避到它。它也是上面那段勤探测的上限。0.2.0 的默认是 30s |
+
+节奏的完整说明见[架构文档](architecture.md#重连的节奏)。
 
 某个角色用不到的键也要通过范围校验。
 
@@ -91,7 +93,7 @@
 
 | 键 | 默认 | 范围 | 用于 | 说明 |
 |---|---|---|---|---|
-| `keepalive` | 30s | 0，或 3s 到 10m | 全部 | TCP 保活预算：空闲一半时间后首次探测，再探 3 次，间隔为预算的六分之一。macOS 上同时限制未确认数据的滞留时间。0 表示沿用系统默认 |
+| `keepalive` | 30s | 0，或 3s 到 10m | 全部 | 对端失联多久算断。空闲的连接：一半时间后首次探测，共探 3 次，间隔为预算的六分之一。有数据在途的流：Linux 上每 `max(keepalive ÷ 6, 1 秒)` 巡查一遍，数据一再重发仍无确认、并且静默满这个时间就断开（`stream_stranded`）；macOS 上由系统按同样的时限断开；Windows 沿用系统的重传上限。0 表示沿用系统默认，巡查和设备重连后的复核也一并关闭。见[架构文档](architecture.md#失联的流怎样发现) |
 | `selftest` | 1m | 0，或 5s 到 24h | 中继 | 让设备空拨一次固定目标的间隔，不发业务数据。近期有成功的流就跳过。0 表示关闭 |
 | `allow_sleep` | false | 布尔 | 设备端 | macOS：允许电脑照常闲置睡眠。写在其他角色里会被拒绝 |
 
@@ -295,7 +297,12 @@ GitHub OAuth App 的回调地址填 `<url>/auth/github/callback`。
 | `ca.crt` | 用来校验中继的信任根 |
 | `issuer.crt` | 门户登记 CA 的证书 |
 | `join.json` | 登记记录，见下 |
-| `*.new` | 原子写入时的临时文件，正常情况下不会留下 |
+| `daemon.lock` | 单实例锁。`whale daemon` 运行期间占着它，后启动的那个等它释放。文件本身没有内容，不用删除 |
+| `update.json` | 更新的记录：正在试用的版本、它从哪个版本来、启动过几次，以及被跳过的版本 |
+| `no-service` | 你对后台服务的选择：`manual` 表示用 `--no-service` 登记，`stopped` 表示用 `whale down` 停掉。`whale up` 会重写它 |
+| `.<文件名>.whale-*` | 原子写入时的临时文件，正常情况下不会留下。早期版本写成 `*.new`，也认得 |
+
+登记做到一半被打断时，旁边可能留下 `<状态目录>.tmp-<8 位十六进制>`。常驻进程启动时清理这些 10 分钟以上的残留。
 
 卸载和自清理只删除上表列出的文件名。目录里若有别的文件，程序不会动它们，也不会删除目录。
 
@@ -326,7 +333,7 @@ retry_max: 5s
 
 - `pool` 取 8 与门户给出的值中较小的一个。
 - `target` 默认是 Orca 的 `127.0.0.1:6768`，用 `whale up --target host:port` 修改。常驻进程 3 秒内自动载入，载入时会断开正在进行的流。
-- `whale up --allow-sleep` 会多写一行 `allow_sleep: true`。
+- `whale up --allow-sleep` 会多写一行 `allow_sleep: true`，`whale up --allow-sleep=false` 去掉它。登记以后随时可以改，生效方式同上。
 - 不建议手工编辑这个文件。写坏了，常驻进程会沿用上一份并在日志里提示。
 
 ### join.json
@@ -346,20 +353,23 @@ retry_max: 5s
 | 系统 | 服务文件 | 日志 |
 |---|---|---|
 | macOS | `~/Library/LaunchAgents/net.birditch.whalebridge.plist`（LaunchAgent，标签 `net.birditch.whalebridge`） | `~/Library/Logs/WhaleBridge/whale.log`，超过 4 MiB 时把末尾 512 KiB 存为 `whale.log.1` 并清空原文件 |
-| Linux | `~/.config/systemd/user/whalebridge.service`（用户服务） | `journalctl --user -u whalebridge.service` |
+| Linux | `$XDG_CONFIG_HOME/systemd/user/whalebridge.service`（用户服务）。没有设置这个变量，或者 systemd 不读那里时，是 `~/.config/systemd/user/` | `journalctl --user -u whalebridge.service` |
 | Windows | 无。需自行让 `whale daemon` 保持运行 | 标准输出 |
 
-- 设了 `WHALE_HOME` 时，macOS 的日志在 `<WHALE_HOME>/logs/whale.log`，这个变量也会写进服务文件。
+- 状态目录不是默认位置时（设了 `WHALE_HOME`），macOS 的日志在 `<状态目录>/logs/whale.log`。
+- 服务文件里总是写明 `WHALE_HOME=<状态目录>`，所以服务和装它的那条命令用的一定是同一份登记，与登录会话的环境变量无关。
 - 服务运行的命令是 `<程序路径> daemon`。Homebrew 安装的程序通过 `opt` 链接引用。
 - Linux 上要让服务在退出登录后继续运行，需执行一次 `sudo loginctl enable-linger <用户名>`，`whale up` 会给出提示。
 - 以上服务文件由程序生成。它们在真实 launchd 与 systemd 上的行为尚未做过完整验证。
+
+- 更新换下来的旧程序留在程序的同一个目录里，名字是 `.whale-previous`，新版本连上中继后删除。Windows 上是 `<程序名>.old`；换回旧版本时，没有成功的那个改名为 `<程序名>.failed`。
 
 ### 安装脚本改动的文件
 
 | 内容 | 位置 |
 |---|---|
 | 程序 | `~/.local/bin/whale`，或 `WHALE_BIN` 指定的目录 |
-| PATH | 仅当装在默认目录且它不在 `PATH` 里时，往 shell 配置文件追加一个带标记的块。zsh 是 `~/.zshrc`（或 `$ZDOTDIR/.zshrc`），bash 在 macOS 是 `~/.bash_profile`，在 Linux 是 `~/.bashrc` |
+| PATH | 仅当装在默认目录且它不在 `PATH` 里时，往 shell 配置文件追加一个带标记的块。zsh 是 `~/.zshrc`（或 `$ZDOTDIR/.zshrc`），bash 在 macOS 是 `~/.bash_profile`、`~/.bash_login`、`~/.profile` 中第一个已有的，都没有时新建 `~/.bash_profile`；在 Linux 是 `~/.bashrc` |
 
 标记块以 `# >>> whale (WhaleBridge) >>>` 开始，以 `# <<< whale (WhaleBridge) <<<` 结束。`whale uninstall` 会把它去掉，文件的其余部分不动。
 
@@ -376,7 +386,7 @@ retry_max: 5s
 | `WHALE_NO_BROWSER` | `whale up` | 非空时不尝试打开浏览器，只打印地址 |
 | `WHALE_POLL_MS` | `whale up` | 轮询间隔的毫秒数。仅供测试 |
 
-程序还会读这些系统变量：`SSH_CONNECTION`（macOS 上有它就不开浏览器）、`DISPLAY` 与 `WAYLAND_DISPLAY`（Linux 上都没有就不开浏览器）、`XDG_DATA_HOME`、`LocalAppData`、`ZDOTDIR`、`USER`。
+程序还会读这些系统变量：`SSH_CONNECTION`（macOS 上有它就不开浏览器）、`DISPLAY` 与 `WAYLAND_DISPLAY`（Linux 上都没有就不开浏览器）、`XDG_DATA_HOME`、`XDG_CONFIG_HOME`、`LocalAppData`、`ZDOTDIR`、`USER`。
 
 ### 安装脚本
 
@@ -418,14 +428,15 @@ retry_max: 5s
 
 | 命令 | 参数 | 作用 |
 |---|---|---|
-| `whale up` | `--name`、`--replace`、`--target`、`--hub`、`--no-service`、`--allow-sleep`、`--json` | 登录并登记这台电脑，安装后台服务，等它连上。已登记时只确保服务在运行 |
-| `whale pair` | `--mobile`，其余参数原样交给 Orca | 先做一次 `up`，再运行 `orca pair --address <公开地址>` 生成访问链接 |
-| `whale status` | `--json` | 显示状态、地址、后台服务、证书到期日 |
-| `whale down` | 无 | 停止后台服务并取消自启，保留登记 |
-| `whale update` | `--check`、`--auto on\|off` | 检查并安装新版本；开关自动更新 |
-| `whale uninstall` | `--yes` | 向门户注销，移除服务、登记、日志、PATH 设置和程序 |
+| `whale up` | `--name`、`--replace`、`--target`、`--hub`、`--no-service`、`--allow-sleep`、`--json` | 登录并登记这台电脑，安装后台服务，等它连上（最多 20 秒）。已登记时确保服务在运行；证书剩余不足 7 天或已经过期时先续期；登记已失效时重新登记 |
+| `whale pair` | `--mobile`；`--` 之后的参数原样交给 Orca | 向门户查询公开地址，再运行 `orca pair --address <公开地址>` 生成访问链接。已登记的电脑不改动后台服务，未登记的先走一遍 `up` |
+| `whale status` | `--json` | 显示状态、地址、后台服务、日志位置、流量、睡眠（macOS）、证书和可用的更新 |
+| `whale down` | 无 | 停止后台服务并取消自启，保留登记。服务没有停掉，或者还有手动运行的 `whale daemon` 时，退出码非 0 |
+| `whale update` | `--check`、`--auto on\|off` | 检查、预检并安装新版本；开关自动更新。会重试被自动更新跳过的版本 |
+| `whale uninstall` | `--yes` | 向门户注销，移除服务、登记、日志、PATH 设置和程序。有没完成的部分时，退出码非 0 |
 | `whale version` | 无 | 输出 `WhaleBridge <版本> (<修订>) <系统> <架构> <Go 版本>` |
-| `whale daemon` | 无 | 后台服务运行的命令。`--no-service` 登记后需自行保持它运行 |
+| `whale daemon` | 无 | 后台服务运行的命令。`--no-service` 登记后需自行保持它运行。同一份登记只有一个在工作 |
+| `whale daemon --check` | — | 更新时由旧版本用来预检新版本，平时不用运行。只读，最后一行输出 `whale-check: ok`，或 `whale-check: state`、`relay`、`hub <原因>`。每个版本都要保留它，见[发布说明](../RELEASE.md) |
 
 `whale up` 的参数：
 
@@ -436,8 +447,10 @@ retry_max: 5s
 | `--target` | Orca 在这台电脑上的地址，默认 `127.0.0.1:6768` |
 | `--hub` | 门户地址，默认 `https://bridge.birditch.net` |
 | `--no-service` | 只登记，不安装后台服务 |
-| `--allow-sleep` | macOS：接着电源时也允许闲置睡眠 |
+| `--allow-sleep` | macOS：接着电源时也允许闲置睡眠。`--allow-sleep=false` 改回来。已登记的电脑也能改，进行中的连接会重连一次 |
 | `--json` | 结果以 JSON 输出到标准输出，提示信息改走标准错误 |
+
+`--name` 和 `--replace` 只在登记时起作用。对已登记的电脑使用时，会提示这次没有用到。
 
 `whale status --json` 的字段：
 
@@ -451,11 +464,18 @@ retry_max: 5s
 | `orca` | 固定目标是否可达：`reachable`、`unreachable`、`unknown` |
 | `target` | 本机转发到的地址 |
 | `service.installed`、`service.running`、`service.pid` | 后台服务的状态 |
-| `certificate` | 证书到期日 |
+| `service.disabled` | macOS：在系统设置里被关掉，登录后不会自动启动 |
+| `service.byHand` | 有一个手动运行的 `whale daemon` 在工作 |
+| `certificate`、`certificateExpired` | 证书到期日；已经过期时后者为 `true` |
 | `offered` | 门户当前提供的版本 |
+| `skipped` | 在这台电脑上没有通过检查、不再自动安装的版本 |
 | `autoUpdate` | 是否自动更新 |
 | `managed` | 由 Homebrew 管理时为 `homebrew` |
-| `problem` | 无法从门户取得状态时的原因 |
+| `problem` | 无法从门户取得状态时的原因，一句话 |
+| `reason` | 同一原因的代码：`unreachable`、`machine_removed`、`account_disabled`、`unverified`、`clock`、`rate_limited`、`busy`、`unavailable`、`error` |
+| `awake` | 仅 macOS：`mains`（接电源时不闲置睡眠，有连接时用电池也保持唤醒）或 `never`（允许闲置睡眠） |
+
+`version`、`enrolled`、`online`、`service`、`autoUpdate` 总是出现，其余字段没有值时省略。
 
 ### 运维命令
 
