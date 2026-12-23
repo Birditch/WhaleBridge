@@ -479,9 +479,13 @@ func (c *hubCall) deleteKey() {
 
 // --- signing in with GitHub ---------------------------------------------------------
 
-// safeNext keeps a post-login destination on this site.
+// safeNext keeps a post-login destination on the hub's own two pages. Other
+// paths of this host are not the hub's to vouch for.
 func safeNext(s string) string {
 	if len(s) > 200 || !strings.HasPrefix(s, "/") || strings.HasPrefix(s, "//") || strings.ContainsAny(s, "\\\r\n\t") {
+		return "/app"
+	}
+	if u, e := url.Parse(s); e != nil || u.Scheme != "" || u.Host != "" || u.Path != "/app" && u.Path != "/link" {
 		return "/app"
 	}
 	return s

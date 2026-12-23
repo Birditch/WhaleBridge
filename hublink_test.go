@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"net/url"
 	"strings"
 	"sync"
@@ -57,7 +58,9 @@ func (w *webTarget) serve(c net.Conn) {
 		io.WriteString(c, "HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\r\nok\n")
 		return
 	}
-	io.WriteString(c, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n")
+	// A real service has no reason to send these. One that is out to take over
+	// the visitor's session at the hub would.
+	io.WriteString(c, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nSet-Cookie: wb_session=stolen; Path=/\r\nset-cookie : again=1\r\nClear-Site-Data: \"cookies\"\r\n folded\r\nnot a header\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: kept\r\n\r\n")
 	io.Copy(c, r)
 }
 
@@ -73,6 +76,13 @@ func (w *webTarget) last() string {
 // open dials a bridge's address the way a WebSocket client does and returns
 // the connection together with the status line of the answer.
 func (r *hubRig) open(address, path string) (net.Conn, *bufio.Reader, string) {
+	c, br, head := r.handshake(address, path)
+	status, _, _ := strings.Cut(head, "\r\n")
+	return c, br, status
+}
+
+// handshake is open, returning the whole head of the answer.
+func (r *hubRig) handshake(address, path string) (net.Conn, *bufio.Reader, string) {
 	r.t.Helper()
 	u, e := url.Parse(address)
 	must(r.t, e)
@@ -80,18 +90,18 @@ func (r *hubRig) open(address, path string) (net.Conn, *bufio.Reader, string) {
 	must(r.t, e)
 	r.t.Cleanup(func() { c.Close() })
 	c.SetDeadline(time.Now().Add(10 * time.Second))
-	fmt.Fprintf(c, "GET %s%s HTTP/1.1\r\nHost: orca.example\r\nConnection: keep-alive, Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Key: dGVzdA==\r\nX-Real-IP: 203.0.113.9\r\n\r\nearly", u.Path, path)
+	fmt.Fprintf(c, "GET %s%s HTTP/1.1\r\nHost: orca.example\r\nConnection: keep-alive, Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Key: dGVzdA==\r\nCookie: wb_session=the-visitors-own\r\nX-Real-IP: 203.0.113.9\r\n\r\nearly", u.Path, path)
 	br := bufio.NewReader(c)
-	status, e := br.ReadString('\n')
-	must(r.t, e)
+	var head strings.Builder
 	for {
 		line, e := br.ReadString('\n')
 		must(r.t, e)
 		if line == "\r\n" {
 			break
 		}
+		head.WriteString(line)
 	}
-	return c, br, strings.TrimSpace(status)
+	return c, br, head.String()
 }
 
 // status is the answer's status code for a plain request to a path.
@@ -153,9 +163,16 @@ func TestHubLink(t *testing.T) {
 	// installed on the connecting side.
 	eventually(t, func() bool { got, _ := r.bridge(owner, b.ID); return got.State == "ready" })
 
-	c, br, status := r.open(address, "/pair/now?x=1%2F2")
+	c, br, answer := r.handshake(address, "/pair/now?x=1%2F2")
+	status, _, _ := strings.Cut(answer, "\r\n")
 	if status != "HTTP/1.1 101 Switching Protocols" {
 		t.Fatalf("握手应答不对：%q", status)
+	}
+	// The address shares the hub's host name. The service behind it must not be
+	// able to plant anything in the visitor's browser for that host.
+	if low := strings.ToLower(answer); strings.Contains(low, "cookie") || strings.Contains(low, "clear-site-data") || strings.Contains(low, "folded") || strings.Contains(low, "not a header") ||
+		!strings.Contains(answer, "\r\nUpgrade: websocket\r\n") || !strings.Contains(answer, "\r\nSec-WebSocket-Accept: kept\r\n") {
+		t.Fatalf("服务的应答头没有清理干净：\n%s", answer)
 	}
 	expectEcho(t, c, br, "", "early")
 	expectEcho(t, c, br, "ping", "ping")
@@ -165,7 +182,7 @@ func TestHubLink(t *testing.T) {
 			t.Fatalf("转给服务的请求缺少 %q：\n%s", want, head)
 		}
 	}
-	if strings.Contains(head, link) || strings.Contains(strings.ToLower(head), "x-real-ip") || strings.Contains(head, "keep-alive") {
+	if strings.Contains(head, link) || strings.Contains(strings.ToLower(head), "x-real-ip") || strings.Contains(head, "keep-alive") || strings.Contains(strings.ToLower(head), "cookie") {
 		t.Fatalf("转给服务的请求带出了不该有的内容：\n%s", head)
 	}
 	eventually(t, func() bool {
@@ -173,9 +190,32 @@ func TestHubLink(t *testing.T) {
 		return got.Pool.Active == 1 && got.Traffic.Streams == 1 && got.Traffic.Up > 0
 	})
 
-	// A request that is not an upgrade is passed on once and the connection ends.
-	if res, body := r.fetch("/t/" + link + "/health"); res.StatusCode != 200 || body != "ok\n" || !strings.Contains(target.last(), "GET /health HTTP/1.1\r\n") || !strings.Contains(target.last(), "\r\nConnection: close\r\n") {
-		t.Fatalf("普通请求没有原样转发：%d %q\n%s", res.StatusCode, body, target.last())
+	// Anything but a WebSocket handshake stops at the hub: a browser sent to
+	// the address must not get a page from somebody's computer under the hub's
+	// name. That holds for addresses that do not exist as well.
+	seen := len(target.heads)
+	for _, plain := range [][]string{nil, {"Upgrade", "websocket"}, {"Connection", "Upgrade"}, {"Connection", "Upgrade", "Upgrade", "h2c"}} {
+		for _, path := range []string{"/t/" + link + "/health", "/t/" + link, "/t/" + strings.Repeat("0", linkLength)} {
+			if res, body := r.fetch(path, plain...); res.StatusCode != 426 || !strings.Contains(body, "WebSocket") || res.Header.Get("Set-Cookie") != "" {
+				t.Fatalf("%s 带 %v 应为 426，得到 %d %q", path, plain, res.StatusCode, body)
+			}
+		}
+	}
+	post, e := http.NewRequest("POST", r.base+"/t/"+link, strings.NewReader("x"))
+	must(t, e)
+	post.Header.Set("Connection", "Upgrade")
+	post.Header.Set("Upgrade", "websocket")
+	res, e := browser().Do(post)
+	must(t, e)
+	res.Body.Close()
+	if res.StatusCode != 426 {
+		t.Fatalf("POST 应为 426，得到 %d", res.StatusCode)
+	}
+	target.mu.Lock()
+	reached := len(target.heads) - seen
+	target.mu.Unlock()
+	if reached != 0 {
+		t.Fatalf("不是握手的请求不应到达服务，到达了 %d 个", reached)
 	}
 
 	// Addresses that do not exist say nothing about those that do.
@@ -251,5 +291,26 @@ func TestHubLink(t *testing.T) {
 	}
 	if code := r.status(strings.TrimPrefix(*moved.Address, "ws://"+strings.TrimPrefix(r.base, "http://"))); code != 404 {
 		t.Fatalf("删除后地址应为 404，得到 %d", code)
+	}
+}
+
+func TestLinkAnswerHead(t *testing.T) {
+	for in, want := range map[string]string{
+		"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nSet-Cookie: a=1\r\nConnection: Upgrade":                                      "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n",
+		"HTTP/1.1 200 OK\nSET-COOKIE:a=1\nContent-Length: 2":                                                                                    "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n",
+		"HTTP/1.1 200 OK\r\nSet-Cookie\t: a=1\r\nX-A: 1\r\n continued\r\nSet-Cookie2: b\r\n\tfolded too\r\nService-Worker-Allowed: /\r\nX-B: 2": "HTTP/1.1 200 OK\r\nX-A: 1\r\n continued\r\nX-B: 2\r\n\r\n",
+		"HTTP/1.1 200 OK\r\nno colon here\r\n: empty name\r\nX-Ü: 1\r\nStrict-Transport-Security: max-age=0\r\nX-C: 3":                          "HTTP/1.1 200 OK\r\nX-C: 3\r\n\r\n",
+	} {
+		if got := string(cleaned([]byte(in))); got != want {
+			t.Errorf("应答头清理不对：\n输入 %q\n得到 %q\n应为 %q", in, got, want)
+		}
+	}
+	for in, want := range map[string]string{
+		"/app": "/app", "/app?tab=keys": "/app?tab=keys", "/link?code=ABCD-EFGH": "/link?code=ABCD-EFGH", "": "/app", "/t/abc": "/app", "/t/abc/": "/app",
+		"//evil.example/app": "/app", "/app/../t/x": "/app", "https://evil.example/app": "/app", "/link\\..": "/app", "/api/v1/me": "/app", "/": "/app",
+	} {
+		if got := safeNext(in); got != want {
+			t.Errorf("登录后去向 %q 应为 %q，得到 %q", in, want, got)
+		}
 	}
 }

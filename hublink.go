@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -23,6 +24,12 @@ import (
 //
 // The address is the unit of trust. It can be replaced at any time, which
 // closes every stream that came in through the old one.
+//
+// The address lives on the hub's own host name, so a browser counts whatever
+// answers there as the hub itself. What answers is the service on somebody's
+// computer. The address therefore carries WebSocket handshakes and nothing
+// else: a browser cannot be sent there to load a page, the hub's cookies are
+// not passed on, and the answer cannot set any.
 
 const linkLength = 26 // 130 bits from a 32-letter alphabet
 
@@ -39,19 +46,113 @@ func (s *hubSettings) address(link string) string {
 	return "ws://" + strings.TrimPrefix(s.origin, "http://") + "/t/" + link
 }
 
-// linkConn is the client's connection as the relay reads it: first the
-// request as it is passed on, then whatever the client sends.
+// linkConn is the client's connection as the relay uses it. Reading yields
+// the request as it is passed on, then whatever the client sends. Writing
+// passes the service's answer through once its head has been cleaned.
 type linkConn struct {
 	*net.TCPConn
-	head io.Reader
+	head   io.Reader
+	answer []byte // the head of the service's answer while it is incomplete
+	passed bool   // the head has gone out: the rest is the application's own
 }
 
 func (c *linkConn) Read(p []byte) (int, error) { return c.head.Read(p) }
 
+// answerLimit bounds the head of the service's answer.
+const answerLimit = 16 << 10
+
+var errAnswer = errors.New("the service's answer is not HTTP")
+
+func (c *linkConn) Write(p []byte) (int, error) {
+	if c.passed {
+		return c.TCPConn.Write(p)
+	}
+	c.answer = append(c.answer, p...)
+	end, skip := bytes.Index(c.answer, []byte("\r\n\r\n")), 4
+	if bare := bytes.Index(c.answer, []byte("\n\n")); bare >= 0 && (end < 0 || bare < end) {
+		end, skip = bare, 2
+	}
+	if end < 0 {
+		if len(c.answer) > answerLimit {
+			return 0, errAnswer
+		}
+		return len(p), nil
+	}
+	out := append(cleaned(c.answer[:end]), c.answer[end+skip:]...)
+	c.passed, c.answer = true, nil
+	if _, e := c.TCPConn.Write(out); e != nil {
+		return 0, e
+	}
+	return len(p), nil
+}
+
+// A head that never completed is not passed on.
+func (c *linkConn) CloseWrite() error {
+	c.answer = nil
+	return c.TCPConn.CloseWrite()
+}
+
+// kept reports whether a header of the service's answer reaches the client.
+// The ones held back act on the host they arrive from, and that host is the
+// hub's: a cookie set here would be sent to the hub with the next request.
+func kept(name string) bool {
+	switch strings.ToLower(name) {
+	case "set-cookie", "set-cookie2", "clear-site-data", "service-worker-allowed", "strict-transport-security", "public-key-pins", "alt-svc", "nel", "report-to", "reporting-endpoints":
+		return false
+	}
+	return true
+}
+
+// cleaned renders the head of the service's answer without the headers that
+// are not kept. Lines that are no header at all go with them.
+func cleaned(head []byte) []byte {
+	var b bytes.Buffer
+	keep := false
+	for i, line := range strings.Split(string(head), "\n") {
+		line = strings.TrimRight(line, "\r")
+		switch name, _, found := strings.Cut(line, ":"); {
+		case i == 0:
+			keep = true
+		case line == "":
+			continue
+		case line[0] == ' ' || line[0] == '\t':
+			// A folded line belongs to the header before it.
+		case !found || strings.TrimSpace(name) == "" || strings.ContainsFunc(name, func(r rune) bool { return r < '!' && r != ' ' && r != '\t' || r > '~' }):
+			keep = false
+		default:
+			keep = kept(strings.TrimSpace(name))
+		}
+		if keep {
+			b.WriteString(line + "\r\n")
+		}
+	}
+	b.WriteString("\r\n")
+	return b.Bytes()
+}
+
 // proxyHeaders are what a reverse proxy adds on the way in. They describe the
-// path to the hub, not the client's request, and are not passed on.
+// path to the hub, not the client's request, and are not passed on. Cookies
+// are the hub's own and stay here as well.
 var proxyHeaders = map[string]bool{"X-Real-Ip": true, "X-Forwarded-For": true, "X-Forwarded-Proto": true, "X-Forwarded-Host": true,
-	"X-Forwarded-Port": true, "Forwarded": true, "Via": true, "Connection": true, "Proxy-Connection": true, "Keep-Alive": true}
+	"X-Forwarded-Port": true, "Forwarded": true, "Via": true, "Connection": true, "Proxy-Connection": true, "Keep-Alive": true,
+	"Cookie": true, "Cookie2": true}
+
+// upgrading reports whether a request is the opening handshake of a WebSocket.
+// A browser sends one only from script that opens a socket: no link, form,
+// frame or fetch can produce it.
+func upgrading(r *http.Request) bool {
+	if r.Method != http.MethodGet || !strings.EqualFold(strings.TrimSpace(r.Header.Get("Upgrade")), "websocket") {
+		return false
+	}
+	for _, v := range r.Header.Values("Connection") {
+		for _, token := range strings.Split(v, ",") {
+			if strings.EqualFold(strings.TrimSpace(token), "upgrade") {
+				return true
+			}
+		}
+	}
+	return false
+}
 
 // forwarded renders the request for the service behind the bridge. The secret
 // in the path stays here: the service sees the path below it.
@@ -62,12 +163,6 @@ func forwarded(r *http.Request, link, header string) []byte {
 	}
 	if r.URL.RawQuery != "" {
 		target += "?" + r.URL.RawQuery
-	}
-	upgrade := false
-	for _, v := range r.Header.Values("Connection") {
-		for _, token := range strings.Split(v, ",") {
-			upgrade = upgrade || strings.EqualFold(strings.TrimSpace(token), "upgrade")
-		}
 	}
 	var b bytes.Buffer
 	b.WriteString(r.Method + " " + target + " HTTP/1.1\r\nHost: " + r.Host + "\r\n")
@@ -82,12 +177,8 @@ func forwarded(r *http.Request, link, header string) []byte {
 	if len(r.TransferEncoding) > 0 {
 		b.WriteString("Transfer-Encoding: " + strings.Join(r.TransferEncoding, ", ") + "\r\n")
 	}
-	// One request for each connection: only this first one is rewritten.
-	if upgrade {
-		b.WriteString("Connection: Upgrade\r\n\r\n")
-	} else {
-		b.WriteString("Connection: close\r\n\r\n")
-	}
+	// Every request that gets here is a handshake, see upgrading.
+	b.WriteString("Connection: Upgrade\r\n\r\n")
 	return b.Bytes()
 }
 
@@ -119,6 +210,11 @@ func (h *hub) enter(w http.ResponseWriter, r *http.Request) {
 	}
 	if !h.meter.allow("ip/"+from, 900, time.Minute) {
 		deny(429, "请求过于频繁，请稍后再试。")
+		return
+	}
+	if !upgrading(r) {
+		w.Header().Set("Upgrade", "websocket")
+		deny(http.StatusUpgradeRequired, "这个地址只接受 WebSocket 连接，不能在浏览器里直接打开。请把它填进 Orca：在被连接的电脑上运行 whale pair。")
 		return
 	}
 	link, route, paused := r.PathValue("link"), "", false
