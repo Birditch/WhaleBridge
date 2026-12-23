@@ -382,7 +382,7 @@ class Whalebridge < Formula
       第一次使用，在装着 Orca 的这台电脑上运行：
         whale up
       它会打开浏览器，用 GitHub 登录一次，然后在后台常驻。
-      之后用 whale pair 取得在 Orca 里填写的地址。
+      之后用 whale pair 让 Orca 生成访问链接，交给要连过来的设备。
 
       卸载前请先运行 whale uninstall，它会停掉后台服务、
       在门户注销这台电脑并删除本机的登记；然后再 brew uninstall whalebridge。
