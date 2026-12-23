@@ -29,7 +29,9 @@ curl -fsSL https://bridge.birditch.net/install.sh | sh            # 只安装
 curl -fsSL https://bridge.birditch.net/install.sh | sh -s -- up   # 安装后接着登录并启动
 ```
 
-脚本支持 macOS 和 Linux，需要 `curl`，以及 `shasum` 或 `sha256sum`。它做这几件事：
+`up` 后面还可以跟 `whale up` 的[选项](#选项)，例如 `sh -s -- up --name 书房的电脑`。
+
+脚本支持 macOS 和 Linux，需要 `curl`，以及 `shasum` 或 `sha256sum`。下载中途断开时，它什么都不做。完整下载后，它做这几件事：
 
 1. 判断系统和处理器，选择对应的程序。在 Rosetta 里运行的终端也会选 Apple 芯片的版本。
 2. 从门户下载程序和 `SHA256SUMS`，核对 SHA-256，并试运行一次。
@@ -42,7 +44,7 @@ curl -fsSL https://bridge.birditch.net/install.sh | sh -s -- up   # 安装后接
    # <<< whale (WhaleBridge) <<<
    ```
 
-   zsh 写进 `.zshrc`（设置了 `ZDOTDIR` 时在那个目录里）。bash 在 macOS 上写进 `~/.bash_profile`，在 Linux 上写进 `~/.bashrc`。其他 shell 不改文件，脚本会告诉你该加哪一行。`whale uninstall` 会把这三行原样去掉。
+   zsh 写进 `.zshrc`（设置了 `ZDOTDIR` 时在那个目录里）。bash 在 macOS 上写进 `~/.bash_profile`、`~/.bash_login`、`~/.profile` 里第一个已有的文件，都没有才新建 `~/.bash_profile`；在 Linux 上写进 `~/.bashrc`。其他 shell 不改文件，脚本会告诉你该加哪一行。`whale uninstall` 会把这三行原样去掉。
 
 新开的终端才认得 `whale`。当前终端里先用完整路径 `~/.local/bin/whale`。
 
@@ -88,7 +90,7 @@ go build -o whale .
 mkdir -p ~/.local/bin && mv whale ~/.local/bin/whale
 ```
 
-自己编译的程序同样会自动更新成官方发布的版本。不想这样，登记后运行 `whale update --auto off`。
+自己编译的程序同样会自动更新成门户提供的正式版本，前提是那个版本比它新。不想这样，登记后运行 `whale update --auto off`。
 
 ### Homebrew（尚未提供）
 
@@ -130,12 +132,16 @@ whale up
   状态      已连上服务器，Orca 可以被访问
   地址      wss://bridge.birditch.net/t/<26 位密钥>
   后台服务  运行中（进程 <进程号>），登录后自动启动
+  日志      <日志文件的位置>
+  睡眠      接着电源时不闲置睡眠，有人连接时用电池也保持唤醒。要允许睡眠：whale up --allow-sleep
   证书      <日期> 到期，到期前自动续期
 
 下一步：让 Orca 生成访问链接
   whale pair            给另一台电脑
   whale pair --mobile   给手机（二维码）
 ```
+
+“睡眠”一行只在 macOS 上有。
 
 浏览器里的批准页标题是“要让这台电脑使用你的账号吗？”。还没有登录时，它先让你“使用 GitHub 登录”。页面上有这些内容：
 
@@ -208,10 +214,12 @@ whale up
 | `--replace` | 接管账号里同名的那台电脑：它原来的登记失效，地址不变。用于重装系统或换了硬盘之后 |
 | `--hub 地址` | 门户地址，默认 `https://bridge.birditch.net`。见[使用自建门户](#使用自建门户) |
 | `--no-service` | 只登记，不安装后台服务；之后自行运行 `whale daemon`。见[自己管理进程](#自己管理进程) |
-| `--allow-sleep` | macOS：接着电源时也允许这台电脑闲置睡眠，睡着后连不上。只在第一次登记时生效 |
+| `--allow-sleep` | macOS：接着电源时也允许这台电脑闲置睡眠，睡着后连不上。已经登记的电脑随时可以改，改回来用 `--allow-sleep=false`。见[睡眠](#睡眠) |
 | `--json` | 以 JSON 输出结果。见[在脚本里读取状态](#在脚本里读取状态) |
 
 Orca 用了别的端口时还有一个 `--target`，见[高级用法](#orca-不在默认端口)。
+
+`--name` 和 `--replace` 只在登记时有用。对已经登记的电脑使用它们，`whale up` 会说明这次没有用到；改名请到面板里改。
 
 ## 配对
 
@@ -224,7 +232,7 @@ whale pair --mobile   # 给手机，得到二维码
 
 `whale pair` 依次做这些事：
 
-1. 确认这台电脑已经登记并且在线。还没有登记，会先走一遍 `whale up` 的登录。
+1. 向门户查询这台电脑的地址和状态。还没有登记，或者登记已经失效，会先走一遍 `whale up` 的登录。
 2. 确认 Orca 开着。没开时报“Orca 没有在这台电脑上运行（… 连不上）。请先打开 Orca，再运行 whale pair”。
 3. 找到 Orca 自己的命令行，把这台电脑的地址交给它：`orca pair --address <地址>`，加了 `--mobile` 就带上 `--mobile`。
 4. 链接或二维码由 Orca 打印在终端里。鲸桥不读取，也不保存。
@@ -233,7 +241,7 @@ Orca 的命令行在 macOS 上叫 `orca`，在 Linux 上叫 `orca-ide`。Linux �
 
 要给 Orca 的 `pair` 命令传别的选项，写在 `--` 后面，例如 `whale pair -- --rotate`。有哪些选项，看 `orca pair --help`。
 
-`whale pair` 内部先执行一次 `whale up`。所以用 `--no-service` 登记的电脑运行它时，后台服务会被装上。
+对已经登记的电脑，`whale pair` 只查询，不改动后台服务：用 `whale down` 停掉的不会被启动，用 `--no-service` 登记的不会被装上服务。这台电脑当时没有连上服务器时，链接照常生成，终端里会多一行“注意：…”，说明要等什么之后链接才打得开。
 
 ### 找不到 Orca 的命令行时
 
@@ -273,7 +281,9 @@ whale status
   状态      已连上服务器，Orca 可以被访问
   地址      wss://bridge.birditch.net/t/<26 位密钥>
   后台服务  运行中（进程 <进程号>），登录后自动启动
+  日志      <日志文件的位置>
   流量      收 <大小>，发 <大小>，共 <次数> 次连接
+  睡眠      接着电源时不闲置睡眠，有人连接时用电池也保持唤醒。要允许睡眠：whale up --allow-sleep
   证书      <日期> 到期，到期前自动续期
 ```
 
@@ -282,10 +292,12 @@ whale status
 | 这台电脑 | 面板里的名字和所属账号 |
 | 状态 | 现在能不能被连上。每一种文案的原因和处理见[故障排查](docs/troubleshooting.md#whale-status-的状态) |
 | 地址 | 这台电脑的公开地址。**它等同于密码**，截图和求助时请遮掉 |
-| 后台服务 | 是否安装，是否在运行 |
+| 后台服务 | 是否安装，是否在运行，登录后会不会自动启动。你自己运行的 `whale daemon` 也认得出来 |
+| 日志 | 日志在哪里，或者用哪条命令看。装着后台服务时才显示 |
 | 流量 | 有过连接之后才显示 |
-| 证书 | 到期日。后台服务在到期前自己续期。已经过期时见[故障排查](docs/troubleshooting.md#证书已经过期) |
-| 更新 | 门户上有更新的版本时才显示 |
+| 睡眠 | 只在 macOS 上显示：这台电脑会不会闲置睡眠，以及怎样改 |
+| 证书 | 到期日。后台服务在到期前自己续期，过期以后也会继续向门户续期。见[故障排查](docs/troubleshooting.md#证书已经过期) |
+| 更新 | 门户上有更新的版本时才显示：会自动安装、需要你动手，还是没有通过检查而跳过了 |
 
 还没有登记时，版本下面只有“状态”一行：“这台电脑还没有登记。运行 whale up 开始”。
 
@@ -303,7 +315,7 @@ whale status
 
 ### Linux
 
-- 服务文件是 `~/.config/systemd/user/whalebridge.service`，退出后自动重启。
+- 服务文件是 `~/.config/systemd/user/whalebridge.service`，退出后自动重启。设置了 `XDG_CONFIG_HOME` 时，优先放在 `$XDG_CONFIG_HOME/systemd/user/`；systemd 不读那里，就仍然用前一个位置。
 - 默认只在你登录期间运行。要让它在你退出登录后继续运行、开机后没人登录也运行，执行一次：
 
   ```sh
@@ -320,7 +332,8 @@ whale status
 电脑睡着以后连不上。
 
 - macOS：接着电源时，后台服务阻止电脑闲置睡眠。用电池时照常睡眠，只在有人连接期间保持唤醒。合上盖子或者手动选择“睡眠”，电脑仍然会睡。
-- 不想让它阻止睡眠，在第一次登记时加 `--allow-sleep`。这个选项只在登记时写入本机配置，已经登记的电脑再加不会生效。
+- 不想让它阻止睡眠，运行 `whale up --allow-sleep`。要改回来，运行 `whale up --allow-sleep=false`。登记前后都可以用，马上生效；正在使用的连接会重连一次。现在是哪一种，看 `whale status` 的“睡眠”一行。
+- 唤醒以后，后台服务自己连回服务器。
 - Linux 和 Windows：鲸桥不干预电源策略，请自己设置。
 
 ### 暂停与恢复
@@ -330,7 +343,7 @@ whale down   # 停止后台服务，取消自动启动
 whale up     # 恢复
 ```
 
-`whale down` 之后，登记和地址都保留，已有的 Orca 链接在 `whale up` 之后继续可用。只想暂时不让别人连，也可以在面板里点“暂停”，见[在面板里管理](#在面板里管理)。
+`whale down` 之后，登记和地址都保留，已有的 Orca 链接在 `whale up` 之后继续可用。停掉的状态会一直保持，重启电脑或者运行 `whale pair` 都不会让它自己起来。只想暂时不让别人连，也可以在面板里点“暂停”，见[在面板里管理](#在面板里管理)。
 
 ### 自己管理进程
 
@@ -342,10 +355,11 @@ whale daemon
 
 它在前台运行，日志打在终端里。把它交给你自己的服务管理器时，注意这几点：
 
-- `whale status` 的“后台服务”一行说的是 `whale up` 安装的服务，这种用法下它显示“没有安装”。在线与否看“状态”一行。
-- `whale down` 不会停止你手动运行的 `whale daemon`。
-- `whale pair` 和不带 `--no-service` 的 `whale up` 会把后台服务装上，之后就有两个进程在用同一份登记，会互相干扰。不需要后台服务时，用 `whale down` 去掉它。
-- 开着自动更新时，`whale daemon` 换用新版本的方式是自己退出，等别人把它重新启动。你的服务管理器要负责重启它，或者用 `whale update --auto off` 关掉自动更新。
+- 它在运行时，`whale status` 的“后台服务”一行显示“手动运行中：…”；没有在运行时显示“没有安装（按你的要求）”，“状态”一行提醒你运行 `whale daemon`。
+- `whale down` 不会停止你手动运行的 `whale daemon`。它会说明这台电脑还在线，并以非 0 退出码结束。
+- 一份登记同一时间只有一个后台进程在工作。再启动一个，它在日志里写“这台电脑的后台服务已经在另一个进程里运行，等它结束后接手”，然后等着，不会互相干扰。
+- 不带 `--no-service` 的 `whale up` 会把后台服务装上，它会等你手动运行的那个结束后接手。不需要后台服务时，用 `whale down` 去掉它。`whale pair` 不会装它。
+- `whale daemon` 在换用新版本、换用新的登记时，方式是自己退出，等别人把它重新启动。你的服务管理器要负责重启它。只想避免更新带来的退出，用 `whale update --auto off` 关掉自动更新。
 
 ## 更新
 
@@ -353,26 +367,31 @@ whale daemon
 
 - 后台服务启动几分钟后检查一次，之后大约每 6 到 7 小时检查一次。
 - 版本信息来自门户的 `/dl/RELEASE.json`。它必须带有效的 Ed25519 签名，签名的公钥内置在程序里。没有签名、签名不对或者版本不比现在新，一律不采用。
-- 新程序下载到原程序所在的目录，核对大小和 SHA-256，再试运行一次 `version`。全部通过才替换旧程序，替换是一步完成的。
+- 新程序下载到原程序所在的目录，核对大小和 SHA-256，再试运行一次 `version`。
+- 替换之前先做一次预检：让新程序读一遍本机的登记和配置，连一次服务器，再向门户发一个请求。预检不改动任何东西。没有通过，就继续用现在的版本。
+- 替换之后，旧程序先留在同一个目录里，名字是 `.whale-previous`。新版本连上服务器，才算更新成功，旧程序随后删除。
+- 新版本启动 3 次都连不上服务器，就自动换回旧程序，并且不再自动安装那个版本。门户连不上、账号被停用、电脑被暂停这些和程序无关的情况，不算新版本的失败。
 - 换用新版本需要重启后台服务。它会等到没有人连接（连续 60 秒没有活动的连接）再重启，最多等 24 小时。
 
 手动操作：
 
 | 命令 | 作用 |
 |---|---|
-| `whale update` | 立即下载、校验并替换。后台服务随后在没有人连接时换用新版本 |
+| `whale update` | 立即下载、校验、预检并替换。后台服务随后在没有人连接时换用新版本。自动更新跳过的版本，也可以这样再试一次 |
 | `whale update --check` | 只检查，不安装 |
 | `whale update --auto off` | 关闭自动更新，以后只在你运行 `whale update` 时更新 |
 | `whale update --auto on` | 重新打开自动更新 |
 
-`--auto` 的设置保存在这台电脑的登记里，所以要先登记。
+`--auto` 的设置保存在这台电脑的登记里，所以要先登记。没有登记的电脑也能运行 `whale update`，这时没有预检，也不留旧程序。
+
+更新有没有完成，看日志：换上以后会有“这是更新到 … 之后的第 1 次启动”，连上服务器后会有“新版本 … 已经连上服务器，更新完成”。没有通过预检、换回旧版本时的提示，见[故障排查](docs/troubleshooting.md#更新)。
 
 两种情况下不会自动更新：
 
 - 程序所在的目录当前用户不可写。`whale update` 会报“程序所在的目录不可写，无法自动更新”。
 - 程序由 Homebrew 管理。`whale update` 和 `whale status` 会提示改用 `brew upgrade whalebridge`。
 
-对正式发布版本的自动更新还没有机会验证，0.3.0 是第一个带这项功能的版本。
+对正式发布版本的自动更新、预检和换回还没有机会验证，0.3.0 是第一个带这些功能的版本。
 
 ## 在面板里管理
 
@@ -387,7 +406,7 @@ whale daemon
 | 移除这台电脑 | 立即断开全部连接，地址和现有的链接永久失效，无法撤销 | 以后要用，重新运行 `whale up` 并重新配对 |
 | 端到端检查 | 让服务器经这台电脑试连一次 Orca，报告是否通过 | 不用做什么 |
 
-吊销登记或者移除之后，这台电脑上的后台服务会在几分钟内发现，然后删除本机的登记并停止自己。`whale` 命令本身保留。日志里会有一行“这台电脑已经从账号里移除：删除本机的登记并停止后台服务。需要时重新运行 whale up”。
+吊销登记或者移除之后，这台电脑上的后台服务会向门户反复确认：连续三次都得到“登记已被移除”的回答，前后至少相隔 10 分钟，才删除本机的登记并停止自己。从断开算起，大约十几分钟。`whale` 命令本身保留。日志里会有一行“门户确认这台电脑已经从账号里移除：删除本机的登记并停止后台服务。需要时重新运行 whale up”。不想等，可以直接运行 `whale up` 重新登记。
 
 地址在面板里默认是遮住的。它就是密钥，不要发到公开场合；怀疑泄露就更换。
 
@@ -406,38 +425,44 @@ whale uninstall
 3. 删除登记和密钥。
 4. 删除日志。
 5. 去掉安装脚本加在 shell 配置文件里的那三行。
-6. 删除程序本身。
+6. 删除程序本身，连同更新时留下的旧程序和指向程序的符号链接。
 
 每做完一步打印一行。在脚本里使用时加 `--yes`，否则它拒绝执行。
 
-需要你留意的情况会以“注意：”开头：
+没能做到的事以“没有完成：”开头，这时命令的退出码不是 0：
 
 - **没能通知门户。** 本机的东西照样清理，但这台电脑还留在你的账号里。请到面板里手动移除。
-- **程序由 Homebrew 管理。** 它不删除程序，提示你再运行 `brew uninstall whalebridge`。
+- **后台服务没有停下来。** 按它给出的命令手动停止。
+- **目录里还有不属于本程序的文件。** 那些文件和目录会留下，由你决定要不要删。
 - **程序没能删除。** 请手动删除它给出的那个文件。
+
+程序由 Homebrew 管理时，它不删除程序，最后一行是“下一步：程序本身由 Homebrew 管理，请再运行：brew uninstall whalebridge”。
 
 卸载不动 Orca。Orca 里已经配对的设备记录属于 Orca，需要时在 Orca 里撤销。
 
 ### 只删掉了程序文件
 
-用包管理器卸载，或者直接删掉了 `whale` 这个文件，没有先运行 `whale uninstall`：只要后台服务当时还在运行，它会在大约 3 分钟后发现程序不见了，自行从账号里注销，并清理服务文件、登记、日志和 PATH 设置。
+没有先运行 `whale uninstall`，就把程序文件删掉或者移走了。后台服务还在运行的话，会在大约 3 分钟后发现，怎么处理要看是哪一种情况：
 
-所以有两点要注意：
+- **直接删掉或移走了 `whale` 这个文件。** 后台服务停止自己，并取消自动启动。登记、密钥和地址都保留，这台电脑也还在你的账号里。装回来，或者在新位置，运行 `whale up` 就恢复，已有的 Orca 链接继续可用。
+- **用 Homebrew 卸载了程序。** 这算作卸载：它从账号里注销这台电脑，并清理服务文件、登记、日志和 PATH 设置。升级过程中程序短暂消失不算。
+- **程序所在的整个目录都不见了**，比如它在一块没有挂载的磁盘上。这时不下结论，什么都不改动。
 
-- **不要在后台服务运行时把程序文件移走。** 那会被当成卸载：电脑被注销，地址作废。要换位置，先 `whale down`，把文件移到新位置，再用新位置的程序运行 `whale up`。
-- 后台服务当时没有在运行的话，没有人来清理。请到面板里移除这台电脑，再按[文件位置](#文件位置)手动删除剩下的文件。
+要把程序换个位置，稳妥的做法是先 `whale down`，移动文件，再用新位置的程序运行 `whale up`。
+
+程序已经删掉、又想清理干净，最省事的办法是重新安装，再运行 `whale uninstall`。不想重装，就到面板里移除这台电脑，再按[文件位置](#文件位置)手动删除剩下的文件。
 
 ## 文件位置
 
 | 内容 | macOS | Linux |
 |---|---|---|
-| 程序 | `~/.local/bin/whale`（安装脚本的默认位置） | 同左 |
+| 程序 | `~/.local/bin/whale`（安装脚本的默认位置）。更新后短时间内，旁边还有一个 `.whale-previous` | 同左 |
 | 登记与密钥 | `~/Library/Application Support/WhaleBridge/` | `$XDG_DATA_HOME/whalebridge`，没有设置时是 `~/.local/share/whalebridge` |
 | 日志 | `~/Library/Logs/WhaleBridge/whale.log` | systemd 日志，用 `journalctl --user -u whalebridge.service` 查看 |
-| 后台服务 | `~/Library/LaunchAgents/net.birditch.whalebridge.plist` | `~/.config/systemd/user/whalebridge.service` |
+| 后台服务 | `~/Library/LaunchAgents/net.birditch.whalebridge.plist` | `~/.config/systemd/user/whalebridge.service`，或 `$XDG_CONFIG_HOME/systemd/user/` 下的同名文件 |
 | PATH 设置 | shell 配置文件里带标记的三行 | 同左 |
 
-登记目录里是 `bridge.yaml`、`identity.key`、`identity.crt`、`ca.crt`、`issuer.crt` 和 `join.json`，只有你自己可读。`identity.key` 是这台电脑的私钥。一份登记对应一台电脑，不要把这个目录复制到别的电脑上用。
+登记目录里是 `bridge.yaml`、`identity.key`、`identity.crt`、`ca.crt`、`issuer.crt` 和 `join.json`，只有你自己可读。运行中还会有 `daemon.lock`（保证只有一个后台进程在工作），更新过会有 `update.json`，用过 `--no-service` 或 `whale down` 会有 `no-service`。`identity.key` 是这台电脑的私钥。一份登记对应一台电脑，不要把这个目录复制到别的电脑上用。
 
 `whale uninstall` 只删除它自己写的这些文件。目录里有别的东西时，目录会留下。
 
@@ -447,7 +472,7 @@ whale uninstall
 |---|---|---|
 | `WHALE_KEY` | API 密钥，以 `wbk_` 开头。设置后 `whale up` 不打开浏览器，直接登记 | `whale up`、`whale join` |
 | `WHALE_HUB` | 门户地址，默认 `https://bridge.birditch.net`。命令行的 `--hub` 优先 | 首次登记的 `whale up`、未登记时的 `whale update` |
-| `WHALE_HOME` | 登记目录的位置。设置后日志在 `<WHALE_HOME>/logs/whale.log`，后台服务启动时也带着这个变量 | 所有命令 |
+| `WHALE_HOME` | 登记目录的位置。指向默认位置以外的目录时，macOS 上的日志在 `<WHALE_HOME>/logs/whale.log`。`whale up` 会把它写进后台服务 | 所有命令 |
 | `WHALE_ORCA` | Orca 命令行的完整路径 | `whale pair` |
 | `WHALE_NO_BROWSER` | 设为任意非空值时不自动打开浏览器，只显示地址 | `whale up` |
 | `WHALE_BIN` | 安装目录，默认 `~/.local/bin` | 安装脚本 |
@@ -459,9 +484,9 @@ Windows 属于兼容支持，全部流程都没有在真机上验证。和 macOS
 
 - **没有安装脚本。** 从门户下载 `https://bridge.birditch.net/dl/whalebridge-windows-amd64.exe`（ARM 设备用 `whalebridge-windows-arm64.exe`），或者从 Release 页面下载。用 `Get-FileHash -Algorithm SHA256` 对照 `SHA256SUMS` 里同名的一行，改名为 `whale.exe`，放进 `PATH` 里的某个目录。
 - **没有自动的后台服务。** `whale up` 照常登记，然后提示“这个系统上还不能自动安装后台服务”，并给出一条需要你自己保持运行的命令：`whale daemon`。可以用任务计划程序让它在登录时启动。注意事项同[自己管理进程](#自己管理进程)。
-- **“后台服务”一行总是显示没有安装。** 在线与否看 `whale status` 的“状态”一行。`whale down` 在 Windows 上不会停止任何东西。
+- **“后台服务”一行**在 `whale daemon` 运行时显示“手动运行中：…”，没有运行时显示没有安装。`whale down` 不会停止它，只会说明这台电脑还在线。
 - **登记目录**是 `%LocalAppData%\WhaleBridge`。`whale daemon` 的日志打在它自己的窗口里，需要保存时请自己重定向。
-- **更新。** `whale update` 替换程序时，把正在运行的旧程序改名为 `whale.exe.old`。
+- **更新。** 正在运行的程序不能直接覆盖，所以更新时把旧程序改名为 `whale.exe.old`，连上服务器以后再清理。换回旧版本时，没有成功的那个改名为 `whale.exe.failed`。
 - **卸载。** `whale uninstall` 照常注销和清理，但正在运行的程序文件可能删不掉，这时它会提示你手动删除。
 - **Orca 的命令行**叫 `orca`，需要在 `PATH` 里，或者用 `WHALE_ORCA` 指定。
 
@@ -527,7 +552,7 @@ whale status --json
 whale up --json
 ```
 
-`whale up --json` 把进度提示写到标准错误，把结果写到标准输出。两条命令只要执行成功就返回 0，是否在线要看字段。
+`whale up --json` 把进度提示写到标准错误，把结果写到标准输出。两条命令只要执行成功就返回 0，是否在线要看字段。门户问不到时，`whale status --json` 也返回 0，原因在 `problem` 和 `reason` 里。
 
 | 字段 | 含义 |
 |---|---|
@@ -539,12 +564,16 @@ whale up --json
 | `online` | 是否连上了服务器 |
 | `orca` | 本机的 Orca 是否连得上：`reachable`、`unreachable` 或 `unknown` |
 | `target` | 连接被转到哪里 |
-| `service` | 后台服务：`installed`、`running`，以及运行时的 `pid` |
+| `service` | 后台服务：`installed`、`running`，以及运行时的 `pid`。在系统设置里被关掉时有 `disabled`，有手动运行的 `whale daemon` 时有 `byHand` |
 | `certificate` | 证书到期日 |
+| `certificateExpired` | 证书已经过期时为 `true` |
 | `offered` | 门户提供的版本 |
+| `skipped` | 没有通过检查、不再自动安装的版本 |
 | `autoUpdate` | 是否自动更新 |
 | `managed` | 程序由包管理器管理时为 `homebrew` |
-| `problem` | 取不到门户状态时的原因 |
+| `problem` | 取不到门户状态时的原因，一句话 |
+| `reason` | 同一原因的代码：`unreachable`、`machine_removed`、`account_disabled`、`unverified`、`clock`、`rate_limited`、`busy`、`unavailable` 或 `error` |
+| `awake` | macOS：`mains`（接着电源时不闲置睡眠）或 `never`（允许闲置睡眠） |
 
 `version`、`enrolled`、`online`、`service` 和 `autoUpdate` 总是出现，其余字段没有值时省略。
 
