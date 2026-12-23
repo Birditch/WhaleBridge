@@ -1,0 +1,17 @@
+/dist/
+/state/
+/kit/
+/lab/
+/whalebridge
+*.db*
+*.sqlite*
+*.pem
+*.key
+*.crt
+*.token
+*.log
+.DS_Store
+
+__pycache__/
+.env
+*.local.yaml

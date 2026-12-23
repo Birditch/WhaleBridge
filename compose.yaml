@@ -1,0 +1,38 @@
+services:
+  relay:
+    image: ${WB_IMAGE:-whalebridge:0.1.0}
+    build: .
+    user: "65532:65532"
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 192
+    mem_limit: 384m
+    cpus: 2
+    stop_grace_period: 35s
+    ports:
+      - "${WB_BIND:-127.0.0.1}:${WB_PORT:-24443}:24443"
+      - "127.0.0.1:${WB_ADMIN_PORT:-19441}:19441"
+    volumes:
+      - type: bind
+        source: ${WB_RELAY_DIR:-./kit/relay}
+        target: /etc/whalebridge
+        read_only: true
+        bind:
+          create_host_path: false
+      - relay-data:/data
+    healthcheck:
+      test: ["CMD", "/whalebridge", "health", "-config", "/etc/whalebridge/bridge.yaml"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "3"
+
+volumes:
+  relay-data: {}

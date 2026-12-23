@@ -1,0 +1,38 @@
+=== RUN   TestManagement
+2026/12/23 07:47:58 监测通道已重新连通
+--- PASS: TestManagement (0.15s)
+=== RUN   TestMultiRouteIsolation
+2026/12/23 07:47:58 监测通道已重新连通
+--- PASS: TestMultiRouteIsolation (0.21s)
+=== RUN   TestRotation
+2026/12/23 07:47:58 监测通道已重新连通
+2026/12/23 07:47:58 监测通道已重新连通
+--- PASS: TestRotation (0.39s)
+=== RUN   TestWebSocketUpgrade
+--- PASS: TestWebSocketUpgrade (0.04s)
+=== RUN   TestDrain
+--- PASS: TestDrain (0.05s)
+=== RUN   TestIdleTimeoutAndRate
+2026/12/23 07:47:58 监测通道已重新连通
+--- PASS: TestIdleTimeoutAndRate (1.51s)
+=== RUN   TestBackoff
+--- PASS: TestBackoff (0.00s)
+=== RUN   TestConfig
+--- PASS: TestConfig (0.03s)
+=== RUN   TestRoundTripHalfCloseAndConcurrency
+--- PASS: TestRoundTripHalfCloseAndConcurrency (0.10s)
+=== RUN   TestIdleAndRestart
+2026/12/23 07:48:02 监测通道已重新连通
+--- PASS: TestIdleAndRestart (2.02s)
+=== RUN   TestLimitAndDown
+--- PASS: TestLimitAndDown (0.87s)
+=== RUN   TestTLSAndRevocation
+2026/12/23 07:48:03 监测通道已重新连通
+2026/12/23 07:48:03 监测通道已重新连通
+--- PASS: TestTLSAndRevocation (0.41s)
+=== RUN   TestAdmin
+ok
+--- PASS: TestAdmin (0.02s)
+PASS
+coverage: 75.7% of statements
+ok  	whalebridge	6.095s	coverage: 75.7% of statements

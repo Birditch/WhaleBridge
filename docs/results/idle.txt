@@ -1,0 +1,4 @@
+2026/12/23 07:52:10 WhaleBridge 0.1.0 已启动，角色 relay
+2026/12/23 07:52:10 WhaleBridge 0.1.0 已启动，角色 device
+2026/12/23 07:52:10 WhaleBridge 0.1.0 已启动，角色 access
+保持同一 TCP 连接空闲 300 秒后回显成功。

@@ -1,0 +1,9 @@
+**
+!deploy/
+deploy/**
+!deploy/volume/
+!deploy/volume/.keep
+!dist/
+dist/**
+!dist/whalebridge-linux-amd64
+!dist/whalebridge-linux-arm64

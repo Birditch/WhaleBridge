@@ -1,0 +1,6 @@
+# 仅在默认地址池耗尽时叠加。由管理员选择一个未重叠的私有子网。
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${WB_SUBNET:?choose-an-unused-private-subnet}

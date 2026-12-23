@@ -1,0 +1,15 @@
+=== RUN   TestConfig
+--- PASS: TestConfig (0.02s)
+=== RUN   TestRoundTripHalfCloseAndConcurrency
+--- PASS: TestRoundTripHalfCloseAndConcurrency (0.36s)
+=== RUN   TestIdleAndRestart
+--- PASS: TestIdleAndRestart (2.12s)
+=== RUN   TestLimitAndDown
+--- PASS: TestLimitAndDown (0.86s)
+=== RUN   TestTLSAndRevocation
+--- PASS: TestTLSAndRevocation (0.17s)
+=== RUN   TestAdmin
+ok
+--- PASS: TestAdmin (0.06s)
+PASS
+ok  	whalebridge	3.855s

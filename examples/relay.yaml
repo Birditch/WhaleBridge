@@ -1,0 +1,24 @@
+# 仅用作字段对照，使用 init 的真实指纹。容器内使用 0.0.0.0:24443。
+role: relay
+listen: 127.0.0.1:24443
+admin: 127.0.0.1:19441
+pins:
+  japan: ["0000000000000000000000000000000000000000000000000000000000000000"]
+  home: ["1111111111111111111111111111111111111111111111111111111111111111"]
+routes:
+  - name: orca
+    device: japan
+    access: [home]
+pool: 8
+limit: 256
+queue: 32
+rate: 33554432
+dial: 5s
+handshake: 8s
+wait: 12s
+heartbeat: 15s
+pong: 6s
+idle: 12h
+drain: 20s
+retry_min: 500ms
+retry_max: 30s

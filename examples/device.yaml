@@ -1,0 +1,8 @@
+role: device
+server: relay.example.invalid:24443
+routes:
+  - name: orca
+    # 仅作示意。替换为设备实际批准的服务。
+    target: 127.0.0.1:18080
+pool: 8
+limit: 256

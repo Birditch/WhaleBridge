@@ -1,0 +1,23 @@
+[Unit]
+Description=WhaleBridge %i
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=whalebridge
+Group=whalebridge
+ExecStartPre=/usr/local/bin/whalebridge check -config /etc/whalebridge/%i/bridge.yaml
+ExecStart=/usr/local/bin/whalebridge run -config /etc/whalebridge/%i/bridge.yaml
+Restart=on-failure
+RestartSec=8s
+TimeoutStopSec=35s
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=-/etc/whalebridge/%i/data
+UMask=0077
+LimitNOFILE=4096
+
+[Install]
+WantedBy=multi-user.target

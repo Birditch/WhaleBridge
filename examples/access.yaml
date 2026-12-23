@@ -1,0 +1,5 @@
+role: access
+server: relay.example.invalid:24443
+routes:
+  - name: orca
+    local: 127.0.0.1:17681

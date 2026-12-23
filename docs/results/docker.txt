@@ -1,0 +1,36 @@
+ Network wbtest176de05c1723_default Creating
+ Volume wbtest176de05c1723_relay-data Creating
+ Volume wbtest176de05c1723_relay-data Created
+ Network wbtest176de05c1723_default Created
+ Container wbtest176de05c1723-relay-1 Creating
+ Container wbtest176de05c1723-relay-1 Created
+ Container wbtest176de05c1723-relay-1 Starting
+ Container wbtest176de05c1723-relay-1 Started
+ Container wbtest176de05c1723-relay-1 Waiting
+ Container wbtest176de05c1723-relay-1 Healthy
+配置有效，角色 device，隧道 1，证书到期 2027-12-23
+routes[0] TCP 可达
+2026/12/23 07:49:03 WhaleBridge 0.1.0 已启动，角色 device
+配置有效，角色 access，隧道 1，证书到期 2027-12-23
+2026/12/23 07:49:03 WhaleBridge 0.1.0 已启动，角色 access
+ Container wbtest176de05c1723-relay-1 Stopping
+ Container wbtest176de05c1723-relay-1 Stopped
+ Container wbtest176de05c1723-relay-1 Removing
+ Container wbtest176de05c1723-relay-1 Removed
+ Volume wbtest176de05c1723_relay-data Removing
+ Network wbtest176de05c1723_default Removing
+ Volume wbtest176de05c1723_relay-data Removed
+ Network wbtest176de05c1723_default Removed
+Container healthy WhaleBridge 0.1.0 linux arm64 go1.27.5
+mTLS + native endpoints + container relay + half-close echo OK
+Unauthenticated host admin denied
+Disposable test project and volume removed.
+deploy/com.whalebridge.device.plist: OK
+Compose relay, device, override valid
+arm64 65532:65532 sha256:8d18d1d11a7a74c2edcbda9739f7cc638f54cfa4a74579e96d070441cb120955
+amd64 65532:65532 sha256:72551e0a2e9cfd385c48502044bdcac5e61d9800ccfd7a6f944c855f956901ee
+配置有效，角色 relay，隧道 1，证书到期 2027-12-23
+配置有效，角色 device，隧道 1，证书到期 2027-12-23
+配置有效，角色 access，隧道 1，证书到期 2027-12-23
+nginx: the configuration file /etc/nginx/nginx.conf syntax is ok
+nginx: configuration file /etc/nginx/nginx.conf test is successful

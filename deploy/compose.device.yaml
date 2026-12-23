@@ -1,0 +1,26 @@
+services:
+  device:
+    image: ${WB_IMAGE:-whalebridge:0.1.0}
+    user: "65532:65532"
+    command: ["run","-config","/etc/whalebridge/bridge.yaml"]
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    stop_grace_period: 35s
+    mem_limit: 256m
+    pids_limit: 128
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - type: bind
+        source: ${WB_DEVICE_DIR:-../kit/device}
+        target: /etc/whalebridge
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD","/whalebridge","probe","-config","/etc/whalebridge/bridge.yaml"]
+      interval: 45s
+      timeout: 8s
+      retries: 3
