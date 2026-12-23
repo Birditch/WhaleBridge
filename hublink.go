@@ -274,9 +274,18 @@ func (h *hub) enter(w http.ResponseWriter, r *http.Request) {
 	// The client may already have sent more than the request head.
 	early, _ := rw.Reader.Peek(rw.Reader.Buffered())
 	c := &linkConn{TCPConn: tcp, head: io.MultiReader(bytes.NewReader(head), bytes.NewReader(bytes.Clone(early)), tcp)}
-	if why := g.carry(t, c, cfg.Limits.Streams); why != 0 {
+	// The address may be replaced while this request is on its way in.
+	current := func() bool {
+		h.mu.RLock()
+		defer h.mu.RUnlock()
+		return h.links[link] == route
+	}
+	if why := g.carry(t, c, cfg.Limits.Streams, current); why != 0 {
 		// Nothing has gone either way yet, so the answer is still plain HTTP.
 		status, text := declined(why)
+		if !current() {
+			status, text = 404, "这个地址无效，或者已经被更换。"
+		}
 		tcp.SetWriteDeadline(time.Now().Add(5 * time.Second))
 		fmt.Fprintf(tcp, "HTTP/1.1 %d %s\r\nContent-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s\n",
 			status, http.StatusText(status), len(text)+1, text)

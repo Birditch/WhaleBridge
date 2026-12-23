@@ -865,10 +865,13 @@ const linkPeer = "@link"
 
 // carry serves one stream that reached a hub route through its public address
 // rather than from an access peer. The hub has already decided that the
-// caller may use the route. Until a device slot is confirmed nothing is
-// written to c, so the caller can still decline in its own protocol: the
-// reason is returned, zero once the stream has run.
-func (g *engine) carry(t *tunnel, c net.Conn, limit int) byte {
+// caller may use the route, and still says whether that holds once the stream
+// is registered: whatever takes the permission away closes the registered
+// streams, so one that was let in a moment too early is caught by one or the
+// other. Until a device slot is confirmed nothing is written to c, so the
+// caller can still decline in its own protocol: the reason is returned, zero
+// once the stream has run.
+func (g *engine) carry(t *tunnel, c net.Conn, limit int, still func() bool) byte {
 	if !acquire(g.visitors) {
 		t.fail("visitor_limit", "接入达到上限")
 		return whyFull
@@ -881,7 +884,7 @@ func (g *engine) carry(t *tunnel, c net.Conn, limit int) byte {
 	// Asked again after registering, as for a peer: a stream is either
 	// registered before its bridge is paused or removed and closed by that, or
 	// sees it here.
-	if t.dropped.Load() || g.dir != nil && g.dir.paused(t.Name) {
+	if t.dropped.Load() || g.dir != nil && g.dir.paused(t.Name) || still != nil && !still() {
 		return whyPaused
 	}
 	w, cl, why := g.claimSlot(t, false, c, nil)

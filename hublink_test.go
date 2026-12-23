@@ -294,6 +294,157 @@ func TestHubLink(t *testing.T) {
 	}
 }
 
+// TestLinkGateHoldsAfterRegistering is about the moment between the hub
+// letting a visitor in and the relay registering the stream. Whatever takes
+// the permission away in that moment closes the registered streams; the one
+// that was not registered yet has to be stopped by asking again.
+func TestLinkGateHoldsAfterRegistering(t *testing.T) {
+	r := hubStage(t, nil)
+	target := newWebTarget(t)
+	r.target = target.l.Addr().String()
+	owner, admin := browser(), browser()
+	r.signIn(owner, 2001, "alice", "")
+	r.signIn(admin, 1001, "captain", "")
+	_, e := r.enlist(r.newKey(owner), "书房的 Mac", "device", "mini", false)
+	must(t, e)
+	b := list0(t, r, owner)
+	eventually(t, func() bool { got, _ := r.bridge(owner, b.ID); return got.State == "ready" })
+	address := *b.Address
+	path := strings.TrimPrefix(address, "ws://"+strings.TrimPrefix(r.base, "http://"))
+	g := r.relay.engine()
+	route := g.peek(b.ID)
+	if route == nil {
+		t.Fatal("中继里没有这条隧道的状态")
+	}
+	// late is a visitor the hub let in a moment ago, reaching the relay now.
+	late := func(still func() bool) byte {
+		near, far := net.Pipe()
+		defer far.Close()
+		defer near.Close()
+		// One that is let through would wait for its visitor: do not wait with it.
+		defer time.AfterFunc(3*time.Second, func() { near.Close() }).Stop()
+		return g.carry(route, far, 8, still)
+	}
+	served := func() int {
+		target.mu.Lock()
+		defer target.mu.Unlock()
+		return len(target.heads)
+	}
+
+	// The address was replaced on the way in.
+	if why := late(func() bool { return false }); why != whyPaused {
+		t.Fatalf("地址已被更换的连接应被拒绝，得到 %d", why)
+	}
+	if got, _ := r.bridge(owner, b.ID); served() != 0 || got.Traffic.Streams != 0 || got.Pool.Active != 0 {
+		t.Fatalf("被拒绝的连接不应占用电脑：到达服务 %d 次，%+v", served(), got)
+	}
+	// Nothing else was in its way: the same computer serves the next visitor.
+	c, br, status := r.open(address, "")
+	if status != "HTTP/1.1 101 Switching Protocols" {
+		t.Fatalf("握手应答不对：%q", status)
+	}
+	expectEcho(t, c, br, "", "early")
+
+	// The account is switched off: what is connected is closed, a visitor who
+	// got past the door just before is stopped all the same, and one who comes
+	// now is told that the address is switched off.
+	if code := r.do(admin, "PATCH", "/api/v1/admin/users/2001", map[string]any{"disabled": true}, nil); code != 200 {
+		t.Fatalf("停用账号失败：%d", code)
+	}
+	expectClosed(t, c, br)
+	if !r.hub.paused(b.ID) {
+		t.Fatal("账号停用后，它的隧道应算作已暂停")
+	}
+	if why := late(nil); why != whyPaused {
+		t.Fatalf("账号停用时赶上的连接应被拒绝，得到 %d", why)
+	}
+	if code := r.status(path); code != 403 {
+		t.Fatalf("账号停用后应为 403，得到 %d", code)
+	}
+	if code := r.do(admin, "PATCH", "/api/v1/admin/users/2001", map[string]any{"disabled": false}, nil); code != 200 {
+		t.Fatalf("恢复账号失败：%d", code)
+	}
+	if r.hub.paused(b.ID) {
+		t.Fatal("账号恢复后隧道不应还算暂停")
+	}
+	// Switching the account off ended its sessions as well.
+	if _, code := r.bridge(owner, b.ID); code != 401 {
+		t.Fatalf("停用时应一并结束登录状态，得到 %d", code)
+	}
+	r.signIn(owner, 2001, "alice", "")
+	eventually(t, func() bool {
+		c, br, status = r.open(address, "")
+		return status == "HTTP/1.1 101 Switching Protocols"
+	})
+	expectEcho(t, c, br, "", "early")
+	c.Close()
+
+	// Visitors keep arriving while the address is replaced. Whichever side of
+	// the change one lands on, none is left connected through the old address.
+	host := strings.TrimPrefix(r.base, "http://")
+	type visit struct {
+		c      net.Conn
+		br     *bufio.Reader
+		status string // empty when the connection ended before an answer
+	}
+	var (
+		mu     sync.Mutex
+		visits []visit
+		wg     sync.WaitGroup
+	)
+	for range 6 {
+		wg.Go(func() {
+			for range 40 {
+				c, e := net.DialTimeout("tcp", host, 2*time.Second)
+				if e != nil {
+					return
+				}
+				c.SetDeadline(time.Now().Add(10 * time.Second))
+				fmt.Fprintf(c, "GET %s HTTP/1.1\r\nHost: orca.example\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n", path)
+				br := bufio.NewReader(c)
+				line, _ := br.ReadString('\n')
+				status := strings.TrimSpace(line)
+				mu.Lock()
+				visits = append(visits, visit{c, br, status})
+				mu.Unlock()
+				if strings.Contains(status, " 404 ") {
+					return
+				}
+				if !strings.Contains(status, " 101 ") {
+					time.Sleep(5 * time.Millisecond) // every slot taken for a moment
+				}
+			}
+		})
+	}
+	time.Sleep(20 * time.Millisecond)
+	var moved bridgeJSON
+	if code := r.do(owner, "POST", "/api/v1/bridges/"+b.ID+"/address", nil, &moved); code != 200 || moved.Address == nil || *moved.Address == address {
+		t.Fatalf("更换地址失败：%d %+v", code, moved)
+	}
+	wg.Wait()
+	through, refused := 0, 0
+	for _, v := range visits {
+		switch {
+		case strings.Contains(v.status, " 101 "):
+			through++
+			// What the service had already sent may still arrive; after that the
+			// connection has to end by itself.
+			v.c.SetReadDeadline(time.Now().Add(5 * time.Second))
+			if _, e := io.Copy(io.Discard, v.br); isTimeout(e) {
+				t.Fatalf("经旧地址接通的连接在更换之后仍然连着")
+			}
+		case strings.Contains(v.status, " 404 "):
+			refused++
+		}
+		v.c.Close()
+	}
+	if refused == 0 {
+		t.Fatalf("更换之后旧地址应回答 404：%d 次来访里一次也没有", len(visits))
+	}
+	t.Logf("更换地址期间来访 %d 次：%d 次接通后被关闭，%d 次得到 404", len(visits), through, refused)
+	eventually(t, func() bool { got, _ := r.bridge(owner, b.ID); return got.Pool.Active == 0 })
+}
+
 func TestLinkAnswerHead(t *testing.T) {
 	for in, want := range map[string]string{
 		"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nSet-Cookie: a=1\r\nConnection: Upgrade":                                      "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n",

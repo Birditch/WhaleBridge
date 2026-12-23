@@ -677,7 +677,14 @@ func (h *hub) paused(route string) bool {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 	b := h.bridges[route]
-	return b == nil || b.Paused
+	if b == nil || b.Paused {
+		return true
+	}
+	// An account that is switched off has all its bridges switched off. The
+	// relay asks this again after registering a stream, which is what stops
+	// one that came in while the account was being closed.
+	u := h.users[b.User]
+	return u == nil || u.Disabled
 }
 
 func (h *hub) streams(string) int { return h.cfg.Load().Limits.Streams }
