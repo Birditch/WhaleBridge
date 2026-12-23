@@ -95,7 +95,7 @@ def play(lab, scenario, number, options):
     finally:
         rows, states = probe.stop(30), watch.stop(10)
         for step in scenario.steps:
-            if step.startswith(("renumber:", "readdress:")):
+            if step.startswith(("renumber:", "readdress:", "silence:")):
                 getattr(lab, scenario.node).tool("chaos", "original:" + step.split(":")[1])
     if not rows or rows[-1].get("k") != "end":
         raise BenchError("probe ended early: " + probe.errors.decode(errors="replace")[-300:])

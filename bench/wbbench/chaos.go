@@ -195,6 +195,46 @@ func (s shape) renumber() error {
 	})
 }
 
+// silence kills the TCP flows that exist at this moment, silently and in both
+// directions, and changes nothing else: the address stays and new connections
+// work. That is a router whose public address changed or a firewall that lost
+// its state, seen from a machine behind it. For the peer it is the same as
+// renumber. Here it leaves no trace at all, whereas renumber adds an address
+// that a program watching its interfaces takes for a change of network.
+//
+// The flows are told apart by their local port, so a new connection that
+// happens to get the port of an old one would be swallowed too.
+func (s shape) silence() (int, error) {
+	listed, err := tool("ss", "-H", "-t", "-n", "src", s.IP)
+	if err != nil {
+		return 0, err
+	}
+	ports := map[string]bool{}
+	for _, line := range strings.Split(listed, "\n") {
+		// State Recv-Q Send-Q Local:Port Peer:Port
+		if f := strings.Fields(line); len(f) >= 5 {
+			if _, port, e := net.SplitHostPort(f[3]); e == nil {
+				ports[port] = true
+			}
+		}
+	}
+	batch := &strings.Builder{}
+	fmt.Fprintf(batch, "qdisc add dev %s clsact\n", s.Dev)
+	for port := range ports {
+		// The offsets of "ip sport" and "ip dport" hold for headers without
+		// options, which is all the lab sends.
+		fmt.Fprintf(batch, "filter add dev %s ingress protocol ip u32 match ip dst %s/32 match ip protocol 6 0xff match ip dport %s 0xffff action drop\n", s.Dev, s.IP, port)
+		fmt.Fprintf(batch, "filter add dev %s egress protocol ip u32 match ip src %s/32 match ip protocol 6 0xff match ip sport %s 0xffff action trap\n", s.Dev, s.IP, port)
+	}
+	// One call, so that the flows fall silent together.
+	c := exec.Command("tc", "-batch", "-")
+	c.Stdin = strings.NewReader(batch.String())
+	if out, err := c.CombinedOutput(); err != nil {
+		return 0, fmt.Errorf("tc -batch: %v: %s", err, strings.TrimSpace(string(out)))
+	}
+	return len(ports), nil
+}
+
 // readdress moves the machine to another network: its old address is gone, as
 // after a change from Wi-Fi to a hotspot. For the peer this looks exactly like
 // renumber, but here the local system has a chance to notice.
@@ -244,8 +284,8 @@ func (s shape) withoutOldFlows(then [][]string) error {
 	return nil
 }
 
-// original undoes renumber and readdress. It is safe to call when nothing was
-// changed.
+// original undoes renumber, readdress and silence. It is safe to call when
+// nothing was changed.
 func (s shape) original() error {
 	tool("tc", "qdisc", "del", "dev", s.Dev, "clsact")
 	old, next, err := s.addresses()
@@ -284,7 +324,9 @@ func runChaos(args []string) error {
                        old one die silently, as after a NAT table loss
   readdress:TAG        the same, and the old address is removed from this host,
                        as after switching to another network
-  original:TAG         undo renumber or readdress
+  silence:TAG          the flows that exist now die silently and nothing else
+                       changes: the address stays, new connections work
+  original:TAG         undo renumber, readdress or silence
   forget:TAG           destroy the kernel's sockets on that interface address,
                        as a power loss would: no FIN is retransmitted later
 `)
@@ -348,6 +390,9 @@ func chaosStep(sock, dir, step string) (any, error) {
 		return nil, s.readdress()
 	case "original":
 		return nil, s.original()
+	case "silence":
+		n, err := s.silence()
+		return map[string]int{"flows": n}, err
 	case "down", "up":
 		_, err := tool("ip", "link", "set", "dev", s.Dev, p[0])
 		return nil, err
