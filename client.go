@@ -596,6 +596,7 @@ type standing struct {
 		Installed bool `json:"installed"`
 		Running   bool `json:"running"`
 		PID       int  `json:"pid,omitempty"`
+		Disabled  bool `json:"disabled,omitempty"` // macOS: switched off in System Settings, so not started at login
 	} `json:"service"`
 	Certificate string `json:"certificate,omitempty"` // expiry
 	Offered     string `json:"offered,omitempty"`     // the version the hub hands out
@@ -659,6 +660,7 @@ func survey(ctx context.Context, dir string, m *machine) *standing {
 	}
 	if b, e := newBackground(); e == nil {
 		o.Service.Installed, o.Service.Running, o.Service.PID = b.state()
+		o.Service.Disabled = o.Service.Installed && b.disabled()
 	}
 	if m == nil {
 		return o
@@ -918,8 +920,12 @@ func (o *standing) print(w io.Writer) {
 		line("地址    ", o.Address)
 	}
 	switch {
+	case o.Service.Running && o.Service.Disabled:
+		line("后台服务", "运行中（进程 "+strconv.Itoa(o.Service.PID)+"），但已在“系统设置 → 通用 → 登录项与扩展”里被关闭，下次登录不会自动启动。在那里重新打开，或运行 whale up")
 	case o.Service.Running:
 		line("后台服务", "运行中（进程 "+strconv.Itoa(o.Service.PID)+"），登录后自动启动")
+	case o.Service.Disabled:
+		line("后台服务", "已在“系统设置 → 通用 → 登录项与扩展”里被关闭，所以没有运行。在那里重新打开，或运行 whale up")
 	case o.Service.Installed:
 		line("后台服务", "已安装，但没有在运行。日志："+logPath())
 	case o.manual:

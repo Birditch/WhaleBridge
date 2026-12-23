@@ -36,7 +36,15 @@ type desk struct {
 	exe   string
 	mu    sync.Mutex
 	calls []string // system commands the program wanted to run
-	live  bool     // whether the pretend service manager has the service loaded
+	live  bool     // whether the pretend service manager has the service loaded at the screen
+	back  bool     // and whether it has it in the domain a user has without a screen
+	blind bool     // nobody is signed in at the screen: that domain does not exist
+	off   bool     // the person switched the service off in System Settings
+	deny  string   // what the service manager says instead of loading the service
+	stuck bool     // the service does not go when it is told to
+	flap  bool     // the service ends at once and is started again, over and over
+	own   string   // "gui" or "user": the domain whose service is the test process itself
+	pids  int      // how many processes the pretend service has been so far
 	seen  []string // addresses the program opened in the browser
 	lines []string // what the program said
 	agree func(link string)
@@ -64,11 +72,14 @@ func (d *desk) use(name string) {
 	d.t.Helper()
 	d.t.Setenv("HOME", d.home)
 	d.t.Setenv("WHALE_HOME", filepath.Join(d.home, "state"))
-	oldTool, oldBrowse, oldName, oldExe, oldRecheck := tool, browse, computerName, executable, recheck
+	oldTool, oldBrowse, oldName, oldExe, oldRecheck, oldManager := tool, browse, computerName, executable, recheck, manager
 	d.t.Cleanup(func() {
-		tool, browse, computerName, executable, recheck = oldTool, oldBrowse, oldName, oldExe, oldRecheck
+		tool, browse, computerName, executable, recheck, manager = oldTool, oldBrowse, oldName, oldExe, oldRecheck, oldManager
 	})
 	recheck = 10 * time.Millisecond
+	// The pretend service manager of every desk is that of a Mac.
+	manager = "darwin"
+	quick(d.t)
 	computerName = func() string { return name }
 	executable = func() (string, error) { return d.exe, nil }
 	browse = func(link string) bool {
@@ -81,29 +92,74 @@ func (d *desk) use(name string) {
 		}
 		return true
 	}
-	tool = func(name string, args ...string) (string, error) {
-		d.mu.Lock()
-		defer d.mu.Unlock()
-		d.calls = append(d.calls, filepath.Base(name)+" "+strings.Join(args, " "))
-		if filepath.Base(name) != "launchctl" || len(args) == 0 {
-			return "", errors.New("not available in tests")
-		}
-		switch args[0] {
-		case "print":
-			if d.live && strings.HasPrefix(args[1], "gui/") {
-				return "state = running\n\tpid = 4242", nil
-			}
-			return "", errors.New("could not find service")
-		case "bootstrap":
-			if !strings.HasPrefix(args[1], "gui/") {
-				return "Bootstrap failed: 5: Input/output error", errors.New("exit status 5")
-			}
-			d.live = true
-		case "bootout":
-			d.live = false
-		}
-		return "", nil
+	tool = d.launchd
+}
+
+// quick keeps a test from waiting as long for a service manager as a person
+// would.
+func quick(t *testing.T) {
+	a, b, c, e := unloadWait, startWait, startProof, loadRetry
+	t.Cleanup(func() { unloadWait, startWait, startProof, loadRetry = a, b, c, e })
+	unloadWait, startWait, startProof, loadRetry = 300*time.Millisecond, 300*time.Millisecond, 10*time.Millisecond, 10*time.Millisecond
+}
+
+// launchd is the pretend service manager of a Mac: the session at the screen
+// and the one without a screen, each of which may have the service loaded.
+func (d *desk) launchd(name string, args ...string) (string, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.calls = append(d.calls, filepath.Base(name)+" "+strings.Join(args, " "))
+	if filepath.Base(name) != "launchctl" || len(args) < 2 {
+		return "", errors.New("not available in tests")
 	}
+	kind, _, _ := strings.Cut(args[1], "/")
+	service := strings.HasSuffix(args[1], "/"+serviceLabel)
+	here, pid := &d.live, 4242
+	if kind == "user" {
+		here, pid = &d.back, 4343
+	}
+	if kind == "gui" && d.blind {
+		return "Could not find domain for user gui: " + strconv.Itoa(os.Getuid()), errors.New("exit status 113")
+	}
+	switch args[0] {
+	case "print":
+		switch {
+		case !service:
+			return "com.apple.xpc.launchd.domain." + kind, nil
+		case !*here:
+			return "Could not find service", errors.New("exit status 113")
+		case d.own == kind:
+			pid = os.Getpid()
+		case d.flap:
+			d.pids++
+			pid += d.pids
+		}
+		return "state = running\n\tpid = " + strconv.Itoa(pid), nil
+	case "print-disabled":
+		state := "enabled"
+		if d.off {
+			state = "disabled"
+		}
+		return "disabled services = {\n\t\"com.example.other\" => disabled\n\t\"" + serviceLabel + "\" => " + state + "\n}", nil
+	case "enable":
+		d.off = false
+	case "bootstrap":
+		switch {
+		case d.deny != "":
+			return d.deny, errors.New("exit status 5")
+		case d.off:
+			return "Bootstrap failed: 5: Input/output error", errors.New("exit status 5")
+		}
+		*here = true
+	case "bootout":
+		if !*here {
+			return "Boot-out failed: 3: No such process", errors.New("exit status 3")
+		}
+		if !d.stuck {
+			*here = false
+		}
+	}
+	return "", nil
 }
 
 func (d *desk) say(format string, args ...any) {
@@ -592,7 +648,8 @@ func TestBackgroundService(t *testing.T) {
 	}
 	text := b.launchAgent()
 	for _, want := range []string{"<string>" + serviceLabel + "</string>", "<string>" + d.exe + "</string>\n    <string>daemon</string>", "<key>RunAtLoad</key><true/>", "<key>KeepAlive</key><true/>",
-		"<key>ProcessType</key><string>Interactive</string>", "<key>WHALE_HOME</key>", filepath.Join(d.home, "state", "logs", "whale.log")} {
+		"<key>ProcessType</key><string>Interactive</string>", "<key>WHALE_HOME</key>", filepath.Join(d.home, "state", "logs", "whale.log"),
+		"<key>ExitTimeOut</key><integer>15</integer>", "<key>LimitLoadToSessionType</key>\n  <array>\n    <string>Aqua</string>\n    <string>Background</string>\n  </array>"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("LaunchAgent 里缺少 %s：\n%s", want, text)
 		}
@@ -619,8 +676,11 @@ func TestBackgroundService(t *testing.T) {
 	// Installing loads it in the session with a screen; a second run leaves a
 	// running service alone; removing it leaves no file.
 	must(t, b.ensure())
-	if raw, e := os.ReadFile(b.plist()); e != nil || string(raw) != text || d.ran("launchctl bootstrap gui/") != 1 || d.ran("launchctl enable gui/") != 1 {
+	if raw, e := os.ReadFile(b.plist()); e != nil || string(raw) != text || d.ran("launchctl bootstrap gui/") != 1 || d.ran("launchctl bootstrap user/") != 0 {
 		t.Fatalf("服务没有按预期安装：%v %v", e, d.calls)
+	}
+	if d.ran("launchctl enable") != 0 {
+		t.Fatalf("没有被关闭的服务不需要重新打开：%v", d.calls)
 	}
 	if installed, running, pid := b.state(); !installed || !running || pid != 4242 {
 		t.Fatal("安装后应当显示为运行中")

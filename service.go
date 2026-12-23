@@ -36,13 +36,18 @@ var tool = func(name string, args ...string) (string, error) {
 // executable is the path of the running program. Tests replace it.
 var executable = os.Executable
 
+// manager names the system whose service manager this program registers
+// with. Tests replace it.
+var manager = runtime.GOOS
+
 var errNoService = errors.New("这个系统上还不能自动安装后台服务")
 
 type background struct {
-	exe  string // the program the service starts
-	home string
-	dir  string            // the state directory of the computer it runs
-	env  map[string]string // passed on to the service
+	exe    string // the program the service starts
+	home   string
+	dir    string            // the state directory of the computer it runs
+	env    map[string]string // passed on to the service
+	system string            // whose service manager keeps it: darwin for launchd, linux for systemd
 }
 
 // program is the path a service should start, and whether Homebrew manages
@@ -83,7 +88,7 @@ func newBackground() (*background, error) {
 	// The service is always told where its state is. Left to work it out, it
 	// might arrive somewhere else than the command that installed it: a
 	// service manager does not pass on XDG_DATA_HOME or WHALE_HOME.
-	return &background{exe: exe, home: home, dir: dir, env: map[string]string{"WHALE_HOME": dir}}, nil
+	return &background{exe: exe, home: home, dir: dir, env: map[string]string{"WHALE_HOME": dir}, system: manager}, nil
 }
 
 func (b *background) plist() string {
@@ -111,7 +116,11 @@ func escape(s string) string {
 // launchAgent is the property list of the macOS service. It starts at login
 // and is restarted whenever it exits. Interactive keeps the system from
 // throttling its timers and network the way it does for background jobs: the
-// process forwards terminal traffic a person is waiting for.
+// process forwards terminal traffic a person is waiting for. The two session
+// types let it be loaded where somebody sits at the screen and where the
+// computer is only reached over SSH. Where both sessions exist the system
+// starts it in each, and the lock on the state directory lets one of the two
+// do the work.
 func (b *background) launchAgent() string {
 	env := ""
 	if len(b.env) > 0 {
@@ -137,6 +146,11 @@ func (b *background) launchAgent() string {
   <key>ThrottleInterval</key><integer>5</integer>
   <key>ProcessType</key><string>Interactive</string>
   <key>ExitTimeOut</key><integer>15</integer>
+  <key>LimitLoadToSessionType</key>
+  <array>
+    <string>Aqua</string>
+    <string>Background</string>
+  </array>
   <key>StandardOutPath</key><string>` + log + `</string>
   <key>StandardErrorPath</key><string>` + log + `</string>
 </dict>
@@ -172,23 +186,62 @@ WantedBy=default.target
 
 func sortedKeys(m map[string]string) []string { return slices.Sorted(maps.Keys(m)) }
 
-// domains lists where a LaunchAgent of this user can live: the login session
-// with a screen, then the plain per-user domain for a machine reached only
-// over SSH.
-func domains() []string {
+// domains are the two places launchd keeps a LaunchAgent of this user in:
+// the session at the screen, and the one a user has without a screen, which
+// is all there is on a computer reached only over SSH.
+func domains() (gui, user string) {
 	uid := strconv.Itoa(os.Getuid())
-	return []string{"gui/" + uid, "user/" + uid}
+	return "gui/" + uid, "user/" + uid
 }
 
-// loaded finds the domain the service is registered in and what launchd says
-// about it.
-func (b *background) loaded() (domain, report string) {
-	for _, d := range domains() {
+// domain is where this program loads the service: at the screen when somebody
+// is signed in there, in the user's own domain otherwise. It is asked for and
+// not found by trying one after the other, so that a refusal at the screen is
+// reported as what it is, and not covered by what the other domain answers.
+func (b *background) domain() string {
+	gui, user := domains()
+	if _, e := tool("/bin/launchctl", "print", gui); e == nil {
+		return gui
+	}
+	return user
+}
+
+// loading is the service as launchd has it in one domain.
+type loading struct{ domain, report string }
+
+// loaded lists the domains launchd has the service in, the one at the screen
+// first.
+func (b *background) loaded() (found []loading) {
+	gui, user := domains()
+	for _, d := range []string{gui, user} {
 		if out, e := tool("/bin/launchctl", "print", d+"/"+serviceLabel); e == nil {
-			return d, out
+			found = append(found, loading{d, out})
 		}
 	}
-	return "", ""
+	return found
+}
+
+// disabled reports whether the person has switched the service off, in System
+// Settings or with launchctl. What is switched off is not started at login
+// and cannot be loaded. Newer systems list it as disabled or enabled, older
+// ones as true or false.
+func (b *background) disabled() bool {
+	if b.system != "darwin" {
+		return false
+	}
+	gui, user := domains()
+	for _, d := range []string{gui, user} {
+		out, e := tool("/bin/launchctl", "print-disabled", d)
+		if e != nil {
+			continue
+		}
+		for _, line := range strings.Split(out, "\n") {
+			if v, ok := strings.CutPrefix(strings.TrimSpace(line), `"`+serviceLabel+`" => `); ok && (v == "disabled" || v == "true") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func field(report, key string) string {
@@ -202,14 +255,15 @@ func field(report, key string) string {
 
 // state reports whether the service is installed and running, and its pid.
 func (b *background) state() (installed, running bool, pid int) {
-	switch runtime.GOOS {
+	switch b.system {
 	case "darwin":
-		_, report := b.loaded()
-		if _, e := os.Stat(b.plist()); e == nil || report != "" {
+		installed = exists(b.plist())
+		for _, l := range b.loaded() {
 			installed = true
+			if p, _ := strconv.Atoi(field(l.report, "pid")); !running && p > 0 && field(l.report, "state") == "running" {
+				running, pid = true, p
+			}
 		}
-		pid, _ = strconv.Atoi(field(report, "pid"))
-		running = field(report, "state") == "running" && pid > 0
 	case "linux":
 		installed = slices.ContainsFunc(b.units(), exists)
 		out, _ := tool("systemctl", "--user", "show", serviceUnit, "--property=ActiveState,MainPID")
@@ -265,64 +319,120 @@ func syncDir(dir string) {
 	}
 }
 
-// unload takes the service out of launchd and waits until it is gone, so a
-// following load does not collide with the one still shutting down.
-func (b *background) unload() {
-	d, _ := b.loaded()
-	if d == "" {
-		return
+// How long the service manager is waited for. Tests shorten all of them.
+var (
+	// unloadWait is how long a service gets to go once it was told to: longer
+	// than the ExitTimeOut of its property list, after which the system ends
+	// it by force.
+	unloadWait = 20 * time.Second
+	// startWait is how long a service gets to be running once it was loaded.
+	startWait = 5 * time.Second
+	// startProof is how long it then has to stay the same process. A service
+	// that ends at once is started again by the system every few seconds, and
+	// looks alive at each of those moments.
+	startProof = 1500 * time.Millisecond
+	// loadRetry is the pause before the system is asked again to load a
+	// service it has just refused.
+	loadRetry = 500 * time.Millisecond
+)
+
+// unload takes the service out of launchd, wherever it is loaded, and waits
+// until it is gone, so that a following load does not collide with a service
+// still shutting down. It reports a service that would not go.
+func (b *background) unload() error {
+	found := b.loaded()
+	if len(found) == 0 {
+		return nil
 	}
-	tool("/bin/launchctl", "bootout", d+"/"+serviceLabel)
-	for i := 0; i < 100; i++ {
-		if d, _ = b.loaded(); d == "" {
-			return
+	said := map[string]string{}
+	for _, l := range found {
+		if out, e := tool("/bin/launchctl", "bootout", l.domain+"/"+serviceLabel); e != nil {
+			said[l.domain] = out
 		}
-		time.Sleep(100 * time.Millisecond)
+	}
+	for end := time.Now().Add(unloadWait); ; time.Sleep(100 * time.Millisecond) {
+		if found = b.loaded(); len(found) == 0 {
+			return nil
+		}
+		if !time.Now().Before(end) {
+			break
+		}
+	}
+	d := found[0].domain
+	text := "后台服务没有停下来（" + d + "）"
+	if said[d] != "" {
+		text += "：" + plain(said[d])
+	}
+	return errors.New(text + "\n可以手动执行：launchctl bootout " + d + "/" + serviceLabel)
+}
+
+// started waits for the service to run and reports whether it is still the
+// same process a moment later.
+func (b *background) started() bool {
+	for end := time.Now().Add(startWait); ; time.Sleep(100 * time.Millisecond) {
+		if _, running, pid := b.state(); running {
+			time.Sleep(startProof)
+			_, still, now := b.state()
+			return still && now == pid
+		}
+		if !time.Now().Before(end) {
+			return false
+		}
 	}
 }
 
 // ensure installs the service and starts it. A service that is already
 // running the same program is left alone.
 func (b *background) ensure() error {
-	switch runtime.GOOS {
+	switch b.system {
 	case "darwin":
+		const reopen = "\n如果你在“系统设置 → 通用 → 登录项与扩展”里关掉过 whale，请在那里重新打开，再运行 whale up"
 		want := b.launchAgent()
 		have, _ := os.ReadFile(b.plist())
+		target, off := b.domain(), b.disabled()
+		enable := func() (string, error) { return tool("/bin/launchctl", "enable", target+"/"+serviceLabel) }
 		if _, running, _ := b.state(); running && string(have) == want {
+			// Running, and switched off for the next login. The person asked for
+			// the service by running up, so it is switched on again.
+			if off {
+				if out, e := enable(); e != nil {
+					return errors.New("后台服务在运行，但开机自动启动是关闭的，没能重新打开：" + plain(out) + reopen)
+				}
+			}
 			return nil
 		}
 		if os.MkdirAll(filepath.Dir(b.plist()), 0755) != nil || os.MkdirAll(filepath.Dir(logPathFor(b.dir)), 0700) != nil {
 			return errors.New("不能创建 ~/Library/LaunchAgents 或日志目录，请检查权限")
 		}
-		b.unload()
+		if e := b.unload(); e != nil {
+			return e
+		}
 		if e := writeFile(b.plist(), []byte(want), 0644); e != nil {
 			return errors.New("不能写入 " + b.plist())
+		}
+		if off {
+			enable()
 		}
 		var out string
 		var e error
 		for attempt := 0; attempt < 3; attempt++ {
-			for _, d := range domains() {
-				// Someone who once switched the item off in System Settings gets it back.
-				tool("/bin/launchctl", "enable", d+"/"+serviceLabel)
-				if out, e = tool("/bin/launchctl", "bootstrap", d, b.plist()); e == nil {
-					break
-				}
-			}
-			if e == nil {
+			if out, e = tool("/bin/launchctl", "bootstrap", target, b.plist()); e == nil {
 				break
 			}
-			time.Sleep(500 * time.Millisecond)
+			// What is switched off cannot be read on every system, and a refusal
+			// may be just that. It is switched on in this one domain, once.
+			if attempt == 0 && !off {
+				enable()
+			}
+			time.Sleep(loadRetry)
 		}
 		if e != nil {
-			return errors.New("系统没有接受后台服务：" + plain(out) + "\n如果你在“系统设置 → 通用 → 登录项与扩展”里关掉过 whale，请重新打开它")
+			return errors.New("系统没有接受后台服务（" + target + "）：" + plain(out) + reopen)
 		}
-		for i := 0; i < 50; i++ {
-			if _, running, _ := b.state(); running {
-				return nil
-			}
-			time.Sleep(100 * time.Millisecond)
+		if !b.started() {
+			return errors.New("后台服务没有启动起来，或者启动后又退出了。请查看日志 " + logPathFor(b.dir) + "\n也请确认“系统设置 → 通用 → 登录项与扩展”里的 whale 是打开的")
 		}
-		return errors.New("后台服务没有启动起来，请查看日志 " + logPathFor(b.dir) + "\n也请确认“系统设置 → 通用 → 登录项与扩展”里的 whale 是打开的")
+		return nil
 	case "linux":
 		want := b.systemdUnit()
 		have, _ := os.ReadFile(b.unit())
@@ -347,22 +457,35 @@ func (b *background) ensure() error {
 }
 
 // remove stops the service and takes its registration away. It reports what
-// it deleted. With last set the caller is the service itself: launchd is told
+// it deleted, and a service that would not stop or a file that would not go.
+// With last set the caller is the service itself: the service manager is told
 // at the very end, because that ends this process.
 func (b *background) remove(last bool) (gone []string, err error) {
-	switch runtime.GOOS {
+	switch b.system {
 	case "darwin":
 		if !last {
-			b.unload()
+			err = b.unload()
 		}
 		if e := os.Remove(b.plist()); e == nil {
 			gone = append(gone, b.plist())
 		} else if !errors.Is(e, os.ErrNotExist) {
-			err = errors.New("不能删除 " + b.plist())
+			err = errors.Join(err, errors.New("不能删除 "+b.plist()+"，请手动删除"))
 		}
 		if last {
-			if d, _ := b.loaded(); d != "" {
-				tool("/bin/launchctl", "bootout", d+"/"+serviceLabel)
+			// The domain this very process runs in comes last: leaving it ends
+			// the process.
+			found, self := b.loaded(), strconv.Itoa(os.Getpid())
+			slices.SortStableFunc(found, func(x, y loading) int {
+				switch mine, theirs := field(x.report, "pid") == self, field(y.report, "pid") == self; {
+				case mine && !theirs:
+					return 1
+				case theirs && !mine:
+					return -1
+				}
+				return 0
+			})
+			for _, l := range found {
+				tool("/bin/launchctl", "bootout", l.domain+"/"+serviceLabel)
 			}
 		}
 	case "linux":
