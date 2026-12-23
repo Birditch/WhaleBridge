@@ -381,6 +381,12 @@ func TestListsShutOutEnrolledComputers(t *testing.T) {
 	if code := r.status(path); code != 403 {
 		t.Fatalf("账号被名单拒绝后，地址应回答 403，得到 %d", code)
 	}
+	// The hub says so itself. A relay that has restarted since knows nothing
+	// of this computer and would answer that it is offline.
+	key := path[strings.LastIndex(path, "/")+1:]
+	if route, off := r.hub.behind(key); route != b.ID || !off {
+		t.Fatalf("门户应当自己认出被名单拒绝的账号的地址：%q %v", route, off)
+	}
 	if admitted() || online(b.ID) {
 		t.Fatal("被名单拒绝的账号的电脑不应再被中继接纳")
 	}
@@ -398,6 +404,9 @@ func TestListsShutOutEnrolledComputers(t *testing.T) {
 	lists(func(c *HubConfig) { c.Block = nil })
 	if !admitted() {
 		t.Fatal("放回名单后，这台电脑应重新被接纳")
+	}
+	if route, off := r.hub.behind(key); route != b.ID || off {
+		t.Fatalf("放回名单后，地址不应再算作停用：%q %v", route, off)
 	}
 	eventually(t, func() bool { return online(b.ID) })
 	eventually(t, func() bool {

@@ -217,15 +217,8 @@ func (h *hub) enter(w http.ResponseWriter, r *http.Request) {
 		deny(http.StatusUpgradeRequired, "这个地址只接受 WebSocket 连接，不能在浏览器里直接打开。请把它填进 Orca：在被连接的电脑上运行 whale pair。")
 		return
 	}
-	link, route, paused := r.PathValue("link"), "", false
-	if validLink.MatchString(link) {
-		h.mu.RLock()
-		if b := h.bridges[h.links[link]]; b != nil {
-			u := h.users[b.User]
-			route, paused = b.ID, b.Paused || u == nil || u.Disabled
-		}
-		h.mu.RUnlock()
-	}
+	link := r.PathValue("link")
+	route, paused := h.behind(link)
 	if route == "" {
 		// Guessing an address is hopeless, and is slowed down all the same.
 		if !h.meter.allow("try/"+from, 60, time.Minute) {
@@ -291,6 +284,23 @@ func (h *hub) enter(w http.ResponseWriter, r *http.Request) {
 		_, _ = fmt.Fprintf(tcp, "HTTP/1.1 %d %s\r\nContent-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s\n",
 			status, http.StatusText(status), len(text)+1, text)
 	}
+}
+
+// behind finds the bridge a public address leads to, and says whether it is
+// switched off: paused itself, or its account switched off or shut out. That
+// is answered here and not left to the relay, which knows nothing of a
+// computer that has not connected since it started and would call it offline.
+func (h *hub) behind(link string) (route string, off bool) {
+	if !validLink.MatchString(link) {
+		return "", false
+	}
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	b := h.bridges[h.links[link]]
+	if b == nil {
+		return "", false
+	}
+	return b.ID, b.Paused || h.barred(h.users[b.User])
 }
 
 // readdress gives a bridge a new public address. The old one stops working at
