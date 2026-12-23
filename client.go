@@ -1124,7 +1124,7 @@ func pair(ctx context.Context, mobile bool, extra []string) error {
 // profiles are the shell files the install script may have added a PATH line
 // to, between its two marker lines.
 func profiles(home string) []string {
-	list := []string{filepath.Join(home, ".zshrc"), filepath.Join(home, ".bash_profile"), filepath.Join(home, ".bashrc")}
+	list := []string{filepath.Join(home, ".zshrc"), filepath.Join(home, ".bash_profile"), filepath.Join(home, ".bash_login"), filepath.Join(home, ".profile"), filepath.Join(home, ".bashrc")}
 	if dir := os.Getenv("ZDOTDIR"); filepath.IsAbs(dir) && dir != home {
 		list = append(list, filepath.Join(dir, ".zshrc"))
 	}
@@ -1137,8 +1137,13 @@ const (
 )
 
 // unprofile takes the install script's block out of a shell file and reports
-// whether it found one. Nothing else in the file is touched.
+// whether it found one. Nothing else in the file is touched. A shell file
+// that is a link, as with dotfiles kept in a directory of their own, stays a
+// link: the file it points to is the one that is edited.
 func unprofile(path string) bool {
+	if real, e := filepath.EvalSymlinks(path); e == nil {
+		path = real
+	}
 	raw, e := os.ReadFile(path)
 	if e != nil {
 		return false
@@ -1161,7 +1166,61 @@ func unprofile(path string) bool {
 	if e != nil {
 		return false
 	}
-	return writeFile(path, []byte(text[:i]+text[j:]), st.Mode().Perm()) == nil
+	rest := []byte(text[:i] + text[j:])
+	if writeFile(path, rest, st.Mode().Perm()) == nil {
+		return true
+	}
+	// The directory takes no new file. The file itself may still be written.
+	f, e := os.OpenFile(path, os.O_WRONLY|os.O_TRUNC, 0)
+	if e != nil {
+		return false
+	}
+	if _, e = f.Write(rest); e == nil {
+		e = f.Sync()
+	}
+	if ce := f.Close(); e == nil {
+		e = ce
+	}
+	return e == nil
+}
+
+// links finds the links a person starts the program at exe through: the name
+// their shell finds, and the path this process was started by. They were made
+// for this program, and go when it goes. Every link on the way counts, and
+// only a way that ends at exe.
+func links(exe string) (found []string) {
+	var starts []string
+	if raw, e := executable(); e == nil {
+		starts = append(starts, raw)
+	}
+	if named, e := exec.LookPath("whale"); e == nil {
+		if abs, e := filepath.Abs(named); e == nil {
+			starts = append(starts, abs)
+		}
+	}
+	for _, start := range starts {
+		if real, e := filepath.EvalSymlinks(start); e != nil || real != exe {
+			continue
+		}
+		for hop, n := start, 0; n < 16; n++ {
+			st, e := os.Lstat(hop)
+			if e != nil || st.Mode()&os.ModeSymlink == 0 {
+				break
+			}
+			if !slices.Contains(found, hop) {
+				found = append(found, hop)
+			}
+			next, e := os.Readlink(hop)
+			if e != nil {
+				break
+			}
+			if !filepath.IsAbs(next) {
+				next = filepath.Join(filepath.Dir(hop), next)
+			}
+			hop = filepath.Clean(next)
+		}
+	}
+	return found
 }
 
 // purge takes everything this program put on the computer away again, and
@@ -1238,6 +1297,15 @@ func purge(ctx context.Context, self bool) (done, trouble, next []string) {
 	case brewed:
 		next = append(next, "程序本身由 Homebrew 管理，请再运行：brew uninstall whalebridge")
 	case exe != "":
+		// A link the program is started through would be left pointing at
+		// nothing. It is looked for while there is still something it leads to.
+		for _, link := range links(exe) {
+			if os.Remove(link) == nil {
+				done = append(done, "已删除指向程序的链接 "+link)
+			} else {
+				trouble = append(trouble, "指向程序的链接 "+link+" 没能删除，请手动删除")
+			}
+		}
 		// The program an update kept to go back to is this program's as well.
 		os.Remove(previousOf(exe))
 		if e := os.Remove(exe); e == nil {
