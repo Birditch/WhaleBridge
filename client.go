@@ -203,6 +203,39 @@ func exists(path string) bool {
 	return e == nil
 }
 
+// What the person last decided about the background service, where it is
+// not this program's to keep running. It is kept in a file of its own beside
+// the enrolment, so that a command which only wants the computer's address
+// does not start a service somebody has stopped.
+const (
+	parkedManual  = "manual"  // enrolled with --no-service: the person runs the daemon
+	parkedStopped = "stopped" // stopped with down
+)
+
+// parked reads that decision: empty when the service is to be kept running.
+func parked(dir string) string {
+	raw, e := os.ReadFile(filepath.Join(dir, "no-service"))
+	switch {
+	case e != nil:
+		return ""
+	case strings.TrimSpace(string(raw)) == parkedStopped:
+		return parkedStopped
+	}
+	return parkedManual
+}
+
+// park records the decision, or with an empty one takes it back.
+func park(dir, how string) {
+	path := filepath.Join(dir, "no-service")
+	if how == "" {
+		os.Remove(path)
+		return
+	}
+	if parked(dir) != how {
+		writeFile(path, []byte(how+"\n"), 0600)
+	}
+}
+
 // staleAfter is how old something an interrupted run left behind has to be
 // before the service tidies it away. Younger, it may be a command at work.
 const staleAfter = 10 * time.Minute
@@ -577,6 +610,7 @@ type upOptions struct {
 	sleep             bool   // let the computer idle-sleep even on mains power
 	resume            string // the bridge this computer had before the hub forgot it
 	foreground        bool   // enrol only; the person runs "whale daemon" themselves
+	stopped           bool   // enrol only; the service stays stopped, as "whale down" left it
 	say               func(string, ...any)
 }
 
@@ -606,6 +640,7 @@ type standing struct {
 	Reason      string `json:"reason,omitempty"` // why the hub gave no status: unreachable, machine_removed, account_disabled, unverified, clock, …
 	Awake       string `json:"awake,omitempty"`  // macOS: when the service keeps the computer from idle sleep
 	manual      bool   // enrolled with --no-service: the person runs the daemon
+	stopped     bool   // the person stopped the service with down
 	streams     int64
 	up, down    int64
 	since       *time.Time
@@ -664,6 +699,12 @@ func survey(ctx context.Context, dir string, m *machine) *standing {
 	}
 	if m == nil {
 		return o
+	}
+	switch parked(dir) {
+	case parkedManual:
+		o.manual = true
+	case parkedStopped:
+		o.stopped = true
 	}
 	o.Name, o.Hub, o.Target, o.AutoUpdate = m.note.Name, m.note.Hub, targetOf(dir), m.note.Update != "off" && !brewed
 	o.Certificate = m.leaf.NotAfter.UTC().Format("2006-01-02")
@@ -741,7 +782,17 @@ func up(ctx context.Context, o upOptions) (*standing, error) {
 			return nil, e
 		}
 	}
-	if !o.foreground {
+	// What was asked for about the service is remembered for the commands
+	// that come later.
+	switch {
+	case o.stopped:
+		park(dir, parkedStopped)
+	case o.foreground:
+		park(dir, parkedManual)
+	default:
+		park(dir, "")
+	}
+	if !o.foreground && !o.stopped {
 		b, e := newBackground()
 		if e == nil {
 			e = b.ensure()
@@ -759,10 +810,9 @@ func up(ctx context.Context, o upOptions) (*standing, error) {
 	}
 	// The service needs a moment to reach the relay.
 	var now *standing
-	for i := 0; ; i++ {
+	for end := time.Now().Add(reachWait); ; {
 		now = survey(ctx, dir, m)
-		now.manual = o.foreground
-		if o.foreground || now.Online || now.Problem != "" || i >= 40 {
+		if o.foreground || o.stopped || now.Online || now.Problem != "" || !time.Now().Before(end) {
 			break
 		}
 		select {
@@ -773,6 +823,10 @@ func up(ctx context.Context, o upOptions) (*standing, error) {
 	}
 	return now, nil
 }
+
+// reachWait is how long up waits for the service it has just started to
+// reach the relay, before it reports what it sees. Tests shorten it.
+var reachWait = 20 * time.Second
 
 // enlist enrols this computer: with an API key from the environment, or with
 // the approval of the person in front of it.
@@ -907,6 +961,8 @@ func (o *standing) print(w io.Writer) {
 		line("状态    ", "已在面板里暂停")
 	case !o.Online && o.manual:
 		line("状态    ", "已登记，还没有连接：等你运行 whale daemon")
+	case !o.Online && o.stopped && !o.Service.Running:
+		line("状态    ", "没有连接：后台服务已经用 whale down 停掉。运行 whale up 恢复")
 	case !o.Online && !o.Service.Running:
 		line("状态    ", "没有连接：后台服务没有在运行。运行 whale up 启动")
 	case !o.Online:
@@ -930,6 +986,8 @@ func (o *standing) print(w io.Writer) {
 		line("后台服务", "已安装，但没有在运行。日志："+logPath())
 	case o.manual:
 		line("后台服务", "没有安装（按你的要求）")
+	case o.stopped:
+		line("后台服务", "已经用 whale down 停掉，不会自动启动。whale up 会重新安装并启动")
 	default:
 		line("后台服务", "没有安装（whale up 会安装并启动）")
 	}
@@ -970,30 +1028,83 @@ func orcaCommand() string {
 	return ""
 }
 
+// ownAddress reports whether address is the address the hub this computer is
+// enrolled with gives a computer: ws(s)://<the hub's host>/t/<link>, and
+// nothing before, between or after. What the hub answers is passed to
+// another program as an argument, and is not taken on trust for that.
+func ownAddress(hub, address string) bool {
+	var front string
+	if host, ok := strings.CutPrefix(hub, "https://"); ok {
+		front = "wss://" + host + "/t/"
+	} else if host, ok := strings.CutPrefix(hub, "http://"); ok {
+		front = "ws://" + host + "/t/"
+	} else {
+		return false
+	}
+	link, ok := strings.CutPrefix(address, front)
+	return ok && validLink.MatchString(link)
+}
+
+// pair has Orca make an access link that carries this computer's address. A
+// computer that is enrolled is only asked about: its service is left as the
+// person left it, stopped or handed over to them. One that is not signed in
+// gets the sign-in, as it would from up.
 func pair(ctx context.Context, mobile bool, extra []string) error {
 	say := func(format string, args ...any) { fmt.Printf(format+"\n", args...) }
-	now, e := up(ctx, upOptions{say: say})
+	dir, e := stateDir()
 	if e != nil {
 		return e
+	}
+	m, e := openMachine(dir)
+	if e != nil && !errors.Is(e, errNotEnrolled) {
+		return e
+	}
+	var now *standing
+	if m != nil {
+		now = survey(ctx, dir, m)
+	}
+	if m == nil || now.Reason == "machine_removed" {
+		o := upOptions{say: say}
+		if now != nil {
+			o.foreground, o.stopped = now.manual, now.stopped
+		}
+		if now, e = up(ctx, o); e != nil {
+			return e
+		}
+		if m, e = openMachine(dir); e != nil {
+			return e
+		}
 	}
 	switch {
 	case now.Problem != "":
 		return errors.New("暂时无法从门户取得这台电脑的地址：" + now.Problem)
 	case now.Address == "":
 		return errors.New("门户没有给出这台电脑的地址，请稍后再试")
+	case !ownAddress(m.note.Hub, now.Address):
+		return fmt.Errorf("门户给出的地址不是 %s 上的鲸桥地址，没有交给 Orca：%s", m.note.Hub, plain(now.Address))
 	case now.Orca == "unreachable":
 		return fmt.Errorf("Orca 没有在这台电脑上运行（%s 连不上）。请先打开 Orca，再运行 whale pair", now.Target)
 	}
+	switch {
+	case now.Online:
+	case now.manual:
+		say("注意：这台电脑现在没有连上服务器。后台服务由你自己运行：请让 whale daemon 一直开着，链接才打得开。\n")
+	case now.stopped || !now.Service.Running:
+		say("注意：后台服务没有在运行，这台电脑现在连不上。链接照常生成，但要等你运行 whale up 之后才打得开。\n")
+	default:
+		say("注意：这台电脑还没有连上服务器，后台服务正在重试。连上之后链接才打得开。\n")
+	}
+	address := plain(now.Address)
 	bin := orcaCommand()
 	if bin == "" {
-		say("没有找到 Orca 的命令行。请在这台电脑的 Orca 里手动生成链接：\n\n  Settings → Remote Orca Servers → This computer → Share\n  “Who will open the link” 选 Custom address，填入下面的地址，再点 Create link\n\n  %s\n\n把生成的 Access link 交给另一台设备的 Orca 即可。", now.Address)
+		say("没有找到 Orca 的命令行。请在这台电脑的 Orca 里手动生成链接：\n\n  Settings → Remote Orca Servers → This computer → Share\n  “Who will open the link” 选 Custom address，填入下面的地址，再点 Create link\n\n  %s\n\n把生成的 Access link 交给另一台设备的 Orca 即可。", address)
 		return nil
 	}
 	args := []string{"pair"}
 	if mobile {
 		args = append(args, "--mobile")
 	}
-	args = append(append(args, "--address", now.Address), extra...)
+	args = append(append(args, "--address", address), extra...)
 	say("正在让 Orca 生成访问链接（通告地址是这台电脑的鲸桥地址）。\n链接等同于密码，请只交给你自己的设备。\n")
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
@@ -1211,6 +1322,9 @@ func command(args []string) error {
 		}
 		fmt.Println()
 		now.print(os.Stdout)
+		if o.foreground && now.Service.Installed {
+			fmt.Println("\n注意：后台服务是之前装上的，--no-service 不会把它卸掉。要停掉它，请运行 whale down")
+		}
 		self, next := invocation(), "下一步："
 		if o.foreground && !now.Online {
 			fmt.Printf("\n下一步：让下面这条命令一直运行，这台电脑才在线\n  %s daemon\n", self)
@@ -1252,6 +1366,10 @@ func command(args []string) error {
 		b, e := newBackground()
 		if e != nil {
 			return e
+		}
+		// Remembered, so that a later pair does not start it again.
+		if dir, e := stateDir(); e == nil && exists(filepath.Join(dir, "join.json")) {
+			park(dir, parkedStopped)
 		}
 		installed, running, _ := b.state()
 		gone, e := b.remove(false)
