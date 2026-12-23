@@ -1580,7 +1580,23 @@ func command(args []string) error {
 	case "pair":
 		mobile := f.Bool("mobile", false, "给手机生成二维码")
 		if e := parse(f, args[1:]); e != nil {
-			return e
+			if errors.Is(e, flag.ErrHelp) {
+				return e
+			}
+			// An option this command does not have was most likely meant for
+			// orca. Which ones orca has is not for this program to know: it
+			// only says where they go.
+			own, rest := []string{"whale", "pair"}, []string{"--"}
+			for _, a := range args[1:] {
+				switch a {
+				case "-mobile", "--mobile":
+					own = append(own, a)
+				case "--":
+				default:
+					rest = append(rest, plain(a))
+				}
+			}
+			return fmt.Errorf("%w\n要传给 orca 的选项请写在 -- 之后：%s", e, strings.Join(append(own, rest...), " "))
 		}
 		return pair(ctx, *mobile, f.Args())
 	case "status":

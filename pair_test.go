@@ -222,3 +222,27 @@ func TestPairChecksTheAddress(t *testing.T) {
 		t.Fatal("门户地址本身不对时什么都不应放行")
 	}
 }
+
+// An option whale pair does not have is not guessed at. The person is told
+// where options for orca go, and what is written there is passed on as it is.
+func TestPairSaysWhereOrcaOptionsGo(t *testing.T) {
+	r := hubStage(t, nil)
+	d, _, _ := enrolDesk(t, r, "mini")
+	called := d.orcaStub()
+	code, out, said := typed(t, "pair", "--rotate")
+	if code != 1 || out != "" || !strings.Contains(said, "选项不对") || !strings.Contains(said, "要传给 orca 的选项请写在 -- 之后：whale pair -- --rotate\n") || called() != "" {
+		t.Fatalf("不认识的选项应当提示写在 -- 之后：%d %q %q", code, out, said)
+	}
+	if code, _, said = typed(t, "pair", "--mobile", "--rotate", "x"); code != 1 || !strings.Contains(said, "whale pair --mobile -- --rotate x\n") {
+		t.Fatalf("提示里 whale 自己的选项应当留在前面：%d %q", code, said)
+	}
+	// Written after --, it reaches orca untouched.
+	code, _, said = typed(t, "pair", "--mobile", "--", "--rotate", "x")
+	if got := called(); code != 0 || said != "" || !strings.HasPrefix(got, "pair\n--mobile\n") || !strings.Contains(got, "\n--rotate\nx\n") {
+		t.Fatalf("写在 -- 之后的选项应当原样交给 orca：%d %q %q", code, said, got)
+	}
+	// Asking for help is still that.
+	if code, out, said = typed(t, "pair", "-h"); code != 0 || said != "" || !strings.Contains(out, "mobile") {
+		t.Fatalf("whale pair -h：%d %q %q", code, out, said)
+	}
+}
