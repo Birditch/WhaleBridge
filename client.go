@@ -708,6 +708,7 @@ type standing struct {
 		Running   bool `json:"running"`
 		PID       int  `json:"pid,omitempty"`
 		Disabled  bool `json:"disabled,omitempty"` // macOS: switched off in System Settings, so not started at login
+		ByHand    bool `json:"byHand,omitempty"`   // a whale daemon somebody runs by hand is at work, not the service the system keeps
 	} `json:"service"`
 	Certificate string `json:"certificate,omitempty"`        // expiry
 	Expired     bool   `json:"certificateExpired,omitempty"` // it has run out: the relay turns this computer away until it is renewed
@@ -812,6 +813,7 @@ func survey(ctx context.Context, dir string, m *machine) *standing {
 	if m == nil {
 		return o
 	}
+	o.Service.ByHand = !o.Service.Running && working(dir)
 	switch parked(dir) {
 	case parkedManual:
 		o.manual = true
@@ -1111,11 +1113,11 @@ func (o *standing) print(w io.Writer) {
 		line("状态    ", "暂时无法从门户取得状态："+o.Problem)
 	case o.State == "paused":
 		line("状态    ", "已在面板里暂停")
-	case !o.Online && o.manual:
+	case !o.Online && o.manual && !o.Service.ByHand:
 		line("状态    ", "已登记，还没有连接：等你运行 whale daemon")
-	case !o.Online && o.stopped && !o.Service.Running:
+	case !o.Online && o.stopped && !o.Service.Running && !o.Service.ByHand:
 		line("状态    ", "没有连接：后台服务已经用 whale down 停掉。运行 whale up 恢复")
-	case !o.Online && !o.Service.Running:
+	case !o.Online && !o.Service.Running && !o.Service.ByHand:
 		line("状态    ", "没有连接：后台服务没有在运行。运行 whale up 启动")
 	case !o.Online && o.Expired:
 		line("状态    ", "没有连接：这台电脑的证书已经过期，后台服务正在向门户续期，续上就会接上")
@@ -1134,6 +1136,8 @@ func (o *standing) print(w io.Writer) {
 		line("后台服务", "运行中（进程 "+strconv.Itoa(o.Service.PID)+"），但已在“系统设置 → 通用 → 登录项与扩展”里被关闭，下次登录不会自动启动。在那里重新打开，或运行 whale up")
 	case o.Service.Running:
 		line("后台服务", "运行中（进程 "+strconv.Itoa(o.Service.PID)+"），登录后自动启动")
+	case o.Service.ByHand:
+		line("后台服务", "手动运行中：有一个 whale daemon 在运行，它不是系统管理的后台服务，结束后这台电脑就离线。要它开机自动运行，先结束它，再运行 whale up")
 	case o.Service.Disabled:
 		line("后台服务", "已在“系统设置 → 通用 → 登录项与扩展”里被关闭，所以没有运行。在那里重新打开，或运行 whale up")
 	case o.Service.Installed:
