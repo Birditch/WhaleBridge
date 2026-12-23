@@ -600,18 +600,24 @@ func (h *hub) start() {
 			case <-tick.C:
 			}
 			h.settle(h.svc.engine(), false)
-			now := time.Now()
-			h.store.exec("DELETE FROM wb_sessions WHERE expires < ?", now.Unix())
-			h.fmu.Lock()
-			for k, f := range h.flows {
-				if now.After(f.expires) {
-					delete(h.flows, k)
-				}
-			}
-			h.fmu.Unlock()
-			h.meter.sweep(now)
+			h.sweep(time.Now())
 		}
 	})
+}
+
+// sweep forgets what has run out: sessions, and the sign-ins, tickets and
+// seen signatures that live in memory only.
+func (h *hub) sweep(now time.Time) {
+	h.store.exec("DELETE FROM wb_sessions WHERE expires < ?", now.Unix())
+	h.fmu.Lock()
+	for k, f := range h.flows {
+		if now.After(f.expires) {
+			delete(h.flows, k)
+		}
+	}
+	h.expire(now)
+	h.fmu.Unlock()
+	h.meter.sweep(now)
 }
 
 func (h *hub) close() {

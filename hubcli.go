@@ -30,7 +30,9 @@ const (
 	ticketLife = 10 * time.Minute
 	clockSkew  = 10 * time.Minute // how far a machine's clock may be off
 
-	replayLimit = 200000 // signed requests remembered so that none counts twice
+	grantsPerOrigin = 12     // sign-ins one address may have waiting
+	grantLimit      = 5000   // sign-ins waiting altogether
+	replayLimit     = 200000 // signed requests remembered so that none counts twice
 )
 
 var (
@@ -146,7 +148,23 @@ func (c *hubCall) cliStart() {
 	g := &hubGrant{poll: digest(secret), name: name, platform: in.Platform, version: in.Version, from: c.from,
 		resume: in.Resume, replace: in.Replace, named: in.Named, expires: time.Now().Add(grantLife)}
 	h.fmu.Lock()
-	if len(h.grants) >= 5000 {
+	// One origin holds a few sign-ins at a time. Starting another gives up the
+	// oldest, so that somebody trying again is served and nobody can keep the
+	// table full from a handful of addresses.
+	var oldest *hubGrant
+	held := 0
+	for _, other := range h.grants {
+		if other.from == g.from && other.state == 0 {
+			if held++; oldest == nil || other.expires.Before(oldest.expires) {
+				oldest = other
+			}
+		}
+	}
+	if held >= grantsPerOrigin {
+		delete(h.grants, oldest.code)
+		delete(h.polls, oldest.poll)
+	}
+	if len(h.grants) >= grantLimit {
 		h.fmu.Unlock()
 		c.fail(refusal(503, "unavailable", "登录请求过多，请稍后再试。"))
 		return
@@ -169,8 +187,14 @@ func (c *hubCall) cliPoll() {
 	}
 	h := c.h
 	gone := refusal(404, "not_found", "这次登录已经过期，请重新运行 whale up。")
-	if !validPoll.MatchString(in.Secret) || !h.meter.allow("poll/"+c.from, 240, time.Minute) {
+	if !validPoll.MatchString(in.Secret) {
 		c.fail(gone)
+		return
+	}
+	// Being asked too often is not the same as having nothing to say: the
+	// computer keeps waiting.
+	if !h.meter.allow("poll/"+c.from, 600, time.Minute) {
+		c.fail(refusal(429, "rate_limited", "请求过于频繁，请稍后再试。"))
 		return
 	}
 	now := time.Now()

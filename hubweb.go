@@ -56,8 +56,13 @@ type meter struct {
 
 type meterWindow struct {
 	from time.Time
+	per  time.Duration
 	n    int
 }
+
+// meterKeys is how many keys are counted at once. Past it a key that is not
+// being counted yet is refused: what cannot be counted is not let through.
+const meterKeys = 100000
 
 func (m *meter) allow(key string, limit int, per time.Duration) bool {
 	now := time.Now()
@@ -67,22 +72,26 @@ func (m *meter) allow(key string, limit int, per time.Duration) bool {
 		m.hits = map[string]*meterWindow{}
 	}
 	w := m.hits[key]
-	if w == nil || now.Sub(w.from) >= per {
-		if len(m.hits) > 100000 {
-			return false
-		}
-		w = &meterWindow{from: now}
+	switch {
+	case w == nil && len(m.hits) >= meterKeys:
+		return false
+	case w == nil:
+		w = &meterWindow{from: now, per: per}
 		m.hits[key] = w
+	case now.Sub(w.from) >= per:
+		*w = meterWindow{from: now, per: per}
 	}
 	w.n++
 	return w.n <= limit
 }
 
+// sweep drops the windows that are over, so that the room they took goes to
+// whoever comes next.
 func (m *meter) sweep(now time.Time) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for k, w := range m.hits {
-		if now.Sub(w.from) > time.Hour {
+		if now.Sub(w.from) >= w.per {
 			delete(m.hits, k)
 		}
 	}
