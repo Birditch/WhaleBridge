@@ -608,6 +608,7 @@ type upOptions struct {
 	hub, name, target string
 	replace           bool
 	sleep             bool   // let the computer idle-sleep even on mains power
+	sleepGiven        bool   // --allow-sleep was written out, with either value
 	resume            string // the bridge this computer had before the hub forgot it
 	foreground        bool   // enrol only; the person runs "whale daemon" themselves
 	stopped           bool   // enrol only; the service stays stopped, as "whale down" left it
@@ -639,7 +640,7 @@ type standing struct {
 	Managed     string `json:"managed,omitempty"` // "homebrew" when a package manager owns the program
 	Problem     string `json:"problem,omitempty"`
 	Reason      string `json:"reason,omitempty"` // why the hub gave no status: unreachable, machine_removed, account_disabled, unverified, clock, …
-	Awake       string `json:"awake,omitempty"`  // macOS: when the service keeps the computer from idle sleep
+	Awake       string `json:"awake,omitempty"`  // macOS: when the service keeps the computer from idle sleep: mains (and while someone is connected) or never
 	manual      bool   // enrolled with --no-service: the person runs the daemon
 	stopped     bool   // the person stopped the service with down
 	streams     int64
@@ -660,18 +661,44 @@ func targetOf(dir string) string {
 // retarget points an enrolled computer at another local service. The running
 // service picks the change up by itself.
 func retarget(dir, target string) error {
+	_, e := reconfigure(dir, func(c *Config) bool {
+		if c.Routes[0].Target == target {
+			return false
+		}
+		c.Routes[0].Target = target
+		return true
+	})
+	return e
+}
+
+// resleep sets whether an enrolled computer may idle-sleep on mains power,
+// and reports whether that was a change. The running service follows within
+// seconds.
+func resleep(dir string, allow bool) (changed bool, err error) {
+	return reconfigure(dir, func(c *Config) bool {
+		if c.AllowSleep == allow {
+			return false
+		}
+		c.AllowSleep = allow
+		return true
+	})
+}
+
+// reconfigure changes the configuration of an enrolled computer. change
+// reports whether it altered anything; when it did not, the file is left as
+// it is.
+func reconfigure(dir string, change func(*Config) bool) (changed bool, err error) {
 	path := filepath.Join(dir, "bridge.yaml")
 	raw, e := os.ReadFile(path)
 	c := defaults()
 	if e != nil || yaml.Unmarshal(raw, &c) != nil || len(c.Routes) != 1 {
-		return errors.New("本机的配置无法读取。请运行 whale uninstall 清理，再运行 whale up")
+		return false, errors.New("本机的配置无法读取。请运行 whale uninstall 清理，再运行 whale up")
 	}
-	if c.Routes[0].Target == target {
-		return nil
+	if !change(&c) {
+		return false, nil
 	}
-	c.Routes[0].Target = target
 	if e = c.validate(); e != nil {
-		return e
+		return false, e
 	}
 	d := defaults()
 	if c.KeepAlive == d.KeepAlive {
@@ -682,9 +709,16 @@ func retarget(dir, target string) error {
 	}
 	text, e := yaml.Marshal(c)
 	if e != nil {
-		return e
+		return false, e
 	}
-	return writeFile(path, text, 0600)
+	return true, writeFile(path, text, 0600)
+}
+
+// sleepOf reads whether an enrolled computer may idle-sleep on mains power.
+func sleepOf(dir string) bool {
+	raw, e := os.ReadFile(filepath.Join(dir, "bridge.yaml"))
+	c := defaults()
+	return e == nil && yaml.Unmarshal(raw, &c) == nil && c.AllowSleep
 }
 
 // survey gathers what is known about this computer right now.
@@ -709,6 +743,11 @@ func survey(ctx context.Context, dir string, m *machine) *standing {
 	}
 	o.Name, o.Hub, o.Target, o.AutoUpdate = m.note.Name, m.note.Hub, targetOf(dir), m.note.Update != "off" && !brewed
 	o.Skipped = readUpdate(dir).Skip
+	if runtime.GOOS == "darwin" {
+		if o.Awake = "mains"; sleepOf(dir) {
+			o.Awake = "never"
+		}
+	}
 	o.Certificate = m.leaf.NotAfter.UTC().Format("2006-01-02")
 	v, e := m.status(ctx)
 	if e != nil {
@@ -755,7 +794,12 @@ func up(ctx context.Context, o upOptions) (*standing, error) {
 	if e != nil && !errors.Is(e, errNotEnrolled) {
 		return nil, e
 	}
+	if o.sleepGiven && runtime.GOOS != "darwin" {
+		say("--allow-sleep 只在 macOS 上起作用，这里没有用到。")
+	}
+	known := "" // what this computer is called now, when it is enrolled
 	if m != nil {
+		known = m.note.Name
 		if o.hub != "" {
 			if p, e := newPortal(o.hub); e != nil {
 				return nil, e
@@ -763,7 +807,11 @@ func up(ctx context.Context, o upOptions) (*standing, error) {
 				return nil, fmt.Errorf("这台电脑已经登记在 %s。要换一个门户，请先运行 whale uninstall", m.note.Hub)
 			}
 		}
-		if _, e := m.status(ctx); forgotten(e) && again(ctx, m) {
+		v, e := m.status(ctx)
+		if v != nil && v.Name != "" {
+			known = v.Name
+		}
+		if forgotten(e) && again(ctx, m) {
 			say("这台电脑的登记已经被移除，重新登记。")
 			if b, e := newBackground(); e == nil {
 				b.remove(false)
@@ -779,9 +827,31 @@ func up(ctx context.Context, o upOptions) (*standing, error) {
 		if m, e = enlist(ctx, dir, o, say); e != nil {
 			return nil, e
 		}
-	} else if o.target != "" {
-		if e = retarget(dir, o.target); e != nil {
-			return nil, e
+	} else {
+		// The computer is enrolled and stays so. What can be changed here is
+		// changed, and what was only meant for enrolling is said to be unused:
+		// an option is never dropped without a word.
+		if o.target != "" {
+			if e = retarget(dir, o.target); e != nil {
+				return nil, e
+			}
+		}
+		if o.sleepGiven && runtime.GOOS == "darwin" {
+			changed, e := resleep(dir, o.sleep)
+			switch {
+			case e != nil:
+				return nil, e
+			case changed && o.sleep:
+				say("已改为：接着电源时也允许这台电脑闲置睡眠（睡着后连不上）。后台服务几秒内自己换用，进行中的连接会重连一次。")
+			case changed:
+				say("已改为：接着电源时不让这台电脑闲置睡眠。后台服务几秒内自己换用，进行中的连接会重连一次。")
+			}
+		}
+		if name, ok := cleanName(o.name, 48); o.name != "" && (!ok || name != known) {
+			say("这台电脑已经登记为“%s”，名字由门户保管，--name 这次没有用到。改名请到 %s/app", plain(known), m.note.Hub)
+		}
+		if o.replace {
+			say("--replace 只在登记时用来接管账号里同名的电脑。这台电脑已经登记，这次没有用到。")
 		}
 	}
 	// What was asked for about the service is remembered for the commands
@@ -995,6 +1065,12 @@ func (o *standing) print(w io.Writer) {
 	}
 	if o.streams > 0 || o.up+o.down > 0 {
 		line("流量    ", fmt.Sprintf("收 %s，发 %s，共 %d 次连接", size(o.up), size(o.down), o.streams))
+	}
+	switch o.Awake {
+	case "mains":
+		line("睡眠    ", "接着电源时不闲置睡眠，有人连接时用电池也保持唤醒。要允许睡眠：whale up --allow-sleep")
+	case "never":
+		line("睡眠    ", "允许闲置睡眠（睡着后连不上，唤醒后自动接上）。要保持唤醒：whale up --allow-sleep=false")
 	}
 	line("证书    ", o.Certificate+" 到期，到期前自动续期")
 	switch {
@@ -1384,6 +1460,7 @@ func command(args []string) error {
 		if f.NArg() != 0 {
 			return errors.New("多余参数，请查看 whale up -h")
 		}
+		f.Visit(func(given *flag.Flag) { o.sleepGiven = o.sleepGiven || given.Name == "allow-sleep" })
 		if o.say = say; *asJSON {
 			o.say = func(format string, a ...any) { fmt.Fprintf(os.Stderr, format+"\n", a...) }
 		}

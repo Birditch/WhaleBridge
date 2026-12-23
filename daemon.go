@@ -39,6 +39,13 @@ const (
 // another go at starting it, when the place of its state is missing.
 var placeRetry = 30 * time.Second
 
+// loopEvery is how often the service looks around: at its configuration, at
+// its program, at what is due. Tests shorten it.
+var loopEvery = 3 * time.Second
+
+// caffeine holds one of the system's power assertions. Tests replace it.
+var caffeine = caffeinate
+
 type keeper struct {
 	m      *machine
 	svc    *service
@@ -59,6 +66,7 @@ type keeper struct {
 	renewal  time.Time // next attempt to renew the certificate
 	update   time.Time // next look for a new version
 	awake    func()    // set while streams hold the computer awake
+	mains    func()    // set while the computer is kept from idle sleep on mains power
 
 	job     chan string // set while a new version is being fetched beside the loop; its outcome arrives here
 	pending bool        // this process is a new version that has not reached the relay yet
@@ -74,6 +82,28 @@ func newKeeper(m *machine, svc *service, sleep bool, exe string, brewed bool) *k
 	k.update = now.Add(2*time.Minute + time.Duration(rand.Int64N(int64(3*time.Minute))))
 	k.renewal = now.Add(time.Minute)
 	return k
+}
+
+// power follows what the configuration says about sleep, which may change
+// while the service runs. On mains power the computer stays reachable, unless
+// its owner allows it to sleep. On battery it sleeps as it always did, unless
+// someone is connected.
+func (k *keeper) power(allow bool) {
+	switch {
+	case !allow && k.mains == nil:
+		if release, ok := caffeine("-s"); ok {
+			k.mains = release
+		}
+	case allow:
+		// Nothing is held any longer, what a connection asked for included.
+		for _, held := range []*func(){&k.mains, &k.awake} {
+			if *held != nil {
+				(*held)()
+				*held = nil
+			}
+		}
+	}
+	k.sleep = allow
 }
 
 // trimLog keeps the service's log file from growing without bound. The file
@@ -193,7 +223,7 @@ func (k *keeper) tick(ctx context.Context, now time.Time) (stop bool) {
 	// Someone is working on this computer from afar: it does not doze off
 	// under them, on battery either.
 	if busy && k.awake == nil && !k.sleep {
-		if release, ok := caffeinate("-i"); ok {
+		if release, ok := caffeine("-i"); ok {
 			k.awake = release
 		}
 	} else if idle && k.awake != nil {
@@ -464,29 +494,21 @@ func daemonIn(ctx context.Context, dir, exe string, brewed bool) error {
 	}
 	defer svc.close()
 	log.Printf("%s 已启动：%s", banner(), m.note.Name)
-	if !cfg.AllowSleep {
-		// On mains power the computer stays reachable. On battery it sleeps as
-		// it always did, unless someone is connected.
-		if release, ok := caffeinate("-s"); ok {
-			defer release()
-		}
-	}
 	k := newKeeper(m, svc, cfg.AllowSleep, exe, brewed)
 	k.pending = proving
+	k.power(cfg.AllowSleep)
+	defer k.power(true)
 	// What the keeper starts beside the loop ends with the loop.
 	work, cancel := context.WithCancel(ctx)
 	defer func() {
 		cancel()
 		k.finish()
-		if k.awake != nil {
-			k.awake()
-		}
 		// A start that was ended from outside says nothing about a new version.
 		if k.pending && k.failed == "" {
 			uncountStart(dir)
 		}
 	}()
-	tick := time.NewTicker(3 * time.Second)
+	tick := time.NewTicker(loopEvery)
 	defer tick.Stop()
 	failed := false
 	for {
@@ -502,6 +524,13 @@ func daemonIn(ctx context.Context, dir, exe string, brewed bool) error {
 				log.Print("配置校验已恢复")
 			}
 			failed = e != nil
+			if g := svc.engine(); e == nil && g != nil && g.AllowSleep != k.sleep {
+				if k.power(g.AllowSleep); g.AllowSleep {
+					log.Print("配置已改为允许闲置睡眠，不再让这台电脑保持唤醒")
+				} else {
+					log.Print("配置已改为不闲置睡眠：接着电源时让这台电脑保持唤醒")
+				}
+			}
 			if k.tick(work, now) {
 				if k.failed != "" {
 					return errors.New(k.failed)
