@@ -53,15 +53,21 @@ type hubGrant struct {
 	expires                 time.Time
 	state                   byte // 0 while waiting, 'y' approved, 'n' refused
 	user                    int64
+	// What the person agreed to: the bridge the computer joins, empty for a
+	// new one, and whether it pushes out the computer that is there.
+	place    string
+	takeover bool
 }
 
 // hubTicket lets one computer enrol on behalf of the account that agreed.
 type hubTicket struct {
-	busy           bool // an enrolment is using it right now
-	user           int64
-	name, resume   string
-	replace, named bool
-	expires        time.Time
+	busy    bool // an enrolment is using it right now
+	user    int64
+	name    string
+	named   bool   // the name was chosen on purpose and is not to be changed
+	place   string // the bridge the person agreed to, empty for a new one
+	replace bool   // agreed to push out the computer that is there
+	expires time.Time
 }
 
 // spoken turns a code as a person types it into the stored form. The letters
@@ -136,7 +142,7 @@ func (c *hubCall) cliStart() {
 	}
 	name, ok := cleanName(in.Name, 48)
 	if !ok {
-		c.fail(refusal(422, "invalid", "电脑的名字需要 1–48 个字符，不能包含换行等控制字符。"))
+		c.fail(refusal(422, "invalid", "电脑的名字需要 1–48 个字符，不能包含换行、不可见或改变文字方向的字符。"))
 		return
 	}
 	if !validPlatform.MatchString(in.Platform) {
@@ -213,7 +219,7 @@ func (c *hubCall) cliPoll() {
 	}
 	if state == 'y' {
 		ticket = "wbt_" + token(32)
-		h.tickets[digest(ticket)] = &hubTicket{user: g.user, name: g.name, resume: g.resume, replace: g.replace, named: g.named, expires: now.Add(ticketLife)}
+		h.tickets[digest(ticket)] = &hubTicket{user: g.user, name: g.name, named: g.named, place: g.place, replace: g.takeover, expires: now.Add(ticketLife)}
 	}
 	h.fmu.Unlock()
 	switch state {
@@ -263,14 +269,69 @@ func (c *hubCall) cliRequest() {
 	if g == nil {
 		return
 	}
-	c.json(200, map[string]any{"code": shown(g.code), "name": g.name, "platform": g.platform, "version": g.version, "from": g.from,
-		"replace": g.replace, "expires": stamp(g.expires)})
+	view := map[string]any{"code": shown(g.code), "name": g.name, "platform": g.platform, "version": g.version, "from": g.from,
+		"replace": g.replace, "expires": stamp(g.expires), "same_origin": g.from == c.from}
+	// What approving would do, or why it cannot be done as things stand. Both
+	// are worked out again when the person decides.
+	if e := c.h.fits(c.user, g); e != nil {
+		view["blocked"] = e.text
+	} else {
+		where := c.h.lands(c.user.ID, g)
+		view["place"] = map[string]any{"kind": where.kind, "name": where.name, "online": where.online}
+	}
+	c.json(200, view)
+}
+
+// landing is where a computer would end up if its sign-in were approved now.
+type landing struct {
+	kind   string // new, fill (an existing place without a computer) or takeover
+	bridge string // the bridge it would join, empty for a new one
+	name   string // the name it would be listed under
+	online bool   // a computer is connected there at this moment
+}
+
+// lands works out what approving a sign-in would do. Joining a bridge that
+// already exists hands its address to the new computer, with everything that
+// was ever paired through it, so the person is told and has to say yes to
+// exactly that.
+func (h *hub) lands(uid int64, g *hubGrant) landing {
+	h.mu.RLock()
+	b := h.bridges[g.resume]
+	if b == nil || b.User != uid || b.device != nil {
+		b = h.owned(uid, g.name)
+	}
+	var where landing
+	switch {
+	case b == nil:
+		where = landing{kind: "new", name: g.name}
+	case b.device == nil:
+		where = landing{kind: "fill", bridge: b.ID, name: b.Name}
+	case g.replace:
+		where = landing{kind: "takeover", bridge: b.ID, name: b.Name}
+	default:
+		// Another computer has the name and keeps it. Whether this one may
+		// take a different name is for fits to say.
+		where = landing{kind: "new"}
+	}
+	h.mu.RUnlock()
+	switch {
+	case where.kind == "takeover":
+		if e := h.svc.engine(); e != nil {
+			if t := e.peek(where.bridge); t != nil {
+				where.online = t.snapshot().Online
+			}
+		}
+	case where.name == "":
+		where.name = h.unused(uid, g.name)
+	}
+	return where
 }
 
 func (c *hubCall) cliApprove() {
 	var in struct {
-		Code  string `json:"code"`
-		Allow bool   `json:"allow"`
+		Code    string `json:"code"`
+		Allow   bool   `json:"allow"`
+		Confirm bool   `json:"confirm"`
 	}
 	if !c.body(&in) {
 		return
@@ -280,11 +341,16 @@ func (c *hubCall) cliApprove() {
 		return
 	}
 	h := c.h
+	var where landing
 	if in.Allow {
 		// What would stop the enrolment is said here, where the person can
 		// still do something about it.
 		if e := h.fits(c.user, g); e != nil {
 			c.fail(e)
+			return
+		}
+		if where = h.lands(c.user.ID, g); where.kind != "new" && !in.Confirm {
+			c.fail(refusal(409, "confirm", "这台电脑会沿用“"+where.name+"”现有的地址。请在页面上勾选确认后再批准。"))
 			return
 		}
 	}
@@ -294,7 +360,7 @@ func (c *hubCall) cliApprove() {
 	if ok {
 		live.state, live.user = 'n', c.user.ID
 		if in.Allow {
-			live.state = 'y'
+			live.state, live.place, live.takeover = 'y', where.bridge, where.kind == "takeover"
 		}
 	}
 	h.fmu.Unlock()
@@ -395,12 +461,26 @@ func (h *hub) vacant(uid int64, id string) string {
 	return ""
 }
 
+// unused picks a name none of the account's bridges has, with or without a
+// computer: the name itself, or with a number behind it.
+func (h *hub) unused(uid int64, name string) string {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return h.numbered(name, func(n string) bool { return h.owned(uid, n) == nil })
+}
+
 // spare picks the name a computer is enrolled under when its own is taken by
 // another one: the name with a number behind it.
 func (h *hub) spare(uid int64, name string) string {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
-	if b := h.owned(uid, name); b == nil || b.device == nil {
+	return h.numbered(name, func(n string) bool { b := h.owned(uid, n); return b == nil || b.device == nil })
+}
+
+// numbered returns the name, or the first of name-2, name-3 and so on that is
+// free. The caller holds mu.
+func (h *hub) numbered(name string, free func(string) bool) string {
+	if free(name) {
 		return name
 	}
 	base := name
@@ -408,8 +488,7 @@ func (h *hub) spare(uid int64, name string) string {
 		base = strings.TrimSpace(string(r[:44]))
 	}
 	for i := 2; i < 1000; i++ {
-		next := base + "-" + strconv.Itoa(i)
-		if b := h.owned(uid, next); b == nil || b.device == nil {
+		if next := base + "-" + strconv.Itoa(i); free(next) {
 			return next
 		}
 	}
@@ -581,13 +660,18 @@ func (m *machineCall) renew() {
 		m.fail(refusal(429, "rate_limited", "续期过于频繁，请稍后再试。"))
 		return
 	}
-	cert, key, expires, e := h.certify(in.CSR, m.identity)
+	pub, e := requested(in.CSR)
 	if e != nil {
 		m.fail(refusal(422, "invalid", e.Error()))
 		return
 	}
-	if key != keyPin(m.cert) {
+	if !pub.Equal(m.cert.PublicKey) {
 		m.fail(refusal(422, "invalid", "续期只能用这台电脑登记时的密钥。要换密钥，请重新运行 whale up。"))
+		return
+	}
+	cert, key, expires, e := h.certify(pub, m.identity)
+	if e != nil {
+		m.fail(errUnavailable)
 		return
 	}
 	h.wmu.Lock()

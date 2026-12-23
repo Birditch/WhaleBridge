@@ -206,7 +206,7 @@ func (h *hub) enter(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.Header().Set("Connection", "close")
 		w.WriteHeader(status)
-		io.WriteString(w, text+"\n")
+		w.Write([]byte(text + "\n"))
 	}
 	if !h.meter.allow("ip/"+from, 900, time.Minute) {
 		deny(429, "请求过于频繁，请稍后再试。")
@@ -245,7 +245,13 @@ func (h *hub) enter(w http.ResponseWriter, r *http.Request) {
 		t = g.peek(route)
 	}
 	// State for a route exists once its device has connected. Without it the
-	// device has not been seen since the relay started.
+	// device has not been seen since the relay started. A relay that has only
+	// just started gives it the same moment to return that an access side
+	// gets, so a restart of the relay is over for the visitor as soon as the
+	// computer is back.
+	if t == nil && g != nil && time.Since(g.epoch) <= awayGrace {
+		t = g.adopt(route)
+	}
 	if t == nil {
 		deny(declined(whyOffline))
 		return
@@ -266,13 +272,23 @@ func (h *hub) enter(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The client may already have sent more than the request head.
-	early, _ := rw.Reader.Peek(rw.Reader.Buffered())
+	early, _ := rw.Peek(rw.Reader.Buffered())
 	c := &linkConn{TCPConn: tcp, head: io.MultiReader(bytes.NewReader(head), bytes.NewReader(bytes.Clone(early)), tcp)}
-	if why := g.carry(t, c, cfg.Limits.Streams); why != 0 {
+	// The address may be replaced while this request is on its way in.
+	current := func() bool {
+		h.mu.RLock()
+		defer h.mu.RUnlock()
+		return h.links[link] == route
+	}
+	if why := g.carry(t, c, cfg.Limits.Streams, current); why != 0 {
 		// Nothing has gone either way yet, so the answer is still plain HTTP.
 		status, text := declined(why)
-		tcp.SetWriteDeadline(time.Now().Add(5 * time.Second))
-		fmt.Fprintf(tcp, "HTTP/1.1 %d %s\r\nContent-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s\n",
+		if !current() {
+			status, text = 404, "这个地址无效，或者已经被更换。"
+		}
+		// The connection is closed either way; a caller that is gone misses the answer.
+		_ = tcp.SetWriteDeadline(time.Now().Add(5 * time.Second))
+		_, _ = fmt.Fprintf(tcp, "HTTP/1.1 %d %s\r\nContent-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s\n",
 			status, http.StatusText(status), len(text)+1, text)
 	}
 }

@@ -40,11 +40,15 @@ const hubCSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsaf
 const (
 	sessionLife = 30 * 24 * time.Hour
 	flowLife    = 10 * time.Minute
+
+	flowsPerOrigin = 20    // sign-ins one address may have under way
+	flowLimit      = 20000 // sign-ins under way altogether
 )
 
 // hubFlow is one sign-in in progress.
 type hubFlow struct {
 	verifier, next string
+	from           string
 	expires        time.Time
 }
 
@@ -145,7 +149,7 @@ const (
 func (c *hubCall) json(status int, v any) {
 	c.w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	c.w.WriteHeader(status)
-	json.NewEncoder(c.w).Encode(v)
+	_ = json.NewEncoder(c.w).Encode(v) // the status line has gone out; a caller that left misses the rest
 }
 
 func (c *hubCall) fail(e *hubError) {
@@ -192,6 +196,7 @@ func (s *hubSettings) cookie(name string) string {
 }
 
 func (s *hubSettings) setCookie(w http.ResponseWriter, name, value string, life time.Duration) {
+	//nolint:gosec // G124: Secure follows the hub's own address, which has to be https unless it is this machine
 	c := &http.Cookie{Name: s.cookie(name), Value: value, Path: "/", HttpOnly: true, Secure: s.secure, SameSite: http.SameSiteLaxMode, MaxAge: int(life / time.Second)}
 	if life <= 0 {
 		c.MaxAge = -1
@@ -317,8 +322,10 @@ func (h *hub) sessionUser(r *http.Request, cfg *hubSettings) (*hubUser, *hubErro
 		return nil, errSignedOut
 	}
 	if now.Unix()-seen > 300 {
-		h.store.exec("UPDATE wb_sessions SET seen = ? WHERE hash = ?", now.Unix(), hash)
-		h.store.exec("UPDATE wb_users SET seen = ? WHERE id = ?", now.Unix(), uid)
+		// When somebody was last seen is for display. Missing a round of it
+		// is no reason to turn the request away.
+		_ = h.store.exec("UPDATE wb_sessions SET seen = ? WHERE hash = ?", now.Unix(), hash)
+		_ = h.store.exec("UPDATE wb_users SET seen = ? WHERE id = ?", now.Unix(), uid)
 		h.mu.Lock()
 		u.Seen = now.UTC()
 		h.mu.Unlock()
@@ -384,7 +391,7 @@ func (h *hub) keyOwner(secret string) (*hubUser, *hubKey, *hubError) {
 	if gone || !h.cfg.Load().welcome(u.Login, u.ID) {
 		return nil, nil, bad
 	}
-	h.store.exec("UPDATE wb_keys SET used = ?, used_count = used_count + 1 WHERE id = ?", time.Now().Unix(), k.ID)
+	_ = h.store.exec("UPDATE wb_keys SET used = ?, used_count = used_count + 1 WHERE id = ?", time.Now().Unix(), k.ID) // for display, as above
 	return u, k, nil
 }
 
@@ -512,18 +519,33 @@ func (h *hub) login(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/?login=unavailable", http.StatusFound)
 		return
 	}
-	if !h.meter.allow("login/"+cfg.caller(r), 30, time.Minute) {
+	from := cfg.caller(r)
+	if !h.meter.allow("login/"+from, 30, time.Minute) {
 		http.Error(w, "请求过于频繁，请稍后再试。", http.StatusTooManyRequests)
 		return
 	}
 	state, verifier := token(32), token(32)
 	h.fmu.Lock()
-	if len(h.flows) >= 20000 {
+	// As with the sign-ins of the command line: one address has a few under
+	// way, a newer one takes the place of its oldest, and nobody fills the
+	// table for everybody else.
+	held, oldest := 0, ""
+	for k, f := range h.flows {
+		if f.from == from {
+			if held++; oldest == "" || f.expires.Before(h.flows[oldest].expires) {
+				oldest = k
+			}
+		}
+	}
+	if held >= flowsPerOrigin {
+		delete(h.flows, oldest)
+	}
+	if len(h.flows) >= flowLimit {
 		h.fmu.Unlock()
 		http.Error(w, "登录请求过多，请稍后再试。", http.StatusServiceUnavailable)
 		return
 	}
-	h.flows[state] = hubFlow{verifier: verifier, next: safeNext(r.URL.Query().Get("next")), expires: time.Now().Add(flowLife)}
+	h.flows[state] = hubFlow{verifier: verifier, next: safeNext(r.URL.Query().Get("next")), from: from, expires: time.Now().Add(flowLife)}
 	h.fmu.Unlock()
 	// The state also travels in a cookie: only the browser that started a
 	// sign-in can finish it.
@@ -686,8 +708,11 @@ func (h *hub) ask(req *http.Request, out any) error {
 }
 
 func (c *hubCall) logout() {
-	if ck, e := c.r.Cookie(c.cfg.cookie("wb_session")); e == nil {
-		c.h.store.exec("DELETE FROM wb_sessions WHERE hash = ?", digest(ck.Value))
+	// Signing out has to end the session at the hub, not only in this browser:
+	// when that fails the cookie is kept and the caller is told.
+	if ck, e := c.r.Cookie(c.cfg.cookie("wb_session")); e == nil && c.h.store.exec("DELETE FROM wb_sessions WHERE hash = ?", digest(ck.Value)) != nil {
+		c.fail(errUnavailable)
+		return
 	}
 	c.cfg.setCookie(c.w, "wb_session", "", 0)
 	c.h.audit(c.user.ID, "logout", c.user.Login, c.from)
@@ -979,15 +1004,19 @@ func (c *hubCall) enroll() {
 		c.fail(refusal(429, "rate_limited", "登记过于频繁，请一小时后再试。"))
 		return
 	}
+	ask := enrolAsk{ref: in.Bridge, role: in.Role, csr: in.CSR, label: in.Label, resume: in.Resume, create: in.Create, replace: in.Replace, unique: in.Unique}
 	if t := c.ticket; t != nil {
-		// What the person agreed to in the browser, not what the request says.
-		in.Bridge, in.Label, in.Role, in.Create, in.Replace, in.Unique, in.Resume = t.name, t.name, "device", true, t.replace, !t.named, t.resume
+		// What the person agreed to in the browser, not what the request
+		// says: a new place of its own, or exactly the one they were shown.
+		ask = enrolAsk{ref: t.name, role: "device", csr: in.CSR, label: t.name, create: true, unique: !t.named, fresh: true}
+		if t.place != "" {
+			ask.ref, ask.create, ask.unique, ask.fresh, ask.exact, ask.replace = t.place, false, false, false, true, t.replace
+		}
 	}
-	if in.Role == "" {
-		in.Role = "device"
+	if ask.role == "" {
+		ask.role = "device"
 	}
-	done, e := h.enrol(c.user, enrolAsk{ref: in.Bridge, role: in.Role, csr: in.CSR, label: in.Label, resume: in.Resume,
-		create: in.Create, replace: in.Replace, unique: in.Unique}, c.from)
+	done, e := h.enrol(c.user, ask, c.from)
 	if e != nil {
 		c.fail(e)
 		return
@@ -1072,7 +1101,10 @@ func (c *hubCall) editUser() {
 	}
 	h := c.h
 	var keys int
-	h.store.row([]any{&keys}, "SELECT COUNT(*) FROM wb_keys WHERE uid = ?", uid)
+	if h.store.row([]any{&keys}, "SELECT COUNT(*) FROM wb_keys WHERE uid = ?", uid) != nil {
+		c.fail(errUnavailable)
+		return
+	}
 	h.mu.RLock()
 	view := userView(*u, h.count(uid), keys)
 	h.mu.RUnlock()
@@ -1288,6 +1320,10 @@ func (h *hub) listen(container bool) error {
 	}
 	h.web = &http.Server{Handler: h.handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 45 * time.Second,
 		IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 16 << 10, ErrorLog: log.New(io.Discard, "", 0)}
-	go h.web.Serve(l)
+	go func() {
+		if e := h.web.Serve(l); e != nil && !errors.Is(e, http.ErrServerClosed) {
+			log.Print("门户：网页服务停止应答：", e)
+		}
+	}()
 	return nil
 }

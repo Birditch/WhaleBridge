@@ -2,15 +2,21 @@ package main
 
 import (
 	"bufio"
+	"crypto/x509"
+	"encoding/pem"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"go.yaml.in/yaml/v3"
 )
 
 // webTarget stands in for the service behind a bridge: an HTTP server that
@@ -292,6 +298,279 @@ func TestHubLink(t *testing.T) {
 	if code := r.status(strings.TrimPrefix(*moved.Address, "ws://"+strings.TrimPrefix(r.base, "http://"))); code != 404 {
 		t.Fatalf("删除后地址应为 404，得到 %d", code)
 	}
+}
+
+// TestLinkGateHoldsAfterRegistering is about the moment between the hub
+// letting a visitor in and the relay registering the stream. Whatever takes
+// the permission away in that moment closes the registered streams; the one
+// that was not registered yet has to be stopped by asking again.
+// The lists in hub.yaml decide who may use the hub. An account they shut out
+// loses what it has connected at once, as one an administrator switches off
+// does, and gets it back when the lists let it in again.
+func TestListsShutOutEnrolledComputers(t *testing.T) {
+	r := hubStage(t, nil)
+	target := newWebTarget(t)
+	r.target = target.l.Addr().String()
+	owner, other := browser(), browser()
+	r.signIn(owner, 2001, "alice", "")
+	r.signIn(other, 2002, "bob", "")
+	kept, e := r.enlist(r.newKey(owner), "书房的 Mac", "device", "mini", false)
+	must(t, e)
+	_, e = r.enlist(r.newKey(other), "客厅的 Mac", "device", "studio", false)
+	must(t, e)
+	b, theirs := list0(t, r, owner), list0(t, r, other)
+	eventually(t, func() bool { got, _ := r.bridge(owner, b.ID); return got.State == "ready" })
+	eventually(t, func() bool { got, _ := r.bridge(other, theirs.ID); return got.State == "ready" })
+	// admitted asks the hub what the relay asks it about the first computer.
+	raw, e := os.ReadFile(filepath.Join(kept, "identity.crt"))
+	must(t, e)
+	block, _ := pem.Decode(raw)
+	if block == nil {
+		t.Fatal("证书文件无法解析")
+	}
+	leaf, e := x509.ParseCertificate(block.Bytes)
+	must(t, e)
+	admitted := func() bool { return r.hub.admits(b.ID, leaf.Subject.CommonName, pin(leaf), keyPin(leaf), true) }
+	if !admitted() {
+		t.Fatal("名单变化之前，这台电脑应被接纳")
+	}
+	address := *b.Address
+	path := strings.TrimPrefix(address, "ws://"+strings.TrimPrefix(r.base, "http://"))
+	g := r.relay.engine()
+	online := func(id string) bool {
+		route := g.peek(id)
+		return route != nil && route.snapshot().Online
+	}
+	c, br, status := r.open(address, "")
+	if status != "HTTP/1.1 101 Switching Protocols" {
+		t.Fatalf("握手应答不对：%q", status)
+	}
+	expectEcho(t, c, br, "", "early")
+	expectEcho(t, c, br, "before", "before")
+	near, nbr, status := r.open(*theirs.Address, "")
+	if status != "HTTP/1.1 101 Switching Protocols" {
+		t.Fatalf("握手应答不对：%q", status)
+	}
+	expectEcho(t, near, nbr, "", "early")
+
+	// lists rewrites hub.yaml the way its operator would, and has it read again.
+	dir := filepath.Join(r.root, "kit", "relay")
+	lists := func(edit func(*HubConfig)) {
+		t.Helper()
+		raw, e := os.ReadFile(filepath.Join(dir, "hub.yaml"))
+		must(t, e)
+		var c HubConfig
+		must(t, yaml.Unmarshal(raw, &c))
+		edit(&c)
+		raw, e = yaml.Marshal(c)
+		must(t, e)
+		must(t, os.WriteFile(filepath.Join(dir, "hub.yaml"), raw, 0600))
+		next, e := loadHub(dir)
+		must(t, e)
+		must(t, r.hub.apply(next))
+	}
+
+	lists(func(c *HubConfig) { c.Block = []string{"2001"} })
+	// What was connected through the address is closed, and the computer is
+	// not let back in while the list names its account.
+	expectClosed(t, c, br)
+	eventually(t, func() bool { return !online(b.ID) })
+	if !r.hub.paused(b.ID) {
+		t.Fatal("账号被名单拒绝后，它的隧道应算作已暂停")
+	}
+	if code := r.status(path); code != 403 {
+		t.Fatalf("账号被名单拒绝后，地址应回答 403，得到 %d", code)
+	}
+	if admitted() || online(b.ID) {
+		t.Fatal("被名单拒绝的账号的电脑不应再被中继接纳")
+	}
+	if n := r.relay.journal.count("accounts_barred"); n != 1 {
+		t.Fatalf("名单把账号挡在外面时应记一条事件，记了 %d 条", n)
+	}
+	// Nobody else is touched by it.
+	expectEcho(t, near, nbr, "neighbour", "neighbour")
+	if !online(theirs.ID) || r.hub.paused(theirs.ID) {
+		t.Fatal("名单没有提到的账号不应受影响")
+	}
+
+	// Taken off the list, the computer comes back by itself and the address
+	// works as before: nothing was removed.
+	lists(func(c *HubConfig) { c.Block = nil })
+	if !admitted() {
+		t.Fatal("放回名单后，这台电脑应重新被接纳")
+	}
+	eventually(t, func() bool { return online(b.ID) })
+	eventually(t, func() bool {
+		c, br, status = r.open(address, "")
+		return status == "HTTP/1.1 101 Switching Protocols"
+	})
+	expectEcho(t, c, br, "", "early")
+	expectEcho(t, c, br, "after", "after")
+	c.Close()
+	if n := r.relay.journal.count("accounts_barred"); n != 1 {
+		t.Fatalf("放回名单不应再记一条，共 %d 条", n)
+	}
+
+	// A list of who is let in works the same way for whoever is left off it.
+	lists(func(c *HubConfig) { c.Allow = []string{"2002"} })
+	eventually(t, func() bool { return !online(b.ID) })
+	if admitted() {
+		t.Fatal("不在准入名单里的账号的电脑不应被接纳")
+	}
+	if code := r.status(path); code != 403 {
+		t.Fatalf("不在准入名单里的账号，地址应回答 403，得到 %d", code)
+	}
+	expectEcho(t, near, nbr, "still here", "still here")
+	near.Close()
+	lists(func(c *HubConfig) { c.Allow = nil })
+	eventually(t, func() bool { return online(b.ID) })
+}
+
+func TestLinkGateHoldsAfterRegistering(t *testing.T) {
+	r := hubStage(t, nil)
+	target := newWebTarget(t)
+	r.target = target.l.Addr().String()
+	owner, admin := browser(), browser()
+	r.signIn(owner, 2001, "alice", "")
+	r.signIn(admin, 1001, "captain", "")
+	_, e := r.enlist(r.newKey(owner), "书房的 Mac", "device", "mini", false)
+	must(t, e)
+	b := list0(t, r, owner)
+	eventually(t, func() bool { got, _ := r.bridge(owner, b.ID); return got.State == "ready" })
+	address := *b.Address
+	path := strings.TrimPrefix(address, "ws://"+strings.TrimPrefix(r.base, "http://"))
+	g := r.relay.engine()
+	route := g.peek(b.ID)
+	if route == nil {
+		t.Fatal("中继里没有这条隧道的状态")
+	}
+	// late is a visitor the hub let in a moment ago, reaching the relay now.
+	late := func(still func() bool) byte {
+		near, far := net.Pipe()
+		defer far.Close()
+		defer near.Close()
+		// One that is let through would wait for its visitor: do not wait with it.
+		defer time.AfterFunc(3*time.Second, func() { near.Close() }).Stop()
+		return g.carry(route, far, 8, still)
+	}
+	served := func() int {
+		target.mu.Lock()
+		defer target.mu.Unlock()
+		return len(target.heads)
+	}
+
+	// The address was replaced on the way in.
+	if why := late(func() bool { return false }); why != whyPaused {
+		t.Fatalf("地址已被更换的连接应被拒绝，得到 %d", why)
+	}
+	if got, _ := r.bridge(owner, b.ID); served() != 0 || got.Traffic.Streams != 0 || got.Pool.Active != 0 {
+		t.Fatalf("被拒绝的连接不应占用电脑：到达服务 %d 次，%+v", served(), got)
+	}
+	// Nothing else was in its way: the same computer serves the next visitor.
+	c, br, status := r.open(address, "")
+	if status != "HTTP/1.1 101 Switching Protocols" {
+		t.Fatalf("握手应答不对：%q", status)
+	}
+	expectEcho(t, c, br, "", "early")
+
+	// The account is switched off: what is connected is closed, a visitor who
+	// got past the door just before is stopped all the same, and one who comes
+	// now is told that the address is switched off.
+	if code := r.do(admin, "PATCH", "/api/v1/admin/users/2001", map[string]any{"disabled": true}, nil); code != 200 {
+		t.Fatalf("停用账号失败：%d", code)
+	}
+	expectClosed(t, c, br)
+	if !r.hub.paused(b.ID) {
+		t.Fatal("账号停用后，它的隧道应算作已暂停")
+	}
+	if why := late(nil); why != whyPaused {
+		t.Fatalf("账号停用时赶上的连接应被拒绝，得到 %d", why)
+	}
+	if code := r.status(path); code != 403 {
+		t.Fatalf("账号停用后应为 403，得到 %d", code)
+	}
+	if code := r.do(admin, "PATCH", "/api/v1/admin/users/2001", map[string]any{"disabled": false}, nil); code != 200 {
+		t.Fatalf("恢复账号失败：%d", code)
+	}
+	if r.hub.paused(b.ID) {
+		t.Fatal("账号恢复后隧道不应还算暂停")
+	}
+	// Switching the account off ended its sessions as well.
+	if _, code := r.bridge(owner, b.ID); code != 401 {
+		t.Fatalf("停用时应一并结束登录状态，得到 %d", code)
+	}
+	r.signIn(owner, 2001, "alice", "")
+	eventually(t, func() bool {
+		c, br, status = r.open(address, "")
+		return status == "HTTP/1.1 101 Switching Protocols"
+	})
+	expectEcho(t, c, br, "", "early")
+	c.Close()
+
+	// Visitors keep arriving while the address is replaced. Whichever side of
+	// the change one lands on, none is left connected through the old address.
+	host := strings.TrimPrefix(r.base, "http://")
+	type visit struct {
+		c      net.Conn
+		br     *bufio.Reader
+		status string // empty when the connection ended before an answer
+	}
+	var (
+		mu     sync.Mutex
+		visits []visit
+		wg     sync.WaitGroup
+	)
+	for range 6 {
+		wg.Go(func() {
+			for range 40 {
+				c, e := net.DialTimeout("tcp", host, 2*time.Second)
+				if e != nil {
+					return
+				}
+				c.SetDeadline(time.Now().Add(10 * time.Second))
+				fmt.Fprintf(c, "GET %s HTTP/1.1\r\nHost: orca.example\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n", path)
+				br := bufio.NewReader(c)
+				line, _ := br.ReadString('\n')
+				status := strings.TrimSpace(line)
+				mu.Lock()
+				visits = append(visits, visit{c, br, status})
+				mu.Unlock()
+				if strings.Contains(status, " 404 ") {
+					return
+				}
+				if !strings.Contains(status, " 101 ") {
+					time.Sleep(5 * time.Millisecond) // every slot taken for a moment
+				}
+			}
+		})
+	}
+	time.Sleep(20 * time.Millisecond)
+	var moved bridgeJSON
+	if code := r.do(owner, "POST", "/api/v1/bridges/"+b.ID+"/address", nil, &moved); code != 200 || moved.Address == nil || *moved.Address == address {
+		t.Fatalf("更换地址失败：%d %+v", code, moved)
+	}
+	wg.Wait()
+	through, refused := 0, 0
+	for _, v := range visits {
+		switch {
+		case strings.Contains(v.status, " 101 "):
+			through++
+			// What the service had already sent may still arrive; after that the
+			// connection has to end by itself.
+			v.c.SetReadDeadline(time.Now().Add(5 * time.Second))
+			if _, e := io.Copy(io.Discard, v.br); isTimeout(e) {
+				t.Fatalf("经旧地址接通的连接在更换之后仍然连着")
+			}
+		case strings.Contains(v.status, " 404 "):
+			refused++
+		}
+		v.c.Close()
+	}
+	if refused == 0 {
+		t.Fatalf("更换之后旧地址应回答 404：%d 次来访里一次也没有", len(visits))
+	}
+	t.Logf("更换地址期间来访 %d 次：%d 次接通后被关闭，%d 次得到 404", len(visits), through, refused)
+	eventually(t, func() bool { got, _ := r.bridge(owner, b.ID); return got.Pool.Active == 0 })
 }
 
 func TestLinkAnswerHead(t *testing.T) {

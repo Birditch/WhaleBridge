@@ -4,26 +4,38 @@
 # hands out. Waits until the container is healthy and goes back by itself when it
 # is not.
 #
-#   deploy-hub.sh <directory>   the output of scripts/build.sh and scripts/sign-release.go
-#                               (programs, SHA256SUMS, RELEASE.json, RELEASE.json.sig)
+#   deploy-hub.sh <directory>   the output of scripts/build.sh and scripts/sign-release.go, or
+#                               the assets of a release: the six programs, SHA256SUMS,
+#                               RELEASE.json and RELEASE.json.sig. Anything else in it is left alone.
 #   deploy-hub.sh --rollback    back to the image and programs from before the last deployment
 #
 #   WB_HOME   the deployment directory, /opt/whalebridge unless set. It holds compose.yaml,
-#             .env (WB_IMAGE, WB_RELAY_DIR), build/ (Dockerfile, .dockerignore, deploy/volume)
-#             and relay/ (the configuration directory, owned by 65532).
+#             .env (WB_RELAY_DIR; WB_IMAGE is written here), build/ (Dockerfile, .dockerignore,
+#             deploy/volume) and relay/ (the configuration directory, owned by 65532).
 set -eu
 home=${WB_HOME:-/opt/whalebridge}
 env=$home/.env
 shelf=$home/relay/downloads
 kept=$home/relay/downloads.previous
 name=whalebridge-relay
+# What the hub hands out, and all it hands out.
+programs="whalebridge-darwin-amd64 whalebridge-darwin-arm64 whalebridge-linux-amd64 whalebridge-linux-arm64 whalebridge-windows-amd64.exe whalebridge-windows-arm64.exe"
+
+if [ ! -f "$env" ] || [ ! -f "$home/compose.yaml" ] || [ ! -d "$home/relay" ]; then
+    echo "$home 还不是一个部署目录（缺少 .env、compose.yaml 或 relay/）。首次部署请先按 docs/operations.md 准备" >&2
+    exit 1
+fi
 
 current() { sed -n 's/^WB_IMAGE=//p' "$env"; }
 
 # run <image>: point the deployment at an image and wait for it to answer.
 run() {
     tmp=$(mktemp "$home/.env.XXXXXX")
-    sed "s|^WB_IMAGE=.*|WB_IMAGE=$1|" "$env" > "$tmp"
+    if grep -q '^WB_IMAGE=' "$env"; then
+        sed "s|^WB_IMAGE=.*|WB_IMAGE=$1|" "$env" > "$tmp"
+    else
+        { cat "$env"; echo "WB_IMAGE=$1"; } > "$tmp"
+    fi
     chmod 600 "$tmp"
     mv -f "$tmp" "$env"
     docker compose --project-directory "$home" up -d --remove-orphans
@@ -38,14 +50,14 @@ run() {
         n=$((n + 1))
         sleep 3
     done
-    echo "容器没有恢复正常，状态是 $state。最近的日志：" >&2
+    echo "容器没有恢复正常，状态是 ${state}。最近的日志：" >&2
     docker logs --tail 40 "$name" >&2 || true
     return 1
 }
 
 # exchange: swap the programs on offer with the set kept from before.
 exchange() {
-    [ -d "$kept" ] || return 0
+    [ -d "$kept" ] && [ -d "$shelf" ] || return 0
     mv "$shelf" "$shelf.swap"
     mv "$kept" "$shelf"
     mv "$shelf.swap" "$kept"
@@ -74,7 +86,15 @@ if [ -z "$stage" ] || [ ! -f "$stage/RELEASE.json" ] || [ ! -f "$stage/RELEASE.j
     exit 2
 fi
 stage=$(cd "$stage" && pwd)
-(cd "$stage" && sha256sum -c SHA256SUMS >/dev/null) || { echo "$stage 里的文件和 SHA256SUMS 不一致" >&2; exit 1; }
+for file in $programs SHA256SUMS; do
+    [ -f "$stage/$file" ] || { echo "$stage 里缺少 $file" >&2; exit 1; }
+done
+# Every file the list names and that is here has to match it. A directory of
+# release assets may lack the archives nothing here needs.
+(cd "$stage" && sha256sum -c --ignore-missing SHA256SUMS >/dev/null) || { echo "$stage 里的文件和 SHA256SUMS 不一致" >&2; exit 1; }
+for file in $programs; do
+    grep -q " [ *]$file\$" "$stage/SHA256SUMS" || { echo "SHA256SUMS 里没有 $file" >&2; exit 1; }
+done
 
 case $(uname -m) in
     x86_64 | amd64) arch=amd64 ;;
@@ -104,16 +124,25 @@ previous=$(current)
 # kept whole, and the new one is filled in beside it before it takes its place.
 rm -rf "$kept" "$shelf.new"
 mkdir -m 0755 "$shelf.new"
-for file in "$stage"/whalebridge-* "$stage/SHA256SUMS" "$stage/RELEASE.json" "$stage/RELEASE.json.sig"; do
-    install -m 0644 "$file" "$shelf.new/"
+for file in $programs SHA256SUMS RELEASE.json RELEASE.json.sig; do
+    install -m 0644 "$stage/$file" "$shelf.new/"
 done
 chown -R 65532:65532 "$shelf.new"
-mv "$shelf" "$kept"
+# There is nothing to keep the first time.
+if [ -d "$shelf" ]; then
+    mv "$shelf" "$kept"
+fi
 mv "$shelf.new" "$shelf"
 
 if run "$image"; then
-    echo "$previous" > "$home/.previous-image"
+    if [ -n "$previous" ]; then
+        echo "$previous" > "$home/.previous-image"
+    fi
     exit 0
+fi
+if [ -z "$previous" ]; then
+    echo "新版本没有起来。这是第一次部署，没有可以换回的版本，请按上面的日志处理" >&2
+    exit 1
 fi
 echo "新版本没有起来，换回 $previous" >&2
 exchange

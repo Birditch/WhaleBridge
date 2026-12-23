@@ -213,14 +213,37 @@ func loadHub(dir string) (*hubSettings, error) {
 }
 
 // listed reports whether an account is named in a list, by login or by id.
+// An entry made of digits is an id and nothing else: GitHub lets a login be
+// all digits too, and whoever registered the number of an administrator as
+// their name would otherwise pass for them.
 func listed(list []string, login string, id int64) bool {
 	n := strconv.FormatInt(id, 10)
 	for _, v := range list {
-		if v == n || strings.EqualFold(v, login) {
+		if byID(v) {
+			if v == n {
+				return true
+			}
+		} else if v != "" && strings.EqualFold(v, login) {
 			return true
 		}
 	}
 	return false
+}
+
+// byID reports whether a list entry names an account by its number.
+func byID(entry string) bool {
+	return entry != "" && strings.Trim(entry, "0123456789") == ""
+}
+
+// renamable lists the administrators named by login. A login can be given
+// up and taken by somebody else, an id cannot.
+func (s *hubSettings) renamable() (logins []string) {
+	for _, v := range s.Admins {
+		if !byID(v) {
+			logins = append(logins, v)
+		}
+	}
+	return logins
 }
 
 func (s *hubSettings) admin(u *hubUser) bool { return listed(s.Admins, u.Login, u.ID) }
@@ -278,10 +301,9 @@ func openHubStore(dsn, dir string) (*hubStore, error) {
 			return nil, errHubStore
 		}
 		f, e := os.OpenFile(file, os.O_CREATE|os.O_RDWR, 0600)
-		if e != nil {
+		if e != nil || f.Close() != nil {
 			return nil, errHubStore
 		}
-		f.Close()
 		if s.db, e = sql.Open("sqlite", file); e != nil {
 			return nil, errHubStore
 		}
@@ -345,10 +367,13 @@ func hubDeadline() (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.Background(), 5*time.Second)
 }
 
+// Every statement handed to the store is written out in this program, joined
+// at most with a constant list of columns or a formatted number. What comes
+// from outside travels in args.
 func (s *hubStore) exec(query string, args ...any) error {
 	ctx, cancel := hubDeadline()
 	defer cancel()
-	_, e := s.db.ExecContext(ctx, s.q(query), args...)
+	_, e := s.db.ExecContext(ctx, s.q(query), args...) //nolint:gosec // G701: see above
 	return e
 }
 
@@ -364,7 +389,7 @@ func (s *hubStore) tx(f func(run func(query string, args ...any) error) error) e
 		_, e := tx.ExecContext(ctx, s.q(query), args...)
 		return e
 	}); e != nil {
-		tx.Rollback()
+		_ = tx.Rollback() // the statement's own failure is the one to report
 		return e
 	}
 	return tx.Commit()
@@ -373,7 +398,7 @@ func (s *hubStore) tx(f func(run func(query string, args ...any) error) error) e
 func (s *hubStore) row(dest []any, query string, args ...any) error {
 	ctx, cancel := hubDeadline()
 	defer cancel()
-	return s.db.QueryRowContext(ctx, s.q(query), args...).Scan(dest...)
+	return s.db.QueryRowContext(ctx, s.q(query), args...).Scan(dest...) //nolint:gosec // G701: see exec
 }
 
 func (s *hubStore) rows(scan func(*sql.Rows) error, query string, args ...any) error {
@@ -475,7 +500,8 @@ type hub struct {
 	stop     chan struct{}
 	done     sync.WaitGroup
 	brief    atomic.Pointer[hubBrief]
-	shelf    shelf // the programs offered for download
+	shelf    shelf        // the programs offered for download
+	pruned   atomic.Int64 // when old audit records were last removed, in Unix seconds
 }
 
 const idAlphabet = "0123456789abcdefghjkmnpqrstvwxyz"
@@ -504,6 +530,7 @@ func openHub(cfg *hubSettings, relay *settings, dir string, svc *service) (*hub,
 		flows: map[string]hubFlow{}, grants: map[string]*hubGrant{}, polls: map[string]*hubGrant{}, tickets: map[string]*hubTicket{},
 		replays: map[string]time.Time{}, probing: map[string]bool{}, stop: make(chan struct{})}
 	h.cfg.Store(cfg)
+	h.caution(cfg)
 	h.shelf.dir = filepath.Join(relay.dir, "downloads")
 	h.endpoint.authorize = "https://github.com/login/oauth/authorize"
 	h.endpoint.token = "https://github.com/login/oauth/access_token"
@@ -605,10 +632,19 @@ func (h *hub) start() {
 	})
 }
 
-// sweep forgets what has run out: sessions, and the sign-ins, tickets and
-// seen signatures that live in memory only.
+// auditKeep is how long the record of who did what is kept. It holds the
+// addresses people came from, which is no reason to keep it for ever.
+const auditKeep = 180 * 24 * time.Hour
+
+// sweep forgets what has run out: sessions, old audit records, and the
+// sign-ins, tickets and seen signatures that live in memory only.
 func (h *hub) sweep(now time.Time) {
-	h.store.exec("DELETE FROM wb_sessions WHERE expires < ?", now.Unix())
+	// What a round leaves behind, the next one takes: an expired session is
+	// refused whether its row is gone or not.
+	_ = h.store.exec("DELETE FROM wb_sessions WHERE expires < ?", now.Unix())
+	if last := h.pruned.Load(); now.Unix()-last >= 3600 && h.pruned.CompareAndSwap(last, now.Unix()) {
+		_ = h.store.exec("DELETE FROM wb_audit WHERE at < ?", now.Add(-auditKeep).UnixMilli())
+	}
 	h.fmu.Lock()
 	for k, f := range h.flows {
 		if now.After(f.expires) {
@@ -624,12 +660,22 @@ func (h *hub) close() {
 	close(h.stop)
 	if h.web != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		h.web.Shutdown(ctx)
+		_ = h.web.Shutdown(ctx) // whatever is still open after that is closed below
 		cancel()
 		h.web.Close()
 	}
 	h.done.Wait()
 	h.store.db.Close()
+}
+
+// caution says what in a configuration is allowed but unwise. A GitHub login
+// can be changed, and the name its owner gave up is free for anyone to take, so
+// an administrator written by login is whoever holds that name today.
+func (h *hub) caution(cfg *hubSettings) {
+	if names := cfg.renamable(); len(names) > 0 && h.svc != nil {
+		h.svc.journal.add("warn", "", "", "admin_by_name", "hub.yaml 的 admins 按用户名写了 "+strings.Join(names, "、")+
+			"：GitHub 用户名可以更改，原来的名字随后谁都能注册，拿到它的人就成了管理员。请换成不会变的数字 ID（https://api.github.com/users/<用户名> 返回的 id）")
+	}
 }
 
 // apply takes over a changed hub.yaml. Policy takes effect at once; what the
@@ -643,8 +689,31 @@ func (h *hub) apply(next *hubSettings) error {
 		return errors.New("hub.yaml 的 url、listen 或 database 变化，请重新启动")
 	}
 	h.cfg.Store(next)
+	h.caution(next)
 	h.brief.Store(nil)
+	// An account the new lists shut out loses what it has connected, as one
+	// an administrator switches off does. Its computers stay enrolled, and
+	// come back by themselves once the lists let the account in again.
+	h.mu.RLock()
+	routes := map[string]bool{}
+	for _, b := range h.bridges {
+		if u := h.users[b.User]; u != nil && !u.Disabled && old.welcome(u.Login, u.ID) && !next.welcome(u.Login, u.ID) {
+			routes[b.ID] = true
+		}
+	}
+	h.mu.RUnlock()
+	if len(routes) > 0 && h.svc != nil {
+		h.cut(func(route, _ string) bool { return routes[route] })
+		h.svc.journal.add("warn", "", "", "accounts_barred", fmt.Sprintf("hub.yaml 的名单变化后，%d 台电脑所属的账号不再被允许使用：已断开它们的连接，登记保留", len(routes)))
+	}
 	return nil
+}
+
+// barred reports whether an account may not use the hub right now: switched
+// off by an administrator, or shut out by the lists in hub.yaml. What it has
+// enrolled stays, and nothing of it is carried.
+func (h *hub) barred(u *hubUser) bool {
+	return u == nil || u.Disabled || !h.cfg.Load().welcome(u.Login, u.ID)
 }
 
 // --- the relay's directory ----------------------------------------------------
@@ -658,7 +727,7 @@ func (h *hub) admits(route, identity, fingerprint, key string, device bool) bool
 	if b == nil || id == nil || id.Bridge != route || (id.Role == "device") != device {
 		return false
 	}
-	if u := h.users[b.User]; u == nil || u.Disabled {
+	if h.barred(h.users[b.User]) {
 		return false
 	}
 	return id.holds(fingerprint, key)
@@ -677,7 +746,13 @@ func (h *hub) paused(route string) bool {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 	b := h.bridges[route]
-	return b == nil || b.Paused
+	if b == nil || b.Paused {
+		return true
+	}
+	// An account that is switched off or shut out has all its bridges switched
+	// off. The relay asks this again after registering a stream, which is what
+	// stops one that came in while the account was being closed.
+	return h.barred(h.users[b.User])
 }
 
 func (h *hub) streams(string) int { return h.cfg.Load().Limits.Streams }
@@ -752,7 +827,8 @@ func (h *hub) retire(route string, t *tunnel) {
 	h.totals[""] = h.totals[""].plus(c)
 	h.dirty[""] = true
 	h.mu.Unlock()
-	h.store.exec("DELETE FROM wb_totals WHERE route = ?", route)
+	// A row that stays behind belongs to no bridge and is counted nowhere.
+	_ = h.store.exec("DELETE FROM wb_totals WHERE route = ?", route)
 }
 
 // --- the enrolment authority ----------------------------------------------------
@@ -813,23 +889,28 @@ func openHubCA(dir string) (*authority, []byte, error) {
 	return &authority{cert, priv}, encode("CERTIFICATE", cert.Raw), nil
 }
 
-// certify signs a machine's own public key as the given identity. Nothing but
-// the key is taken from the request. The fingerprint it returns is the pin of
-// that key.
-func (h *hub) certify(request, identity string) (certificate []byte, fingerprint string, expires time.Time, err error) {
+// requested reads the key a machine asks a certificate for. Nothing but the
+// key is taken from the request.
+func requested(request string) (ed25519.PublicKey, error) {
 	bad := errors.New("csr 需要是本机生成的 Ed25519 证书签名请求（PEM）")
 	block, _ := pem.Decode([]byte(request))
 	if block == nil || block.Type != "CERTIFICATE REQUEST" {
-		return nil, "", expires, bad
+		return nil, bad
 	}
 	csr, e := x509.ParseCertificateRequest(block.Bytes)
 	if e != nil || csr.CheckSignature() != nil {
-		return nil, "", expires, bad
+		return nil, bad
 	}
 	pub, ok := csr.PublicKey.(ed25519.PublicKey)
 	if !ok {
-		return nil, "", expires, bad
+		return nil, bad
 	}
+	return pub, nil
+}
+
+// certify signs a machine's own public key as the given identity. The
+// fingerprint it returns is the pin of that key.
+func (h *hub) certify(pub ed25519.PublicKey, identity string) (certificate []byte, fingerprint string, expires time.Time, err error) {
 	serial, e := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 128))
 	if e != nil {
 		return nil, "", expires, e
@@ -874,15 +955,23 @@ func cleanName(s string, most int) (string, bool) {
 		return "", false
 	}
 	for _, r := range s {
-		if unicode.IsControl(r) || r == '\u2028' || r == '\u2029' || r == '\ufeff' {
+		// Invisible characters and the ones that reorder text would let one
+		// name pass for another on the page where a person decides. The two
+		// joiners stay: several scripts and emoji are written with them.
+		if unicode.IsControl(r) || r == '\u2028' || r == '\u2029' || unicode.Is(unicode.Cf, r) && r != '\u200c' && r != '\u200d' {
 			return "", false
 		}
 	}
 	return s, true
 }
 
+// audit records who did what. The action itself has already happened and is
+// not undone when the record cannot be written; that it is missing is said
+// where whoever runs the hub will see it.
 func (h *hub) audit(uid int64, action, subject, origin string) {
-	h.store.exec("INSERT INTO wb_audit (at, uid, action, subject, origin) VALUES (?, ?, ?, ?, ?)", time.Now().UnixMilli(), uid, action, subject, origin)
+	if h.store.exec("INSERT INTO wb_audit (at, uid, action, subject, origin) VALUES (?, ?, ?, ?, ?)", time.Now().UnixMilli(), uid, action, subject, origin) != nil && h.svc != nil {
+		h.svc.journal.add("warn", "", "", "audit_lost", "操作记录没有写进数据库："+action+"。请检查数据库是否可用")
+	}
 }
 
 // owned returns one of the account's bridges, by id or by its name.
@@ -907,8 +996,10 @@ func (h *hub) count(uid int64) (n int) {
 	return n
 }
 
-// room is how many bridges the relay can still hold: every bridge needs its
-// base pool of idle slots out of the relay's connection limit.
+// room is how many bridges the relay can still hold. Out of the relay's
+// connection limit every bridge needs its base pool of idle slots, and as
+// much again for the slots that are carrying a stream while the device tops
+// the pool up.
 func (h *hub) room() int {
 	g := h.svc.engine()
 	if g == nil {
@@ -916,13 +1007,13 @@ func (h *hub) room() int {
 	}
 	h.mu.RLock()
 	defer h.mu.RUnlock()
-	return g.Limit/max(g.Pool, 1) - len(g.routes) - len(h.bridges)
+	return g.Limit/(2*max(g.Pool, 1)) - len(g.routes) - len(h.bridges)
 }
 
 func (h *hub) createBridge(u *hubUser, name, origin string) (*hubBridge, *hubError) {
 	name, ok := cleanName(name, 48)
 	if !ok {
-		return nil, refusal(422, "invalid", "名字需要 1–48 个字符，不能包含换行等控制字符。")
+		return nil, refusal(422, "invalid", "名字需要 1–48 个字符，不能包含换行、不可见或改变文字方向的字符。")
 	}
 	h.wmu.Lock()
 	defer h.wmu.Unlock()
@@ -962,7 +1053,7 @@ func (h *hub) editBridge(u *hubUser, id string, name *string, paused *bool, orig
 	if name != nil {
 		clean, ok := cleanName(*name, 48)
 		if !ok {
-			return refusal(422, "invalid", "名字需要 1–48 个字符，不能包含换行等控制字符。")
+			return refusal(422, "invalid", "名字需要 1–48 个字符，不能包含换行、不可见或改变文字方向的字符。")
 		}
 		h.mu.RLock()
 		other := h.owned(u.ID, clean)
@@ -1084,6 +1175,10 @@ type enrolAsk struct {
 	resume                string // a bridge of the account that lost its computer and gets this one back
 	create, replace       bool
 	unique                bool // take a free name when this one belongs to another computer
+	// Set for a sign-in somebody approved in the browser, which is for one
+	// outcome only: fresh never joins a bridge that exists, exact joins the
+	// one named by ref or nothing.
+	fresh, exact bool
 }
 
 // enrol registers one machine for a bridge and signs its key.
@@ -1097,28 +1192,53 @@ func (h *hub) enrol(u *hubUser, ask enrolAsk, origin string) (*enrolment, *hubEr
 	}
 	label, ok := cleanName(label, 48)
 	if !ok {
-		return nil, refusal(422, "invalid", "label 最多 48 个字符，不能包含控制字符。")
+		return nil, refusal(422, "invalid", "label 最多 48 个字符，不能包含换行、不可见或改变文字方向的字符。")
+	}
+	// Before anything is created: a request that cannot be signed must not
+	// leave an empty bridge behind.
+	pub, bad := requested(request)
+	if bad != nil {
+		return nil, refusal(422, "invalid", bad.Error())
 	}
 	ref = strings.TrimSpace(ref)
-	if again := h.vacant(u.ID, ask.resume); again != "" && role == "device" {
-		ref = again
-	} else if ask.unique && role == "device" && !replace {
-		ref = h.spare(u.ID, ref)
+	switch {
+	case ask.exact:
+	case ask.fresh && ask.unique:
+		ref = h.unused(u.ID, ref)
+	case ask.fresh:
+	default:
+		if again := h.vacant(u.ID, ask.resume); again != "" && role == "device" {
+			ref = again
+		} else if ask.unique && role == "device" && !replace {
+			ref = h.spare(u.ID, ref)
+		}
 	}
 	h.mu.RLock()
 	b := h.owned(u.ID, ref)
+	if ask.exact && (b == nil || b.ID != ref) {
+		b = nil
+	}
 	h.mu.RUnlock()
+	switch {
+	case b == nil && ask.exact:
+		return nil, refusal(404, "not_found", "你批准时的那台电脑刚刚被移除了。请重新运行 whale up。")
+	case b != nil && ask.fresh:
+		// It appeared after the person agreed to a new place. Its address
+		// is not part of what they agreed to.
+		return nil, refusal(409, "conflict", "这个名字刚刚被你账号里的另一台电脑占用了。请重新运行 whale up。")
+	}
 	if b == nil {
 		if !create {
 			return nil, refusal(404, "not_found", "找不到这台电脑，请核对名称，或加上 create 让门户新建。")
 		}
 		var e *hubError
 		if b, e = h.createBridge(u, ref, origin); e != nil {
-			// Two machines enrolling at once may both try to create it.
+			// Two machines enrolling at once may both try to create it. One
+			// that was promised a place of its own does not share it.
 			h.mu.RLock()
 			b = h.owned(u.ID, ref)
 			h.mu.RUnlock()
-			if b == nil {
+			if b == nil || ask.fresh {
 				return nil, e
 			}
 		}
@@ -1147,9 +1267,9 @@ func (h *hub) enrol(u *hubUser, ask enrolAsk, origin string) (*enrolment, *hubEr
 		return nil, refusal(409, "quota", fmt.Sprintf("每台电脑最多 %d 个接入端，请先吊销不用的。", h.cfg.Load().Limits.Access))
 	}
 	id := &hubIdentity{ID: randomID("h-", 12), Bridge: b.ID, Role: role, Label: label, Created: time.Now().UTC().Truncate(time.Second)}
-	cert, fingerprint, expires, e := h.certify(request, id.ID)
+	cert, fingerprint, expires, e := h.certify(pub, id.ID)
 	if e != nil {
-		return nil, refusal(422, "invalid", e.Error())
+		return nil, errUnavailable
 	}
 	id.Fingerprint, id.Expires = fingerprint, expires.Truncate(time.Second)
 	if old != nil && replace {

@@ -132,7 +132,7 @@ func (p *portal) register(bearer string, ask map[string]any) (*enrolled, ed25519
 	body, _ := json.Marshal(ask)
 	out := &enrolled{}
 	if e = p.send("/api/v1/enroll", map[string]string{"Authorization": "Bearer " + bearer}, body, out); e != nil {
-		if fail, ok := e.(*apiError); ok {
+		if fail := (*apiError)(nil); errors.As(e, &fail) {
 			return nil, nil, &apiError{fail.status, fail.code, "门户拒绝了登记：" + fail.message}
 		}
 		return nil, nil, e
@@ -163,7 +163,7 @@ func settle(dir string, c Config, key ed25519.PrivateKey, out *enrolled, note jo
 	done := false
 	defer func() {
 		if !done {
-			os.RemoveAll(tmp)
+			_ = os.RemoveAll(tmp)
 		}
 	}()
 	text, _ := json.MarshalIndent(note, "", "  ")
@@ -343,7 +343,9 @@ func initializeHub(o options) error {
 	}
 	c := defaults()
 	c.Role, c.BurstPool, c.Listen, c.Admin, c.hub = "relay", 16, o.listen, o.admin, true
-	c.Limit = 1024
+	// Room for about a thousand computers: each keeps its idle pool and, in
+	// use, as many connections again. See (*hub).room.
+	c.Limit, c.Queue = 16384, 2048
 	c.Routes = []Route{}
 	if e = c.validate(); e != nil {
 		return e

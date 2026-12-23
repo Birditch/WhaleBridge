@@ -130,6 +130,7 @@ stage_deploy() {
     need docker "需要 Docker CLI 与 Compose 插件，本阶段不需要守护进程。"
     docker compose config -q
     docker compose -f deploy/compose.device.yaml config -q
+    docker compose -f deploy/compose.hub.yaml config -q
     WB_SUBNET=10.254.9.0/29 docker compose -f compose.yaml -f deploy/compose.subnet.yaml config -q
     python3 -c 'import plistlib, sys; plistlib.load(open(sys.argv[1], "rb"))' deploy/com.whalebridge.device.plist
 }
@@ -245,7 +246,7 @@ for stage in "$@"; do
             result=失败
             failed="$failed $name"
             if [ "${GITHUB_ACTIONS:-}" = true ]; then
-                echo "::error title=check.sh $name::退出码 $code，本地复现 ./scripts/check.sh $name"
+                echo "::error title=check.sh $name::退出码 ${code}，本地复现 ./scripts/check.sh $name"
             fi
         fi
         report="$report$(printf '%-12s %s %4ds' "$name" "$result" $((SECONDS - started)))"$'\n'

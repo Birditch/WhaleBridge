@@ -26,7 +26,7 @@ export SOURCE_DATE_EPOCH
 VERSION=$version ./scripts/build.sh
 reported=$("dist/whalebridge-$(go env GOHOSTOS)-$(go env GOHOSTARCH)" version)
 if [[ $reported != "WhaleBridge $version "* ]]; then
-    echo "程序报告的版本不是 $version：$reported" >&2
+    echo "程序报告的版本不是 ${version}：$reported" >&2
     exit 1
 fi
 
@@ -34,6 +34,11 @@ python3 scripts/package.py bundle "$@"
 cp SETUP.md .release/
 # Copy by name. dist may also hold archives and logs from earlier work.
 while read -r _ file; do cp "dist/$file" .release/; done < dist/SHA256SUMS
+# What a running program reads to learn of a newer version. It is signed where the key is:
+# by the publish job for a release, by the maintainer for the downloads of a hub.
+go run scripts/sign-release.go -unsigned -dir .release -version "$version"
+python3 scripts/package.py formula "$tag" > "$tmp/whalebridge.rb"
+mv "$tmp/whalebridge.rb" .release/
 
 # 64 is the full length of a SHA-256 commit name, shorter ones are left as they are.
 revision=$(git describe --always --dirty --abbrev=64 --exclude='*')

@@ -44,6 +44,10 @@ jobs:
     needs: [tag, checks]
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # The signing key can be kept as a secret of this environment, with rules
+    # on who may approve a run and which tags may start one. A secret of the
+    # repository is within reach of every workflow anyone with write access adds.
+    environment: release
     permissions:
       contents: write # create the release
       id-token: write # sign the build provenance
@@ -62,6 +66,33 @@ jobs:
             echo "::error::发布资产与 SHA256SUMS 的清单不一致，未发布"
             exit 1
           fi
+      - name: Sign the update manifest
+        # A running program takes a newer version only from a manifest signed with a key it was
+        # built with. The key is used here and nowhere else in the workflow: this job runs no
+        # code from the repository.
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          if [ -z "$RELEASE_SIGNING_KEY" ]; then
+            echo "::error::没有配置仓库机密 RELEASE_SIGNING_KEY（发布签名私钥的 PEM 文本），未发布。没有签名的清单会被每一个已安装的程序拒绝"
+            exit 1
+          fi
+          umask 077
+          key=$(mktemp)
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$RELEASE_SIGNING_KEY" > "$key"
+          # The raw public key is the last 32 bytes of its DER form.
+          public=$(openssl pkey -in "$key" -pubout -outform DER | tail -c 32 | base64 -w 0)
+          if ! grep -qxF "$public" release/signers; then
+            echo "::error::RELEASE_SIGNING_KEY 不是这一版程序内置的发布公钥对应的私钥，未发布"
+            exit 1
+          fi
+          openssl pkeyutl -sign -rawin -inkey "$key" -in release/assets/RELEASE.json | base64 -w 0 > release/assets/RELEASE.json.sig
+          echo >> release/assets/RELEASE.json.sig
+          openssl pkey -in "$key" -pubout -out "$key.pub"
+          base64 -d release/assets/RELEASE.json.sig > "$key.sig"
+          openssl pkeyutl -verify -rawin -pubin -inkey "$key.pub" -in release/assets/RELEASE.json -sigfile "$key.sig"
+          rm -f "$key.pub" "$key.sig"
       - name: Attest build provenance
         # Optional evidence. A signing outage must not hold back a verified release.
         continue-on-error: true
@@ -75,7 +106,7 @@ jobs:
         run: |
           # The tag must still name the commit that passed the checks.
           if [ "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$TAG" --jq .sha)" != "$GITHUB_SHA" ]; then
-            echo "::error::标签 $TAG 已不指向通过检查的提交 $GITHUB_SHA，未发布"
+            echo "::error::标签 $TAG 已不指向通过检查的提交 ${GITHUB_SHA}，未发布"
             exit 1
           fi
           # gh uploads to a draft, publishes it once complete and refuses an existing release.

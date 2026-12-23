@@ -133,6 +133,11 @@ func serve(cfg *settings, container bool) (*service, error) {
 	s := &service{current: newEngine(cfg), journal: newJournal()}
 	s.current.log = s.journal
 	if cfg.Role == "relay" {
+		// Fully loaded, every device slot and every visitor holds a file.
+		//nolint:gosec // G115: limit and queue are bounded when the configuration is read
+		if have, need := descriptors(), uint64(2*cfg.Limit+cfg.Queue+256); have != 0 && have < need {
+			s.journal.add("warn", "", "", "file_limit", fmt.Sprintf("本进程最多能打开 %d 个文件，按 limit %d 满载需要约 %d 个：请调高 nofile（compose 的 ulimits、systemd 的 LimitNOFILE），或调低 limit", have, cfg.Limit, need))
+		}
 		dir := filepath.Join(cfg.dir, "data")
 		if container {
 			dir = "/data"
@@ -193,7 +198,11 @@ func serve(cfg *settings, container bool) (*service, error) {
 			return nil, errors.New("admin 监听失败，请检查端口")
 		}
 		s.http = &http.Server{Handler: s, ReadHeaderTimeout: 4 * time.Second, ReadTimeout: 8 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8192, ErrorLog: log.New(io.Discard, "", 0)}
-		go s.http.Serve(l)
+		go func() {
+			if e := s.http.Serve(l); e != nil && !errors.Is(e, http.ErrServerClosed) {
+				log.Print("管理端停止应答：", e)
+			}
+		}()
 		if s.hub != nil {
 			if e := s.hub.listen(container); e != nil {
 				s.close()

@@ -68,10 +68,9 @@ func openManagement(dir string) (*management, error) {
 		return nil, failure
 	}
 	f, e := os.OpenFile(file, os.O_CREATE|os.O_RDWR, 0600)
-	if e != nil {
+	if e != nil || f.Close() != nil {
 		return nil, failure
 	}
-	f.Close()
 	db, e := sql.Open("sqlite", file)
 	if e != nil {
 		return nil, failure

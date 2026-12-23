@@ -78,14 +78,14 @@ func refuse(c net.Conn, why byte) {
 		return
 	}
 	c.SetWriteDeadline(time.Now().Add(2 * time.Second))
-	send(c, why)
+	_ = send(c, why) // the connection is closed next; a peer that is gone misses the reason
 }
 
-func (g *engine) incoming(raw net.Conn) {
+func (g *engine) incoming(raw net.Conn, from string) {
 	holding := true
 	defer func() {
 		if holding {
-			release(g.handshakes)
+			g.settled(from)
 		}
 	}()
 	c := tls.Server(raw, g.tls)
@@ -175,7 +175,7 @@ func (g *engine) incoming(raw net.Conn) {
 	})
 	expiry := time.AfterFunc(min(time.Until(cert.NotAfter), time.Until(g.leaf.NotAfter)), func() { raw.Close() })
 	defer expiry.Stop()
-	release(g.handshakes)
+	g.settled(from)
 	holding = false
 	var remote hello
 	if v2 && (kind == roleMonitor || kind == rolePresence) {
@@ -348,7 +348,29 @@ func (t *tunnel) restore(w *worker) {
 	t.mu.Unlock()
 }
 
+// awayGrace is how long a device that dropped off is still waited for. A
+// restart, a change of network or an update is over within seconds. A device
+// gone for longer is switched off or cut off: whoever asks for it is told at
+// once, and takes no place in the queue from those whose device is on its way
+// back.
+const awayGrace = 30 * time.Second
+
+// awayLocked reports whether the device has been gone too long to wait for.
+// One that was never seen is counted from the relay's own start, when every
+// device needs a moment to return. The caller holds mu.
+func (t *tunnel) awayLocked(now time.Time) bool {
+	if t.status.Online {
+		return false
+	}
+	since := t.status.Since
+	if since.IsZero() {
+		since = t.g.epoch
+	}
+	return now.Sub(since) > awayGrace
+}
+
 // acquire hands out a usable slot, queueing in arrival order until deadline.
+// Nobody queues for a device that is away.
 func (t *tunnel) acquire(deadline time.Time) (*worker, byte) {
 	g := t.g
 	t.mu.Lock()
@@ -366,6 +388,10 @@ func (t *tunnel) acquire(deadline time.Time) (*worker, byte) {
 		if online {
 			return nil, whyWait
 		}
+		return nil, whyOffline
+	}
+	if t.awayLocked(time.Now()) {
+		t.mu.Unlock()
 		return nil, whyOffline
 	}
 	if !acquire(g.waiting) {
@@ -475,7 +501,7 @@ func (g *engine) serveWorker(t *tunnel, c *tls.Conn, raw net.Conn, name string, 
 			}
 			if b == ctlReady && !cl.probe {
 				cl.sess.pump(cl.visitor, c, &t.down)
-				cl.sess.wait()
+				_ = cl.sess.wait() // how the stream ended is reported by the side that carried the visitor
 			}
 			return
 		default:
@@ -818,7 +844,7 @@ func (g *engine) serveVisitor(t *tunnel, c *tls.Conn, probe bool) {
 	}
 	if probe {
 		c.SetWriteDeadline(time.Now().Add(g.Pong))
-		send(c, ctlReady)
+		_ = send(c, ctlReady) // a probe that is gone has its own time limit
 		return
 	}
 	t.streams.Add(1)
@@ -839,10 +865,13 @@ const linkPeer = "@link"
 
 // carry serves one stream that reached a hub route through its public address
 // rather than from an access peer. The hub has already decided that the
-// caller may use the route. Until a device slot is confirmed nothing is
-// written to c, so the caller can still decline in its own protocol: the
-// reason is returned, zero once the stream has run.
-func (g *engine) carry(t *tunnel, c net.Conn, limit int) byte {
+// caller may use the route, and still says whether that holds once the stream
+// is registered: whatever takes the permission away closes the registered
+// streams, so one that was let in a moment too early is caught by one or the
+// other. Until a device slot is confirmed nothing is written to c, so the
+// caller can still decline in its own protocol: the reason is returned, zero
+// once the stream has run.
+func (g *engine) carry(t *tunnel, c net.Conn, limit int, still func() bool) byte {
 	if !acquire(g.visitors) {
 		t.fail("visitor_limit", "接入达到上限")
 		return whyFull
@@ -855,7 +884,7 @@ func (g *engine) carry(t *tunnel, c net.Conn, limit int) byte {
 	// Asked again after registering, as for a peer: a stream is either
 	// registered before its bridge is paused or removed and closed by that, or
 	// sees it here.
-	if t.dropped.Load() || g.dir != nil && g.dir.paused(t.Name) {
+	if t.dropped.Load() || g.dir != nil && g.dir.paused(t.Name) || still != nil && !still() {
 		return whyPaused
 	}
 	w, cl, why := g.claimSlot(t, false, c, nil)

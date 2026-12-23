@@ -92,7 +92,7 @@ func (h *hub) download(w http.ResponseWriter, r *http.Request) {
 			defer f.Close()
 			if st, e := f.Stat(); e == nil && st.Mode().IsRegular() {
 				// A large file to a slow reader outlives the limit set for API answers.
-				http.NewResponseController(w).SetWriteDeadline(time.Now().Add(30 * time.Minute))
+				_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(30 * time.Minute)) // without it the shorter limit applies
 				w.Header().Set("Content-Type", "application/octet-stream")
 				w.Header().Set("Cache-Control", "no-cache")
 				http.ServeContent(w, r, "", st.ModTime(), f)

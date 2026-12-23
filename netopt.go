@@ -23,9 +23,11 @@ func tune(c net.Conn, budget time.Duration) {
 	if !ok || budget <= 0 {
 		return
 	}
-	tc.SetKeepAliveConfig(probes(budget))
+	// Tuning is an improvement where it works. Where it does not, the
+	// heartbeat of the protocol still finds a dead connection.
+	_ = tc.SetKeepAliveConfig(probes(budget))
 	if raw, e := tc.SyscallConn(); e == nil {
-		raw.Control(func(fd uintptr) { unackedLimit(fd, budget) })
+		_ = raw.Control(func(fd uintptr) { unackedLimit(fd, budget) })
 	}
 }
 
