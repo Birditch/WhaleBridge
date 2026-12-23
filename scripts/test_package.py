@@ -296,9 +296,30 @@ class PackageTests(unittest.TestCase):
             shutil.copy(self.root / "dist" / name, release)
         for arch in package.ARCHES:
             write_image(release / f"whalebridge-docker-linux-{arch}.tar.gz", arch)
+        programs = {name: (release / name).read_bytes() for name in package.BINARIES}
+        (release / package.MANIFEST).write_bytes(package.manifest(TAG[1:], programs))
+        (release / package.FORMULA).write_text(self.run_script("formula", TAG))
         assets = [path.name for path in release.iterdir()]
         self.sums(".release", assets, "./")
-        self.assertIn("11 个发布资产", self.run_script("verify", TAG))
+        self.assertIn("13 个发布资产核对通过，清单尚未签名", self.run_script("verify", TAG))
+        # The signature arrives last and is not listed: it is checked against the key, not a digest.
+        (release / package.SIGNATURE).write_text("A" * 86 + "==\n")
+        self.assertIn("13 个发布资产核对通过，清单已签名", self.run_script("verify", TAG))
+        (release / package.SIGNATURE).write_text("not a signature\n")
+        self.assertIn("不是 Ed25519 签名", self.run_script("verify", TAG, ok=False))
+        (release / package.SIGNATURE).unlink()
+        # A manifest for other programs, or another version, would be refused by every updater.
+        for wrong in (package.manifest("1.2.4", programs), package.manifest(TAG[1:], programs | {"whalebridge-linux-amd64": b"x"})):
+            (release / package.MANIFEST).write_bytes(wrong)
+            self.sums(".release", assets, "./")
+            self.assertIn("自动更新会拒绝它", self.run_script("verify", TAG, ok=False))
+        (release / package.MANIFEST).write_bytes(package.manifest(TAG[1:], programs))
+        (release / package.FORMULA).write_text(self.run_script("formula", TAG).replace("darwin-arm64", "darwin-amd64", 1))
+        self.sums(".release", assets, "./")
+        self.assertIn("whalebridge.rb: 与发布文件不一致", self.run_script("verify", TAG, ok=False))
+        (release / package.FORMULA).write_text(self.run_script("formula", TAG))
+        self.sums(".release", assets, "./")
+        self.run_script("verify", TAG)
         listing = (release / "SHA256SUMS").read_text()
         (release / "SHA256SUMS").write_text(re.sub(r"(?m)^\w{4}(.*arm64\.tar\.gz)$", r"0000\1", listing))
         self.assertIn("与 SHA256SUMS 不一致", self.run_script("verify", TAG, ok=False))
@@ -309,6 +330,27 @@ class PackageTests(unittest.TestCase):
         self.assertIn("与安装包内不一致", self.run_script("verify", TAG, ok=False))
         (release / "debug.log").write_text("x")
         self.assertIn("多余 debug.log", self.run_script("verify", TAG, ok=False))
+
+    def test_formula_names_every_platform_and_its_digest(self):
+        release = self.root / ".release"
+        for name in package.BINARIES:
+            shutil.copy(self.root / "dist" / name, release)
+        text = self.run_script("formula", TAG)
+        for goos in ("darwin", "linux"):
+            for arch in package.ARCHES:
+                name = f"whalebridge-{goos}-{arch}"
+                digest = hashlib.sha256((release / name).read_bytes()).hexdigest()
+                self.assertIn(f'/releases/download/{TAG}/{name}"\n      sha256 "{digest}"\n', text)
+        self.assertIn('version "1.2.3"', text)
+        self.assertIn('bin.install Dir["whalebridge-*"].first => "whale"', text)
+        self.assertIn('shell_output("#{bin}/whale version")', text)
+        self.assertNotIn("windows", text)
+
+    def test_signers_are_read_from_the_source(self):
+        self.write({"update.go": "package main\n"})
+        self.assertIn("update.go 中没有找到", self.run_script("signers", ok=False))
+        self.write({"update.go": 'package main\n\nvar releaseKeys = []string{"' + "A" * 43 + '=", "' + "B" * 43 + '="}\n'})
+        self.assertEqual(self.run_script("signers"), "A" * 43 + "=\n" + "B" * 43 + "=\n")
 
     def test_notes_prefer_the_matching_changelog_section(self):
         self.assertEqual(self.run_script("notes", TAG), FILES["RELEASE.md"])

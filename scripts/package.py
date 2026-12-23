@@ -25,6 +25,10 @@ BINARIES = {f"whalebridge-{goos}-{arch}" + (".exe" if goos == "windows" else "")
             for goos in ("darwin", "linux", "windows") for arch in ARCHES}
 DIST = {f"dist/{name}" for name in (*BINARIES, "SHA256SUMS")}
 MAX_SIZE = 1 << 20
+# What a running program reads to learn of a newer version, and the signature it insists on.
+MANIFEST, SIGNATURE = "RELEASE.json", "RELEASE.json.sig"
+FORMULA = "whalebridge.rb"
+REPOSITORY = "https://github.com/Birditch/WhaleBridge"
 
 DIRS = r"(?:[\w.-]+/)*"
 ALLOW = re.compile("|".join(f"(?:{rule})" for rule in (
@@ -336,12 +340,68 @@ def check_image(path, version, binaries, tag=None):
         fail(f"{path} 未通过审计", problems)
 
 
+def manifest(version, programs):
+    """The update manifest for these programs, byte for byte as scripts/sign-release.go writes it."""
+    files = {name: {"sha256": sha256(data), "size": len(data)} for name, data in programs.items()}
+    return (json.dumps({"version": version, "files": files}, indent=2, sort_keys=True) + "\n").encode()
+
+
+def signers():
+    """The public keys a released program accepts under an update manifest."""
+    found = re.search(r"(?m)^var releaseKeys = \[\]string\{([^}]*)\}", Path("update.go").read_text(encoding="utf-8"))
+    keys = re.findall(r'"([A-Za-z0-9+/]{43}=)"', found[1]) if found else []
+    if not keys:
+        raise SystemExit("update.go 中没有找到发布签名的公钥 releaseKeys")
+    return keys
+
+
+def formula(tag, programs):
+    """A Homebrew formula that installs the released program as `whale`."""
+    def source(goos, arch):
+        name = f"whalebridge-{goos}-{arch}"
+        return (f'      url "{REPOSITORY}/releases/download/{tag}/{name}"\n'
+                f'      sha256 "{sha256(programs[name])}"\n')
+    systems = "".join(
+        f"  on_{system} do\n    on_arm do\n{source(goos, 'arm64')}    end\n"
+        f"    on_intel do\n{source(goos, 'amd64')}    end\n  end\n\n"
+        for system, goos in (("macos", "darwin"), ("linux", "linux")))
+    return f"""# 由 scripts/package.py formula 按 {tag} 的发布文件生成，不要手工修改。
+class Whalebridge < Formula
+  desc "Reach the Orca running on your own computer from anywhere"
+  homepage "{REPOSITORY}"
+  version "{tag[1:]}"
+  license "Apache-2.0"
+
+{systems}  def install
+    bin.install Dir["whalebridge-*"].first => "whale"
+  end
+
+  def caveats
+    <<~EOS
+      第一次使用，在装着 Orca 的这台电脑上运行：
+        whale up
+      它会打开浏览器，用 GitHub 登录一次，然后在后台常驻。
+      之后用 whale pair 取得在 Orca 里填写的地址。
+
+      卸载前请先运行 whale uninstall，它会停掉后台服务、
+      在门户注销这台电脑并删除本机的登记；然后再 brew uninstall whalebridge。
+    EOS
+  end
+
+  test do
+    assert_match "WhaleBridge #{{version}}", shell_output("#{{bin}}/whale version")
+  end
+end
+"""
+
+
 def verify(tag, directory):
     """Check the complete set of release assets, exactly as they will be uploaded."""
     package = f"whalebridge-{tag}.tar.gz"
     images = {arch: f"whalebridge-docker-linux-{arch}.tar.gz" for arch in ARCHES}
-    expected = {"SETUP.md", package, *BINARIES, *images.values()}
-    present = {path.name for path in directory.iterdir()}
+    expected = {"SETUP.md", MANIFEST, FORMULA, package, *BINARIES, *images.values()}
+    # The signature is added where the key is, after everything else has been checked.
+    present = {path.name for path in directory.iterdir()} - {SIGNATURE}
     if present != expected | {"SHA256SUMS"}:
         fail("发布资产清单不符", [f"多余 {name}" for name in sorted(present - expected - {"SHA256SUMS"})]
              + [f"缺少 {name}" for name in sorted((expected | {"SHA256SUMS"}) - present)])
@@ -356,9 +416,18 @@ def verify(tag, directory):
     for name, source in {"SETUP.md": "SETUP.md", **{name: "dist/" + name for name in BINARIES}}.items():
         if files[source] != data[name]:
             raise SystemExit(f"{name}: 单独下载的文件与安装包内不一致")
+    programs = {name: data[name] for name in BINARIES}
+    if data[MANIFEST] != manifest(tag[1:], programs):
+        raise SystemExit(f"{MANIFEST}: 与六个程序文件或版本号不一致，自动更新会拒绝它")
+    if data[FORMULA] != formula(tag, programs).encode():
+        raise SystemExit(f"{FORMULA}: 与发布文件不一致")
+    signature = directory / SIGNATURE
+    if signature.exists() and not re.fullmatch(r"[A-Za-z0-9+/]{86}==\n", signature.read_text()):
+        raise SystemExit(f"{SIGNATURE}: 不是 Ed25519 签名的 base64 文本")
     for arch, name in images.items():
         check_image(directory / name, tag[1:], {arch: sums[f"whalebridge-linux-{arch}"]}, f"whalebridge:{tag[1:]}-{arch}")
-    print(f"{directory}: {len(present)} 个发布资产核对通过")
+    signed = "，清单已签名" if signature.exists() else "，清单尚未签名"
+    print(f"{directory}: {len(present)} 个发布资产核对通过{signed}")
 
 
 def notes(tag):
@@ -385,14 +454,17 @@ def main():
         "image": "审计镜像归档，与 dist 中的程序比对",
         "verify": "核对整个发布目录",
         "notes": "输出发布说明",
+        "signers": "输出程序内置的发布签名公钥，每行一个",
+        "formula": "按发布目录里的程序生成 Homebrew 公式",
     }.items()}
     commands["audit"].add_argument("tag", nargs="?")
     for name in ("audit", "bundle"):
         commands[name].add_argument("--allow-dirty", action="store_true", help="仅供演练")
     commands["image"].add_argument("archive", type=Path)
-    for name in ("bundle", "verify", "notes"):
+    for name in ("bundle", "verify", "notes", "formula"):
         commands[name].add_argument("tag")
-    commands["verify"].add_argument("directory", type=Path, nargs="?", default=Path(".release"))
+    for name in ("verify", "formula"):
+        commands[name].add_argument("directory", type=Path, nargs="?", default=Path(".release"))
     args = parser.parse_args()
     if getattr(args, "tag", None) is not None and not re.fullmatch("v" + SEMVER, args.tag):
         raise SystemExit(f"标签必须是 v主.次.修订，收到 {args.tag!r}")
@@ -409,6 +481,10 @@ def main():
         print(f"{args.archive}: 镜像内容、身份、标签与架构核对通过")
     elif args.action == "verify":
         verify(args.tag, args.directory)
+    elif args.action == "signers":
+        print("\n".join(signers()))
+    elif args.action == "formula":
+        sys.stdout.write(formula(args.tag, {name: (args.directory / name).read_bytes() for name in BINARIES}))
     else:
         notes(args.tag)
 

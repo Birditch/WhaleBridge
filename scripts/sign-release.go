@@ -6,9 +6,12 @@
 //
 //	go run scripts/sign-release.go -new release.key
 //	go run scripts/sign-release.go -key release.key -dir dist -version 0.3.0
+//	go run scripts/sign-release.go -unsigned -dir dist -version 0.3.0
 //
 // The private key stays with the maintainer. Only its public half, which -new
-// prints, goes into update.go.
+// prints, goes into update.go. -unsigned writes the manifest alone, for a build
+// that is signed elsewhere: the signature is plain Ed25519 over the file's
+// bytes, which openssl pkeyutl -sign -rawin produces as well.
 package main
 
 import (
@@ -42,6 +45,7 @@ func main() {
 	keyFile := flag.String("key", "", "the signing key")
 	dir := flag.String("dir", "dist", "the directory holding the program files")
 	version := flag.String("version", "", "the version being released, as in 0.3.0")
+	unsigned := flag.Bool("unsigned", false, "write RELEASE.json only, to be signed elsewhere")
 	flag.Parse()
 	if *fresh != "" {
 		pub, priv, e := ed25519.GenerateKey(rand.Reader)
@@ -65,40 +69,55 @@ func main() {
 	if !regexp.MustCompile(`^(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$`).MatchString(*version) {
 		fail("-version must look like 0.3.0")
 	}
-	raw, e := os.ReadFile(*keyFile)
-	if e != nil {
-		fail("cannot read the key: %v", e)
+	var key ed25519.PrivateKey
+	if !*unsigned {
+		raw, e := os.ReadFile(*keyFile)
+		if e != nil {
+			fail("cannot read the key: %v", e)
+		}
+		block, _ := pem.Decode(raw)
+		if block == nil {
+			fail("%s is not a PEM private key", *keyFile)
+		}
+		parsed, e := x509.ParsePKCS8PrivateKey(block.Bytes)
+		var ok bool
+		if key, ok = parsed.(ed25519.PrivateKey); e != nil || !ok {
+			fail("%s is not an Ed25519 private key", *keyFile)
+		}
 	}
-	block, _ := pem.Decode(raw)
-	if block == nil {
-		fail("%s is not a PEM private key", *keyFile)
-	}
-	parsed, e := x509.ParsePKCS8PrivateKey(block.Bytes)
-	key, ok := parsed.(ed25519.PrivateKey)
-	if e != nil || !ok {
-		fail("%s is not an Ed25519 private key", *keyFile)
-	}
-	names, _ := filepath.Glob(filepath.Join(*dir, "whalebridge-*"))
+	// Only the programs: a release directory holds archives named alike.
+	program := regexp.MustCompile(`^whalebridge-(darwin|linux|windows)-(amd64|arm64)(\.exe)?$`)
+	entries, _ := os.ReadDir(*dir)
 	files := map[string]file{}
-	for _, name := range names {
-		data, e := os.ReadFile(name)
+	for _, entry := range entries {
+		if !program.MatchString(entry.Name()) {
+			continue
+		}
+		data, e := os.ReadFile(filepath.Join(*dir, entry.Name()))
 		if e != nil {
 			fail("%v", e)
 		}
 		sum := sha256.Sum256(data)
-		files[filepath.Base(name)] = file{hex.EncodeToString(sum[:]), int64(len(data))}
+		files[entry.Name()] = file{hex.EncodeToString(sum[:]), int64(len(data))}
 	}
 	if len(files) == 0 {
-		fail("no whalebridge-* files in %s", *dir)
+		fail("no whalebridge-<os>-<arch> programs in %s", *dir)
 	}
 	text, e := json.MarshalIndent(map[string]any{"version": *version, "files": files}, "", "  ")
 	if e != nil {
 		fail("%v", e)
 	}
 	text = append(text, '\n')
-	sig := base64.StdEncoding.EncodeToString(ed25519.Sign(key, text)) + "\n"
-	if os.WriteFile(filepath.Join(*dir, "RELEASE.json"), text, 0644) != nil || os.WriteFile(filepath.Join(*dir, "RELEASE.json.sig"), []byte(sig), 0644) != nil {
+	if os.WriteFile(filepath.Join(*dir, "RELEASE.json"), text, 0644) != nil {
 		fail("cannot write the manifest into %s", *dir)
+	}
+	if *unsigned {
+		fmt.Printf("listed %d files for %s, not signed\n", len(files), *version)
+		return
+	}
+	sig := base64.StdEncoding.EncodeToString(ed25519.Sign(key, text)) + "\n"
+	if os.WriteFile(filepath.Join(*dir, "RELEASE.json.sig"), []byte(sig), 0644) != nil {
+		fail("cannot write the signature into %s", *dir)
 	}
 	fmt.Printf("signed %d files for %s with key %s\n", len(files), *version, base64.StdEncoding.EncodeToString(key.Public().(ed25519.PublicKey)))
 }

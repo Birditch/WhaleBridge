@@ -136,6 +136,8 @@ jobs:
           mkdir "$RUNNER_TEMP/release"
           mv .release "$RUNNER_TEMP/release/assets"
           python3 scripts/package.py notes "$TAG" | tee "$RUNNER_TEMP/release/notes.md"
+          # The keys these programs accept under an update manifest, for the job that signs it.
+          python3 scripts/package.py signers | tee "$RUNNER_TEMP/release/signers"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release
