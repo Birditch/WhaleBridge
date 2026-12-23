@@ -25,6 +25,7 @@
 - **macOS 保持唤醒**：接着电源时不进入闲置睡眠；用电池时只在有人连接期间保持唤醒。`whale up --allow-sleep` 可以关闭。
 - **感知网络切换和休眠唤醒**：本机地址变化时立即关闭已经失效的连接并复核其余连接，唤醒后重新注册。
 - **`whale join`（高级用法）**：用 API 密钥把电脑登记到门户的私有模式，两端都持有门户签发的证书，连接的一方监听本机端口。`whale init -hub` 生成带门户的中继配置。
+- **发布文件**：每个 Release 另外附带自动更新用的版本清单 `RELEASE.json` 和它的签名 `RELEASE.json.sig`（由发布流程签名），以及 Homebrew 公式文件 `whalebridge.rb`。存放公式的 tap 仓库还没有建立，公式没有经过实际安装的验证。
 - **测试与测量工具**：故障注入与恢复矩阵回归测试；`bench/` 下的性能、弱网恢复、长稳测量工具和传输方式对比实验。数据见 `docs/performance.md`。
 - **开源项目文件**：Apache-2.0 许可证、NOTICE、贡献指南、行为准则、安全策略、Issue 与 PR 模板。
 - **文档**：故障排查（`docs/troubleshooting.md`）、与 Orca 的对接细节（`docs/orca-integration.md`）和本变更记录。
