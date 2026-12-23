@@ -1,0 +1,316 @@
+package main
+
+import (
+	"net"
+	"testing"
+	"time"
+)
+
+// These tests pin down the defect this release exists to remove: a request
+// must never be handed to a connection that has already died, and whatever
+// goes wrong before business data flows must be invisible to the client.
+// Every scenario ends with the same audit: nothing reached the target twice.
+
+// within waits for a condition and returns how long it took.
+func within(t *testing.T, limit time.Duration, what string, f func() bool) time.Duration {
+	t.Helper()
+	start := time.Now()
+	for time.Since(start) < limit {
+		if f() {
+			return time.Since(start)
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	t.Fatalf("%s：%v 内未达成", what, limit)
+	return 0
+}
+
+func (w *world) gone() bool { s := w.status(); return !s.Online && s.Spare == 0 && !s.Ready }
+func (w *world) full() bool { s := w.status(); return s.Ready && s.Spare == 4 }
+
+// A device that stops must vanish from the pool at once, not at the next
+// heartbeat. In 0.2.0 its slots stayed assignable for a whole interval.
+func TestStoppedDeviceLeavesNoStaleSlot(t *testing.T) {
+	w := stage(t, nil) // heartbeat 3s, pong 2s
+	if _, e := w.ask(); e != nil {
+		t.Fatal(e)
+	}
+	within(t, 2*time.Second, "通道池补满", w.full)
+	w.device.close()
+	w.device = nil
+	took := within(t, 500*time.Millisecond, "设备停止后空闲通道清零", w.gone)
+	t.Logf("设备停止后 %v 中继已无可分配通道（心跳间隔 3s）", took.Round(time.Millisecond))
+}
+
+// A device that restarts must serve the very first request. In 0.2.0 the
+// first requests were handed to slots of the old process and came back empty.
+func TestRestartedDeviceServesEveryRequest(t *testing.T) {
+	w := stage(t, nil)
+	for range 3 {
+		if _, e := w.ask(); e != nil {
+			t.Fatal(e)
+		}
+		within(t, 2*time.Second, "通道池补满", w.full)
+		w.device.close()
+		w.device = nil
+		time.Sleep(time.Second)
+		w.device = launch(t, w.path("device"))
+		out := w.hammer(1500*time.Millisecond, 10*time.Millisecond)
+		if n, first := failures(out); n != 0 {
+			t.Fatalf("设备重启后有 %d/%d 个请求失败，首个：%v", n, len(out), first)
+		}
+		t.Logf("设备重启后首个请求耗时 %v，随后 %d 个请求全部成功", out[0].took.Round(time.Millisecond), len(out)-1)
+		w.audit(t, out)
+	}
+}
+
+// Cutting every device connection while nothing is in flight, orderly or by
+// reset, must not cost a single request: they queue until the pool is back.
+func TestSeveredDevicePathLosesNoRequest(t *testing.T) {
+	for _, reset := range []bool{false, true} {
+		w := stage(t, nil)
+		for range 4 {
+			within(t, 2*time.Second, "通道池补满", w.full)
+			w.dev.sever(reset)
+			out := w.hammer(400*time.Millisecond, 5*time.Millisecond)
+			if n, first := failures(out); n != 0 {
+				t.Fatalf("reset=%v：切断设备连接后有 %d/%d 个请求失败，首个：%v", reset, n, len(out), first)
+			}
+			w.audit(t, out)
+		}
+	}
+}
+
+// The same cut on the access side. Warm connections die; requests fall back
+// to a fresh connection without the client noticing.
+func TestSeveredAccessPathLosesNoRequest(t *testing.T) {
+	for _, reset := range []bool{false, true} {
+		w := stage(t, nil)
+		for range 4 {
+			within(t, 2*time.Second, "预热连接补满", func() bool { return w.access.report().Routes[0].Warm == 4 })
+			w.acc.sever(reset)
+			out := w.hammer(400*time.Millisecond, 5*time.Millisecond)
+			if n, first := failures(out); n != 0 {
+				t.Fatalf("reset=%v：切断接入连接后有 %d/%d 个请求失败，首个：%v", reset, n, len(out), first)
+			}
+			w.audit(t, out)
+		}
+	}
+}
+
+// A warm connection that died without a FIN must cost the first request a
+// fraction of a second. In 0.2.0 it cost the whole pong limit.
+func TestDeadWarmConnectionCostsLittle(t *testing.T) {
+	w := stage(t, func(_ string, c *Config) { c.Heartbeat, c.Pong = 30*time.Second, 5*time.Second })
+	w.acc.freeze()
+	begin := time.Now()
+	id, e := w.ask()
+	took := time.Since(begin)
+	if e != nil {
+		t.Fatalf("预热连接半开时首个请求失败：%v", e)
+	}
+	if took > 2500*time.Millisecond {
+		t.Fatalf("预热连接半开时首个请求耗时 %v，应远小于 pong 时限 5s", took)
+	}
+	t.Logf("预热连接半开时首个请求耗时 %v（pong 时限 5s）", took.Round(time.Millisecond))
+	// The remaining dead connections were distrusted at once: nothing waits on them.
+	out := w.hammer(500*time.Millisecond, 5*time.Millisecond)
+	if n, first := failures(out); n != 0 {
+		t.Fatalf("后续 %d 个请求失败，首个：%v", n, first)
+	}
+	for _, o := range out {
+		if o.took > 500*time.Millisecond {
+			t.Fatalf("%s 耗时 %v，仍在等待失效的预热连接", o.id, o.took)
+		}
+	}
+	w.audit(t, append(out, outcome{id: id}))
+}
+
+// A silent failure of the whole device path is noticed by the first slot
+// whose ping goes unanswered, which then puts every other slot in doubt. The
+// pool is empty one heartbeat plus one "late" interval after the failure at
+// worst, instead of heartbeat plus pong for each slot on its own.
+func TestBlackholedDevicePathIsNoticedEarly(t *testing.T) {
+	w := stage(t, func(_ string, c *Config) { c.Heartbeat, c.Pong = 1500*time.Millisecond, 4*time.Second })
+	w.dev.blackhole()
+	took := within(t, 1500*time.Millisecond+time.Second+700*time.Millisecond, "黑洞后空闲通道清零", func() bool { return w.status().Spare == 0 })
+	t.Logf("设备链路黑洞后 %v 中继已停止分配通道（心跳 1.5s，pong 时限 4s）", took.Round(time.Millisecond))
+	w.dev.heal()
+	back := within(t, 10*time.Second, "黑洞解除后恢复", w.full)
+	t.Logf("黑洞解除后 %v 通道池恢复", back.Round(time.Millisecond))
+	out := w.hammer(500*time.Millisecond, 5*time.Millisecond)
+	if n, first := failures(out); n != 0 {
+		t.Fatalf("恢复后有 %d 个请求失败，首个：%v", n, first)
+	}
+	w.audit(t, out)
+}
+
+// Requests issued into a black hole fail, and they fail cleanly: nothing is
+// delivered late, and nothing twice.
+func TestBlackholeNeverReplays(t *testing.T) {
+	w := stage(t, func(_ string, c *Config) {
+		c.Heartbeat, c.Pong, c.Wait, c.Dial = 400*time.Millisecond, 600*time.Millisecond, time.Second, 300*time.Millisecond
+	})
+	var all []outcome
+	for round := range 3 {
+		side := w.dev
+		if round%2 == 1 {
+			side = w.acc
+		}
+		done := make(chan []outcome)
+		go func() { done <- w.hammer(2500*time.Millisecond, 20*time.Millisecond) }()
+		time.Sleep(300 * time.Millisecond)
+		side.blackhole()
+		time.Sleep(1200 * time.Millisecond)
+		side.heal()
+		out := <-done
+		all = append(all, out...)
+		within(t, 10*time.Second, "恢复", func() bool { _, e := w.ask(); return e == nil })
+	}
+	ok := 0
+	for _, o := range all {
+		if o.err == nil {
+			ok++
+		}
+	}
+	t.Logf("三轮黑洞共 %d 个请求，%d 个成功，其余干净失败", len(all), ok)
+	w.audit(t, all)
+}
+
+// A relay restart is bridged for requests that arrive while it is away, as
+// long as it returns within the access side's wait.
+func TestRelayRestartIsBridged(t *testing.T) {
+	w := stage(t, nil)
+	w.relay.close()
+	w.relay = nil
+	time.Sleep(300 * time.Millisecond)
+	early := make(chan outcome, 1)
+	go func() {
+		begin := time.Now()
+		id, e := w.ask()
+		early <- outcome{id: id, took: time.Since(begin), err: e}
+	}()
+	time.Sleep(300 * time.Millisecond)
+	w.relay = launch(t, w.path("relay"))
+	first := <-early
+	if first.err != nil {
+		t.Fatalf("中继重启期间发起的请求失败：%v", first.err)
+	}
+	t.Logf("中继停机期间发起的请求在 %v 后成功", first.took.Round(time.Millisecond))
+	out := w.hammer(time.Second, 5*time.Millisecond)
+	if n, e := failures(out); n != 0 {
+		t.Fatalf("中继恢复后有 %d 个请求失败，首个：%v", n, e)
+	}
+	w.audit(t, append(out, first))
+}
+
+// A target that is down fails requests cleanly and is used again the moment
+// it is back, without waiting for a heartbeat to say so.
+func TestTargetOutageIsCleanAndBrief(t *testing.T) {
+	w := stage(t, nil)
+	addr := w.target.Addr().String()
+	w.target.Close()
+	id, e := w.ask()
+	if e == nil {
+		t.Fatal("目标停止后请求仍然成功")
+	}
+	within(t, time.Second, "目标不可达被记录", func() bool { s := w.status(); return s.Target == "不可达" && !s.Ready })
+	l, e := net.Listen("tcp", addr)
+	must(t, e)
+	defer l.Close()
+	go w.book.serve(l)
+	next, e := w.ask()
+	if e != nil {
+		t.Fatalf("目标恢复后首个请求失败：%v", e)
+	}
+	within(t, time.Second, "目标恢复被记录", func() bool { return w.status().Target == "可达" })
+	if w.book.deliveries(id) != 0 || w.book.deliveries(next) != 1 {
+		t.Fatal("目标停机期间的请求被投递，或恢复后的请求未恰好投递一次")
+	}
+}
+
+// A latency spike is not a failure: nothing is dropped and nothing retried.
+func TestLatencySpikeLosesNoRequest(t *testing.T) {
+	w := stage(t, nil)
+	w.acc.delay(150 * time.Millisecond)
+	w.dev.delay(50 * time.Millisecond)
+	out := w.hammer(3*time.Second, 5*time.Millisecond)
+	if n, first := failures(out); n != 0 {
+		t.Fatalf("延迟突增期间有 %d/%d 个请求失败，首个：%v", n, len(out), first)
+	}
+	w.acc.delay(0)
+	w.dev.delay(0)
+	w.audit(t, out)
+}
+
+// A short outage that TCP repairs must leave idle connections and a running
+// stream alone.
+func TestShortStallKeepsEverything(t *testing.T) {
+	w := stage(t, nil)
+	c, e := net.DialTimeout("tcp", w.local, 2*time.Second)
+	must(t, e)
+	defer c.Close()
+	timeout(c, 8*time.Second)
+	_, e = c.Write([]byte("request-stall-a"))
+	must(t, e)
+	within(t, 2*time.Second, "流建立", func() bool { return w.status().Active == 1 })
+	before := w.status()
+	w.dev.stall()
+	w.acc.stall()
+	time.Sleep(800 * time.Millisecond) // well inside pong
+	w.dev.resume()
+	w.acc.resume()
+	must(t, c.(*net.TCPConn).CloseWrite())
+	buf := make([]byte, 64)
+	n, _ := c.Read(buf)
+	if string(buf[:n]) != "request-stall-a" {
+		t.Fatalf("短暂停顿后流未继续，读到 %q", buf[:n])
+	}
+	after := w.status()
+	if after.Reconnects != before.Reconnects || after.Evictions != before.Evictions {
+		t.Fatalf("短暂停顿导致重连：%+v", after)
+	}
+	within(t, 2*time.Second, "通道池保持", w.full)
+}
+
+// A machine that slept re-verifies at once instead of at its next heartbeat.
+func TestResumeReverifiesAtOnce(t *testing.T) {
+	w := stage(t, func(_ string, c *Config) { c.Heartbeat, c.Pong = 30*time.Second, time.Second })
+	w.dev.blackhole()
+	w.acc.freeze()
+	w.relay.current.reverify()
+	w.access.current.reverify()
+	took := within(t, 300*time.Millisecond, "唤醒后中继立即停止分配未复核通道", func() bool { return w.status().Spare == 0 })
+	t.Logf("唤醒复核后 %v 中继已无可分配通道（心跳 30s）", took.Round(time.Millisecond))
+	w.dev.heal()
+	w.device.current.reverify()
+	back := within(t, 5*time.Second, "唤醒后恢复", w.full)
+	t.Logf("设备唤醒后 %v 通道池恢复", back.Round(time.Millisecond))
+	out := w.hammer(500*time.Millisecond, 5*time.Millisecond)
+	if n, first := failures(out); n != 0 {
+		t.Fatalf("唤醒恢复后有 %d 个请求失败，首个：%v", n, first)
+	}
+	w.audit(t, out)
+}
+
+// While the relay is unreachable a device makes one attempt per backoff
+// interval, not one per slot, and the whole pool is back right after the
+// first attempt that succeeds.
+func TestOutageCostsOneDialPerInterval(t *testing.T) {
+	w := stage(t, func(_ string, c *Config) { c.RetryMin, c.RetryMax = 100*time.Millisecond, 400*time.Millisecond })
+	w.relay.close()
+	w.relay = nil
+	time.Sleep(300 * time.Millisecond)
+	before := w.dev.dials.Load()
+	time.Sleep(3 * time.Second)
+	dials := w.dev.dials.Load() - before
+	// One prober at 200 to 400 ms per attempt makes 8 to 15 attempts in 3 s.
+	// Five connections each on their own schedule would make five times that.
+	if dials > 20 {
+		t.Fatalf("中继不可达的 3 秒内设备拨号 %d 次，应只有单个探测者", dials)
+	}
+	t.Logf("中继不可达的 3 秒内设备共拨号 %d 次（1 条监测 + 4 条通道）", dials)
+	w.relay = launch(t, w.path("relay"))
+	back := within(t, 2*time.Second, "中继恢复后通道池恢复", w.full)
+	t.Logf("中继恢复后 %v 通道池恢复（retry_max 400ms）", back.Round(time.Millisecond))
+}
