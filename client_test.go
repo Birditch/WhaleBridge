@@ -15,6 +15,7 @@ import (
 	"errors"
 	"math/big"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"os/exec"
@@ -63,8 +64,11 @@ func (d *desk) use(name string) {
 	d.t.Helper()
 	d.t.Setenv("HOME", d.home)
 	d.t.Setenv("WHALE_HOME", filepath.Join(d.home, "state"))
-	oldTool, oldBrowse, oldName, oldExe := tool, browse, computerName, executable
-	d.t.Cleanup(func() { tool, browse, computerName, executable = oldTool, oldBrowse, oldName, oldExe })
+	oldTool, oldBrowse, oldName, oldExe, oldRecheck := tool, browse, computerName, executable, recheck
+	d.t.Cleanup(func() {
+		tool, browse, computerName, executable, recheck = oldTool, oldBrowse, oldName, oldExe, oldRecheck
+	})
+	recheck = 10 * time.Millisecond
 	computerName = func() string { return name }
 	executable = func() (string, error) { return d.exe, nil }
 	browse = func(link string) bool {
@@ -504,6 +508,11 @@ func TestMachineSpeaksForItself(t *testing.T) {
 	if _, e = after.status(context.Background()); !errors.As(e, &fail) || fail.code != "account_disabled" || fail.status != 403 || forgotten(e) {
 		t.Fatalf("账号被停用时，电脑应当被告知而不是被当作已移除：%v", e)
 	}
+	barred := survey(context.Background(), dir, after)
+	told := &bytes.Buffer{}
+	if barred.print(told); barred.Reason != "account_disabled" || !strings.Contains(asText(barred), `"reason":"account_disabled"`) || !strings.Contains(told.String(), "账号已被停用") || !strings.Contains(told.String(), "登记保留") {
+		t.Fatalf("状态里应当说明账号被停用：%s\n%s", asText(barred), told)
+	}
 	if code := r.do(captain, "PATCH", "/api/v1/admin/users/2001", map[string]bool{"disabled": false}, nil); code != 200 {
 		t.Fatalf("恢复账号返回 %d", code)
 	}
@@ -756,8 +765,9 @@ func TestKeeper(t *testing.T) {
 		t.Fatal("自行清理时应当从账号里注销")
 	}
 	// Removed from the account in the panel: the computer notices that the
-	// relay no longer takes it, asks the hub twice, and forgets its enrolment.
-	// The program itself stays.
+	// relay no longer takes it and asks the hub. One answer is not enough. The
+	// hub has to say so three times over ten minutes, and whatever else
+	// happens in between starts the count again. The program itself stays.
 	gone := sit(t, "在面板里被移除的")
 	t.Setenv("WHALE_KEY", r.newKey(alice))
 	was, e := up(context.Background(), upOptions{hub: r.base, target: target.l.Addr().String(), foreground: true, say: gone.say})
@@ -770,20 +780,103 @@ func TestKeeper(t *testing.T) {
 	if k.tick(ctx, start) || k.tick(ctx, start.Add(2*time.Minute)) || k.tick(ctx, start.Add(4*time.Minute)) || k.denied != 0 {
 		t.Fatal("门户还认识这台电脑时不应清理")
 	}
+	// An account that is switched off is not a removed computer, however
+	// long it lasts.
+	captain := browser()
+	r.signIn(captain, 1, "captain", "")
+	if code := r.do(captain, "PATCH", "/api/v1/admin/users/2001", map[string]bool{"disabled": true}, nil); code != 200 {
+		t.Fatalf("停用账号返回 %d", code)
+	}
+	for minute := 10; minute <= 60; minute += 5 {
+		if k.tick(ctx, start.Add(time.Duration(minute)*time.Minute)) || k.denied != 0 {
+			t.Fatalf("账号被停用不应让电脑清理登记（第 %d 分钟）", minute)
+		}
+	}
+	if k.told != "account_disabled" {
+		t.Fatalf("账号被停用应当记进日志一次：%q", k.told)
+	}
+	if code := r.do(captain, "PATCH", "/api/v1/admin/users/2001", map[string]bool{"disabled": false}, nil); code != 200 {
+		t.Fatalf("恢复账号返回 %d", code)
+	}
+	r.signIn(alice, 2001, "alice", "")
+	start = start.Add(time.Hour)
+
 	if code := r.do(alice, "DELETE", "/api/v1/bridges/"+m.note.Bridge, nil, nil); code != 204 || was.Address == "" {
 		t.Fatalf("面板里移除返回 %d", code)
 	}
 	if k.tick(ctx, start.Add(10*time.Minute)) || k.denied != 1 {
-		t.Fatal("第一次被告知不认识时还要再问一次")
+		t.Fatal("第一次被告知已移除时只是记下来")
 	}
-	if !k.tick(ctx, start.Add(12*time.Minute)) {
-		t.Fatal("两次确认后应当停止并清理登记")
+	if k.tick(ctx, start.Add(12*time.Minute)) || k.denied != 1 {
+		t.Fatal("还没到再问的时候")
+	}
+	if k.tick(ctx, start.Add(15*time.Minute)) || k.denied != 2 {
+		t.Fatal("第二次确认后仍然不清理")
+	}
+	// The hub cannot be reached for a while: that is no confirmation, and the
+	// count starts again.
+	hub := k.m.hub
+	dead := httptest.NewServer(http.NotFoundHandler())
+	dead.Close()
+	k.m.hub, e = newPortal(dead.URL)
+	must(t, e)
+	if k.tick(ctx, start.Add(20*time.Minute)) || k.denied != 0 {
+		t.Fatal("连不上门户不算确认，计数应当清零")
+	}
+	k.m.hub = hub
+	if k.tick(ctx, start.Add(25*time.Minute)) || k.tick(ctx, start.Add(30*time.Minute)) || k.denied != 2 {
+		t.Fatal("两次确认、相隔五分钟还不够")
+	}
+	if k.tick(ctx, start.Add(34*time.Minute)) {
+		t.Fatal("没到再问的时候不应清理")
+	}
+	if _, e := os.Stat(filepath.Join(dir, "join.json")); e != nil {
+		t.Fatal("确认够数之前登记应当还在")
+	}
+	if !k.tick(ctx, start.Add(35*time.Minute)) {
+		t.Fatal("三次确认、前后相隔十分钟后应当停止并清理登记")
 	}
 	if _, e := os.Lstat(dir); !errors.Is(e, os.ErrNotExist) {
 		t.Fatal("被移除后不应留下登记")
 	}
 	if _, e := os.Stat(gone.exe); e != nil {
 		t.Fatal("程序本身应当留着，方便重新 whale up")
+	}
+
+	// The enrolment on disk is no longer the one the service started with:
+	// somebody ran whale up again. The service starts over and clears nothing,
+	// even when the hub says the old one was removed.
+	redo := sit(t, "重新登记过的")
+	t.Setenv("WHALE_KEY", r.newKey(alice))
+	_, e = up(context.Background(), upOptions{hub: r.base, target: target.l.Addr().String(), foreground: true, say: redo.say})
+	must(t, e)
+	dir, _ = stateDir()
+	m, e = openMachine(dir)
+	must(t, e)
+	if code := r.do(alice, "DELETE", "/api/v1/bridges/"+m.note.Bridge, nil, nil); code != 204 {
+		t.Fatalf("面板里移除返回 %d", code)
+	}
+	note := m.note
+	note.Identity = "h-somebodyelse"
+	text, _ := json.Marshal(note)
+	must(t, writeFile(filepath.Join(dir, "join.json"), text, 0600))
+	k = newKeeper(m, &service{}, true, redo.exe, false)
+	k.update, k.look = time.Now().Add(time.Hour), start.Add(24*time.Hour)
+	for minute := 0; minute < 12; minute += 5 {
+		if k.tick(ctx, start.Add(time.Duration(minute)*time.Minute)) {
+			t.Fatalf("确认够数之前不应有动作（第 %d 分钟）", minute)
+		}
+	}
+	if !k.tick(ctx, start.Add(15*time.Minute)) {
+		t.Fatal("磁盘上的登记换了，服务应当重新启动")
+	}
+	if raw, e := os.ReadFile(filepath.Join(dir, "join.json")); e != nil || !strings.Contains(string(raw), "h-somebodyelse") {
+		t.Fatal("不是本进程的那份登记不应被清理")
+	}
+	k = newKeeper(m, &service{}, true, redo.exe, false)
+	k.update = time.Now().Add(time.Hour)
+	if !k.tick(ctx, start) {
+		t.Fatal("发现登记换了就应当重新启动")
 	}
 
 	// A place that vanished altogether is a disk that is not mounted.

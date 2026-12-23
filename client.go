@@ -248,6 +248,25 @@ func forgotten(e error) bool {
 	return errors.As(e, &fail) && fail.status == 410 && fail.code == "machine_removed"
 }
 
+// reasonOf names why the hub could not be asked, or would not answer, in a
+// word a program can act on. Only words this program knows are passed on.
+func reasonOf(e error) string {
+	var fail *apiError
+	var offline *offlineError
+	switch {
+	case e == nil:
+		return ""
+	case errors.As(e, &offline):
+		return "unreachable"
+	case errors.As(e, &fail):
+		switch fail.code {
+		case "machine_removed", "account_disabled", "unverified", "clock", "rate_limited", "busy", "unavailable":
+			return fail.code
+		}
+	}
+	return "error"
+}
+
 // renew gets a fresh certificate for the same key and puts it in place.
 func (m *machine) renew(ctx context.Context) error {
 	csr, e := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{Subject: pkix.Name{CommonName: "whalebridge"}}, m.key)
@@ -421,7 +440,8 @@ type standing struct {
 	AutoUpdate  bool   `json:"autoUpdate"`
 	Managed     string `json:"managed,omitempty"` // "homebrew" when a package manager owns the program
 	Problem     string `json:"problem,omitempty"`
-	Awake       string `json:"awake,omitempty"` // macOS: when the service keeps the computer from idle sleep
+	Reason      string `json:"reason,omitempty"` // why the hub gave no status: unreachable, machine_removed, account_disabled, unverified, clock, …
+	Awake       string `json:"awake,omitempty"`  // macOS: when the service keeps the computer from idle sleep
 	manual      bool   // enrolled with --no-service: the person runs the daemon
 	streams     int64
 	up, down    int64
@@ -485,7 +505,7 @@ func survey(ctx context.Context, dir string, m *machine) *standing {
 	o.Certificate = m.leaf.NotAfter.UTC().Format("2006-01-02")
 	v, e := m.status(ctx)
 	if e != nil {
-		o.Problem = e.Error()
+		o.Problem, o.Reason = e.Error(), reasonOf(e)
 		return o
 	}
 	o.Name, o.Account, o.Address, o.State, o.Offered = v.Name, v.Account, v.Address, v.State, v.Offered
@@ -494,6 +514,22 @@ func survey(ctx context.Context, dir string, m *machine) *standing {
 	}
 	o.streams, o.up, o.down = v.Traffic.Streams, v.Traffic.Up, v.Traffic.Down
 	return o
+}
+
+// recheck is how long up waits before it asks the hub a second time whether
+// this computer was removed. Tests shorten it.
+var recheck = time.Second
+
+// again asks the hub once more whether it has removed this computer: nothing
+// is thrown away on one answer.
+func again(ctx context.Context, m *machine) bool {
+	select {
+	case <-ctx.Done():
+		return false
+	case <-time.After(recheck):
+	}
+	_, e := m.status(ctx)
+	return forgotten(e)
 }
 
 func up(ctx context.Context, o upOptions) (*standing, error) {
@@ -520,8 +556,8 @@ func up(ctx context.Context, o upOptions) (*standing, error) {
 				return nil, fmt.Errorf("这台电脑已经登记在 %s。要换一个门户，请先运行 whale uninstall", m.note.Hub)
 			}
 		}
-		if _, e := m.status(ctx); forgotten(e) {
-			say("这台电脑的登记已经被移除或已过期，重新登记。")
+		if _, e := m.status(ctx); forgotten(e) && again(ctx, m) {
+			say("这台电脑的登记已经被移除，重新登记。")
 			if b, e := newBackground(); e == nil {
 				b.remove(false)
 			}
@@ -662,6 +698,16 @@ func (o *standing) print(w io.Writer) {
 	}
 	line("这台电脑", name)
 	switch {
+	case o.Reason == "machine_removed":
+		line("状态    ", "这台电脑的登记已被移除，原来的地址已经失效。运行 whale up 重新登记")
+	case o.Reason == "account_disabled":
+		line("状态    ", "账号已被停用，这台电脑暂时不能使用。登记保留，恢复后自动接上")
+	case o.Reason == "unverified":
+		line("状态    ", "门户没有认可这台电脑的请求。请确认系统时间正确、whale 是最新版本（whale update）。登记没有改动")
+	case o.Reason == "clock":
+		line("状态    ", "这台电脑的时钟和服务器相差太多，请校准系统时间。登记没有改动")
+	case o.Reason == "unreachable":
+		line("状态    ", "连不上门户 "+o.Hub+"，请检查网络。后台服务会自己重试")
 	case o.Problem != "":
 		line("状态    ", "暂时无法从门户取得状态："+o.Problem)
 	case o.State == "paused":

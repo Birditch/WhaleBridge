@@ -27,6 +27,9 @@ const (
 	logLimit     = 4 << 20             // the log is cut back when it grows past this
 	logKeep      = 512 << 10           // and this much of its end is kept
 	updateEvery  = 6 * time.Hour
+	askEvery     = 5 * time.Minute  // how often a computer the relay turns away asks the hub about itself
+	removedAsks  = 3                // how often in a row the hub has to say the computer was removed
+	removedSpan  = 10 * time.Minute // and how far apart the first and the last of those have to be
 )
 
 type keeper struct {
@@ -37,16 +40,18 @@ type keeper struct {
 	sleep  bool        // the configuration lets the computer sleep
 	born   os.FileInfo // the program file as it was when this process started
 
-	offline time.Time // since when the relay has not had this computer
-	ask     time.Time // next time the hub is asked whether it still knows this computer
-	denied  int       // how often in a row it said no
-	absent  time.Time // since when the program file has been missing
-	quiet   time.Time // since when no stream has been active
-	wanted  time.Time // since when a restart has been due
-	look    time.Time // next look at the program file and the log
-	renewal time.Time // next attempt to renew the certificate
-	update  time.Time // next look for a new version
-	awake   func()    // set while streams hold the computer awake
+	offline  time.Time // since when the relay has not had this computer
+	ask      time.Time // next time the hub is asked whether it still knows this computer
+	denied   int       // how often in a row it said the computer was removed
+	deniedAt time.Time // when it first said so
+	told     string    // what the hub last said that was worth a line in the log
+	absent   time.Time // since when the program file has been missing
+	quiet    time.Time // since when no stream has been active
+	wanted   time.Time // since when a restart has been due
+	look     time.Time // next look at the program file and the log
+	renewal  time.Time // next attempt to renew the certificate
+	update   time.Time // next look for a new version
+	awake    func()    // set while streams hold the computer awake
 }
 
 func newKeeper(m *machine, svc *service, sleep bool, exe string, brewed bool) *keeper {
@@ -97,6 +102,37 @@ func (k *keeper) installed() bool {
 	return e == nil && st.IsDir()
 }
 
+// current reports whether the enrolment on disk is the one this process was
+// started with, and whether that could be read at all.
+func (k *keeper) current() (same, sure bool) {
+	raw, e := os.ReadFile(filepath.Join(k.m.dir, "join.json"))
+	if e != nil {
+		return false, errors.Is(e, os.ErrNotExist)
+	}
+	var note joined
+	if json.Unmarshal(raw, &note) != nil {
+		return false, false
+	}
+	return note.Identity == k.m.note.Identity && note.Hub == k.m.note.Hub, true
+}
+
+// explain writes one line when the hub starts saying something about this
+// computer that its owner can act on.
+func (k *keeper) explain(e error) {
+	why := reasonOf(e)
+	if why == k.told {
+		return
+	}
+	switch k.told = why; why {
+	case "account_disabled":
+		log.Print("门户说这个账号已被停用。登记保留，恢复后自动接上")
+	case "unverified":
+		log.Print("门户没有认可这台电脑的请求（请确认系统时间正确、whale 是最新版本）。登记保留，稍后再试")
+	case "clock":
+		log.Print("这台电脑的时钟和服务器相差太多，请校准系统时间。登记保留，稍后再试")
+	}
+}
+
 // automatic reports whether this computer updates itself.
 func (k *keeper) automatic() bool {
 	if k.brewed {
@@ -130,8 +166,11 @@ func (k *keeper) tick(ctx context.Context, now time.Time) (stop bool) {
 		k.awake = nil
 	}
 	// A computer the relay keeps turning away may have been removed from its
-	// owner's account. The hub is asked, twice to be sure, and then this
-	// computer stops trying and forgets its enrolment. The program stays.
+	// owner's account. Only the hub saying so counts, and it has to say so
+	// several times over ten minutes: an account that is switched off, a hub
+	// that cannot be reached and every other answer start the count again.
+	// Then this computer stops trying and forgets its enrolment. The program
+	// stays.
 	online := false
 	if g != nil {
 		for _, t := range g.tunnels() {
@@ -140,17 +179,34 @@ func (k *keeper) tick(ctx context.Context, now time.Time) (stop bool) {
 	}
 	switch {
 	case online:
-		k.offline, k.denied = time.Time{}, 0
+		k.offline, k.denied, k.deniedAt, k.told = time.Time{}, 0, time.Time{}, ""
 	case k.offline.IsZero():
 		k.offline = now
 	case now.Sub(k.offline) >= time.Minute && !now.Before(k.ask):
-		k.ask = now.Add(5 * time.Minute)
-		if _, e := k.m.status(ctx); !forgotten(e) {
-			k.denied = 0
-		} else if k.denied++; k.denied < 2 {
-			k.ask = now.Add(time.Minute)
-		} else {
-			log.Print("这台电脑已经从账号里移除：删除本机的登记并停止后台服务。需要时重新运行 whale up")
+		k.ask = now.Add(askEvery)
+		_, e := k.m.status(ctx)
+		if !forgotten(e) {
+			k.denied, k.deniedAt = 0, time.Time{}
+			k.explain(e)
+			break
+		}
+		if k.denied++; k.denied == 1 {
+			k.deniedAt = now
+			log.Print("门户说这台电脑的登记已被移除。再确认几次，属实就清理本机的登记")
+		}
+		if k.denied < removedAsks || now.Sub(k.deniedAt) < removedSpan {
+			break
+		}
+		// What is on disk may be a newer enrolment than the one this process
+		// was started with. That one is not this process's to throw away.
+		switch same, sure := k.current(); {
+		case !sure:
+			k.denied, k.deniedAt = 0, time.Time{}
+		case !same:
+			log.Print("本机的登记已经换成新的，重新启动以换用")
+			return true
+		default:
+			log.Print("门户确认这台电脑已经从账号里移除：删除本机的登记并停止后台服务。需要时重新运行 whale up")
 			clearState(k.m.dir)
 			if b, e := newBackground(); e == nil {
 				b.remove(true)
@@ -161,6 +217,12 @@ func (k *keeper) tick(ctx context.Context, now time.Time) (stop bool) {
 	if !now.Before(k.look) {
 		k.look = now.Add(20 * time.Second)
 		trimLog(logPath())
+		// Someone ran whale up again while this process was running: it starts
+		// over with what is on disk now.
+		if same, sure := k.current(); sure && !same {
+			log.Print("本机的登记有变化，重新启动以换用")
+			return true
+		}
 		switch st, e := os.Stat(k.exe); {
 		case errors.Is(e, os.ErrNotExist):
 			if k.absent.IsZero() {

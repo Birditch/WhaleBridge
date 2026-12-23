@@ -60,3 +60,44 @@ func TestHelpIsNotAFailure(t *testing.T) {
 		t.Fatalf("已经说明过的失败不应再打印：%d %q", code, said.String())
 	}
 }
+
+// What the hub said about this computer is passed on in words a person can
+// act on, and in one word a program can.
+func TestStatusSaysWhatTheHubSaid(t *testing.T) {
+	for reason, want := range map[string]string{
+		"machine_removed":  "运行 whale up 重新登记",
+		"account_disabled": "登记保留",
+		"unverified":       "登记没有改动",
+		"clock":            "校准系统时间",
+		"unreachable":      "连不上门户 https://bridge.example",
+		"busy":             "暂时无法从门户取得状态：门户繁忙",
+	} {
+		o := &standing{Version: version, Enrolled: true, Name: "mini", Hub: "https://bridge.example", Problem: "门户繁忙", Reason: reason, Certificate: "2027-01-01"}
+		var said bytes.Buffer
+		if o.print(&said); !strings.Contains(said.String(), want) {
+			t.Fatalf("%s 时的状态应当提到“%s”：\n%s", reason, want, said.String())
+		}
+	}
+	for want, e := range map[string]error{
+		"":                 nil,
+		"unreachable":      &offlineError{"连不上"},
+		"machine_removed":  &apiError{410, "machine_removed", "x"},
+		"account_disabled": &apiError{403, "account_disabled", "x"},
+		"unverified":       &apiError{401, "unverified", "x"},
+		"clock":            &apiError{401, "clock", "x"},
+		"error":            &apiError{418, "something\nelse", "x"},
+	} {
+		if got := reasonOf(e); got != want {
+			t.Fatalf("%v 应当归为 %q，得到 %q", e, want, got)
+		}
+	}
+	// Only the hub saying the computer was removed ends an enrolment.
+	for _, e := range []error{&apiError{401, "machine_removed", "x"}, &apiError{410, "gone", "x"}, &apiError{403, "account_disabled", "x"}, &offlineError{"x"}, errStopped, nil} {
+		if forgotten(e) {
+			t.Fatalf("%v 不应被当作“已移除”", e)
+		}
+	}
+	if !forgotten(&apiError{410, "machine_removed", "x"}) {
+		t.Fatal("410 machine_removed 才是“已移除”")
+	}
+}
