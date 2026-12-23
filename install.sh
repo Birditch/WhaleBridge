@@ -1,14 +1,17 @@
 #!/bin/sh
 # 鲸桥 WhaleBridge 安装脚本：把 whale 命令装到你的用户目录，不需要管理员权限。
 #
-#   curl -fsSL {{HUB}}/install.sh | sh
+#   curl -fsSL {{HUB}}/install.sh | sh            只安装
+#   curl -fsSL {{HUB}}/install.sh | sh -s -- up   安装后接着登录并启动
 #
 # 可选环境变量：
-#   WHALE_BIN=目录    安装到这个目录，默认 ~/.local/bin
+#   WHALE_BIN=目录      安装到这个目录，默认 ~/.local/bin
+#   WHALE_NO_PATH=1     不改动 shell 配置文件
 set -eu
 
 hub='{{HUB}}'
 dir=${WHALE_BIN:-"$HOME/.local/bin"}
+wanted=${1:-}
 
 say() { printf '%s\n' "$*"; }
 die() {
@@ -63,11 +66,50 @@ mv -f "$tmp/whale" "$dir/whale"
 
 say "已安装 $dir/whale"
 say "  $("$dir/whale" version)"
-case ":$PATH:" in
-    *":$dir:"*) ;;
-    *)
+
+# The hub this script came from is the one the program signs in to.
+next='up'
+[ "$hub" = 'https://bridge.birditch.net' ] || next="up --hub $hub"
+
+# "sh -s -- up" goes straight on to signing in.
+finish() {
+    if [ "$wanted" = up ]; then
+        rm -rf "$tmp"
+        trap - EXIT
         say ""
-        say "$dir 还不在 PATH 里。把下面这一行加进 ~/.zshrc（bash 用 ~/.bash_profile），再重新打开终端："
-        say "  export PATH=\"$dir:\$PATH\""
+        # shellcheck disable=SC2086  # two words on purpose
+        exec "$dir/whale" $next
+    fi
+    say ""
+    say "下一步，登录并启动："
+    say "  $1 $next"
+}
+
+case ":$PATH:" in
+    *":$dir:"*)
+        finish whale
+        exit 0
         ;;
 esac
+
+# The default directory is put on PATH with one marked block in the shell's
+# own file. "whale uninstall" takes that block out again.
+rc=''
+if [ -z "${WHALE_NO_PATH:-}" ] && [ "$dir" = "$HOME/.local/bin" ]; then
+    case ${SHELL##*/} in
+        zsh) rc="${ZDOTDIR:-$HOME}/.zshrc" ;;
+        bash) if [ "$os" = darwin ]; then rc="$HOME/.bash_profile"; else rc="$HOME/.bashrc"; fi ;;
+    esac
+fi
+if [ -n "$rc" ] && ! grep -qF '# >>> whale (WhaleBridge) >>>' "$rc" 2>/dev/null; then
+    # shellcheck disable=SC2016  # the file gets the variables, not their values
+    printf '\n%s\n%s\n%s\n' '# >>> whale (WhaleBridge) >>>' 'export PATH="$HOME/.local/bin:$PATH"' '# <<< whale (WhaleBridge) <<<' >>"$rc" 2>/dev/null || rc=''
+fi
+say ""
+if [ -n "$rc" ]; then
+    say "已把 $dir 加入 PATH（写在 $rc 里，卸载时会去掉）。新开的终端里可以直接用 whale。"
+else
+    say "$dir 还不在 PATH 里。把下面这一行加进你的 shell 配置文件，再重新打开终端："
+    say "  export PATH=\"$dir:\$PATH\""
+fi
+finish "$dir/whale"

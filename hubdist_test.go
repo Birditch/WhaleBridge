@@ -105,7 +105,7 @@ func TestInstallScript(t *testing.T) {
 	}
 	r := hubStage(t, nil)
 	file := "whalebridge-" + runtime.GOOS + "-" + runtime.GOARCH
-	program := "#!/bin/sh\necho WhaleBridge 9.9.9 test\n"
+	program := "#!/bin/sh\necho WhaleBridge 9.9.9 test\nif [ $# -gt 1 ]; then echo \"args: $*\"; fi\n"
 	sums := func(body string) string {
 		return fmt.Sprintf("%x  whalebridge-other\n%x  ./%s\n", sha256.Sum256([]byte("other")), sha256.Sum256([]byte(body)), file)
 	}
@@ -147,5 +147,52 @@ func TestInstallScript(t *testing.T) {
 	// Installing again replaces the program in place.
 	if out, e := run(bin); e != nil || len(leftovers(bin)) != 1 {
 		t.Fatalf("重复安装失败：%v\n%s", e, out)
+	}
+	if !strings.Contains(out, bin+"/whale up --hub "+r.base) {
+		t.Fatalf("安装后应当给出下一步，并指向下载它的门户：\n%s", out)
+	}
+
+	// "sh -s -- up" goes straight on to signing in, and leaves no temporary
+	// directory behind on the way.
+	cmd := exec.Command("sh", "-s", "--", "up")
+	cmd.Stdin = strings.NewReader(script)
+	cmd.Env = append(os.Environ(), "WHALE_BIN="+bin, "HOME="+t.TempDir())
+	if raw, e := cmd.CombinedOutput(); e != nil || !strings.Contains(string(raw), "args: up --hub "+r.base) || len(leftovers(bin)) != 1 {
+		t.Fatalf("安装后应当接着运行 whale up：%v %v\n%s", e, leftovers(bin), raw)
+	}
+
+	// The default place is put on PATH with one marked block, once, and
+	// uninstalling takes exactly that block out again.
+	home := t.TempDir()
+	rc := filepath.Join(home, ".zshrc")
+	must(t, os.WriteFile(rc, []byte("alias ll='ls -l'\n"), 0644))
+	install := func(extra ...string) string {
+		cmd := exec.Command("sh", "-s")
+		cmd.Stdin = strings.NewReader(script)
+		cmd.Env = append(append(os.Environ(), "HOME="+home, "SHELL=/bin/zsh", "PATH=/usr/bin:/bin", "WHALE_BIN=", "ZDOTDIR="), extra...)
+		out, e := cmd.CombinedOutput()
+		if e != nil {
+			t.Fatalf("安装失败：%v\n%s", e, out)
+		}
+		return string(out)
+	}
+	out = install()
+	block := "\n" + profileBegin + "\nexport PATH=\"$HOME/.local/bin:$PATH\"\n" + profileEnd + "\n"
+	if text, _ := os.ReadFile(rc); string(text) != "alias ll='ls -l'\n"+block || !strings.Contains(out, home+"/.local/bin/whale up") {
+		t.Fatalf("PATH 应当只加一小段：%q\n%s", text, out)
+	}
+	install()
+	if text, _ := os.ReadFile(rc); string(text) != "alias ll='ls -l'\n"+block {
+		t.Fatalf("重复安装不应再加一段：%q", text)
+	}
+	if !unprofile(rc) {
+		t.Fatal("卸载应当认得安装时加的那一段")
+	}
+	if text, _ := os.ReadFile(rc); string(text) != "alias ll='ls -l'\n" {
+		t.Fatalf("去掉之后应当和原来一样：%q", text)
+	}
+	install("WHALE_NO_PATH=1")
+	if text, _ := os.ReadFile(rc); string(text) != "alias ll='ls -l'\n" {
+		t.Fatalf("要求不改配置时不应改动：%q", text)
 	}
 }
