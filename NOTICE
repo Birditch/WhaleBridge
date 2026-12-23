@@ -1,0 +1,102 @@
+WhaleBridge
+Copyright 2026 Birditch and contributors
+
+Licensed under the Apache License, Version 2.0. See the LICENSE file.
+
+===============================================================================
+Third-party software in the distributed binaries
+===============================================================================
+
+The WhaleBridge executables are statically linked and contain the components
+below. Versions are those pinned in go.mod. Unless noted otherwise, a component
+is part of the builds for all supported systems (macOS, Linux and Windows).
+The complete license text of each Go module is in the license files of that
+module at the listed version.
+
+go.yaml.in/yaml/v3 v3.0.6
+  License: MIT and Apache-2.0
+  Copyright (c) 2006-2010 Kirill Simonov
+  Copyright (c) 2006-2011 Kirill Simonov
+  Copyright (c) 2011-2019 Canonical Ltd
+  Notice shipped with this module:
+    Copyright 2011-2016 Canonical Ltd.
+
+    Licensed under the Apache License, Version 2.0 (the "License");
+    you may not use this file except in compliance with the License.
+    You may obtain a copy of the License at
+
+        http://www.apache.org/licenses/LICENSE-2.0
+
+    Unless required by applicable law or agreed to in writing, software
+    distributed under the License is distributed on an "AS IS" BASIS,
+    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+    See the License for the specific language governing permissions and
+    limitations under the License.
+
+github.com/lib/pq v1.12.3
+  License: MIT
+  Copyright (c) 2011-2013, 'pq' Contributors. Portions Copyright (c) 2011 Blake Mizerany
+
+golang.org/x/crypto/x509roots/fallback v0.0.0-20261222204925-9fdfd382df7f
+  License: BSD-3-Clause
+  Copyright 2009 The Go Authors.
+  Contains the root certificates of the Mozilla CA Certificate Program as
+  published in Mozilla NSS (certdata.txt, Mozilla Public License 2.0). They
+  are used only where the operating system provides no certificate store.
+
+modernc.org/sqlite v1.64.0
+  License: BSD-3-Clause
+  Copyright (c) 2017 The Sqlite Authors. All rights reserved.
+  Contains SQLite, translated to Go. SQLite is in the public domain.
+
+modernc.org/libc v1.80.1
+  License: BSD-3-Clause
+  Copyright (c) 2017 The Libc Authors. All rights reserved.
+  Contains or derives from the following works, as listed in the file
+  LICENSE-3RD-PARTY.md of this module:
+    Go, BSD-3-Clause
+      Copyright (c) 2009 The Go Authors. All rights reserved.
+    musl libc, MIT, with portions under other permissive terms
+      Copyright © 2005-2020 Rich Felker, et al.
+    go-netdb, MIT
+      Copyright (c) 2012 Dominik Honnef
+    NixOS/nixpkgs, MIT
+      Copyright (c) 2003-2025 Eelco Dolstra and the Nixpkgs/NixOS contributors
+
+modernc.org/mathutil v1.7.1
+  License: BSD-3-Clause
+  Copyright (c) 2014 The mathutil Authors. All rights reserved.
+
+modernc.org/memory v1.12.1
+  License: BSD-3-Clause
+  Copyright (c) 2017 The Memory Authors. All rights reserved.
+  Copyright (c) 2009 The Go Authors. All rights reserved.
+  Copyright (c) 2011, Evan Shaw <edsrzf@gmail.com> All rights reserved.
+
+github.com/dustin/go-humanize v1.1.0
+  License: MIT
+  Copyright (c) 2005-2008  Dustin Sallings <dustin@spy.net>
+
+github.com/google/uuid v1.6.0 (macOS and Linux builds)
+  License: BSD-3-Clause
+  Copyright (c) 2009,2014 Google Inc. All rights reserved.
+
+github.com/mattn/go-isatty v0.0.24 (macOS and Windows builds)
+  License: MIT
+  Copyright (c) Yasuhiro MATSUMOTO <mattn.jp@gmail.com>
+
+github.com/ncruces/go-strftime v1.1.0 (macOS and Windows builds)
+  License: MIT
+  Copyright (c) 2022 Nuno Cruces
+
+github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec
+  License: BSD-3-Clause
+  Copyright (c) 2012 The Go Authors. All rights reserved.
+
+golang.org/x/sys v0.49.0
+  License: BSD-3-Clause
+  Copyright 2009 The Go Authors.
+
+The Go standard library and runtime, https://go.dev
+  License: BSD-3-Clause
+  Copyright 2009 The Go Authors.

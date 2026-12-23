@@ -1,0 +1,130 @@
+name: 安装与连接求助 / Installation help
+description: 按 SETUP.md 安装失败，或装好后连接不上 / Stuck while following SETUP.md, or cannot connect
+labels: [question]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **提交前请先脱敏。** 不要粘贴私钥（`identity.key`、`ca.key`）、`admin.token`、Orca 配对链接、完整证书、完整的 `bridge.yaml`、真实公网 IP 或域名。地址可替换为 `relay.example.invalid`、`203.0.113.10`。
+
+        Never paste private keys, `admin.token`, pairing links, certificates, or real public addresses.
+
+        建议先对照[安装手册](https://github.com/Birditch/WhaleBridge/blob/main/SETUP.md)和[故障处理表](https://github.com/Birditch/WhaleBridge/blob/main/docs/operations.md#运行维护)。下面三台机器只需填写已经操作过的。
+  - type: dropdown
+    id: demo
+    attributes:
+      label: 隔离演练结果 / Isolated demo
+      description: 在出问题的机器上，于解压目录运行 `python3 scripts/setup.py demo --seconds 3`。不需要 Orca，也不连接真实服务。
+      options:
+        - 通过 / Passed
+        - 失败 / Failed
+        - 没有运行 / Not run
+    validations:
+      required: true
+  - type: dropdown
+    id: relay_step
+    attributes:
+      label: 日本中继，卡在哪一步 / Relay in Japan
+      options:
+        - 尚未开始 / Not started
+        - 下载与校验 / Download and verify
+        - 签发 kit 目录 / Issuing the kit
+        - 目录权限或配置检查 / Permissions or config check
+        - Docker 构建或启动 / Docker build or start
+        - health 失败 / health fails
+        - diagnose 显示设备离线或未就绪 / diagnose shows offline or not ready
+        - 防火墙或端口映射 / Firewall or port mapping
+        - 已完成，看起来正常 / Done, looks fine
+    validations:
+      required: true
+  - type: dropdown
+    id: device_step
+    attributes:
+      label: 日本设备，卡在哪一步 / Device in Japan
+      options:
+        - 尚未开始 / Not started
+        - 下载与校验 / Download and verify
+        - check 失败 / check fails
+        - probe 无法连接固定目标 / probe cannot reach the target
+        - run 后连不上中继 / Cannot reach the relay after run
+        - 设置开机或登录启动 / Autostart
+        - 已完成，看起来正常 / Done, looks fine
+    validations:
+      required: true
+  - type: dropdown
+    id: access_step
+    attributes:
+      label: 国内电脑，卡在哪一步 / Computer in China
+      options:
+        - 尚未开始 / Not started
+        - 下载与校验 / Download and verify
+        - check 失败 / check fails
+        - doctor 失败 / doctor fails
+        - run 无法监听本机端口 / run cannot listen locally
+        - doctor 通过，但 Orca 连接失败 / doctor passes but Orca fails
+        - 设置开机或登录启动 / Autostart
+        - 已完成，看起来正常 / Done, looks fine
+    validations:
+      required: true
+  - type: textarea
+    id: failure
+    attributes:
+      label: 执行的命令与报错 / Command and error
+      description: 注明在哪台机器上执行，附脱敏后的完整报错。
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: version
+    attributes:
+      label: 版本 / Version
+      description: 在各台机器上运行 `whale version`。程序无法运行时，写明下载的文件名和 Release 标签。
+      placeholder: |
+        relay:
+        device:
+        access:
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: 各机器环境 / Environment
+      value: |
+        日本中继 / Relay
+        - 操作系统与架构 / OS and arch：
+        - 安装方式（Compose、原生）/ Install method：
+
+        日本设备 / Device
+        - 操作系统与架构 / OS and arch：
+        - 安装方式（原生、Docker）/ Install method：
+
+        国内电脑 / Access
+        - 操作系统与架构 / OS and arch：
+        - 安装方式 / Install method：
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: 诊断输出 / Diagnostics
+      description: |
+        `-config` 指向该机器自己的 `bridge.yaml`，输出请先脱敏。
+        任意机器：`whale check -config …`，不发起连接。
+        中继：`docker compose exec -T relay /whale diagnose -config /etc/whalebridge/bridge.yaml`，原生安装用 `whale diagnose -config …`。
+        日本设备：`whale probe -config …`。
+        国内电脑：`whale doctor -config …`。
+      render: text
+  - type: textarea
+    id: logs
+    attributes:
+      label: 脱敏后的日志 / Redacted logs
+      description: Docker 中继可用 `docker compose logs --tail 40 relay`。
+      render: text
+  - type: checkboxes
+    id: confirmations
+    attributes:
+      label: 提交前确认 / Before submitting
+      options:
+        - label: 已确认未粘贴任何密钥、口令、配对链接、完整证书或真实公网地址 / No secrets, pairing links, certificates or real public addresses are included
+          required: true

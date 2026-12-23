@@ -1,0 +1,14 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 安全漏洞私密报告 / Report a vulnerability
+    url: https://github.com/Birditch/WhaleBridge/security/advisories/new
+    about: 请勿在公开 Issue 中描述漏洞。Please do not disclose vulnerabilities in public issues.
+  - name: 安装手册 / Setup guide
+    url: https://github.com/Birditch/WhaleBridge/blob/main/SETUP.md
+    about: 分角色安装、隔离演练与验收步骤。
+  - name: 运维与故障处理 / Operations and troubleshooting
+    url: https://github.com/Birditch/WhaleBridge/blob/main/docs/operations.md
+    about: 常见现象的检查方法、各平台安装、备份与回滚。
+  - name: 配置参考 / Configuration reference
+    url: https://github.com/Birditch/WhaleBridge/blob/main/docs/configuration.md
+    about: 全部命令、配置项、状态字段的含义与证书轮换。
