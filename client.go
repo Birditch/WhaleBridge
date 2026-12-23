@@ -874,7 +874,7 @@ func command(args []string) error {
 		f.BoolVar(&o.foreground, "no-service", false, "只登记，不安装后台服务；之后自行运行 whale daemon")
 		f.BoolVar(&o.sleep, "allow-sleep", false, "macOS：接着电源时也允许这台电脑闲置睡眠（睡着后连不上）")
 		asJSON := f.Bool("json", false, "以 JSON 输出结果")
-		if e := f.Parse(args[1:]); e != nil {
+		if e := parse(f, args[1:]); e != nil {
 			return e
 		}
 		if f.NArg() != 0 {
@@ -903,13 +903,13 @@ func command(args []string) error {
 		return nil
 	case "pair":
 		mobile := f.Bool("mobile", false, "给手机生成二维码")
-		if e := f.Parse(args[1:]); e != nil {
+		if e := parse(f, args[1:]); e != nil {
 			return e
 		}
 		return pair(ctx, *mobile, f.Args())
 	case "status":
 		asJSON := f.Bool("json", false, "以 JSON 输出")
-		if e := f.Parse(args[1:]); e != nil {
+		if e := parse(f, args[1:]); e != nil {
 			return e
 		}
 		dir, e := stateDir()
@@ -927,7 +927,7 @@ func command(args []string) error {
 		now.print(os.Stdout)
 		return nil
 	case "down":
-		if e := f.Parse(args[1:]); e != nil {
+		if e := parse(f, args[1:]); e != nil {
 			return e
 		}
 		b, e := newBackground()
@@ -941,7 +941,7 @@ func command(args []string) error {
 		return nil
 	case "uninstall":
 		yes := f.Bool("yes", false, "不询问，直接卸载")
-		if e := f.Parse(args[1:]); e != nil {
+		if e := parse(f, args[1:]); e != nil {
 			return e
 		}
 		if !*yes {
@@ -968,7 +968,7 @@ func command(args []string) error {
 	case "update":
 		return updateCommand(f, args[1:])
 	case "daemon":
-		if e := f.Parse(args[1:]); e != nil {
+		if e := parse(f, args[1:]); e != nil {
 			return e
 		}
 		return daemon(ctx)

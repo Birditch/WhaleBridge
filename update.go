@@ -170,7 +170,7 @@ func upgrade(ctx context.Context, p *portal, r *manifest, exe string) error {
 func updateCommand(f *flag.FlagSet, args []string) error {
 	auto := f.String("auto", "", "on 或 off：是否自动更新")
 	only := f.Bool("check", false, "只检查，不安装")
-	if e := f.Parse(args); e != nil {
+	if e := parse(f, args); e != nil {
 		return e
 	}
 	if f.NArg() != 0 {
