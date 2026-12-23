@@ -453,6 +453,11 @@ func TestAddressChangeEndsStrandedStreams(t *testing.T) {
 		t.Fatalf("源地址失效后本机连接没有被立即关闭：%v", e)
 	}
 	t.Logf("本机地址变化后 %v 关闭了滞留的连接（心跳 30s）", time.Since(begin).Round(time.Millisecond))
+	// Each process looks at its addresses on its own one-second tick. Until both
+	// have noticed, the other one may still cut a stream, and rightly so.
+	within(t, 5*time.Second, "两端都已处理网络切换", func() bool {
+		return w.device.journal.count("network_changed") > 0 && w.access.journal.count("network_changed") > 0
+	})
 	out := w.hammer(time.Second, 5*time.Millisecond)
 	if n, first := failures(out); n != 0 {
 		t.Fatalf("网络切换后有 %d 个请求失败，首个：%v", n, first)
