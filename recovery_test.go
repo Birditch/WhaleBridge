@@ -278,6 +278,22 @@ func TestShortStallKeepsEverything(t *testing.T) {
 // A machine that slept re-verifies at once instead of at its next heartbeat.
 func TestResumeReverifiesAtOnce(t *testing.T) {
 	w := stage(t, func(_ string, c *Config) { c.Heartbeat, c.Pong = 30*time.Second, time.Second })
+	// Registering the device put the pool in doubt a moment ago, and a second
+	// call within 50ms is folded into that one. Nothing had failed then, so
+	// the machine must not wake up inside that window.
+	within(t, 5*time.Second, "上一轮复核的合并窗口结束", func() bool {
+		for _, s := range []*service{w.relay, w.access} {
+			g := s.current
+			t := g.routes["orca"]
+			t.mu.Lock()
+			last := max(t.suspect, t.doubt)
+			t.mu.Unlock()
+			if last != 0 && g.now()-last <= int64(50*time.Millisecond) {
+				return false
+			}
+		}
+		return w.settled()
+	})
 	w.dev.blackhole()
 	w.acc.freeze()
 	w.relay.current.reverify()
