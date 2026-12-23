@@ -99,5 +99,12 @@ WHALE_KEY='用户提供的密钥' ~/.local/bin/whale up
 | 状态显示“没有连上服务器” | 这台电脑连不上 {{RELAY}} 。检查出站网络。后台服务的日志：macOS 在 `~/Library/Logs/WhaleBridge/whale.log`，Linux 用 `journalctl --user -u whalebridge.service` 查看。 |
 | 状态显示“Orca 没有在这台电脑上运行” | 打开 Orca。用 `lsof -nP -iTCP:6768 -sTCP:LISTEN` 查看它是否在监听；端口不同就用 `whale up --target` 指定。 |
 | macOS 提示后台服务没有启动 | 请用户在“系统设置 → 通用 → 登录项与扩展”里确认 whale 是打开的，再运行一次 `whale up`。 |
+| 状态显示“这台电脑的登记已经失效” | 它在面板里被移除、被吊销，或被另一台电脑接管了。重新执行第 2 步。 |
+| 状态显示“账号已被停用” | 不要卸载，也不要重新登记：登记保留，恢复后自动接上。请用户联系门户的管理员。 |
+| 状态提到时钟相差太多，或“门户没有认可这台电脑的请求” | 请用户校准系统时间（这是系统设置，由用户自己改），再运行 `whale update`。登记没有改动。 |
+| 状态显示“证书已经过期” | 后台服务会自己向门户续期，续上就接上。不想等就运行 `whale up`，它当场续期。 |
+| 状态显示“已经用 whale down 停掉” | 运行 `whale up` 恢复。 |
+
+其余提示逐条见 {{REPO}}/blob/main/docs/troubleshooting.md 。
 
 完成后向用户报告：这台电脑登记的名字、后台服务是否在运行、Orca 是否可以被访问。不要报告密钥，也不要把地址写进报告。
