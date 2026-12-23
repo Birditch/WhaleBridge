@@ -39,7 +39,7 @@ ALLOW = re.compile("|".join(f"(?:{rule})" for rule in (
     rf"docs/(?!results/){DIRS}[\w.-]+\.(?:md|svg|png)",
     rf"docs/results/{DIRS}[\w.-]+\.(?:json|txt|md)|docs/results/(?:SHA256SUMS|source\.sha256)",
     r"examples/[\w.-]+\.yaml",
-    r"scripts/[\w.-]+\.(?:py|sh|yaml)",
+    r"scripts/[\w.-]+\.(?:py|sh|yaml|go)",
     rf"bench/{DIRS}(?:[\w-]+\.(?:go|py|sh|md|yaml)|go\.(?:mod|sum)|Dockerfile|\.dockerignore|\.gitignore)",
 )), re.ASCII)
 
