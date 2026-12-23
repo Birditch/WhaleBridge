@@ -274,6 +274,35 @@ func (k *keeper) tick(ctx context.Context, now time.Time) (stop bool) {
 	return false
 }
 
+// lockRetry is how often a service that found another one at work looks
+// whether it is its turn. Tests shorten it.
+var lockRetry = 2 * time.Second
+
+// alone waits until this process is the only service of the computer
+// enrolled in dir. Two sessions of one user may each start the service; the
+// second does not give up, to be started again and again, but waits its
+// turn.
+func alone(ctx context.Context, dir string) (release func(), err error) {
+	path := filepath.Join(dir, "daemon.lock")
+	for waiting := false; ; {
+		release, ok, e := hold(path)
+		switch {
+		case ok:
+			return release, nil
+		case e != nil:
+			return nil, fmt.Errorf("不能在 %s 里建立运行锁，请检查这个目录的权限", dir)
+		case !waiting:
+			waiting = true
+			log.Print("这台电脑的后台服务已经在另一个进程里运行，等它结束后接手")
+		}
+		select {
+		case <-ctx.Done():
+			return nil, errStopped
+		case <-time.After(lockRetry):
+		}
+	}
+}
+
 func daemon(ctx context.Context) error {
 	dir, e := stateDir()
 	if e != nil {
@@ -301,6 +330,19 @@ func daemonIn(ctx context.Context, dir, exe string, brewed bool) error {
 		case <-time.After(placeRetry):
 		}
 		return fmt.Errorf("状态目录 %s 所在的位置不存在（磁盘可能还没有挂载），稍后重试", dir)
+	}
+	if e == nil {
+		release, held := alone(ctx, dir)
+		if errors.Is(held, errStopped) {
+			return nil
+		}
+		if held != nil {
+			return held
+		}
+		defer release()
+		// While this process waited its turn, the enrolment may have been
+		// replaced or removed.
+		m, e = openMachine(dir)
 	}
 	if errors.Is(e, errNotEnrolled) {
 		// Started by the system with nothing to run. The registration goes, so
