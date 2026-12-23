@@ -17,12 +17,14 @@ import (
 // The daemon is what the background service runs: the device side of this
 // computer's bridge, and the housekeeping that lets it be left alone for
 // years. It renews its certificate, takes a new version when one is
-// published, and removes every trace of itself when its program is deleted.
+// published, and takes itself out of the system when its program is gone:
+// everything when Homebrew uninstalled it, and only the service, with the
+// enrolment kept, when the file was merely deleted.
 
 const (
 	idleBefore   = time.Minute         // how long no stream may be active before a restart is not noticed
 	restartLimit = 24 * time.Hour      // a due restart does not wait for an idle moment longer than this
-	absentLimit  = 3 * time.Minute     // a program file missing this long has been uninstalled
+	absentLimit  = 3 * time.Minute     // a program file missing this long is not in the middle of being replaced
 	renewBefore  = 30 * 24 * time.Hour // a certificate is renewed this long before it expires
 	renewForce   = 7 * 24 * time.Hour  // and without waiting for an idle moment this close to it
 	logLimit     = 4 << 20             // the log is cut back when it grows past this
@@ -95,16 +97,35 @@ func trimLog(path string) {
 	}
 }
 
-// installed reports whether the place the program lived in is still there.
-// When it is and the program is not, the program was uninstalled; when the
-// whole place is gone, a disk is merely not mounted.
-func (k *keeper) installed() bool {
-	dir := filepath.Dir(k.exe)
-	if prefix, _, ok := strings.Cut(k.exe, "/opt/"); ok && k.brewed {
-		dir = filepath.Join(prefix, "bin")
+// What a program file that stays missing means.
+const (
+	missingUnknown     = iota // nothing can be concluded: a disk that is not mounted, Homebrew at work
+	missingDeleted            // somebody deleted or moved the file
+	missingUninstalled        // Homebrew uninstalled the formula
+)
+
+// missing says what it means that the program file is not there. Only a
+// formula Homebrew no longer has, neither a keg nor a link, was uninstalled,
+// and only then is the enrolment given up with it. A file that somebody
+// deleted takes the service along and nothing else. Where the whole place is
+// gone a disk is merely not mounted, and while Homebrew still has a keg of
+// the formula it is in the middle of an upgrade.
+func (k *keeper) missing() int {
+	folder := func(path string) bool {
+		st, e := os.Stat(path)
+		return e == nil && st.IsDir()
 	}
-	st, e := os.Stat(dir)
-	return e == nil && st.IsDir()
+	if !k.brewed {
+		if folder(filepath.Dir(k.exe)) {
+			return missingDeleted
+		}
+		return missingUnknown
+	}
+	prefix, formula, ok := brewPlace(k.exe)
+	if !ok || !folder(prefix) || exists(filepath.Join(prefix, "Cellar", formula)) || exists(filepath.Join(prefix, "opt", formula)) {
+		return missingUnknown
+	}
+	return missingUninstalled
 }
 
 // current reports whether the enrolment on disk is the one this process was
@@ -233,9 +254,19 @@ func (k *keeper) tick(ctx context.Context, now time.Time) (stop bool) {
 			if k.absent.IsZero() {
 				k.absent = now
 			}
-			if now.Sub(k.absent) >= absentLimit && k.installed() {
-				log.Print("本程序已被卸载：注销这台电脑并清理全部文件")
+			if now.Sub(k.absent) < absentLimit {
+				break
+			}
+			switch k.missing() {
+			case missingUninstalled:
+				log.Print("本程序已由 Homebrew 卸载：注销这台电脑并清理全部文件")
 				purge(ctx, true)
+				return true
+			case missingDeleted:
+				log.Print("程序文件 ", k.exe, " 不见了。这台电脑的登记和密钥都保留，后台服务停止并取消自动启动。重新安装后运行 whale up 即可恢复")
+				if b, e := newBackground(); e == nil {
+					b.remove(true)
+				}
 				return true
 			}
 		case e == nil:

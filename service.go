@@ -61,8 +61,7 @@ func program() (path string, brewed bool, err error) {
 	if real, e := filepath.EvalSymlinks(exe); e == nil {
 		exe = real
 	}
-	if prefix, rest, cellar := strings.Cut(exe, "/Cellar/"); cellar {
-		formula, _, _ := strings.Cut(rest, "/")
+	if prefix, formula, cellar := brewCut(exe, "/Cellar/"); cellar {
 		link := filepath.Join(prefix, "opt", formula, "bin", filepath.Base(exe))
 		if target, e := filepath.EvalSymlinks(link); e == nil && target == exe {
 			return link, true, nil
@@ -70,6 +69,30 @@ func program() (path string, brewed bool, err error) {
 		return exe, true, nil
 	}
 	return exe, false, nil
+}
+
+// brewCut splits a path at the last place it has mark in it, into what is in
+// front and the first name behind. The last one counts: on Apple silicon
+// Homebrew lives in /opt/homebrew, so that the opt link of a formula,
+// /opt/homebrew/opt/<formula>, has an "opt" in front of the one that is meant.
+func brewCut(path, mark string) (prefix, formula string, ok bool) {
+	i := strings.LastIndex(path, mark)
+	if i <= 0 {
+		return "", "", false
+	}
+	formula, _, _ = strings.Cut(path[i+len(mark):], "/")
+	return path[:i], formula, formula != ""
+}
+
+// brewPlace tells, from the path of a program Homebrew installed, where
+// Homebrew keeps its things and what the formula is called. The path is
+// either inside the keg, <prefix>/Cellar/<formula>/<version>/bin/whale, or
+// the opt link to it, <prefix>/opt/<formula>/bin/whale.
+func brewPlace(exe string) (prefix, formula string, ok bool) {
+	if strings.LastIndex(exe, "/Cellar/") > strings.LastIndex(exe, "/opt/") {
+		return brewCut(exe, "/Cellar/")
+	}
+	return brewCut(exe, "/opt/")
 }
 
 func newBackground() (*background, error) {

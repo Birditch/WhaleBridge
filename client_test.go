@@ -804,26 +804,134 @@ func TestKeeper(t *testing.T) {
 	if !k.tick(ctx, start.Add(62*time.Second)) {
 		t.Fatal("空闲满一分钟后应当重启")
 	}
-	// Deleted: after a few minutes the computer signs itself off and cleans up.
+	// Deleted by hand: after a few minutes the service takes itself out of the
+	// system and ends. The enrolment stays. Installing the program again and
+	// running up brings the computer back as it was.
 	k = newKeeper(m, &service{}, true, d.exe, false)
 	k.update = time.Now().Add(time.Hour)
+	b, e := newBackground()
+	must(t, e)
+	must(t, os.MkdirAll(filepath.Dir(b.plist()), 0755))
+	must(t, os.WriteFile(b.plist(), []byte(b.launchAgent()), 0644))
+	d.live = true
 	must(t, os.Remove(d.exe))
 	if k.tick(ctx, start) || k.tick(ctx, start.Add(2*time.Minute)) {
-		t.Fatal("程序刚消失时不应清理：可能只是在升级")
+		t.Fatal("程序刚消失时不应有动作：可能只是在升级")
 	}
-	if _, e := os.Stat(filepath.Join(dir, "join.json")); e != nil {
-		t.Fatal("登记不应被过早删除")
+	if !d.live || !exists(b.plist()) {
+		t.Fatal("后台服务不应被过早移除")
 	}
 	if !k.tick(ctx, start.Add(4*time.Minute)) {
-		t.Fatal("程序消失几分钟后应当自行清理并退出")
+		t.Fatal("程序消失几分钟后，后台服务应当自行移除并退出")
 	}
-	if _, e := os.Lstat(dir); !errors.Is(e, os.ErrNotExist) {
-		t.Fatal("自行清理后不应留下登记")
+	if d.live || exists(b.plist()) {
+		t.Fatal("程序没有了，后台服务的登记不应留着")
+	}
+	for _, name := range []string{"join.json", "identity.key", "identity.crt", "bridge.yaml"} {
+		if !exists(filepath.Join(dir, name)) {
+			t.Fatalf("手动删除程序不算卸载，%s 应当留着", name)
+		}
 	}
 	var list struct{ Bridges []bridgeJSON }
-	if r.do(alice, "GET", "/api/v1/bridges", nil, &list); len(list.Bridges) != 0 {
-		t.Fatal("自行清理时应当从账号里注销")
+	if r.do(alice, "GET", "/api/v1/bridges", nil, &list); len(list.Bridges) != 1 {
+		t.Fatal("手动删除程序不应把电脑从账号里注销")
 	}
+	must(t, os.WriteFile(d.exe, []byte("#!/bin/sh\necho 'WhaleBridge "+version+" test'\n"), 0755))
+	t.Setenv("WHALE_KEY", "")
+	if back, e := up(ctx, upOptions{foreground: true, say: d.say}); e != nil || back.Name != "mini" || back.Reason != "" || len(d.seen) != 0 {
+		t.Fatalf("重新装上程序后 whale up 应当原样恢复，不必重新登录：%+v %v", back, e)
+	}
+	if again, e := openMachine(dir); e != nil || again.note.Identity != m.note.Identity {
+		t.Fatalf("恢复后应当还是原来那份登记：%v", e)
+	}
+
+	// Installed by Homebrew, on Apple silicon: the prefix has an "opt" of its
+	// own in front of the one that holds the link to the formula.
+	brew := sit(t, "用 Homebrew 装的")
+	prefix := filepath.Join(brew.home, "opt", "homebrew")
+	keg := filepath.Join(prefix, "Cellar", "whalebridge", version)
+	link := filepath.Join(prefix, "opt", "whalebridge")
+	brew.exe = filepath.Join(keg, "bin", "whale")
+	must(t, os.MkdirAll(filepath.Dir(brew.exe), 0755))
+	must(t, os.MkdirAll(filepath.Dir(link), 0755))
+	must(t, os.WriteFile(brew.exe, []byte("#!/bin/sh\n"), 0755))
+	must(t, os.Symlink(keg, link))
+	path, brewed, e := program()
+	if e != nil || !brewed || path != filepath.Join(link, "bin", "whale") {
+		t.Fatalf("Homebrew 安装的程序应当经由 opt 链接启动：%s %v", path, brewed)
+	}
+	for where, want := range map[string][2]string{
+		"/opt/homebrew/opt/whalebridge/bin/whale":                  {"/opt/homebrew", "whalebridge"},
+		"/opt/homebrew/Cellar/whalebridge/0.3.0/bin/whale":         {"/opt/homebrew", "whalebridge"},
+		"/usr/local/opt/whalebridge/bin/whale":                     {"/usr/local", "whalebridge"},
+		"/home/linuxbrew/.linuxbrew/Cellar/whale/1.0/bin/whale":    {"/home/linuxbrew/.linuxbrew", "whale"},
+		"/Volumes/opt/Cellar/x/opt/homebrew/opt/whalebridge/bin/w": {"/Volumes/opt/Cellar/x/opt/homebrew", "whalebridge"},
+	} {
+		if at, formula, ok := brewPlace(where); !ok || at != want[0] || formula != want[1] {
+			t.Fatalf("%s 应当拆成 %v，得到 %s %s", where, want, at, formula)
+		}
+	}
+	for _, where := range []string{"/opt/whale", "/usr/local/bin/whale", "/opt/", "whale"} {
+		if at, formula, ok := brewPlace(where); ok {
+			t.Fatalf("%s 不是 Homebrew 的位置：%s %s", where, at, formula)
+		}
+	}
+	t.Setenv("WHALE_KEY", r.newKey(alice))
+	_, e = up(ctx, upOptions{hub: r.base, target: target.l.Addr().String(), foreground: true, say: brew.say})
+	must(t, e)
+	t.Setenv("WHALE_KEY", "")
+	mine, _ := stateDir()
+	held, e := openMachine(mine)
+	must(t, e)
+	bridges := func() (n int) {
+		var list struct{ Bridges []bridgeJSON }
+		r.do(alice, "GET", "/api/v1/bridges", nil, &list)
+		for _, b := range list.Bridges {
+			if b.ID == held.note.Bridge {
+				n++
+			}
+		}
+		return n
+	}
+	// An upgrade: the link is gone for a while, the formula still has a keg.
+	// However long that takes, nothing is concluded from it.
+	k = newKeeper(held, &service{}, true, path, true)
+	k.update = time.Now().Add(time.Hour)
+	must(t, os.Remove(link))
+	for _, minute := range []int{0, 2, 4, 30} {
+		if k.tick(ctx, start.Add(time.Duration(minute)*time.Minute)) {
+			t.Fatalf("Homebrew 还留着这个程序时不算卸载（第 %d 分钟）", minute)
+		}
+	}
+	if !exists(filepath.Join(mine, "join.json")) || bridges() != 1 {
+		t.Fatal("升级途中不应清理登记")
+	}
+	// The whole prefix is out of sight: a disk that is not mounted.
+	must(t, os.Rename(prefix, prefix+".away"))
+	if k.tick(ctx, start.Add(40*time.Minute)) || !exists(filepath.Join(mine, "join.json")) {
+		t.Fatal("Homebrew 的整个目录不见了不算卸载")
+	}
+	must(t, os.Rename(prefix+".away", prefix))
+	// brew uninstall: neither keg nor link. Now everything goes, and the
+	// computer leaves its owner's account.
+	must(t, os.RemoveAll(filepath.Join(prefix, "Cellar", "whalebridge")))
+	brew.live = true
+	b, e = newBackground()
+	must(t, e)
+	must(t, os.MkdirAll(filepath.Dir(b.plist()), 0755))
+	must(t, os.WriteFile(b.plist(), []byte("x"), 0644))
+	k = newKeeper(held, &service{}, true, path, true)
+	k.update = time.Now().Add(time.Hour)
+	if k.tick(ctx, start) || k.tick(ctx, start.Add(2*time.Minute)) || !exists(filepath.Join(mine, "join.json")) {
+		t.Fatal("刚卸载时不应清理：也许马上又装回来")
+	}
+	if !k.tick(ctx, start.Add(4*time.Minute)) {
+		t.Fatal("Homebrew 卸载几分钟后应当自行清理并退出")
+	}
+	if exists(mine) || exists(b.plist()) || brew.live || bridges() != 0 {
+		t.Fatal("Homebrew 卸载后应当注销这台电脑并清理全部文件")
+	}
+
 	// Removed from the account in the panel: the computer notices that the
 	// relay no longer takes it and asks the hub. One answer is not enough. The
 	// hub has to say so three times over ten minutes, and whatever else
