@@ -150,8 +150,8 @@ func TestServiceRenewsACertificateThatRanOut(t *testing.T) {
 	}
 	must(t, s.stop())
 
-	// Run out, and the hub cannot be reached. The service does not end: it
-	// tries again and again.
+	// Run out, and the hub cannot be reached. The service does not end. It
+	// tries again and again, and says in status what it is waiting for.
 	r.reissue(dir, now.Add(-400*day), now.Add(-35*day))
 	net.all.Store(true)
 	s = d.start()
@@ -159,11 +159,19 @@ func TestServiceRenewsACertificateThatRanOut(t *testing.T) {
 	if s.exited() || left() > 0 {
 		t.Fatal("证书过期而门户连不上时，后台服务应当留在原地重试，不应退出")
 	}
+	waiting := survey(ctx, dir, mustOpen(t, dir))
+	if waiting.Online || !waiting.Expired || waiting.Reason != "unreachable" || !strings.Contains(asText(waiting), `"certificateExpired":true`) {
+		t.Fatalf("状态里应当写明证书已经过期：%s", asText(waiting))
+	}
 	// The hub is back: renewed, and connected.
 	net.all.Store(false)
 	eventually(t, online)
 	if left() < 300*day || s.exited() {
 		t.Fatalf("门户恢复后应当续上证书并接上：还剩 %v", left())
+	}
+	now2 := survey(ctx, dir, mustOpen(t, dir))
+	if now2.Expired || strings.Contains(asText(now2), "certificateExpired") {
+		t.Fatalf("续期之后状态里不应再说证书过期：%s", asText(now2))
 	}
 	must(t, s.stop())
 
@@ -307,5 +315,100 @@ func TestRenewalPressesWhenTheCertificateRunsOut(t *testing.T) {
 	}
 	if !k.tick(ctx, minute(12)) || exists(filepath.Join(dir, "join.json")) {
 		t.Fatal("门户十分钟里三次都说已移除，才清理登记")
+	}
+}
+
+// whale up renews a certificate that has run out before it does anything
+// about the service, and when it cannot, says what stands in the way instead
+// of starting a service that could only wait.
+func TestUpRenewsACertificateThatRanOut(t *testing.T) {
+	net := wire(t)
+	r := hubStage(t, nil)
+	d, dir, m := enrolDesk(t, r, "mini")
+	wait := reachWait
+	t.Cleanup(func() { reachWait = wait })
+	reachWait = 100 * time.Millisecond
+	now := time.Now()
+	left := func() time.Duration { return time.Until(mustOpen(t, dir).leaf.NotAfter) }
+	expire := func() { r.reissue(dir, now.Add(-400*day), now.Add(-35*day)) }
+	captain := browser()
+	r.signIn(captain, 1, "captain", "")
+	account := func(disabled bool) {
+		t.Helper()
+		if code := r.do(captain, "PATCH", "/api/v1/admin/users/2001", map[string]bool{"disabled": disabled}, nil); code != 200 {
+			t.Fatalf("停用或恢复账号返回 %d", code)
+		}
+	}
+
+	// With time left nothing is asked for.
+	code, out, said := typed(t, "up")
+	if code != 0 || said != "" || !d.live || net.renewals.Load() != 0 || strings.Contains(out, "已经向门户续期") || !strings.Contains(out, "到期前自动续期") {
+		t.Fatalf("证书还有效时 whale up 不应去续期：%d %q %q", code, out, said)
+	}
+	if code, _, _ = typed(t, "down"); code != 0 || d.live {
+		t.Fatal("停止后台服务")
+	}
+
+	// Run out, and the hub cannot be reached: the command ends with that, and
+	// the service is left as it was.
+	expire()
+	net.all.Store(true)
+	code, out, said = typed(t, "up")
+	if code != 1 || d.live || d.ran("launchctl bootstrap") != 1 || left() > 0 {
+		t.Fatalf("证书过期又续不上时不应去装后台服务：%d %q %q", code, out, said)
+	}
+	for _, want := range []string{"证书已于", "过期", "续期没有成功", "连不上门户", "登记没有改动", "网络恢复后再运行 whale up"} {
+		if !strings.Contains(said, want) {
+			t.Fatalf("应当说明证书过期、为什么续不上、接下来怎么办，缺少 %q：%q", want, said)
+		}
+	}
+	if now := mustOpen(t, dir); now.note.Identity != m.note.Identity || parked(dir) != parkedStopped {
+		t.Fatal("续不上证书时登记和之前的选择都不应改动")
+	}
+	if code, out, _ = typed(t, "status"); code != 0 || !strings.Contains(out, "已经过期") || !strings.Contains(out, "whale up") {
+		t.Fatalf("状态里应当写明证书已经过期：%q", out)
+	}
+
+	// The hub is back: renewed first, then the service.
+	net.all.Store(false)
+	code, out, said = typed(t, "up")
+	if code != 0 || said != "" || !d.live || d.ran("launchctl bootstrap") != 2 || left() < 300*day {
+		t.Fatalf("证书过期的电脑，whale up 应当先续期再装后台服务：%d %q %q", code, out, said)
+	}
+	if !strings.Contains(out, "证书已于") || !strings.Contains(out, "已经向门户续期") || strings.Contains(out, "已经过期") {
+		t.Fatalf("应当说明证书续过期了：%q", out)
+	}
+
+	// The account is switched off: that is what is said.
+	expire()
+	account(true)
+	code, _, said = typed(t, "up", "--no-service")
+	if code != 1 || left() > 0 || !strings.Contains(said, "续期没有成功") || !strings.Contains(said, "账号") || !strings.Contains(said, "账号恢复后再运行 whale up") {
+		t.Fatalf("账号被停用时应当说明证书为什么续不上：%d %q", code, said)
+	}
+	account(false)
+
+	// About to run out. Renewed when that works, and when it does not the
+	// command goes on: the certificate is still good, and the service will
+	// try again.
+	asked := net.renewals.Load()
+	r.reissue(dir, now.Add(-362*day), now.Add(3*day))
+	net.all.Store(true)
+	code, out, said = typed(t, "up")
+	if code != 0 || said != "" || !d.live || net.renewals.Load() != asked+1 || !strings.Contains(out, "这次没能续期") || !strings.Contains(out, "后台服务会继续尝试") || left() > 4*day {
+		t.Fatalf("证书快到期而续不上时，whale up 应当说明并照常进行：%d %q %q", code, out, said)
+	}
+	net.all.Store(false)
+	code, out, said = typed(t, "up")
+	if code != 0 || said != "" || !strings.Contains(out, "快到期了") || !strings.Contains(out, "已经向门户续期") || left() < 300*day {
+		t.Fatalf("证书快到期时 whale up 应当顺手续期：%d %q %q", code, out, said)
+	}
+
+	// A clock that is far behind.
+	r.reissue(dir, now.Add(day), now.Add(300*day))
+	asked = net.renewals.Load()
+	code, _, said = typed(t, "up")
+	if code != 1 || net.renewals.Load() != asked || !strings.Contains(said, "校准系统时间") {
+		t.Fatalf("证书还没生效时应当提示校准时间：%d %q", code, said)
 	}
 }

@@ -520,6 +520,54 @@ func (m *machine) reread() {
 	}
 }
 
+// certified makes sure an enrolled computer has a certificate the relay takes
+// before anything is done about its service: one that has run out, or is about
+// to, is renewed here. Where that fails and the certificate is of no use any
+// longer, the command ends with what stands in the way. A service started
+// without a certificate could only wait for the same thing.
+func certified(ctx context.Context, m *machine, say func(string, ...any)) error {
+	const date = "2006-01-02"
+	now := time.Now()
+	if now.Before(m.leaf.NotBefore) {
+		return fmt.Errorf("这台电脑的证书从 %s 起才有效，而系统时间还没有到那一天。请校准系统时间后再运行 whale up", m.leaf.NotBefore.Local().Format(date))
+	}
+	left := m.leaf.NotAfter.Sub(now)
+	if left >= renewForce {
+		return nil
+	}
+	was := m.leaf.NotAfter.UTC().Format(date)
+	e := m.renew(ctx)
+	switch {
+	case e == nil && left <= 0:
+		say("这台电脑的证书已于 %s 过期，已经向门户续期，新的证书 %s 到期。", was, m.leaf.NotAfter.UTC().Format(date))
+		return nil
+	case e == nil:
+		say("这台电脑的证书快到期了（%s），已经向门户续期，新的证书 %s 到期。", was, m.leaf.NotAfter.UTC().Format(date))
+		return nil
+	case errors.Is(e, errStopped):
+		return e
+	case left > 0:
+		say("提示：这台电脑的证书 %s 到期，这次没能续期（%v）。后台服务会继续尝试。", was, e)
+		return nil
+	}
+	next := "请稍后再运行 whale up"
+	switch reasonOf(e) {
+	case "unreachable":
+		next = "网络恢复后再运行 whale up；已经装着的后台服务也会自己续期"
+	case "rate_limited", "busy", "unavailable":
+		next = "请过几分钟再运行 whale up；已经装着的后台服务也会自己续期"
+	case "account_disabled":
+		next = "账号恢复后再运行 whale up；已经装着的后台服务也会自己续期"
+	case "unverified":
+		next = "请确认 whale 是最新版本（whale update），再运行 whale up"
+	case "clock":
+		next = "请校准系统时间后再运行 whale up"
+	case "machine_removed":
+		next = "请再运行一次 whale up 重新登记"
+	}
+	return fmt.Errorf("这台电脑的证书已于 %s 过期，向门户续期没有成功：%w\n登记没有改动，后台服务这次没有动。%s", was, e, next)
+}
+
 // --- signing in ------------------------------------------------------------------------
 
 // browse opens an address in the person's browser and reports whether it had
@@ -661,9 +709,10 @@ type standing struct {
 		PID       int  `json:"pid,omitempty"`
 		Disabled  bool `json:"disabled,omitempty"` // macOS: switched off in System Settings, so not started at login
 	} `json:"service"`
-	Certificate string `json:"certificate,omitempty"` // expiry
-	Offered     string `json:"offered,omitempty"`     // the version the hub hands out
-	Skipped     string `json:"skipped,omitempty"`     // a version that failed on this computer and is not taken by itself again
+	Certificate string `json:"certificate,omitempty"`        // expiry
+	Expired     bool   `json:"certificateExpired,omitempty"` // it has run out: the relay turns this computer away until it is renewed
+	Offered     string `json:"offered,omitempty"`            // the version the hub hands out
+	Skipped     string `json:"skipped,omitempty"`            // a version that failed on this computer and is not taken by itself again
 	AutoUpdate  bool   `json:"autoUpdate"`
 	Managed     string `json:"managed,omitempty"` // "homebrew" when a package manager owns the program
 	Problem     string `json:"problem,omitempty"`
@@ -776,7 +825,7 @@ func survey(ctx context.Context, dir string, m *machine) *standing {
 			o.Awake = "never"
 		}
 	}
-	o.Certificate = m.leaf.NotAfter.UTC().Format("2006-01-02")
+	o.Certificate, o.Expired = m.leaf.NotAfter.UTC().Format("2006-01-02"), !time.Now().Before(m.leaf.NotAfter)
 	v, e := m.status(ctx)
 	if e != nil {
 		o.Problem, o.Reason = e.Error(), reasonOf(e)
@@ -856,6 +905,9 @@ func up(ctx context.Context, o upOptions) (*standing, error) {
 			return nil, e
 		}
 	} else {
+		if e = certified(ctx, m, say); e != nil {
+			return nil, e
+		}
 		// The computer is enrolled and stays so. What can be changed here is
 		// changed, and what was only meant for enrolling is said to be unused:
 		// an option is never dropped without a word.
@@ -1065,6 +1117,8 @@ func (o *standing) print(w io.Writer) {
 		line("状态    ", "没有连接：后台服务已经用 whale down 停掉。运行 whale up 恢复")
 	case !o.Online && !o.Service.Running:
 		line("状态    ", "没有连接：后台服务没有在运行。运行 whale up 启动")
+	case !o.Online && o.Expired:
+		line("状态    ", "没有连接：这台电脑的证书已经过期，后台服务正在向门户续期，续上就会接上")
 	case !o.Online:
 		line("状态    ", "没有连上服务器，正在重试")
 	case o.Orca == "unreachable":
@@ -1100,7 +1154,11 @@ func (o *standing) print(w io.Writer) {
 	case "never":
 		line("睡眠    ", "允许闲置睡眠（睡着后连不上，唤醒后自动接上）。要保持唤醒：whale up --allow-sleep=false")
 	}
-	line("证书    ", o.Certificate+" 到期，到期前自动续期")
+	if o.Expired {
+		line("证书    ", o.Certificate+" 已经过期。后台服务会自动向门户续期；一直没有恢复的话，运行 whale up")
+	} else {
+		line("证书    ", o.Certificate+" 到期，到期前自动续期")
+	}
 	switch {
 	case o.Offered != "" && newer(o.Offered, o.Version) && o.Managed == "homebrew":
 		line("更新    ", "有新版本 "+o.Offered+"：brew upgrade whalebridge")
