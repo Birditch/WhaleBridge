@@ -81,11 +81,11 @@ func refuse(c net.Conn, why byte) {
 	send(c, why)
 }
 
-func (g *engine) incoming(raw net.Conn) {
+func (g *engine) incoming(raw net.Conn, from string) {
 	holding := true
 	defer func() {
 		if holding {
-			release(g.handshakes)
+			g.settled(from)
 		}
 	}()
 	c := tls.Server(raw, g.tls)
@@ -175,7 +175,7 @@ func (g *engine) incoming(raw net.Conn) {
 	})
 	expiry := time.AfterFunc(min(time.Until(cert.NotAfter), time.Until(g.leaf.NotAfter)), func() { raw.Close() })
 	defer expiry.Stop()
-	release(g.handshakes)
+	g.settled(from)
 	holding = false
 	var remote hello
 	if v2 && (kind == roleMonitor || kind == rolePresence) {

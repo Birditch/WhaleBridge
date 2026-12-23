@@ -170,6 +170,7 @@ type engine struct {
 	*settings
 	routes                                          map[string]*tunnel
 	limit, waiting, handshakes, visitors, warmLimit chan struct{}
+	knocks                                          knocks
 	// ctx ends everything that is idle or still connecting. life additionally
 	// ends confirmed business streams. A graceful stop cancels ctx first.
 	ctx    context.Context
@@ -472,9 +473,81 @@ func (g *engine) active() (n int) {
 	return n
 }
 
+// knocks counts, for each source, the connections that have not shown a
+// certificate yet. The relay has a fixed number of places for those; without
+// a share per source one host could take them all and keep everybody out.
+type knocks struct {
+	mu sync.Mutex
+	n  map[string]int
+}
+
+// knocksPerSource is how many strangers one source may have at the door at
+// once. A handshake takes a fraction of a second, so even an office full of
+// computers behind one address stays far below it.
+const knocksPerSource = 256
+
+// source names where a connection comes from: its address, or the /64 of an
+// IPv6 one. It is empty for addresses that cannot be reached across the
+// internet: behind a proxy or a port forward every peer arrives from the same
+// one, and counting it would shut them all out together.
+func source(a net.Addr) string {
+	tcp, ok := a.(*net.TCPAddr)
+	if !ok || tcp.IP == nil || tcp.IP.IsLoopback() || tcp.IP.IsPrivate() || tcp.IP.IsLinkLocalUnicast() {
+		return ""
+	}
+	if v4 := tcp.IP.To4(); v4 != nil {
+		return v4.String()
+	}
+	return tcp.IP.Mask(net.CIDRMask(64, 128)).String()
+}
+
+func (k *knocks) enter(from string) bool {
+	if from == "" {
+		return true
+	}
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.n == nil {
+		k.n = map[string]int{}
+	}
+	if k.n[from] >= knocksPerSource {
+		return false
+	}
+	k.n[from]++
+	return true
+}
+
+func (k *knocks) leave(from string) {
+	if from == "" {
+		return
+	}
+	k.mu.Lock()
+	if k.n[from]--; k.n[from] <= 0 {
+		delete(k.n, from)
+	}
+	k.mu.Unlock()
+}
+
+// settled gives back the place a connection held while it was a stranger.
+func (g *engine) settled(from string) {
+	release(g.handshakes)
+	g.knocks.leave(from)
+}
+
 func (g *engine) accept(c net.Conn, route string) {
+	from := ""
+	if g.Role == "relay" {
+		from = source(c.RemoteAddr())
+	}
 	if !acquire(g.handshakes) {
 		c.Close()
+		g.log.add("warn", "", "", "handshake_limit", "同时握手的连接达到上限，新的连接被拒绝")
+		return
+	}
+	if !g.knocks.enter(from) {
+		release(g.handshakes)
+		c.Close()
+		g.log.add("warn", "", "", "source_limit", "同一来源尚未完成握手的连接过多，新的连接被拒绝")
 		return
 	}
 	tune(c, g.KeepAlive)
@@ -483,10 +556,10 @@ func (g *engine) accept(c net.Conn, route string) {
 		if g.Role == "relay" {
 			cancel := context.AfterFunc(g.life, func() { c.Close() })
 			defer cancel()
-			g.incoming(c)
+			g.incoming(c, from)
 			return
 		}
-		defer release(g.handshakes)
+		defer g.settled(from)
 		g.serveLocal(g.routes[route], c)
 	})
 }
