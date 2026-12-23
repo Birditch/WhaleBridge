@@ -415,6 +415,10 @@ type hubUser struct {
 type hubIdentity struct {
 	ID, Bridge, Role, Label, Fingerprint string
 	Created, Expires                     time.Time
+	// The certificate a renewal has just replaced, admitted a little longer.
+	// Kept in memory only.
+	prior      string
+	priorUntil time.Time
 }
 
 type hubBridge struct {
@@ -466,6 +470,10 @@ type hub struct {
 	endpoint struct{ authorize, token, user string }
 	fmu      sync.Mutex
 	flows    map[string]hubFlow
+	grants   map[string]*hubGrant  // computers waiting to be let in, by the code a person confirms
+	polls    map[string]*hubGrant  // the same, by what the command line asks with
+	tickets  map[string]*hubTicket // approved enrolments not yet carried out
+	replays  map[string]time.Time  // signed requests already seen, until they are too old anyway
 	probing  map[string]bool
 	meter    meter
 	stop     chan struct{}
@@ -497,7 +505,8 @@ func openHub(cfg *hubSettings, relay *settings, dir string, svc *service) (*hub,
 	h := &hub{svc: svc, store: store, root: relay.caPEM, pool: relay.Pool,
 		users: map[int64]*hubUser{}, bridges: map[string]*hubBridge{}, links: map[string]string{}, ids: map[string]*hubIdentity{},
 		totals: map[string]hubCount{}, marks: map[*tunnel]hubCount{}, dirty: map[string]bool{},
-		flows: map[string]hubFlow{}, probing: map[string]bool{}, stop: make(chan struct{})}
+		flows: map[string]hubFlow{}, grants: map[string]*hubGrant{}, polls: map[string]*hubGrant{}, tickets: map[string]*hubTicket{},
+		replays: map[string]time.Time{}, probing: map[string]bool{}, stop: make(chan struct{})}
 	h.cfg.Store(cfg)
 	h.shelf.dir = filepath.Join(relay.dir, "downloads")
 	h.endpoint.authorize = "https://github.com/login/oauth/authorize"
@@ -648,7 +657,12 @@ func (h *hub) admits(route, identity, fingerprint string, device bool) bool {
 	if u := h.users[b.User]; u == nil || u.Disabled {
 		return false
 	}
-	return subtle.ConstantTimeCompare([]byte(id.Fingerprint), []byte(fingerprint)) == 1 && time.Now().Before(id.Expires)
+	now := time.Now()
+	if !now.Before(id.Expires) {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(id.Fingerprint), []byte(fingerprint)) == 1 ||
+		id.prior != "" && now.Before(id.priorUntil) && subtle.ConstantTimeCompare([]byte(id.prior), []byte(fingerprint)) == 1
 }
 
 func (h *hub) paused(route string) bool {
@@ -899,7 +913,7 @@ func (h *hub) room() int {
 func (h *hub) createBridge(u *hubUser, name, origin string) (*hubBridge, *hubError) {
 	name, ok := cleanName(name, 48)
 	if !ok {
-		return nil, refusal(422, "invalid", "隧道名称需要 1–48 个字符，不能包含换行等控制字符。")
+		return nil, refusal(422, "invalid", "名字需要 1–48 个字符，不能包含换行等控制字符。")
 	}
 	h.wmu.Lock()
 	defer h.wmu.Unlock()
@@ -908,11 +922,11 @@ func (h *hub) createBridge(u *hubUser, name, origin string) (*hubBridge, *hubErr
 	h.mu.RUnlock()
 	switch {
 	case taken:
-		return nil, refusal(409, "conflict", "你已经有一条同名的隧道。")
+		return nil, refusal(409, "conflict", "你已经有一台同名的电脑。")
 	case n >= h.cfg.Load().Limits.Bridges:
-		return nil, refusal(409, "quota", fmt.Sprintf("每个账号最多 %d 条隧道。", h.cfg.Load().Limits.Bridges))
+		return nil, refusal(409, "quota", fmt.Sprintf("每个账号最多 %d 台电脑，请先移除不用的。", h.cfg.Load().Limits.Bridges))
 	case h.room() <= 0:
-		return nil, refusal(409, "quota", "中继的容量已满，暂时不能创建新隧道，请联系管理员。")
+		return nil, refusal(409, "quota", "服务器的容量已满，暂时不能增加新的电脑。")
 	}
 	b := &hubBridge{ID: randomID("b-", 12), User: u.ID, Name: name, Created: time.Now().UTC().Truncate(time.Second), Link: randomID("", linkLength)}
 	if h.store.exec("INSERT INTO wb_bridges (id, uid, name, created, paused, link) VALUES (?, ?, ?, ?, 0, ?)", b.ID, b.User, b.Name, b.Created.Unix(), b.Link) != nil {
@@ -934,18 +948,18 @@ func (h *hub) editBridge(u *hubUser, id string, name *string, paused *bool, orig
 	mine := b != nil && b.User == u.ID
 	h.mu.RUnlock()
 	if !mine {
-		return refusal(404, "not_found", "找不到这条隧道。")
+		return refusal(404, "not_found", "找不到这台电脑。")
 	}
 	if name != nil {
 		clean, ok := cleanName(*name, 48)
 		if !ok {
-			return refusal(422, "invalid", "隧道名称需要 1–48 个字符，不能包含换行等控制字符。")
+			return refusal(422, "invalid", "名字需要 1–48 个字符，不能包含换行等控制字符。")
 		}
 		h.mu.RLock()
 		other := h.owned(u.ID, clean)
 		h.mu.RUnlock()
 		if other != nil && other != b {
-			return refusal(409, "conflict", "你已经有一条同名的隧道。")
+			return refusal(409, "conflict", "你已经有一台同名的电脑。")
 		}
 		if h.store.exec("UPDATE wb_bridges SET name = ? WHERE id = ?", clean, id) != nil {
 			return errUnavailable
@@ -984,7 +998,7 @@ func (h *hub) deleteBridge(u *hubUser, id, origin string) *hubError {
 	mine := b != nil && b.User == u.ID
 	h.mu.RUnlock()
 	if !mine {
-		return refusal(404, "not_found", "找不到这条隧道。")
+		return refusal(404, "not_found", "找不到这台电脑。")
 	}
 	if h.store.tx(func(run func(string, ...any) error) error {
 		if e := run("DELETE FROM wb_identities WHERE bridge = ?", id); e != nil {
@@ -1024,7 +1038,7 @@ func (h *hub) revoke(u *hubUser, bridge, identity, origin string) *hubError {
 	ok := b != nil && b.User == u.ID && id != nil && id.Bridge == bridge
 	h.mu.RUnlock()
 	if !ok {
-		return refusal(404, "not_found", "找不到这台设备或接入端。")
+		return refusal(404, "not_found", "找不到这项登记。")
 	}
 	if e := h.drop(b, id); e != nil {
 		return e
@@ -1055,8 +1069,17 @@ type enrolment struct {
 	certificate []byte
 }
 
+// enrolAsk is what a machine asks for when it enrols.
+type enrolAsk struct {
+	ref, role, csr, label string
+	resume                string // a bridge of the account that lost its computer and gets this one back
+	create, replace       bool
+	unique                bool // take a free name when this one belongs to another computer
+}
+
 // enrol registers one machine for a bridge and signs its key.
-func (h *hub) enrol(u *hubUser, ref, role, request, label string, create, replace bool, origin string) (*enrolment, *hubError) {
+func (h *hub) enrol(u *hubUser, ask enrolAsk, origin string) (*enrolment, *hubError) {
+	ref, role, request, label, create, replace := ask.ref, ask.role, ask.csr, ask.label, ask.create, ask.replace
 	if role != "device" && role != "access" {
 		return nil, refusal(422, "invalid", "role 请填 device 或 access。")
 	}
@@ -1068,12 +1091,17 @@ func (h *hub) enrol(u *hubUser, ref, role, request, label string, create, replac
 		return nil, refusal(422, "invalid", "label 最多 48 个字符，不能包含控制字符。")
 	}
 	ref = strings.TrimSpace(ref)
+	if again := h.vacant(u.ID, ask.resume); again != "" && role == "device" {
+		ref = again
+	} else if ask.unique && role == "device" && !replace {
+		ref = h.spare(u.ID, ref)
+	}
 	h.mu.RLock()
 	b := h.owned(u.ID, ref)
 	h.mu.RUnlock()
 	if b == nil {
 		if !create {
-			return nil, refusal(404, "not_found", "找不到这条隧道，请核对名称，或加上 create 让门户新建。")
+			return nil, refusal(404, "not_found", "找不到这台电脑，请核对名称，或加上 create 让门户新建。")
 		}
 		var e *hubError
 		if b, e = h.createBridge(u, ref, origin); e != nil {
@@ -1103,11 +1131,11 @@ func (h *hub) enrol(u *hubUser, ref, role, request, label string, create, replac
 	h.mu.RUnlock()
 	switch {
 	case !current:
-		return nil, refusal(404, "not_found", "这条隧道刚刚被删除。")
+		return nil, refusal(404, "not_found", "这台电脑刚刚被移除。")
 	case old != nil && !replace && role == "device":
-		return nil, refusal(409, "conflict", "这条隧道已经登记了设备端。要换一台电脑或重装，请加 -replace，旧设备会立即失效。")
+		return nil, refusal(409, "conflict", "这个名字已经登记了一台电脑。如果就是这一台（重装或恢复），请加 --replace，原来的登记立即失效；如果是另一台，请换个名字。")
 	case role == "access" && (old == nil || !replace) && n >= h.cfg.Load().Limits.Access:
-		return nil, refusal(409, "quota", fmt.Sprintf("每条隧道最多 %d 个接入端，请先在面板里吊销不用的。", h.cfg.Load().Limits.Access))
+		return nil, refusal(409, "quota", fmt.Sprintf("每台电脑最多 %d 个接入端，请先吊销不用的。", h.cfg.Load().Limits.Access))
 	}
 	id := &hubIdentity{ID: randomID("h-", 12), Bridge: b.ID, Role: role, Label: label, Created: time.Now().UTC().Truncate(time.Second)}
 	cert, fingerprint, expires, e := h.certify(request, id.ID)

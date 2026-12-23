@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>批准电脑 · 鲸桥</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="data:,">
+<script>try{const t=localStorage.getItem('wb-theme');if(t)document.documentElement.dataset.theme=t}catch{}</script>
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#f3f6f8,#0c1318);--card:light-dark(#fff,#141d24);--sunk:light-dark(#f6f8fa,#1a252d);
+--ink:light-dark(#13242f,#e7eef2);--ink2:light-dark(#4a5d69,#a9b9c2);--ink3:light-dark(#5f717c,#8b9ca6);
+--line:light-dark(#dde5ea,#26343d);--line2:light-dark(#b9c6ce,#40525d);
+--link:light-dark(#0b6285,#6cc3e6);--linkw:light-dark(#e3f1f7,#12303d);
+--ok:light-dark(#0f7a55,#4fc99b);--okw:light-dark(#e2f3eb,#12342a);
+--warn:light-dark(#935400,#f0b454);--warnw:light-dark(#fcefd9,#38290f);
+--err:light-dark(#bf2f28,#ff8d83);--errw:light-dark(#fce9e7,#421e1c);
+--off:light-dark(#5f717c,#8b9ca6);--offw:light-dark(#ebeff2,#222e36);
+--c1:light-dark(#257de0,#338ced);--c2:light-dark(#c2569b,#d05fa6)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+[data-s]{--tone:var(--off);--wash:var(--offw)}
+[data-s=ok]{--tone:var(--ok);--wash:var(--okw)}
+[data-s=warn]{--tone:var(--warn);--wash:var(--warnw)}
+[data-s=err]{--tone:var(--err);--wash:var(--errw)}
+[data-s=info],[data-s=busy]{--tone:var(--link);--wash:var(--linkw)}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html{scroll-padding:72px 0 16px}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.55 system-ui,-apple-system,"PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif;-webkit-text-size-adjust:100%;text-wrap:pretty}
+h1,h2,h3,h4,p,ol,ul,dl,dd,figure{margin:0;padding:0}
+ol,ul{list-style:none}
+small{font-size:12.5px;color:var(--ink2)}
+code{font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+h2{font-size:18px;font-weight:650}
+h3,h4{font-size:17px;font-weight:650;overflow-wrap:anywhere}
+a{color:var(--link)}
+button,.btn,select,input{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line2);border-radius:8px;padding:5px 12px;min-height:34px}
+button,.btn{font-size:13px;font-weight:550;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}
+select{max-width:240px}
+button:hover,.btn:hover{border-color:var(--link);color:var(--link)}
+button:disabled{opacity:.55;cursor:default;border-color:var(--line2);color:inherit}
+.primary,.primary:hover{background:light-dark(#0d4a66,#7ccbea);border-color:transparent;color:light-dark(#fff,#08202c)}
+.danger,.danger:hover{background:var(--err);border-color:transparent;color:light-dark(#fff,#2a0a08)}
+:focus-visible{outline:2px solid var(--link);outline-offset:2px}
+.ic{width:20px;height:20px;flex:none;color:var(--tone)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.skip{position:absolute;left:12px;top:-60px;z-index:9;background:var(--card);padding:8px 14px;border-radius:8px}
+.skip:focus{top:8px}
+
+header{position:sticky;top:0;z-index:5;background:#0d3041;color:#fff;color-scheme:dark}
+.bar{max-width:1200px;margin:auto;padding:0 24px;min-height:54px;display:flex;align-items:center;gap:8px 18px}
+.brand{display:flex;align-items:center;gap:10px;font-size:18px;font-weight:650;color:#fff;text-decoration:none}
+.brand small{color:#a7c6d4;font-weight:500}
+nav{display:flex;gap:2px;margin-right:auto}
+nav a{color:#c9dbe4;text-decoration:none;padding:6px 11px;border-radius:7px}
+nav a:hover{background:#ffffff1a;color:#fff}
+header button{background:none;border-color:#ffffff3d;color:#e5eff4;font-weight:500}
+header button:hover{border-color:#fff;color:#fff}
+header .ic{width:15px;height:15px}
+#theme .ic{color:inherit}
+main{max-width:1200px;margin:auto;padding:22px 24px 40px}
+main:focus{outline:0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px}
+.head{display:flex;align-items:center;gap:6px 16px;flex-wrap:wrap;margin-bottom:12px}
+.head p{color:var(--ink2);font-size:13px;flex:1 1 320px}
+.banner{display:flex;align-items:center;gap:12px;padding:12px 16px;margin-bottom:16px;border-radius:10px;background:var(--wash);border:1px solid var(--tone)}
+.banner p{flex:1}
+.banner b{display:block}
+h1{font-size:25px;line-height:1.3;font-weight:680;letter-spacing:-.2px;overflow-wrap:anywhere}
+dt{color:var(--ink2);font-size:12.5px}
+dd b{font-weight:620;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;white-space:pre-line}
+dd small{display:block;overflow-wrap:anywhere}
+.badge{display:inline-flex;align-items:center;gap:5px;font-size:12.5px;font-weight:600;line-height:1.4;padding:3px 10px 3px 6px;border-radius:20px;background:var(--wash);color:var(--tone)}
+.badge[data-s=off],.badge[data-s=pause]{color:var(--ink2)}
+.badge .ic{width:15px;height:15px}
+.brand{margin-right:auto}
+main{max-width:560px;padding:44px 16px 40px}
+.box{padding:28px 30px}
+.box h1{font-size:22px;outline:0}
+.box>p{color:var(--ink2);margin-top:8px}
+.big{width:44px;height:44px;margin-bottom:12px}
+.code{margin-top:20px;padding:16px;text-align:center;background:var(--sunk);border:1px solid var(--line);border-radius:10px}
+.code b{display:block;font:650 clamp(26px,9vw,38px)/1.3 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.06em;overflow-wrap:anywhere}
+.info{margin-top:18px}
+.info div{display:grid;grid-template-columns:7em minmax(0,1fr);gap:12px;padding:9px 0;border-top:1px solid var(--line)}
+.info div:first-child{border-top:0}
+.info dt{padding-top:1px}
+.box .banner{margin:16px 0 0}
+.acts{display:flex;gap:10px;margin-top:22px}
+.acts>*{flex:1;min-height:44px;font-size:15px}
+label{display:block;font-weight:600;margin-top:18px}
+input{display:block;width:100%;margin-top:6px;min-height:48px;font:20px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.08em;text-transform:uppercase}
+input::placeholder{color:var(--ink3);opacity:1}
+.box .wrong{color:var(--err)}
+.wrong:empty{display:none}
+@media(prefers-reduced-motion:no-preference){.spin{animation:spin 1.2s linear infinite}}
+@keyframes spin{to{rotate:1turn}}
+@media(max-width:760px){.bar{padding:0 14px}main{padding-top:20px}.box{padding:22px 18px}button,.btn{min-height:40px}}
+</style>
+</head>
+<body>
+<svg style="display:none">
+<symbol id="i-warn" viewBox="0 0 20 20"><path d="M10 2.4 18.6 17H1.4z" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M10 7.4v4.2M10 14.2v.1" stroke="var(--card)" stroke-width="1.9" stroke-linecap="round"/></symbol>
+<symbol id="i-auto" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M10 2.5a7.5 7.5 0 0 1 0 15z" fill="currentColor"/></symbol>
+<symbol id="i-light" viewBox="0 0 20 20"><circle cx="10" cy="10" r="3.6" fill="currentColor"/><path d="M10 1.8v2.4m0 11.6v2.4M1.8 10h2.4m11.6 0h2.4M4.2 4.2l1.7 1.7m8.2 8.2 1.7 1.7m0-11.6-1.7 1.7m-8.2 8.2-1.7 1.7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+<symbol id="i-dark" viewBox="0 0 20 20"><path d="M16.6 12.6A7.2 7.2 0 0 1 7.4 3.4a7.2 7.2 0 1 0 9.2 9.2z" fill="currentColor"/></symbol>
+<symbol id="i-ok" viewBox="0 0 20 20"><circle cx="10" cy="10" r="9" fill="currentColor"/><path d="m6.2 10.4 2.6 2.5 5-5.4" fill="none" stroke="var(--card)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="i-err" viewBox="0 0 20 20"><circle cx="10" cy="10" r="9" fill="currentColor"/><path d="m7 7 6 6m0-6-6 6" stroke="var(--card)" stroke-width="1.9" stroke-linecap="round"/></symbol>
+<symbol id="i-off" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-dasharray="3.4 2.88"/></symbol>
+<symbol id="i-busy" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8" fill="none" stroke="var(--line2)" stroke-width="2"/><path d="M10 2a8 8 0 0 1 8 8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+</svg>
+<a class="skip" href="#main">跳到主要内容</a>
+<header><div class="bar">
+<a class="brand" href="/"><svg aria-hidden="true" width="36" height="29" viewBox="0 0 48 38"><path fill="#67decc" d="M3 23Q19 4 33 21Q35 15 31 10Q38 9 40 15Q43 10 48 11Q47 19 40 21Q36 34 18 33Q7 32 3 23"/><path d="M3 25Q12 33 26 27M21 9Q21 4 16 4M24 9Q24 3 29 2" fill="none" stroke="#f6ffff" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="21" r="1.8" fill="#102f42"/></svg>鲸桥 <small>WhaleBridge</small></a>
+<button id="theme"><svg class="ic" aria-hidden="true"><use href="#i-auto"/></svg></button>
+</div></header>
+<main id="main" tabindex="-1"><div class="card box" id="box"><p>正在读取…</p><noscript><p>批准电脑需要启用 JavaScript。</p></noscript></div></main>
+<script>
+'use strict'
+const $=id=>document.getElementById(id),doc=document.documentElement
+// Strings become text nodes: values from the API can never turn into markup.
+function h(spec,props,...kids){
+ const [tag,...cls]=spec.split('.'),n=document.createElement(tag)
+ if(cls[0])n.className=cls.join(' ')
+ for(const k in props){const v=props[k];if(typeof v==='function')n[k]=v;else if(v!=null&&v!==false)n.setAttribute(k,v===true?'':v)}
+ n.append(...kids.flat(9).filter(x=>x!=null&&x!==false&&x!==''))
+ return n
+}
+function icon(s,cls=''){
+ const mk=(t,a)=>{const n=document.createElementNS('http://www.w3.org/2000/svg',t);for(const k in a)n.setAttribute(k,a[k]);return n}
+ const n=mk('svg',{class:'ic '+cls,'aria-hidden':'true'})
+ n.append(mk('use',{href:'#i-'+s}))
+ return n
+}
+
+async function call(method,path,body){
+ let r
+ try{r=await fetch(location.origin+path,{method,cache:'no-store',headers:body?{'X-Whale-Hub':'1','Content-Type':'application/json'}:{},body:body&&JSON.stringify(body),signal:AbortSignal.timeout(12000)})}
+ catch{throw Error('连不上门户，请检查网络后重试。')}
+ if(r.status===204)return null
+ const j=await r.json().catch(()=>null)
+ if(!r.ok)throw Object.assign(Error(j?.error?.message||`门户返回错误（HTTP ${r.status}）。`),{status:r.status})
+ if(!j)throw Error('门户返回的内容无法识别。')
+ return j
+}
+function show(title,s,...body){
+ const t=h('h1',{tabindex:-1},title)
+ $('box').replaceChildren(...[s&&h('div',{'data-s':s},icon(s,s==='busy'?'big spin':'big')),t,...body.flat()].filter(Boolean))
+ document.title=title+' · 鲸桥'
+ t.focus() // read out by screen readers, and the next Tab starts from here
+}
+const tidy=v=>{const c=v.toUpperCase().replace(/[\s-]/g,'');return c.length===8?c.slice(0,4)+'-'+c.slice(4):c}
+const again=()=>h('div.acts',0,h('a.btn',{href:'/link'},'输入其他验证码'))
+const panel=()=>h('div.acts',0,h('a.btn',{href:'/app'},'打开面板'))
+const signin=code=>show('先用 GitHub 登录','',h('p',0,'登录后回到这里，批准这台电脑使用你的账号。'),h('div.acts',0,h('a.btn.primary',{href:'/auth/github?next='+encodeURIComponent('/link?code='+encodeURIComponent(code))},'使用 GitHub 登录')))
+const expired=()=>show('验证码无效或已过期','warn',h('p',0,'这个验证码无效或已过期，请回到终端重新运行 whale up。'),again())
+function ask(){
+ const err=h('p.wrong',{role:'alert'})
+ show('输入验证码','',h('p',0,'在装着 Orca 的电脑上运行 whale up，终端里会显示一个验证码。'),h('form',{onsubmit:e=>{
+  e.preventDefault()
+  const c=tidy(e.currentTarget.elements.code.value)
+  if(c.length!==9){err.textContent='验证码是 8 位字母或数字，形如 ABCD-EFGH。';return}
+  location.assign('/link?code='+encodeURIComponent(c))
+ }},h('label',0,'验证码',h('input',{name:'code',placeholder:'ABCD-EFGH',autocomplete:'off',autocapitalize:'characters',spellcheck:'false',maxlength:20})),err,h('div.acts',0,h('button.primary',0,'继续'))))
+ $('box').querySelector('input').focus()
+}
+async function decide(code,allow,name){
+ const err=$('box').querySelector('.wrong'),bs=[...$('box').querySelectorAll('button')]
+ err.textContent='';bs.forEach(b=>b.disabled=true)
+ try{
+  await call('POST','/api/v1/cli/approve',{code,allow})
+  if(allow)show('已批准，可以回到终端了','ok',h('p',0,`“${name}”正在连接，稍后会出现在面板里。这个页面可以关闭。`),panel())
+  else show('已拒绝','off',h('p',0,'这台电脑没有获得你账号的任何权限。这个页面可以关闭。'))
+ }catch(e){
+  if(e.status===401)return signin(code)
+  if(e.status===404||e.status===409)return show('没有完成','warn',h('p',{role:'alert'},e.message),again())
+  err.textContent=e.message;bs.forEach(b=>b.disabled=false)
+ }
+}
+async function start(){
+ const code=tidy(new URLSearchParams(location.search).get('code')||'')
+ if(!code)return ask()
+ show('正在读取…','busy')
+ let q
+ try{q=await call('GET','/api/v1/cli/request?code='+encodeURIComponent(code))}
+ catch(e){
+  if(e.status===401)return signin(code)
+  if(e.status===404)return expired()
+  return show('暂时读取不到','warn',h('p',{role:'alert'},e.message),h('div.acts',0,h('button.primary',{type:'button',onclick:start},'重试')))
+ }
+ const me=await call('GET','/api/v1/me').catch(()=>null),row=(k,v)=>h('div',0,h('dt',0,k),h('dd',0,h('b',0,v||'未知'))),t=new Date(q.expires||'')
+ show('要让这台电脑使用你的账号吗？','',
+  h('div.code',0,h('small',0,'验证码'),h('b',0,q.code),h('small',0,'请确认它和终端里显示的一致')),
+  h('dl.info',0,row('电脑名',q.name),row('系统',q.platform),row('来源 IP',q.from),q.version&&row('whale 版本',q.version),me?.login&&row('你的账号',me.login),+t>0&&row('有效期至',t.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'}))),
+  q.replace&&h('div.banner',{'data-s':'warn'},icon('warn'),h('p',0,`这会接管你账号里已有的“${q.name}”：原来那台电脑的登记立即失效，地址保持不变。`)),
+  h('div.banner',{'data-s':'warn'},icon('warn'),h('p',0,'只有在你自己刚刚运行了 whale up 时才批准。如果是别人把这个链接发给你的，请拒绝。')),
+  h('p.wrong',{role:'alert'}),
+  h('div.acts',0,h('button',{type:'button',onclick:()=>decide(q.code,false)},'拒绝'),h('button.primary',{type:'button',onclick:()=>decide(q.code,true,q.name)},'批准')))
+}
+window.onpageshow=e=>{if(e.persisted)location.reload()}
+// icons: i-auto i-light i-dark
+const THEME={auto:'跟随系统',light:'浅色',dark:'深色'}
+function theme(t){
+ if(t==='auto')delete doc.dataset.theme;else doc.dataset.theme=t
+ $('theme').querySelector('use').setAttribute('href','#i-'+t)
+ $('theme').title=`外观：${THEME[t]}，点击切换`
+ $('theme').setAttribute('aria-label',$('theme').title)
+}
+theme(THEME[doc.dataset.theme]?doc.dataset.theme:'auto')
+$('theme').onclick=()=>{
+ const o=Object.keys(THEME),t=o[(o.indexOf(doc.dataset.theme||'auto')+1)%3]
+ try{localStorage.setItem('wb-theme',t==='auto'?'':t)}catch{}
+ theme(t)
+}
+start()
+</script>
+</body>
+</html>

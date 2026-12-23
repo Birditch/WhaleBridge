@@ -191,7 +191,7 @@ func (h *hub) readdress(u *hubUser, id, origin string) *hubError {
 	mine := b != nil && b.User == u.ID
 	h.mu.RUnlock()
 	if !mine {
-		return refusal(404, "not_found", "找不到这条隧道。")
+		return refusal(404, "not_found", "找不到这台电脑。")
 	}
 	link := randomID("", linkLength)
 	if h.store.exec("UPDATE wb_bridges SET link = ? WHERE id = ?", link, id) != nil {

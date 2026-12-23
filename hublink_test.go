@@ -168,7 +168,10 @@ func TestHubLink(t *testing.T) {
 	if strings.Contains(head, link) || strings.Contains(strings.ToLower(head), "x-real-ip") || strings.Contains(head, "keep-alive") {
 		t.Fatalf("转给服务的请求带出了不该有的内容：\n%s", head)
 	}
-	eventually(t, func() bool { got, _ := r.bridge(owner, b.ID); return got.Pool.Active == 1 && got.Traffic.Streams == 1 && got.Traffic.Up > 0 })
+	eventually(t, func() bool {
+		got, _ := r.bridge(owner, b.ID)
+		return got.Pool.Active == 1 && got.Traffic.Streams == 1 && got.Traffic.Up > 0
+	})
 
 	// A request that is not an upgrade is passed on once and the connection ends.
 	if res, body := r.fetch("/t/" + link + "/health"); res.StatusCode != 200 || body != "ok\n" || !strings.Contains(target.last(), "GET /health HTTP/1.1\r\n") || !strings.Contains(target.last(), "\r\nConnection: close\r\n") {
@@ -233,10 +236,14 @@ func TestHubLink(t *testing.T) {
 
 	// The service being down and the computer being away are told apart.
 	target.l.Close()
-	eventually(t, func() bool { return r.status(strings.TrimPrefix(*moved.Address, "ws://"+strings.TrimPrefix(r.base, "http://"))) == 502 })
+	eventually(t, func() bool {
+		return r.status(strings.TrimPrefix(*moved.Address, "ws://"+strings.TrimPrefix(r.base, "http://"))) == 502
+	})
 	r.services[0].close()
 	r.services = nil
-	eventually(t, func() bool { return r.status(strings.TrimPrefix(*moved.Address, "ws://"+strings.TrimPrefix(r.base, "http://"))) == 503 })
+	eventually(t, func() bool {
+		return r.status(strings.TrimPrefix(*moved.Address, "ws://"+strings.TrimPrefix(r.base, "http://"))) == 503
+	})
 
 	// Deleting the bridge removes the address with it.
 	if code := r.do(owner, "DELETE", "/api/v1/bridges/"+b.ID, nil, nil); code != 204 {

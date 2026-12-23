@@ -29,6 +29,9 @@ var hubHome []byte
 //go:embed hub.html
 var hubPanel []byte
 
+//go:embed link.html
+var hubLink []byte
+
 //go:embed hub.md
 var hubGuide string
 
@@ -116,6 +119,8 @@ type hubCall struct {
 	user *hubUser
 	key  *hubKey // set when an API key authenticated the call
 	from string  // the caller's address
+	// ticket is set when a person approved this enrolment in their browser.
+	ticket *hubTicket
 }
 
 const (
@@ -221,7 +226,16 @@ func (h *hub) wrap(need int, f func(*hubCall)) http.HandlerFunc {
 				c.fail(refusal(429, "rate_limited", "请求过于频繁，请稍后再试。"))
 				return
 			}
-			u, k, e := h.keyOwner(strings.TrimSpace(bearer))
+			if bearer = strings.TrimSpace(bearer); need == needKey && strings.HasPrefix(bearer, "wbt_") {
+				u, t, e := h.ticketOwner(bearer)
+				if e != nil {
+					c.fail(e)
+					return
+				}
+				c.user, c.ticket = u, t
+				break
+			}
+			u, k, e := h.keyOwner(bearer)
 			if e != nil {
 				c.fail(e)
 				return
@@ -779,7 +793,7 @@ func (b *bridgeCopy) view(peers map[string]PeerState, withOwner bool) map[string
 func (c *hubCall) listBridges() {
 	h, all := c.h, c.r.URL.Query().Get("all") == "1"
 	if all && (c.key != nil || !c.cfg.admin(c.user)) {
-		c.fail(refusal(403, "forbidden", "只有管理员可以查看全部隧道。"))
+		c.fail(refusal(403, "forbidden", "只有管理员可以查看全部电脑。"))
 		return
 	}
 	g := h.svc.engine()
@@ -821,7 +835,7 @@ func (c *hubCall) one(id string, status int) {
 	}
 	h.mu.RUnlock()
 	if b == nil {
-		c.fail(refusal(404, "not_found", "找不到这条隧道。"))
+		c.fail(refusal(404, "not_found", "找不到这台电脑。"))
 		return
 	}
 	var peers map[string]PeerState
@@ -900,10 +914,10 @@ func (c *hubCall) probe() {
 	h.mu.Unlock()
 	switch {
 	case !mine:
-		c.fail(refusal(404, "not_found", "找不到这条隧道。"))
+		c.fail(refusal(404, "not_found", "找不到这台电脑。"))
 		return
 	case busy:
-		c.fail(refusal(409, "conflict", "这条隧道正在检查，请稍候。"))
+		c.fail(refusal(409, "conflict", "正在检查，请稍候。"))
 		return
 	}
 	defer func() {
@@ -919,9 +933,9 @@ func (c *hubCall) probe() {
 	}
 	switch {
 	case paused:
-		p.Error = "隧道已暂停"
+		p.Error = "已暂停"
 	case t == nil || !t.snapshot().Online:
-		p.Error = "设备离线"
+		p.Error = "这台电脑不在线"
 	default:
 		p = g.selfTest(t)
 	}
@@ -936,6 +950,8 @@ func (c *hubCall) enroll() {
 		Label   string `json:"label"`
 		Create  bool   `json:"create"`
 		Replace bool   `json:"replace"`
+		Unique  bool   `json:"unique"`
+		Resume  string `json:"resume"`
 	}
 	if !c.body(&in) {
 		return
@@ -945,18 +961,29 @@ func (c *hubCall) enroll() {
 		c.fail(refusal(429, "rate_limited", "登记过于频繁，请一小时后再试。"))
 		return
 	}
-	done, e := h.enrol(c.user, in.Bridge, in.Role, in.CSR, in.Label, in.Create, in.Replace, c.from)
+	if t := c.ticket; t != nil {
+		// What the person agreed to in the browser, not what the request says.
+		in.Bridge, in.Label, in.Role, in.Create, in.Replace, in.Unique, in.Resume = t.name, t.name, "device", true, t.replace, !t.named, t.resume
+	}
+	if in.Role == "" {
+		in.Role = "device"
+	}
+	done, e := h.enrol(c.user, enrolAsk{ref: in.Bridge, role: in.Role, csr: in.CSR, label: in.Label, resume: in.Resume,
+		create: in.Create, replace: in.Replace, unique: in.Unique}, c.from)
 	if e != nil {
 		c.fail(e)
 		return
 	}
+	if c.ticket != nil {
+		h.spend(c.ticket)
+	}
 	h.brief.Store(nil)
 	h.mu.RLock()
-	name := done.bridge.Name
+	name, link := done.bridge.Name, done.bridge.Link
 	h.mu.RUnlock()
 	c.json(201, map[string]any{"bridge": map[string]string{"id": done.bridge.ID, "name": name}, "identity": done.identity.ID, "route": done.bridge.ID,
 		"server": c.cfg.Relay, "certificate": string(done.certificate), "ca": string(h.root), "issuer": string(h.issuer),
-		"expires": stamp(done.identity.Expires), "pool": h.pool})
+		"expires": stamp(done.identity.Expires), "pool": h.pool, "address": c.cfg.address(link), "account": c.user.Login})
 }
 
 // --- administrators ----------------------------------------------------------------
@@ -1175,6 +1202,7 @@ func (h *hub) handler() http.Handler {
 	}
 	mux.HandleFunc("GET /{$}", page(hubHome, "text/html; charset=utf-8"))
 	mux.HandleFunc("GET /app", page(hubPanel, "text/html; charset=utf-8"))
+	mux.HandleFunc("GET /link", page(hubLink, "text/html; charset=utf-8"))
 	mux.HandleFunc("GET /setup.md", func(w http.ResponseWriter, r *http.Request) {
 		cfg := h.cfg.Load()
 		text := strings.NewReplacer("{{HUB}}", cfg.origin, "{{RELAY}}", cfg.Relay, "{{REPO}}", cfg.Repo, "{{VERSION}}", version).Replace(hubGuide)
@@ -1209,6 +1237,13 @@ func (h *hub) handler() http.Handler {
 	mux.HandleFunc("/t/{link}", h.enter)
 	mux.HandleFunc("/t/{link}/{rest...}", h.enter)
 	mux.HandleFunc("POST /api/v1/enroll", h.wrap(needKey, (*hubCall).enroll))
+	mux.HandleFunc("POST /api/v1/cli/start", h.wrap(needNone, (*hubCall).cliStart))
+	mux.HandleFunc("POST /api/v1/cli/poll", h.wrap(needNone, (*hubCall).cliPoll))
+	mux.HandleFunc("GET /api/v1/cli/request", h.wrap(needSession, (*hubCall).cliRequest))
+	mux.HandleFunc("POST /api/v1/cli/approve", h.wrap(needSession, (*hubCall).cliApprove))
+	mux.HandleFunc("POST /api/v1/machine/status", h.machine((*machineCall).status))
+	mux.HandleFunc("POST /api/v1/machine/renew", h.machine((*machineCall).renew))
+	mux.HandleFunc("POST /api/v1/machine/leave", h.machine((*machineCall).leave))
 	mux.HandleFunc("GET /api/v1/admin/users", h.wrap(needSession, (*hubCall).listUsers))
 	mux.HandleFunc("PATCH /api/v1/admin/users/{id}", h.wrap(needSession, (*hubCall).editUser))
 	mux.HandleFunc("GET /api/v1/admin/audit", h.wrap(needSession, (*hubCall).listAudit))
