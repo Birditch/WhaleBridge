@@ -813,23 +813,28 @@ func openHubCA(dir string) (*authority, []byte, error) {
 	return &authority{cert, priv}, encode("CERTIFICATE", cert.Raw), nil
 }
 
-// certify signs a machine's own public key as the given identity. Nothing but
-// the key is taken from the request. The fingerprint it returns is the pin of
-// that key.
-func (h *hub) certify(request, identity string) (certificate []byte, fingerprint string, expires time.Time, err error) {
+// requested reads the key a machine asks a certificate for. Nothing but the
+// key is taken from the request.
+func requested(request string) (ed25519.PublicKey, error) {
 	bad := errors.New("csr 需要是本机生成的 Ed25519 证书签名请求（PEM）")
 	block, _ := pem.Decode([]byte(request))
 	if block == nil || block.Type != "CERTIFICATE REQUEST" {
-		return nil, "", expires, bad
+		return nil, bad
 	}
 	csr, e := x509.ParseCertificateRequest(block.Bytes)
 	if e != nil || csr.CheckSignature() != nil {
-		return nil, "", expires, bad
+		return nil, bad
 	}
 	pub, ok := csr.PublicKey.(ed25519.PublicKey)
 	if !ok {
-		return nil, "", expires, bad
+		return nil, bad
 	}
+	return pub, nil
+}
+
+// certify signs a machine's own public key as the given identity. The
+// fingerprint it returns is the pin of that key.
+func (h *hub) certify(pub ed25519.PublicKey, identity string) (certificate []byte, fingerprint string, expires time.Time, err error) {
 	serial, e := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 128))
 	if e != nil {
 		return nil, "", expires, e
@@ -1101,6 +1106,12 @@ func (h *hub) enrol(u *hubUser, ask enrolAsk, origin string) (*enrolment, *hubEr
 	if !ok {
 		return nil, refusal(422, "invalid", "label 最多 48 个字符，不能包含控制字符。")
 	}
+	// Before anything is created: a request that cannot be signed must not
+	// leave an empty bridge behind.
+	pub, bad := requested(request)
+	if bad != nil {
+		return nil, refusal(422, "invalid", bad.Error())
+	}
 	ref = strings.TrimSpace(ref)
 	if again := h.vacant(u.ID, ask.resume); again != "" && role == "device" {
 		ref = again
@@ -1149,9 +1160,9 @@ func (h *hub) enrol(u *hubUser, ask enrolAsk, origin string) (*enrolment, *hubEr
 		return nil, refusal(409, "quota", fmt.Sprintf("每台电脑最多 %d 个接入端，请先吊销不用的。", h.cfg.Load().Limits.Access))
 	}
 	id := &hubIdentity{ID: randomID("h-", 12), Bridge: b.ID, Role: role, Label: label, Created: time.Now().UTC().Truncate(time.Second)}
-	cert, fingerprint, expires, e := h.certify(request, id.ID)
+	cert, fingerprint, expires, e := h.certify(pub, id.ID)
 	if e != nil {
-		return nil, refusal(422, "invalid", e.Error())
+		return nil, errUnavailable
 	}
 	id.Fingerprint, id.Expires = fingerprint, expires.Truncate(time.Second)
 	if old != nil && replace {

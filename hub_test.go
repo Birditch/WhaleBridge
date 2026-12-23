@@ -19,6 +19,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -648,8 +649,18 @@ func TestHubSessionRules(t *testing.T) {
 			t.Fatalf("无效的签名请求应为 422，得到 %d", code)
 		}
 	}
-	if code := r.do(full, "POST", "/api/v1/enroll", map[string]any{"bridge": "不存在", "role": "device", "csr": "x"}, nil); code != 404 {
+	// The request is looked at first, so that one which cannot be signed
+	// never creates anything; a good one for a bridge that is not there and
+	// may not be created is told so.
+	if code := r.do(full, "POST", "/api/v1/enroll", map[string]any{"bridge": "不存在", "role": "device", "csr": requestFor(t)}, nil); code != 404 {
 		t.Fatalf("不允许新建时登记到不存在的隧道应为 404，得到 %d", code)
+	}
+	var kept struct{ Bridges []bridgeJSON }
+	if code := r.do(full, "POST", "/api/v1/enroll", map[string]any{"bridge": "还没有的", "role": "device", "create": true, "csr": "x"}, nil); code != 422 {
+		t.Fatalf("无效的签名请求应为 422，得到 %d", code)
+	}
+	if r.do(full, "GET", "/api/v1/bridges", nil, &kept); slices.ContainsFunc(kept.Bridges, func(b bridgeJSON) bool { return b.Name == "还没有的" }) {
+		t.Fatal("签不了的登记请求不应留下空的隧道")
 	}
 
 	// A sign-in can only be finished by the browser that began it, and once.

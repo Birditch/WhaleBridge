@@ -581,13 +581,18 @@ func (m *machineCall) renew() {
 		m.fail(refusal(429, "rate_limited", "续期过于频繁，请稍后再试。"))
 		return
 	}
-	cert, key, expires, e := h.certify(in.CSR, m.identity)
+	pub, e := requested(in.CSR)
 	if e != nil {
 		m.fail(refusal(422, "invalid", e.Error()))
 		return
 	}
-	if key != keyPin(m.cert) {
+	if !pub.Equal(m.cert.PublicKey) {
 		m.fail(refusal(422, "invalid", "续期只能用这台电脑登记时的密钥。要换密钥，请重新运行 whale up。"))
+		return
+	}
+	cert, key, expires, e := h.certify(pub, m.identity)
+	if e != nil {
+		m.fail(errUnavailable)
 		return
 	}
 	h.wmu.Lock()
