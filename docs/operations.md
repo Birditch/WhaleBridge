@@ -131,15 +131,16 @@ sudo mkdir -p /opt/whalebridge/relay/data /opt/whalebridge/relay/downloads
 sudo chown -R 65532:65532 /opt/whalebridge/relay
 sudo chmod 700 /opt/whalebridge/relay /opt/whalebridge/relay/data
 
-printf 'WB_IMAGE=\nWB_RELAY_DIR=/opt/whalebridge/relay\n' | sudo tee /opt/whalebridge/.env >/dev/null
+printf 'WB_RELAY_DIR=/opt/whalebridge/relay\n' | sudo tee /opt/whalebridge/.env >/dev/null
 sudo chmod 600 /opt/whalebridge/.env
 ```
 
-三处容易漏掉的地方：
+两处容易漏掉的地方：
 
-- `.env` 里必须有 `WB_IMAGE=` 这一行。部署脚本靠改写这一行来切换镜像，不会自己加上它。
-- `relay/downloads/` 必须先存在，哪怕是空的。部署脚本会把它整体留作上一套。
+- `.env`、`compose.yaml` 和 `relay/` 必须先存在。部署脚本发现缺了任何一个就停下，不会替你建。`.env` 里的 `WB_IMAGE=` 一行由部署脚本写入和改写，不用自己加。
 - 容器以 UID 65532 运行，配置目录只读挂载，只有 `data/` 可写。属主不对会启动失败。
+
+第一次部署没有“上一版”：新版本起不来时脚本如实报告并停下，不会换回任何东西。从第二次起，失败会自动换回上一个镜像和上一套下载文件。
 
 ### 三、数据库
 
@@ -221,12 +222,12 @@ go run scripts/sign-release.go -key <发布签名私钥> -dir dist -version 0.3.
 
 **用官方 Release 的资产部署。** 从 0.3.0 起，每个 Release 都带有 `RELEASE.json` 和发布流程签好的 `RELEASE.json.sig`。这条路不需要本节的构建和签名：
 
-1. 把那一版 Release 的**全部**资产下载到同一个目录。`SHA256SUMS` 列出的文件缺一个，部署脚本的校验就通不过。
+1. 把那一版 Release 的资产下载到同一个目录。部署脚本要用其中九个文件：六个程序、`SHA256SUMS`、`RELEASE.json` 和 `RELEASE.json.sig`，缺一个就停下。
 2. `build/` 里的 `Dockerfile` 等文件仍按前面的步骤准备，取自同一版本的源码。
 3. 把这个目录交给下一节的部署脚本。
 
-- 两个镜像归档和完整包会被一并复制进下载目录。门户不对外提供它们，只是占空间。
-- 这条路是按脚本的逻辑推出来的。0.3.0 还没有发布到 GitHub，所以没有实际走过。
+- 脚本只把这九个文件放进下载目录。目录里别的资产（镜像归档、完整包、Homebrew 公式）它不动；在场的文件会按 `SHA256SUMS` 一并校验，有一个对不上就停下。
+- 这条路用仿造的资产目录和假的 `docker` 把脚本的各个分支走过一遍（首次部署、再次部署、失败换回、缺文件、文件被改动）。0.3.0 还没有发布到 GitHub，所以没有用真实的 Release 走过。
 
 密钥的生成与保管见[发布签名密钥](#发布签名密钥)。
 

@@ -178,7 +178,7 @@ shasum -a 256 -c SHA256SUMS   # macOS
 
 | 来源 | 做法 | 特点 |
 |---|---|---|
-| GitHub Release 的资产 | 把那一版的全部资产下载到一个目录，原样交给 `deploy-hub.sh` | 门户分发的与 Release 上的是同一份文件、同一份签名。`SHA256SUMS` 列出的文件必须都在目录里；镜像归档和完整包会被一并复制进下载目录，门户不对外提供它们 |
+| GitHub Release 的资产 | 把那一版的资产下载到一个目录，原样交给 `deploy-hub.sh` | 门户分发的与 Release 上的是同一份文件、同一份签名。脚本只取六个程序、`SHA256SUMS`、`RELEASE.json` 和 `RELEASE.json.sig`，缺一个就停下；目录里别的资产不会进下载目录 |
 | 自己构建并签名 | 从一份干净导出的源码构建（`git archive` 导出，带上 `REVISION`），运行 `go run scripts/sign-release.go -key <发布签名私钥> -dir dist -version X.Y.Z`，把 `dist/` 交给 `deploy-hub.sh` | 不依赖 GitHub，可以在 Release 之前部署。门户上的程序与 Release 上的是否逐字节相同，没有验证过 |
 
 完整的命令、目录布局和回滚见 [docs/operations.md](docs/operations.md#六构建与签名)。
