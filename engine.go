@@ -82,7 +82,9 @@ type tunnel struct {
 	waiters   []*waiter
 	pending   map[*claim]struct{}
 	monitor   *presence
-	suspect   int64 // engine clock; slots verified earlier are not assignable
+	live      map[*session]struct{} // every role: streams under way, see strand.go
+	reviews   atomic.Int64          // relay: counts the reviews of those streams, the latest one goes on
+	suspect   int64                 // engine clock; slots verified earlier are not assignable
 	everSeen  bool
 	evictFrom int64
 	evictions int
@@ -629,6 +631,9 @@ func (g *engine) watch() {
 	mono := time.Now()
 	wall := mono.Round(0)
 	_, known := localIPs()
+	// Streams whose peer has gone silent are looked for a few times within
+	// the budget they are given.
+	every, swept := max(g.KeepAlive/6, step), mono
 	for {
 		select {
 		case <-g.ctx.Done():
@@ -636,6 +641,10 @@ func (g *engine) watch() {
 		case <-tick.C:
 		}
 		now := time.Now()
+		if seesStranded && g.KeepAlive > 0 && now.Sub(swept) >= every {
+			swept = now
+			g.sweep()
+		}
 		gap := now.Round(0).Sub(wall) - now.Sub(mono)
 		mono, wall = now, now.Round(0)
 		set, key := localIPs()

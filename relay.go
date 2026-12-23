@@ -981,6 +981,9 @@ func (g *engine) serveMonitor(t *tunnel, c *tls.Conn, raw net.Conn, name string,
 	g.present(name, &remote)
 	t.note("info", name, "device_online", "设备上线，监测连接已建立")
 	t.suspectAll(true)
+	// It has just come in on a fresh connection. What it was carrying before
+	// has a few seconds to show that it is still there.
+	g.review(t)
 	why := g.keepPresence(c, func(rtt time.Duration, state byte) {
 		ms := float64(rtt.Microseconds()) / 1000
 		g.peer(name, func(p *PeerState) { p.RTTms, p.LastSeen = ms, time.Now().UTC() })

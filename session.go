@@ -66,6 +66,7 @@ func (s *session) begin() {
 	if !s.closed {
 		s.idle = time.AfterFunc(s.g.Idle, s.watch)
 		s.unhook = context.AfterFunc(s.g.life, func() { s.abort(errStopping) })
+		s.t.track(s)
 	}
 	s.mu.Unlock()
 }
@@ -103,6 +104,7 @@ func (s *session) finish(err error) bool {
 	s.closed, s.err = true, err
 	if s.idle != nil {
 		s.idle.Stop()
+		s.t.forget(s)
 	}
 	if s.unhook != nil {
 		s.unhook()
@@ -111,14 +113,27 @@ func (s *session) finish(err error) bool {
 	return true
 }
 
-// abort ends the stream at once. Terminal errors can race with a peer that is
-// still writing; closing the transport is irrevocable and interrupts both
-// pumps. Nothing is retried or replayed afterwards.
-func (s *session) abort(err error) {
-	if s.finish(err) {
-		close(s.stop)
-		hardClose(s.a)
-		hardClose(s.b)
+// abort ends the stream at once and reports whether it was this call that
+// ended it. Terminal errors can race with a peer that is still writing;
+// closing the transport is irrevocable and interrupts both pumps. Nothing is
+// retried or replayed afterwards.
+func (s *session) abort(err error) bool {
+	if !s.finish(err) {
+		return false
+	}
+	close(s.stop)
+	hardClose(s.a)
+	hardClose(s.b)
+	return true
+}
+
+// over reports whether the stream has ended.
+func (s *session) over() bool {
+	select {
+	case <-s.done:
+		return true
+	default:
+		return false
 	}
 }
 
@@ -227,6 +242,8 @@ func ending(err error) (code, text string, broken bool) {
 		return "idle_timeout", "连接双向空闲超过 idle 时长，已回收", false
 	case errors.Is(err, errStopping):
 		return "stopped", "", false
+	case errors.Is(err, errStranded):
+		return "stream_stranded", "数据连接的对端不再应答，发出的数据一直没有被确认，已断开", true
 	case errors.Is(err, syscall.ECONNRESET), errors.Is(err, syscall.EPIPE), errors.Is(err, io.ErrUnexpectedEOF), errors.Is(err, net.ErrClosed):
 		return "peer_reset", "数据连接被一端重置", false
 	case errors.Is(err, os.ErrDeadlineExceeded), errors.Is(err, syscall.ETIMEDOUT), errors.As(err, &ne) && ne.Timeout():
