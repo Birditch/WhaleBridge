@@ -130,6 +130,7 @@ stage_deploy() {
     need docker "需要 Docker CLI 与 Compose 插件，本阶段不需要守护进程。"
     docker compose config -q
     docker compose -f deploy/compose.device.yaml config -q
+    docker compose -f deploy/compose.hub.yaml config -q
     WB_SUBNET=10.254.9.0/29 docker compose -f compose.yaml -f deploy/compose.subnet.yaml config -q
     python3 -c 'import plistlib, sys; plistlib.load(open(sys.argv[1], "rb"))' deploy/com.whalebridge.device.plist
 }
