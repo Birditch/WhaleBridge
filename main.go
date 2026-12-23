@@ -101,8 +101,8 @@ func execute(args []string) error {
 	if cmd == "init" || cmd == "issue" {
 		f.StringVar(&o.dir, "dir", "kit", "新目录")
 		f.StringVar(&o.server, "server", "127.0.0.1:24443", "中继域名或 IP 加端口")
-		f.StringVar(&o.local, "local", "127.0.0.1:17681", "国内接入地址")
-		f.StringVar(&o.target, "target", "", "日本设备批准的固定服务 host:port")
+		f.StringVar(&o.local, "local", "127.0.0.1:17681", "接入端监听地址")
+		f.StringVar(&o.target, "target", "", "被连接的电脑批准的固定服务 host:port")
 		f.StringVar(&o.route, "route", "orca", "隧道 ID")
 		f.StringVar(&o.alt, "alt", "", "relay 证书额外包含的域名或 IP，逗号分隔")
 		if cmd == "init" {
