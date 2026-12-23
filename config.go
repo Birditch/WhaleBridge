@@ -57,6 +57,10 @@ type Config struct {
 	// Device on macOS: by default the process asks the system not to idle-sleep
 	// while it runs, because a sleeping device is an unreachable one.
 	AllowSleep bool `yaml:"allow_sleep,omitempty"`
+
+	// hub is set while loading a relay that has a hub.yaml beside it. Such a
+	// relay may start without a single configured route.
+	hub bool
 }
 type settings struct {
 	Config
@@ -65,6 +69,8 @@ type settings struct {
 	digest [32]byte
 	dir    string
 	leaf   *x509.Certificate
+	caPEM  []byte       // the trust root as read, for the hub to hand to enrolled peers
+	portal *hubSettings // relay only: the hub beside it, nil without one
 }
 
 func defaults() Config {
@@ -142,7 +148,7 @@ func (c Config) validate() error {
 	if c.AllowSleep && c.Role != "device" {
 		return errors.New("allow_sleep 仅用于设备端")
 	}
-	if len(c.Routes) == 0 || len(c.Routes) > 64 {
+	if len(c.Routes) > 64 || len(c.Routes) == 0 && !c.hub {
 		return errors.New("routes 需要 1..64 条隧道")
 	}
 	if c.Role != "access" && len(c.Routes)*c.Pool > c.Limit {
@@ -220,6 +226,14 @@ func load(path string) (*settings, error) {
 	if dec.Decode(new(any)) != io.EOF {
 		return nil, errors.New("YAML 只允许一个文档")
 	}
+	if s.Role == "relay" {
+		// The hub has its own digest: changing its policy must not restart the
+		// data path.
+		if s.portal, e = loadHub(s.dir); e != nil {
+			return nil, e
+		}
+		s.hub = s.portal != nil
+	}
 	if e = s.validate(); e != nil {
 		return nil, e
 	}
@@ -230,6 +244,16 @@ func load(path string) (*settings, error) {
 	cert, e := read("identity.crt")
 	if e != nil {
 		return nil, e
+	}
+	// A machine enrolled with a hub holds a certificate from the hub's
+	// enrolment authority. That authority is kept apart from ca.crt: it only
+	// explains this machine's own certificate and is never trusted to vouch
+	// for the relay.
+	var issuer []byte
+	if _, missing := os.Stat(filepath.Join(s.dir, "issuer.crt")); missing == nil && s.Role != "relay" {
+		if issuer, e = read("issuer.crt"); e != nil {
+			return nil, e
+		}
 	}
 	key, e := read("identity.key")
 	if e != nil {
@@ -243,6 +267,13 @@ func load(path string) (*settings, error) {
 	if !roots.AppendCertsFromPEM(ca) {
 		return nil, errors.New("ca.crt 需要 PEM 根证书")
 	}
+	s.caPEM = ca
+	issuers := roots
+	if issuer != nil {
+		if issuers = x509.NewCertPool(); !issuers.AppendCertsFromPEM(issuer) {
+			return nil, errors.New("issuer.crt 需要 PEM 证书")
+		}
+	}
 	s.leaf, e = x509.ParseCertificate(pair.Certificate[0])
 	if e != nil {
 		return nil, errors.New("identity.crt 请重新签发")
@@ -253,7 +284,10 @@ func load(path string) (*settings, error) {
 	usage := x509.ExtKeyUsageClientAuth
 	if s.Role == "relay" {
 		usage = x509.ExtKeyUsageServerAuth
-		s.tls.ClientCAs = roots
+		// A pool of its own: the hub adds its enrolment authority here, and
+		// that one must only ever vouch for clients.
+		s.tls.ClientCAs = x509.NewCertPool()
+		s.tls.ClientCAs.AppendCertsFromPEM(ca)
 		s.tls.ClientAuth = tls.RequireAndVerifyClientCert
 		token, e := read("admin.token")
 		if e != nil {
@@ -270,7 +304,7 @@ func load(path string) (*settings, error) {
 			return nil, errors.New("identity.crt 请使用有效设备 ID 签发")
 		}
 	}
-	if _, e = s.leaf.Verify(x509.VerifyOptions{Roots: roots, KeyUsages: []x509.ExtKeyUsage{usage}}); e != nil {
+	if _, e = s.leaf.Verify(x509.VerifyOptions{Roots: issuers, KeyUsages: []x509.ExtKeyUsage{usage}}); e != nil {
 		return nil, errors.New("identity.crt 请检查有效期、用途和 ca.crt 信任链")
 	}
 	copy(s.digest[:], h.Sum(nil))

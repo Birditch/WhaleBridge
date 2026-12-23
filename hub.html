@@ -1,0 +1,737 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>鲸桥 · 我的隧道</title>
+<link rel="icon" href="data:,">
+<script>try{const t=localStorage.getItem('wb-theme');if(t)document.documentElement.dataset.theme=t}catch{}</script>
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#f3f6f8,#0c1318);--card:light-dark(#fff,#141d24);--sunk:light-dark(#f6f8fa,#1a252d);
+--ink:light-dark(#13242f,#e7eef2);--ink2:light-dark(#4a5d69,#a9b9c2);--ink3:light-dark(#5f717c,#8b9ca6);
+--line:light-dark(#dde5ea,#26343d);--line2:light-dark(#b9c6ce,#40525d);
+--link:light-dark(#0b6285,#6cc3e6);--linkw:light-dark(#e3f1f7,#12303d);
+--ok:light-dark(#0f7a55,#4fc99b);--okw:light-dark(#e2f3eb,#12342a);
+--warn:light-dark(#935400,#f0b454);--warnw:light-dark(#fcefd9,#38290f);
+--err:light-dark(#bf2f28,#ff8d83);--errw:light-dark(#fce9e7,#421e1c);
+--off:light-dark(#5f717c,#8b9ca6);--offw:light-dark(#ebeff2,#222e36);
+--c1:light-dark(#257de0,#338ced);--c2:light-dark(#c2569b,#d05fa6)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+[data-s]{--tone:var(--off);--wash:var(--offw)}
+[data-s=ok]{--tone:var(--ok);--wash:var(--okw)}
+[data-s=warn]{--tone:var(--warn);--wash:var(--warnw)}
+[data-s=err]{--tone:var(--err);--wash:var(--errw)}
+[data-s=info],[data-s=busy]{--tone:var(--link);--wash:var(--linkw)}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html{scroll-padding:72px 0 16px}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.55 system-ui,-apple-system,"PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif;-webkit-text-size-adjust:100%;text-wrap:pretty}
+h1,h2,h3,h4,p,ol,ul,dl,dd,figure{margin:0;padding:0}
+ol,ul{list-style:none}
+small{font-size:12.5px;color:var(--ink2)}
+code{font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+h2{font-size:18px;font-weight:650}
+h3,h4{font-size:17px;font-weight:650;overflow-wrap:anywhere}
+a{color:var(--link)}
+button,.btn,select,input{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line2);border-radius:8px;padding:5px 12px;min-height:34px}
+button,.btn{font-size:13px;font-weight:550;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}
+select{max-width:240px}
+button:hover,.btn:hover{border-color:var(--link);color:var(--link)}
+button:disabled{opacity:.55;cursor:default;border-color:var(--line2);color:inherit}
+.primary,.primary:hover{background:light-dark(#0d4a66,#7ccbea);border-color:transparent;color:light-dark(#fff,#08202c)}
+.danger,.danger:hover{background:var(--err);border-color:transparent;color:light-dark(#fff,#2a0a08)}
+:focus-visible{outline:2px solid var(--link);outline-offset:2px}
+.ic{width:20px;height:20px;flex:none;color:var(--tone)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.skip{position:absolute;left:12px;top:-60px;z-index:9;background:var(--card);padding:8px 14px;border-radius:8px}
+.skip:focus{top:8px}
+
+header{position:sticky;top:0;z-index:5;background:#0d3041;color:#fff;color-scheme:dark}
+.bar{max-width:1200px;margin:auto;padding:0 24px;min-height:54px;display:flex;align-items:center;gap:8px 18px}
+.brand{display:flex;align-items:center;gap:10px;font-size:18px;font-weight:650;color:#fff;text-decoration:none}
+.brand small{color:#a7c6d4;font-weight:500}
+nav{display:flex;gap:2px;margin-right:auto}
+nav a{color:#c9dbe4;text-decoration:none;padding:6px 11px;border-radius:7px}
+nav a:hover{background:#ffffff1a;color:#fff}
+header button{background:none;border-color:#ffffff3d;color:#e5eff4;font-weight:500}
+header button:hover{border-color:#fff;color:#fff}
+header .ic{width:15px;height:15px}
+#theme .ic{color:inherit}
+main{max-width:1200px;margin:auto;padding:22px 24px 40px}
+main:focus{outline:0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px}
+.head{display:flex;align-items:center;gap:6px 16px;flex-wrap:wrap;margin-bottom:12px}
+.head p{color:var(--ink2);font-size:13px;flex:1 1 320px}
+.banner{display:flex;align-items:center;gap:12px;padding:12px 16px;margin-bottom:16px;border-radius:10px;background:var(--wash);border:1px solid var(--tone)}
+.banner p{flex:1}
+.banner b{display:block}
+h1{font-size:25px;line-height:1.3;font-weight:680;letter-spacing:-.2px;overflow-wrap:anywhere}
+dt{color:var(--ink2);font-size:12.5px}
+dd b{font-weight:620;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;white-space:pre-line}
+dd small{display:block;overflow-wrap:anywhere}
+.badge{display:inline-flex;align-items:center;gap:5px;font-size:12.5px;font-weight:600;line-height:1.4;padding:3px 10px 3px 6px;border-radius:20px;background:var(--wash);color:var(--tone)}
+.badge[data-s=off],.badge[data-s=pause]{color:var(--ink2)}
+.badge .ic{width:15px;height:15px}
+dialog{width:min(460px,calc(100vw - 32px));padding:22px 24px;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:0 18px 50px #0006}
+dialog::backdrop{background:#06131b8c}
+dialog h2{margin-bottom:12px;overflow-wrap:anywhere}
+dialog ul{list-style:disc;padding-left:1.3em;color:var(--ink2)}
+dialog li+li{margin-top:5px}
+dialog label{display:block;font-weight:600;margin-top:14px}
+dialog label small{display:block;font-weight:400}
+dialog input{width:100%;font-size:16px;font-weight:400;margin-top:5px}
+.wrong{color:var(--err);margin-top:12px}
+.wrong:empty{display:none}
+dialog .foot{justify-content:flex-end;margin-top:20px}
+#toast{position:fixed;left:50%;bottom:22px;translate:-50%;z-index:9;max-width:calc(100vw - 32px);width:max-content;color-scheme:dark;background:#10293a;color:#fff;border:1px solid #35505e;border-radius:10px;padding:10px 16px;display:flex;gap:9px;align-items:center}
+#toast{inset:auto auto 22px 50%;margin:0}
+#toast:not(:popover-open){display:none}
+dialog .foot{display:flex;gap:8px;flex-wrap:wrap}
+nav a[aria-current]{background:#ffffff24;color:#fff;font-weight:600}
+.me{display:flex;align-items:center;gap:8px;min-width:0;color:#e5eff4}
+.me span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:160px}
+.av{width:26px;height:26px;border-radius:50%;flex:none;background:#ffffff26}
+h2{margin:0}
+.title{display:flex;align-items:flex-start;gap:10px 16px;flex-wrap:wrap;margin-bottom:16px}
+.title>div:first-child{flex:1 1 300px;min-width:0}
+.title p{color:var(--ink2);margin-top:2px}
+.acts{display:flex;gap:8px;flex-wrap:wrap}
+.back{display:inline-block;margin-bottom:8px;font-size:13px}
+.name{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap;min-width:0}
+.name a{color:inherit;text-decoration:none}
+.name a:hover{color:var(--link);text-decoration:underline}
+.badge[data-s=off],.badge[data-s=pause]{color:var(--ink2)}
+.t{margin-bottom:14px}
+.t .top{display:flex;align-items:center;gap:8px 14px;padding:16px 22px 0}
+.t .top .name{flex:1}
+.next{display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap;padding:8px 22px 16px;color:var(--ink2)}
+.next p{flex:1 1 320px}
+.facts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-top:1px solid var(--line)}
+.facts>div{padding:12px 14px 14px 22px;border-left:1px solid var(--line)}
+.facts>div:first-child{border-left:0}
+.facts dd b{display:flex;align-items:center;gap:7px;font-size:16px;margin:1px 0}
+.facts .ic{width:17px;height:17px}
+.facts [data-s=err] b,.facts [data-s=warn] b{color:var(--tone)}
+.facts [data-s=off] b,.facts [data-s=pause] b{color:var(--ink2)}
+.aside{padding:10px 22px;border-top:1px solid var(--line);color:var(--ink2);font-size:13px;overflow-wrap:anywhere}
+.due{display:flex;align-items:center;gap:6px;color:var(--warn);font-weight:600;margin-top:4px}
+.due .ic{width:15px;height:15px}
+.blank{padding:44px 24px;text-align:center}
+.blank p{color:var(--ink2);max-width:36em;margin:8px auto 20px}
+.sect{margin-top:28px}
+.sect>.head{margin-bottom:10px}
+.sect>.head h2{margin-right:auto}
+.sect .head p{flex:0 1 auto}
+.kv{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:14px 18px}
+.kv b{font-size:15px}
+.kv [data-s=warn] b,.kv [data-s=err] b{color:var(--tone)}
+.pad{padding:18px 22px}
+.id{padding:16px 22px}
+.id+.id,.row+.row{border-top:1px solid var(--line)}
+.id .top{display:flex;align-items:center;gap:8px 14px;margin-bottom:12px}
+.id .top .name{flex:1}
+.role{color:var(--ink2);font-size:12.5px}
+.zone{display:flex;align-items:center;gap:12px 20px;flex-wrap:wrap}
+.zone p{flex:1 1 300px;color:var(--ink2)}
+.ghost{color:var(--err)}
+.ghost:hover{color:var(--err);border-color:var(--err)}
+.row{display:grid;align-items:center;gap:10px 18px;padding:14px 22px}
+.row.key{grid-template-columns:minmax(0,1.7fr) minmax(0,1.1fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1fr) auto}
+.row.user{grid-template-columns:minmax(0,2fr) repeat(3,minmax(0,1fr)) auto}
+.row .av{width:34px;height:34px;background:var(--offw)}
+.row .p{display:flex;gap:12px;align-items:center;min-width:0}
+.row .p>div{min-width:0;overflow-wrap:anywhere}
+.row b{overflow-wrap:anywhere}
+.row code{display:block;color:var(--ink2);overflow-wrap:anywhere}
+.row>button,.row>small{justify-self:end}
+
+.step{margin-bottom:14px;overflow:hidden}
+.step>.top{display:flex;align-items:center;gap:8px 14px;padding:16px 22px}
+.step>.top>div{flex:1;min-width:0}
+.step>.top p{color:var(--ink2);font-size:13px}
+.no{flex:none;width:32px;height:32px;border-radius:50%;display:grid;place-content:center;font-weight:650;background:var(--wash);color:var(--tone)}
+.no .ic{width:32px;height:32px}
+.step .in{padding:4px 22px 20px 68px}
+.field{display:block;font-weight:600;max-width:560px}
+.field small{display:block;font-weight:400}
+.field input{width:100%;max-width:300px;font:14px ui-monospace,SFMono-Regular,Menlo,monospace;margin-top:5px;display:block}
+.wrong{color:var(--err)}
+input[aria-invalid=true]{border-color:var(--err)}
+.ai{margin-top:18px;border:1px solid var(--link);border-radius:10px;overflow:hidden}
+.ai>div,.ai>form{padding:14px 16px}
+.ai h3{font-size:15px}
+.ai h3+p{color:var(--ink2)}
+.ai .do{background:var(--linkw);display:flex;align-items:flex-end;gap:10px 14px;flex-wrap:wrap}
+.do p{flex:1 1 260px;font-size:13px}
+.do label{font-size:13px;font-weight:600}
+.do label select{display:block;margin-top:3px;min-width:130px}
+pre{margin:0;padding:13px 16px;background:var(--sunk);font:13px/1.7 ui-monospace,SFMono-Regular,Menlo,Consolas,"PingFang SC",monospace;white-space:pre-wrap;overflow-wrap:anywhere;border:solid var(--line);border-width:1px 0}
+mark{background:var(--warnw);color:inherit;border-radius:3px;padding:1px 3px}
+.big{min-height:42px;padding:8px 20px;font-size:14.5px}
+details{margin-top:12px}
+summary{padding:5px 0;cursor:pointer;color:var(--ink2);font-size:13.5px;font-weight:600;width:max-content;max-width:100%;border-radius:4px}
+summary:hover{color:var(--link)}
+.cmd{position:relative;margin-top:8px}
+.cmd pre{border:1px solid var(--line);border-radius:8px;padding-right:74px}
+.cmd button{position:absolute;right:7px;top:7px;min-height:30px;padding:2px 10px}
+details p{color:var(--ink2);font-size:13px;margin-top:6px}
+.use{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-top:6px}
+.use input{width:min(340px,100%)}
+.wait{display:flex;align-items:center;gap:8px;margin-top:16px;color:var(--ink2);font-size:13px}
+.wait .ic{width:16px;height:16px}
+.secret{border:1px solid var(--line);border-radius:8px;margin:12px 0}
+dialog select{width:100%;max-width:none;min-height:40px;margin-top:5px;font-weight:400}
+dialog p{color:var(--ink2)}
+dialog .banner{margin:0;color:var(--ink)}
+dialog .banner p{color:inherit}
+dialog p.wrong{color:var(--err)}
+
+@media(prefers-reduced-motion:no-preference){
+[data-s=busy]>.ic,.ic.spin{animation:spin 1.2s linear infinite}
+button,.btn,nav a{transition:border-color .12s,color .12s,background .12s}
+}
+@keyframes spin{to{rotate:1turn}}
+@media(max-width:1000px){.kv{grid-template-columns:repeat(3,minmax(0,1fr))}.row.key{grid-template-columns:repeat(3,minmax(0,1fr)) auto}.row.key>.p{grid-column:1/4}.row.key>button{grid-area:1/4}}
+@media(max-width:760px){
+header{top:-50px}
+.bar{padding:0 14px;flex-wrap:wrap;min-height:50px;gap:0 8px}
+.brand{margin-right:auto;min-height:50px}
+.brand small{display:none}
+.me span{max-width:84px}
+nav{order:3;border-top:1px solid #ffffff26;margin:0 -14px;padding:0 6px;width:calc(100% + 28px)}
+nav a{flex:auto;text-align:center;padding:9px 4px;white-space:nowrap}
+main{padding:16px 14px 40px}
+h1{font-size:21px}
+button,.btn,select,input{min-height:40px}
+input,.field input{font-size:16px}
+.t .top,.id .top{flex-wrap:wrap}
+.t .top{padding:14px 16px 0}
+.next{padding:8px 16px 14px}
+.next p,.next .btn{flex:1 1 100%}
+.facts{grid-template-columns:1fr}
+.facts>div{display:grid;grid-template-columns:5.4em minmax(0,1fr);border-left:0;padding:9px 16px}
+.facts>div+div{border-top:1px solid var(--line)}
+.facts dt{padding-top:3px}
+.aside{padding:10px 16px}
+.pad,.id{padding:15px 16px}
+.kv{grid-template-columns:repeat(2,minmax(0,1fr))}
+.row{padding:14px 16px}
+.row.key,.row.user{grid-template-columns:repeat(2,minmax(0,1fr))}
+.row.key>.p,.row.user>.p{grid-column:1/-1}
+.row.key>button{grid-area:auto}
+.row>button,.row>small{justify-self:start}
+.step>.top{padding:14px 16px}
+.step .in{padding:2px 16px 18px}
+.big{width:100%}
+.do label,.do label select{width:100%;max-width:none}
+.cmd button{min-height:34px}
+summary{padding:9px 0}
+.title .acts>*{flex:1 0 auto}
+.banner{flex-wrap:wrap}
+.banner p{flex:1 1 calc(100% - 40px)}
+}
+</style>
+</head>
+<body>
+<svg style="display:none">
+<symbol id="i-ok" viewBox="0 0 20 20"><circle cx="10" cy="10" r="9" fill="currentColor"/><path d="m6.2 10.4 2.6 2.5 5-5.4" fill="none" stroke="var(--card)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="i-warn" viewBox="0 0 20 20"><path d="M10 2.4 18.6 17H1.4z" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M10 7.4v4.2M10 14.2v.1" stroke="var(--card)" stroke-width="1.9" stroke-linecap="round"/></symbol>
+<symbol id="i-err" viewBox="0 0 20 20"><circle cx="10" cy="10" r="9" fill="currentColor"/><path d="m7 7 6 6m0-6-6 6" stroke="var(--card)" stroke-width="1.9" stroke-linecap="round"/></symbol>
+<symbol id="i-off" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-dasharray="3.4 2.88"/></symbol>
+<symbol id="i-pause" viewBox="0 0 20 20"><circle cx="10" cy="10" r="9" fill="currentColor"/><path d="M7.9 6.8v6.4m4.2-6.4v6.4" stroke="var(--card)" stroke-width="1.9" stroke-linecap="round"/></symbol>
+<symbol id="i-info" viewBox="0 0 20 20"><circle cx="10" cy="10" r="9" fill="currentColor"/><path d="M10 9.2v4.6M10 6.1v.1" stroke="var(--card)" stroke-width="1.9" stroke-linecap="round"/></symbol>
+<symbol id="i-busy" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8" fill="none" stroke="var(--line2)" stroke-width="2"/><path d="M10 2a8 8 0 0 1 8 8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+<symbol id="i-auto" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M10 2.5a7.5 7.5 0 0 1 0 15z" fill="currentColor"/></symbol>
+<symbol id="i-light" viewBox="0 0 20 20"><circle cx="10" cy="10" r="3.6" fill="currentColor"/><path d="M10 1.8v2.4m0 11.6v2.4M1.8 10h2.4m11.6 0h2.4M4.2 4.2l1.7 1.7m8.2 8.2 1.7 1.7m0-11.6-1.7 1.7m-8.2 8.2-1.7 1.7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+<symbol id="i-dark" viewBox="0 0 20 20"><path d="M16.6 12.6A7.2 7.2 0 0 1 7.4 3.4a7.2 7.2 0 1 0 9.2 9.2z" fill="currentColor"/></symbol>
+</svg>
+<a class="skip" href="#main" id="skip">跳到主要内容</a>
+<header><div class="bar">
+<a class="brand" href="/"><svg aria-hidden="true" width="36" height="29" viewBox="0 0 48 38"><path fill="#67decc" d="M3 23Q19 4 33 21Q35 15 31 10Q38 9 40 15Q43 10 48 11Q47 19 40 21Q36 34 18 33Q7 32 3 23"/><path d="M3 25Q12 33 26 27M21 9Q21 4 16 4M24 9Q24 3 29 2" fill="none" stroke="#f6ffff" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="21" r="1.8" fill="#102f42"/></svg>鲸桥 <small>WhaleBridge</small></a>
+<nav aria-label="主导航" id="nav"></nav>
+<div class="me" id="me"></div>
+<button id="theme"><svg class="ic" aria-hidden="true"><use href="#i-auto"/></svg></button>
+<button id="out">退出</button>
+</div></header>
+<main id="main" tabindex="-1"><p>正在读取…</p><noscript><p>鲸桥控制台需要启用 JavaScript。</p></noscript></main>
+<p class="sr" role="status" id="say"></p>
+<dialog id="dlg" aria-labelledby="dlgT"></dialog>
+<div id="toast" role="status" popover="manual"></div>
+<script>
+'use strict'
+const $=id=>document.getElementById(id),doc=document.documentElement
+
+// --- DOM -------------------------------------------------------------------
+// h('div.cls',{attr,onclick},...children). Strings become text nodes: values from the API can never turn into markup.
+function h(spec,props,...kids){
+ const [tag,...cls]=spec.split('.'),n=document.createElement(tag)
+ if(cls[0])n.className=cls.join(' ')
+ for(const k in props){const v=props[k];if(typeof v==='function')n[k]=v;else if(v!=null&&v!==false)n.setAttribute(k,v===true?'':v)}
+ n.append(...kids.flat(9).filter(x=>x!=null&&x!==false&&x!==''))
+ return n
+}
+function icon(s,cls=''){
+ const mk=(t,a)=>{const n=document.createElementNS('http://www.w3.org/2000/svg',t);for(const k in a)n.setAttribute(k,a[k]);return n}
+ const n=mk('svg',{class:'ic '+cls,'aria-hidden':'true'})
+ n.append(mk('use',{href:'#i-'+s}))
+ return n
+}
+// Views are plain functions of the state. morph() applies the result onto the live nodes,
+// so focus, typed text, selections and open panels survive polling.
+// Handlers must therefore use event.currentTarget and state, never a node made during rendering.
+const EV=['onclick','onsubmit','oninput','onchange']
+function morph(a,b){
+ if(a.nodeName!==b.nodeName||a.dataset?.k!==b.dataset?.k)return a.replaceWith(b)
+ if(a.nodeType===3){if(a.data!==b.data)a.data=b.data;return}
+ for(const {name} of [...a.attributes])if(!b.hasAttribute(name)&&!(name==='open'&&a.nodeName==='DETAILS'))a.removeAttribute(name)
+ for(const {name,value} of b.attributes)if(a.getAttribute(name)!==value)a.setAttribute(name,value)
+ for(const e of EV)a[e]=b[e]
+ fill(a,[...b.childNodes])
+}
+function fill(host,next){
+ const had=[...host.childNodes]
+ next.forEach((n,i)=>had[i]?morph(had[i],n):host.append(n))
+ had.slice(next.length).forEach(n=>n.remove())
+}
+
+// --- Formatting --------------------------------------------------------------
+let skew=0 // server clock minus local clock, from the Date header
+const now=()=>Date.now()+skew
+const T=v=>{const t=Date.parse(v||'');return t>0?t:0}
+const two=n=>String(n).padStart(2,'0')
+const day=v=>{const t=new Date(T(v));return `${t.getFullYear()}-${two(t.getMonth()+1)}-${two(t.getDate())}`}
+const stamp=v=>{const t=new Date(T(v));return `${day(v)} ${two(t.getHours())}:${two(t.getMinutes())}`}
+const span=s=>{s=Math.max(0,s);return s<60?'不到 1 分钟':s<3600?`${s/60|0} 分钟`:s<86400?`${s/3600|0} 小时`:`${s/86400|0} 天`}
+const since=v=>(now()-T(v))/1000
+const ago=v=>!T(v)?'暂无':since(v)<60?'刚刚':span(since(v))+'前'
+const ms=v=>v==null?'暂无':(v<.1?'<0.1':v<100?+v.toFixed(1):Math.round(v))+' ms'
+const size=v=>{v=v||0;let i=0;while(v>=1024&&i<5){v/=1024;i++}return(i&&v<100?v.toFixed(1):Math.round(v))+' '+['B','KiB','MiB','GiB','TiB','PiB'][i]}
+const num=v=>Number(v||0).toLocaleString('zh-CN')
+
+// --- Server --------------------------------------------------------------------
+let gone=false // the session ended: stop everything and leave
+function leave(){gone=true;secret=null;location.replace('/')}
+async function call(method,path,body,wait=12000){
+ const read=method==='GET'
+ let r
+ try{r=await fetch(location.origin+path,{method,cache:'no-store',headers:read?{}:{'X-Whale-Hub':'1','Content-Type':'application/json'},body:body&&JSON.stringify(body),signal:AbortSignal.timeout(wait)})}
+ catch(e){throw Error(e.name==='TimeoutError'?`门户在 ${wait/1000} 秒内没有应答${read?'。':'，无法确认操作结果，请查看最新状态后再决定是否重试。'}`:'连不上门户，请检查网络。')}
+ if(r.status===401){leave();throw Error('登录已过期，正在返回首页。')}
+ const d=T(r.headers.get('date'))-Date.now()
+ skew=Math.abs(d)>2000&&r.headers.has('date')?d:0
+ if(r.status===204)return null
+ const j=await r.json().catch(()=>null)
+ if(!r.ok)throw Object.assign(Error(j?.error?.message||`门户返回错误（HTTP ${r.status}）。`),{status:r.status})
+ if(!j)throw Error('门户返回的内容无法识别。')
+ return j
+}
+const cache=new Map // path -> {data, at, err, seq}
+const slot=p=>{if(!cache.has(p))cache.set(p,{data:null,at:0,err:null,seq:0});return cache.get(p)}
+const put=(p,data)=>{const s=slot(p);s.seq++;s.data=data;s.at=Date.now();s.err=null}
+async function load(p){
+ const s=slot(p),me=++s.seq
+ try{const j=await call('GET',p);if(me===s.seq){s.data=j;s.at=Date.now();s.err=null}}
+ catch(e){if(me===s.seq)s.err=e}
+}
+const LIST='/api/v1/bridges',KEYS='/api/v1/keys',ALL=LIST+'?all=1',USERS='/api/v1/admin/users'
+const one=id=>LIST+'/'+encodeURIComponent(id)
+const slow=p=>p===KEYS||p===USERS
+const old=p=>{const s=slot(p);return !s.data||!!s.err||Date.now()-s.at>(slow(p)?75000:15000)}
+
+let me=null,meErr=null,timer,turn=0
+async function poll(){
+ clearTimeout(timer)
+ if(gone||!me||document.hidden)return
+ const mine=++turn,r=route(),was=r.id&&slot(r.path).data
+ await load(r.path)
+ if(gone||mine!==turn)return
+ if(r.view==='setup')arrived(r.id,was,slot(r.path).data)
+ render()
+ timer=setTimeout(poll,slow(r.path)?30000:5000)
+}
+document.onvisibilitychange=()=>{if(document.hidden)clearTimeout(timer);else{render();poll()}}
+
+// --- Routes ----------------------------------------------------------------------
+function route(){
+ const [,a,id,sub,step]=location.hash.split('/')
+ if(a==='keys')return{view:'keys',path:KEYS,title:'API 密钥'}
+ if(me?.admin&&a==='all')return{view:'all',path:ALL,title:'全部隧道'}
+ if(me?.admin&&a==='users')return{view:'users',path:USERS,title:'用户'}
+ if(a==='t'&&id){let x=id;try{x=decodeURIComponent(id)}catch{}return{view:sub==='setup'?'setup':'detail',id:x,step,path:one(x),title:sub==='setup'?'安装引导':'隧道详情'}}
+ return{view:'list',path:LIST,title:'我的隧道'}
+}
+const to=(id,sub='')=>'#/t/'+encodeURIComponent(id)+sub
+window.onhashchange=()=>{
+ if(location.hash==='#main')return
+ const r=route()
+ if($('dlg').open)$('dlg').close()
+ if(r.id&&!slot(r.path).data){ // show what the list already knows while the detail loads
+  const L=slot(LIST),b=L.data?.bridges?.find(x=>x.id===r.id)
+  if(b)Object.assign(slot(r.path),{data:b,at:L.at})
+ }
+ if(r.view==='setup'){guide(r.id).open=r.step||null;load(KEYS).then(render)}
+ render();scrollTo(0,0);$('main').focus({preventScroll:true})
+ poll()
+}
+$('skip').onclick=e=>{e.preventDefault();$('main').focus()}
+
+// --- What a tunnel's state means ----------------------------------------------------
+const access=b=>b.access||[]
+const live=b=>access(b).filter(a=>a.online)
+const STATE={
+ new:['info','待安装设备端','还没有登记设备。下一步：在日本的 Mac mini 上安装设备端。','/setup/device','安装设备端'],
+ ready:['ok','可用','端到端可用。'],
+ device_offline:['err','设备离线','中继收不到设备端的连接。请检查日本的 Mac 是否开机并联网，鲸桥设备端是否在运行。','/setup/device','查看安装步骤'],
+ target_down:['err','目标不可达','设备端在线，但连不上它本机的目标服务。请在日本的 Mac 上确认 Orca 正在运行，并监听设备端配置的地址。'],
+ no_slots:['warn','没有空闲通道','设备在线，但暂时没有空闲通道，新请求会排队等待。如果持续几分钟，请检查日本那端的网络。'],
+ no_access:['info','待安装接入端','日本这端已就绪。下一步：在国内的 Mac 上安装接入端。','/setup/access','安装接入端'],
+ paused:['pause','已暂停','隧道已暂停，不接受任何连接。恢复后，设备端和接入端会自动重连。']
+}
+function verdict(b){
+ if(b.state==='ready'&&access(b).length&&!live(b).length)return['warn','接入端离线','日本这端可用，但国内没有接入端在线。请检查国内的 Mac 是否联网，鲸桥接入端是否在运行。']
+ return STATE[b.state]||['off','状态未知','门户返回了本页不认识的状态，请刷新页面。']
+}
+// Device, target, channels and the end-to-end check are four separate facts: none is inferred from another.
+function facts(b){
+ const d=b.device,on=d?.online&&!b.paused,p=b.pool||{},e=b.probe||{},flow=b.state==='ready'||b.state==='no_access'
+ const none=!d?'等待安装设备端':b.paused?'隧道已暂停':'设备离线，无法确认'
+ return[
+  ['设备',...!d?['off','未登记','还没有安装设备端']:b.paused?['pause','已暂停',d.label]:d.online?['ok','在线',`${d.label} · 往返 ${ms(d.rttMs)}`]:['err','离线',d.label+(T(d.since)?` · 已离线 ${span(since(d.since))}`:'')]],
+  ['目标服务',...!on?['off','无法确认',none]:d.target==='reachable'?['ok','可达','设备能连上本机目标']:d.target==='unreachable'?['err','不可达','设备连不上本机目标']:['off','尚未确认','等待设备首次探测']],
+  ['可用通道',...!on?['off','无',none]:p.idle>0?['ok',`${p.idle} 条空闲`,`使用中 ${p.active||0} · 排队 ${p.waiting||0}`]:['warn','没有空闲',`使用中 ${p.active||0} · 待确认 ${p.unverified||0} · 排队 ${p.waiting||0}`]],
+  ['端到端检查',...busy.has('probe/'+b.id)?['busy','正在检查','最长约 25 秒']:e.state==='ok'?flow&&since(e.at)<1800?['ok','通过',`${ago(e.at)} · ${ms(e.ms)}`]:['off','上次通过',`${ago(e.at)}，不代表现在`]:e.state==='fail'?[flow?'warn':b.paused?'pause':'err','未通过',`${ago(e.at)} · ${e.error||'没有给出原因'}`]:['off','从未检查','可在详情页立即检查']]
+ ]
+}
+const factGrid=(b,stale)=>h('dl.facts',0,facts(b).map(([k,s,v,n])=>h('div',{'data-s':stale&&s!=='busy'?'off':s},h('dt',0,k),h('dd',0,h('b',0,icon(stale&&s!=='busy'?'off':s,s==='busy'?'spin':''),h('span',0,stale&&s!=='busy'?'上次：'+v:v)),h('small',0,n)))))
+const badge=(s,t,stale)=>h('span.badge',{'data-s':stale?'off':s},icon(stale?'off':s),h('span',0,stale?'上次：'+t:t))
+const kv=(k,v,n,s,tip)=>h('div',{'data-s':s,title:tip},h('dt',0,k),h('dd',0,h('b',0,v),h('small',0,n)))
+
+// --- Shared pieces -----------------------------------------------------------------
+const busy=new Set
+let toastT
+function toast(text,s='ok'){
+ const t=$('toast')
+ t.dataset.s=s;t.replaceChildren(icon(s),h('span',0,text))
+ t.hidePopover();t.showPopover() // re-enter the top layer, above any open dialog
+ clearTimeout(toastT);toastT=setTimeout(()=>t.hidePopover(),s==='ok'?4000:8000)
+}
+async function copy(btn,text,done){
+ try{await navigator.clipboard.writeText(text);toast(done)}
+ catch{
+  const pre=btn.closest('.ai,.cmd,form').querySelector('pre')
+  getSelection().selectAllChildren(pre);toast('浏览器不允许自动复制，内容已选中，请手动复制。','warn')
+ }
+}
+function stale(p,what){
+ const s=slot(p)
+ if(!s.data||!old(p))return null
+ return h('div.banner',{'data-s':'warn','data-k':'stale',role:'status'},icon('warn'),h('p',0,h('b',0,'数据可能已过期'),`${s.err?s.err.message+' ':''}下面是${ago(new Date(s.at+skew).toISOString())}读到的${what}，正在自动重试。`),h('button',{type:'button',onclick:poll},'立即重试'))
+}
+const blank=(title,text,...more)=>h('div.card.blank',0,h('h2',0,title),h('p',0,text),more)
+function pending(p){
+ const e=slot(p).err
+ if(!e)return h('p',{role:'status'},'正在读取…')
+ return e.status===404?blank('找不到这条隧道','它可能已被删除，或不属于当前账号。',h('a.btn',{href:'#/'},'返回我的隧道')):blank('暂时读取不到数据',e.message+' 页面会自动重试。',h('button',{type:'button',onclick:poll},'立即重试'))
+}
+// submit() may throw: the message is shown and everything typed stays. It may return true to keep the dialog open.
+function sheet(title,body,yes,cls,submit){
+ const d=$('dlg'),err=h('p.wrong',{role:'alert'}),no=h('button',{type:'button',onclick:()=>d.close()},'取消'),go=h('button.'+cls,0,yes)
+ const f=h('form',{novalidate:true,onsubmit:async e=>{
+  e.preventDefault()
+  if(go.disabled)return
+  go.disabled=true;err.textContent='';go.textContent='正在提交…'
+  try{if(!await submit(f)&&f.isConnected)d.close()}catch(x){err.textContent=x.message}
+  go.disabled=false;go.textContent=yes
+ }},h('h2',{id:'dlgT'},title),body,err,h('div.foot',0,no,go))
+ d.onclose=()=>d.replaceChildren() // also wipes a key shown in the dialog
+ d.replaceChildren(f);d.showModal();(f.querySelector('input')||no).focus()
+}
+const points=(...l)=>h('ul',0,l.map(x=>h('li',0,x)))
+function nameOf(f,max=48){
+ const v=f.elements.name.value.trim(),n=[...v].length
+ if(!n||n>max)throw Error(`名称需要 1 到 ${max} 个字符。`)
+ return v
+}
+const nameField=(label,note,value='')=>h('label',0,label,h('small',0,note),h('input',{name:'name',value,autocomplete:'off',maxlength:96}))
+
+// --- Tunnel actions ------------------------------------------------------------------
+function create(){
+ sheet('创建隧道',nameField('名称','用来辨认这条隧道，例如“东京 Mac mini”。1 到 48 个字符，不能与已有隧道重名。'),'创建并开始安装','primary',async f=>{
+  const b=await call('POST',LIST,{name:nameOf(f)})
+  put(one(b.id),b);location.hash=to(b.id,'/setup')
+ })
+}
+const saved=(b,text)=>{put(one(b.id),b);toast(text);render()}
+const rename=b=>sheet('修改名称',nameField('名称','设备端和接入端不受影响，不用重新安装。',b.name),'保存','primary',async f=>saved(await call('PATCH',one(b.id),{name:nameOf(f)}),'名称已修改'))
+const pause=b=>b.paused
+ ?sheet(`恢复“${b.name}”？`,points('重新接受设备端和接入端的连接，它们会自动重连。','之前断开的应用连接不会自动接回，需要在应用中重新连接。'),'恢复','primary',async()=>saved(await call('PATCH',one(b.id),{paused:false}),'隧道已恢复'))
+ :sheet(`暂停“${b.name}”？`,points('这条隧道上的连接会断开，应用会掉线。','恢复之前不接受任何新连接。','证书和安装都保留，随时可以恢复。'),'暂停并断开','danger',async()=>saved(await call('PATCH',one(b.id),{paused:true}),'隧道已暂停'))
+const remove=b=>sheet(`删除“${b.name}”？`,points('立即断开全部连接，应用会掉线。',`吊销这条隧道的全部身份（${(b.device?1:0)+access(b).length} 个），对应的证书不能再用。`,'无法撤销。以后要用，需要新建隧道并在两台 Mac 上重新安装。','不会卸载各台电脑上的鲸桥程序，也不影响 Orca 本身。'),'删除隧道','danger',async()=>{
+ await call('DELETE',one(b.id))
+ cache.delete(one(b.id));const L=slot(LIST).data
+ if(L)L.bridges=L.bridges.filter(x=>x.id!==b.id)
+ toast('隧道已删除');location.hash='#/'
+})
+const revoke=(b,x,dev)=>sheet(`吊销${dev?'设备':'接入端'}“${x.label}”？`,points('它的连接立即断开，证书不能再用。',dev?'整条隧道会不可用，直到重新安装设备端。':'那台电脑将无法再使用这条隧道，其他接入端不受影响。','无法撤销。要恢复使用，需要在那台电脑上重新安装。'),'吊销','danger',async()=>{
+ await call('DELETE',one(b.id)+'/identities/'+encodeURIComponent(x.id))
+ toast(`已吊销“${x.label}”`);poll()
+})
+async function probe(b){
+ const k='probe/'+b.id
+ if(busy.has(k))return
+ busy.add(k);render()
+ try{
+  const p=await call('POST',one(b.id)+'/probe',{},40000),s=slot(one(b.id))
+  if(s.data)s.data={...s.data,probe:p}
+  toast(p.state==='ok'?`检查通过，用时 ${ms(p.ms)}`:`检查未通过：${p.error||'没有给出原因'}`,p.state==='ok'?'ok':'err')
+ }catch(e){toast('检查没有完成：'+e.message,'err')}
+ busy.delete(k);render();poll()
+}
+
+// --- Views: tunnels ---------------------------------------------------------------------
+function card(b,gray,admin){
+ const [s,t,text,sub,act]=verdict(b),n=access(b).length,due=[b.device,...access(b)].filter(x=>x&&expiry(x.expires)[2])
+ return h('article.card.t',{'data-k':b.id},
+  h('div.top',0,h('div.name',0,h('h2',0,admin?b.name:h('a',{href:to(b.id)},b.name)),badge(s,t,gray)),!admin&&h('a.btn',{href:to(b.id),'aria-label':'查看详情 '+b.name},'详情')),
+  h('div.next',0,h('p',0,admin?`所有者 ${b.owner?.login||'未知'}`:gray?'等待最新数据。':text),!admin&&!gray&&sub&&h('a.btn'+(s==='info'?'.primary':''),{href:to(b.id,sub)},act)),
+  factGrid(b,gray),
+  h('p.aside',0,n?`接入端 ${gray?'上次 ':''}${live(b).length} / ${n} 在线`:'还没有接入端',` · 累计 ${num(b.traffic?.streams)} 个连接 · ${size((b.traffic?.up||0)+(b.traffic?.down||0))}`,
+   due.length>0&&h('span.due',{'data-s':'warn'},icon('warn'),`${due.map(x=>x.label).join('、')} 的证书${due.some(x=>T(x.expires)<now())?'已过期或':''}即将到期`)))
+}
+function listView(p,admin){
+ const s=slot(p),bs=s.data?.bridges||[],ok=bs.filter(b=>verdict(b)[0]==='ok').length,gray=old(p)
+ const sub=!s.data?'':admin?`全站 ${bs.length} 条，仅供查看。`:bs.length?`共 ${bs.length} 条，${gray?'状态待更新':ok+' 条可用'}。最多可建 ${me.limits.bridges} 条。`:''
+ return[
+  h('div.title',0,h('div',0,h('h1',0,admin?'全部隧道':'我的隧道'),h('p',0,sub)),!admin&&bs.length>0&&h('button.primary',{type:'button',onclick:create},'创建隧道')),
+  stale(p,'状态'),
+  !s.data?pending(p):bs.length?bs.map(b=>card(b,gray,admin)):admin?blank('还没有隧道','用户创建隧道后会显示在这里。')
+  :blank('创建第一条隧道','一条隧道连接一台日本的 Mac mini 和你在国内的 Mac。先起个名字，接着页面会给出一段话，交给 AI 就能完成安装。',h('button.primary.big',{type:'button',onclick:create},'创建隧道'))
+ ]
+}
+function expiry(v){
+ if(!T(v))return['暂无']
+ const d=Math.floor((T(v)-now())/86400000)
+ return d<0?[day(v),'已过期，需要重新安装','err']:d<=30?[day(v),d?`${d} 天后到期，请尽快重新安装`:'今天到期，请尽快重新安装','warn']:[day(v),`${d} 天后到期`]
+}
+function identity(b,x,dev,gray){
+ return h('div.id',{'data-k':x.id},
+  h('div.top',0,h('div.name',0,h('h3',0,x.label||x.id),badge(...b.paused?['pause','已暂停']:x.online?['ok','在线']:['err','离线'],gray),h('span.role',0,dev?'设备端 · 日本':'接入端 · 国内')),h('button.ghost',{type:'button',onclick:()=>revoke(b,x,dev),'aria-label':'吊销 '+x.label},'吊销')),
+  h('dl.kv',0,
+   kv('到中继往返',x.online?ms(x.rttMs):'暂无'),
+   kv(x.online?'已在线':'已离线',T(x.since)?span(since(x.since)):'暂无',T(x.since)?`自 ${stamp(x.since)}`:'从未连接'),
+   dev?kv('目标服务',!x.online?'无法确认':{reachable:'可达',unreachable:'不可达'}[x.target]||'尚未确认','',!gray&&x.online&&x.target==='unreachable'?'err':null):kv('当前连接',num(x.conns)),
+   kv('版本',x.version||'未上报'),kv('平台',x.platform||'未上报'),kv('证书到期',...expiry(x.expires))))
+}
+function detailView(r){
+ const s=slot(r.path),b=s.data,back=h('a.back',{href:'#/'},'← 我的隧道')
+ if(!b||s.err?.status===404)return[back,h('h1.sr',0,'隧道详情'),pending(r.path)]
+ const gray=old(r.path),[tone,t,text,sub,act]=verdict(b),checking=busy.has('probe/'+b.id),p=b.pool||{},f=b.traffic||{},e=b.lastError
+ return[back,
+  h('div.title',0,h('div',0,h('div.name',0,h('h1',0,b.name),badge(tone,t,gray)),h('p',0,`创建于 ${day(b.created)} · `,h('code',0,b.id))),
+   h('div.acts',0,h('button',{type:'button',disabled:checking||b.paused||!b.device,onclick:()=>probe(b)},checking?'正在检查…':'立即检查'),h('button',{type:'button',onclick:()=>rename(b)},'改名'),h('button',{type:'button',onclick:()=>pause(b)},b.paused?'恢复':'暂停'))),
+  stale(r.path,'状态'),
+  h('div.card',{'data-k':'state'},h('div.next',{style:'padding-top:16px'},h('p',0,gray?'等待最新数据。':text),!gray&&sub&&h('a.btn'+(tone==='info'?'.primary':''),{href:to(b.id,sub)},act)),factGrid(b,gray)),
+  h('section.sect',{'data-k':'ids'},h('div.head',0,h('h2',0,'设备与接入端'),h('p',0,`接入端 ${access(b).length} / ${me.limits.access}`),h('a.btn',{href:to(b.id,b.device?'/setup/access':'/setup/device')},b.device?'添加接入端':'安装设备端')),
+   b.device||access(b).length?h('div.card',0,b.device&&identity(b,b.device,true,gray),access(b).map(a=>identity(b,a,false,gray))):h('div.card.pad',0,'还没有登记任何电脑。')),
+  h('section.sect',{'data-k':'use'},h('div.head',0,h('h2',0,'通道与流量')),h('dl.card.pad.kv',0,
+   kv('空闲通道',num(p.idle),`待确认 ${num(p.unverified)}`),kv('使用中',num(p.active)),kv('排队',num(p.waiting)),
+   kv('流量','↓ '+size(f.down),'↑ '+size(f.up)),kv('累计连接',num(f.streams)),
+   e?kv('最近错误',e.text||e.code,ago(e.at),null,`${e.code} · ${stamp(e.at)}`):kv('最近错误','无'))),
+  h('section.sect',{'data-k':'del'},h('div.head',0,h('h2',0,'删除隧道')),h('div.card.pad.zone',0,h('p',0,'断开全部连接并吊销所有证书，无法撤销。只想临时停用，请用“暂停”。'),h('button.ghost',{type:'button',onclick:()=>remove(b)},'删除隧道')))
+ ]
+}
+
+// --- Views: setup guide -------------------------------------------------------------------
+// The plain key lives only in this variable: never in storage, the URL or a log. Reloading the page drops it.
+let secret=null // {text, id, expires}
+const TTL=[[3600,'1 小时'],[86400,'24 小时'],[604800,'7 天'],[2592000,'30 天'],[0,'不过期']]
+const ttlSelect=(v,on)=>h('select',{name:'ttl',onchange:on},TTL.map(([s,t])=>h('option',{value:s,selected:s===v},t)))
+const alive=k=>!T(k.expires)||T(k.expires)>now()
+function key(){
+ const ks=slot(KEYS)
+ if(secret&&(!alive(secret)||secret.id&&ks.at>secret.at&&!ks.data.keys?.some(k=>k.id===secret.id)))secret=null
+ return secret
+}
+async function newKey(name,ttl){
+ const j=await call('POST',KEYS,{name,ttl,scopes:['enroll','read']})
+ secret={text:j.secret,id:j.key.id,expires:j.key.expires,at:Date.now()}
+ await load(KEYS)
+ return j
+}
+const guides={}
+const guide=id=>guides[id]||(guides[id]={open:null,target:'127.0.0.1:6768',local:'127.0.0.1:17681',ttl:86400,err:'',pasteErr:''})
+function badAddr(v,loop){
+ const m=/^(\[[0-9a-fA-F:.]+\]|[A-Za-z0-9.-]+):(\d{1,5})$/.exec(v)
+ if(!m||+m[2]<1||+m[2]>65535)return'请按“地址:端口”填写，例如 127.0.0.1:6768。'
+ return loop&&!/^(127\.\d+\.\d+\.\d+|localhost|\[::1\])$/.test(m[1])?'接入端只监听本机，请使用 127.0.0.1。':''
+}
+// Values end up in a terminal, so anything a shell could interpret goes into single quotes.
+const sh=v=>/^[\w.:\/@%+=,\[\]-]+$/.test(v)?v:"'"+v.replace(/'/g,"'\\''")+"'"
+const ps=v=>"'"+v.replace(/['‘’‚‛]/g,"$&$&")+"'"
+const quote=(v,win)=>!/["$`\\!“”„%]/.test(v)?`"${v}"`:win?ps(v):sh(v)
+const line=(b,dev,addr,win)=>`whale join -hub ${win?ps(me.hub):sh(me.hub)} -bridge ${quote(b.name,win)} -role ${dev?`device -target ${win?ps(addr):sh(addr)}`:`access -local ${win?ps(addr):sh(addr)}`}`
+function arrived(id,was,b){
+ if(!was||!b||was===b)return
+ const g=guide(id)
+ if(b.device?.online&&!was.device?.online){g.open=null;toast(`设备端“${b.device.label}”已上线`)}
+ const fresh=live(b).find(a=>!live(was).some(x=>x.id===a.id))
+ if(fresh){g.open=null;toast(`接入端“${fresh.label}”已上线`)}
+}
+function command(text,shown=text){
+ return h('div.cmd',0,h('pre',{tabindex:0},shown),h('button',{type:'button',disabled:!key(),onclick:e=>copy(e.currentTarget,text,'命令已复制')},'复制'))
+}
+function step(b,dev,open,gray){
+ const g=guide(b.id),who=dev?b.device?[b.device]:[]:access(b),on=who.filter(x=>x.online),done=on.length>0&&!gray
+ const field=dev?'target':'local',addr=g[field],bad=badAddr(addr,!dev),k=key(),where=dev?'日本的 Mac mini':'国内的 Mac'
+ const setOpen=()=>{g.open=open?'none':dev?'device':'access';render()}
+ const head=done?`已上线：${on.map(x=>x.label).join('、')}`:gray&&on.length?'状态待更新':who.length?`已登记“${who.map(x=>x.label).join('、')}”，但还没有上线。请确认那台电脑联网，且鲸桥正在运行。`:dev?'在运行 Orca 的那台 Mac 上执行。它只向外连接，不需要公网 IP。':'在你平时使用的 Mac 上执行。可以给多台电脑各装一次。'
+ const secretText=k?k.text:'（创建密钥后自动填入）'
+ const prompt=`请阅读 ${me.hub}/setup.md 并按其中步骤在这台电脑上安装鲸桥。\n隧道名：${b.name}；角色：${dev?'device':'access'}；${dev?'目标地址':'本机监听地址'}：${addr}；API 密钥：`
+ const usable=(slot(KEYS).data?.keys||[]).filter(x=>alive(x)&&x.scopes?.includes('enroll')).length
+ const env=k?k.text:'<密钥>'
+ return h('section.card.step',{'data-k':dev?'device':'access','aria-label':`第 ${dev?1:2} 步`},
+  h('div.top',0,h('span.no',{'data-s':done?'ok':open?'info':'off'},done?icon('ok'):dev?'1':'2'),h('div',0,h('h2',0,dev?'日本 Mac mini：安装设备端':'国内 Mac：安装接入端',h('span.sr',0,done?'（已完成）':'（未完成）')),h('p',0,head)),
+   h('button',{type:'button','aria-expanded':String(open),onclick:setOpen},open?'收起':done?dev?'重新安装':'再装一台':'展开')),
+  open&&h('div.in',0,
+   h('label.field',0,dev?'Orca 在日本 Mac 上的监听地址':'在国内 Mac 上监听的地址',h('small',0,dev?'写入设备端自己的配置文件，不会发给门户。默认值就是 Orca 的常用地址，一般不用改。':'安装后，让 Orca 桌面端连接这个地址。端口被占用时再改。'),
+    h('input',{value:addr,spellcheck:'false',autocapitalize:'off',autocomplete:'off','aria-invalid':String(!!bad),'aria-describedby':'bad-'+field,oninput:e=>{g[field]=e.currentTarget.value.trim();render()}}),h('small.wrong',{id:'bad-'+field},bad)),
+   h('div.ai',{'data-k':k?'ready':'nokey'},
+    h('div',0,h('h3',0,'交给 AI 安装（推荐）'),h('p',0,`在${where} 上打开 Claude Code 等 AI 助手，把这段话发给它。`)),
+    h('pre',{tabindex:0},prompt,h('mark',0,secretText)),
+    k?h('div.do',0,h('p',0,h('b',0,'密钥只在这次显示。'),`刷新或关闭页面后无法再看到。${T(k.expires)?`${stamp(k.expires)} 到期。`:k.id?'此密钥不过期，装完请到“API 密钥”吊销。':''}`),h('button',{type:'button',onclick:()=>{secret=null;render()}},'换一个密钥'),h('button.primary.big',{type:'button',disabled:!!bad,onclick:e=>copy(e.currentTarget,prompt+k.text,'已复制，去粘贴给 AI 助手')},'复制给 AI'))
+    :h('form.do',{onsubmit:async e=>{
+      e.preventDefault()
+      if(busy.has('key'))return
+      busy.add('key');g.err='';render()
+      try{await newKey('安装 '+[...b.name].slice(0,40).join(''),g.ttl);say('密钥已创建并填入，可以复制了')}catch(x){g.err=x.message}
+      busy.delete('key');render()
+      $('main').querySelector('.ai .primary')?.focus()
+     }},h('p',0,h('b',0,'还差一个密钥。'),usable?`你有 ${usable} 个有效密钥，但明文只在创建时显示过。请新建一个，或在下方粘贴已保存的密钥。`:'AI 用它把这台电脑登记到你的账号。有效期越短越安全。',g.err&&h('span.wrong',{role:'alert',style:'display:block'},g.err)),
+     h('label',0,'有效期',ttlSelect(g.ttl,e=>{g.ttl=+e.currentTarget.value})),h('button.primary.big',{disabled:busy.has('key')},busy.has('key')?'正在创建…':'创建密钥并填入'))),
+   !k&&h('details',{'data-k':'paste'},h('summary',0,'粘贴已有的密钥'),h('form.use',{onsubmit:e=>{
+     e.preventDefault()
+     const v=e.currentTarget.elements.k.value.trim()
+     if(/^wbk_[\w-]{12,}$/.test(v)){secret={text:v,at:Date.now()};g.pasteErr=''}else g.pasteErr='密钥以 wbk_ 开头，请粘贴完整内容。'
+     render()
+    }},h('input',{name:'k',type:'password',autocomplete:'off','aria-label':'已有的 API 密钥',placeholder:'wbk_…'}),h('button',0,'填入')),h('p.wrong',{role:'alert'},g.pasteErr)),
+   h('details',{'data-k':'manual'},h('summary',0,'手动执行命令'),
+    h('p',0,'先按',h('a',{href:'/setup.md',target:'_blank',rel:'noopener noreferrer'},'安装说明'),`在${where} 上装好 whale 命令，再在“终端”里依次执行：`),
+    command(`export WHALE_KEY=${env}`),bad?h('p.wrong',0,'请先改正上面的地址。'):command(line(b,dev,addr)),
+    h('details',{'data-k':'other'},h('summary',0,'Linux 或 Windows'),h('p',0,'Linux 使用与 Mac 相同的命令。Windows 在 PowerShell 中执行：'),command(`$env:WHALE_KEY = '${env}'`),!bad&&command(line(b,dev,addr,true)))),
+   !done&&h('p.wait',0,icon('busy','spin'),'正在等待上线，完成后这里会自动更新。')))
+}
+function setupView(r){
+ const s=slot(r.path),b=s.data,back=h('a.back',{href:b?to(b.id):'#/'},b?'← 隧道详情':'← 我的隧道')
+ if(!b||s.err?.status===404)return[back,h('h1.sr',0,'安装引导'),pending(r.path)]
+ const gray=old(r.path),g=guide(b.id),d=!!b.device?.online,a=live(b).length>0,open=g.open||(!d?'device':!a?'access':'none')
+ return[back,
+  h('div.title',0,h('div',0,h('h1',0,`安装“${b.name}”`),h('p',0,'两台 Mac 各装一次，隧道就建成了。每一步都可以交给 AI 完成。'))),
+  stale(r.path,'状态'),
+  b.paused&&h('div.banner',{'data-s':'warn','data-k':'paused'},icon('pause'),h('p',0,h('b',0,'隧道已暂停'),'恢复之前，新装的电脑无法上线。'),h('button',{type:'button',onclick:()=>pause(b)},'恢复')),
+  !gray&&d&&a&&h('div.banner',{'data-s':'ok','data-k':'done'},icon('ok'),h('p',0,h('b',0,'两端都已上线'),`让国内 Mac 上的 Orca 桌面端连接接入端的监听地址（默认 127.0.0.1:17681）。`),h('a.btn',{href:to(b.id)},'查看隧道')),
+  step(b,true,open==='device',gray),step(b,false,open==='access',gray)
+ ]
+}
+const say=t=>{$('say').textContent=t}
+
+// --- Views: keys -------------------------------------------------------------------------------
+const SCOPE={enroll:'创建隧道、登记电脑',read:'读取状态'}
+function createKey(){
+ sheet('创建 API 密钥',[nameField('名称','方便以后辨认用途。','给 AI 安装用'),h('label',0,'有效期',h('small',0,'越短越安全。安装只需几分钟，选 24 小时足够；到期不影响已建成的隧道。'),ttlSelect(86400))],'创建','primary',async f=>{
+  const j=await newKey(nameOf(f),+f.elements.ttl.value)
+  render()
+  if(!f.isConnected)return
+  const ok=h('button.primary',{type:'button',onclick:()=>copy(ok,j.secret,'密钥已复制')},'复制密钥')
+  f.onsubmit=e=>e.preventDefault()
+  f.replaceChildren(h('h2',{id:'dlgT'},'密钥已创建'),h('div.banner',{'data-s':'warn'},icon('warn'),h('p',0,h('b',0,'请现在就保存'),'明文只显示这一次，请保存后再关闭。')),h('pre.secret',{tabindex:0},j.secret),h('p',0,'不要发到公开的地方。泄露时请立即吊销。'),h('div.foot',0,h('button',{type:'button',onclick:()=>$('dlg').close()},'我已保存，关闭'),ok))
+  ok.focus()
+  return true
+ })
+}
+const dropKey=k=>sheet(`吊销密钥“${k.name}”？`,points('使用它的 AI 助手和命令会立即失去权限。','已经建成的隧道不受影响，它们用的是各自的证书。','无法撤销，需要时可以再创建。'),'吊销','danger',async()=>{
+ await call('DELETE',KEYS+'/'+encodeURIComponent(k.id))
+ if(secret?.id===k.id)secret=null
+ toast('密钥已吊销');poll()
+})
+function keysView(){
+ const s=slot(KEYS),ks=s.data?.keys||[]
+ return[
+  h('div.title',0,h('div',0,h('h1',0,'API 密钥'),h('p',0,`供 AI 助手和命令行登记电脑、读取隧道状态，不能管理密钥。${s.data?`已用 ${ks.length} / ${me.limits.keys}。`:''}`)),(!s.data||ks.length>0)&&h('button.primary',{type:'button',onclick:createKey},'创建密钥')),
+  stale(KEYS,'列表'),
+  !s.data?pending(KEYS):!ks.length?blank('还没有密钥','安装隧道时，引导页会替你创建一个；也可以在这里提前创建。',h('button.primary',{type:'button',onclick:createKey},'创建密钥'))
+  :h('div.card',0,ks.map(k=>{
+   const dead=!alive(k),left=(T(k.expires)-now())/1000
+   return h('div.row.key',{'data-k':k.id},h('div.p',0,h('div',0,h('b',0,k.name),dead&&[' ',badge('off','已过期')],h('code',0,k.prefix+'_…'))),
+    kv('范围',(k.scopes||[]).map(x=>SCOPE[x]||x).join('；')),kv('创建',day(k.created),ago(k.created)),
+    kv('到期',T(k.expires)?day(k.expires):'不过期',!T(k.expires)?'用完请吊销':dead?'已失效':span(left)+'后'),
+    kv('最近使用',T(k.used)?ago(k.used):'从未使用',k.usedCount?`共 ${num(k.usedCount)} 次`:''),
+    h('button.ghost',{type:'button',onclick:()=>dropKey(k),'aria-label':'吊销 '+k.name},'吊销'))
+  }))
+ ]
+}
+
+// --- Views: admin ----------------------------------------------------------------------------------
+const face=u=>String(u.avatar||'').startsWith('https://avatars.githubusercontent.com/')?h('img.av',{src:u.avatar,alt:'',referrerpolicy:'no-referrer'}):null
+function toggleUser(u){
+ const off=!u.disabled
+ sheet(`${off?'停用':'恢复'}用户 ${u.login}？`,off?points('会话和 API 密钥立即失效，无法再登录。',`${u.bridges} 条隧道全部断开。`,'数据保留，之后可以恢复。'):points('可以重新登录。','隧道重新接受连接。'),off?'停用并断开':'恢复',off?'danger':'primary',async()=>{
+  const x=await call('PATCH',USERS+'/'+encodeURIComponent(u.id),{disabled:off}),s=slot(USERS)
+  if(s.data)put(USERS,{users:s.data.users.map(y=>y.id===x.id?x:y)})
+  toast(`已${off?'停用':'恢复'} ${u.login}`);render()
+ })
+}
+function usersView(){
+ const s=slot(USERS),us=s.data?.users||[]
+ return[h('div.title',0,h('div',0,h('h1',0,'用户'),h('p',0,s.data?`共 ${us.length} 个账号。停用会立即断开该用户的全部隧道。`:''))),stale(USERS,'列表'),
+  !s.data?pending(USERS):!us.length?blank('还没有用户','有人登录后会显示在这里。'):h('div.card',0,us.map(u=>h('div.row.user',{'data-k':u.id},
+   h('div.p',0,face(u),h('div',0,h('b',0,u.login),u.disabled&&[' ',badge('pause','已停用')],h('small',{style:'display:block'},u.name))),
+   kv('隧道',num(u.bridges),`密钥 ${num(u.keys)}`),kv('首次登录',day(u.created)),kv('最近活动',ago(u.seen)),
+   u.id===me.id?h('small',0,'当前账号'):h('button'+(u.disabled?'':'.ghost'),{type:'button',onclick:()=>toggleUser(u),'aria-label':(u.disabled?'恢复 ':'停用 ')+u.login},u.disabled?'恢复':'停用'))))]
+}
+
+// --- Frame -------------------------------------------------------------------------------------------
+function render(){
+ if(gone)return
+ if(!me){
+  if(meErr)fill($('main'),[h('div',0,h('h1.sr',0,'鲸桥'),blank('暂时打不开控制台',meErr.message,h('button',{type:'button',onclick:start},'重试')))])
+  return
+ }
+ const r=route(),b=r.id&&slot(r.path).data
+ document.title=`${b?b.name+' · ':''}${r.title} · 鲸桥`
+ fill($('nav'),[['list','#/','我的隧道'],['keys','#/keys','API 密钥'],...me.admin?[['all','#/all','全部隧道'],['users','#/users','用户']]:[]].map(([v,href,t])=>h('a',{href,'aria-current':v===r.view||v==='list'&&r.id?'page':null},t)))
+ const view={list:()=>listView(LIST),all:()=>listView(ALL,true),detail:()=>detailView(r),setup:()=>setupView(r),keys:keysView,users:usersView}[r.view]()
+ fill($('main'),[h('div',{'data-k':r.view+(r.id||'')},view)])
+}
+async function start(){
+ try{me=await call('GET','/api/v1/me')}catch(e){meErr=e;return render()}
+ fill($('me'),[face(me),h('span',{title:me.login},me.login)].filter(Boolean))
+ const r=route()
+ if(r.view==='setup'){guide(r.id).open=r.step||null;load(KEYS).then(render)}
+ render();poll()
+}
+$('out').onclick=async e=>{
+ const b=e.currentTarget
+ b.disabled=true
+ try{await call('POST','/auth/logout');leave()}catch(x){if(!gone){toast('退出失败：'+x.message,'err');b.disabled=false}}
+}
+window.onpageshow=e=>{if(e.persisted)location.reload()}
+const THEME={auto:'跟随系统',light:'浅色',dark:'深色'}
+function theme(t){
+ if(t==='auto')delete doc.dataset.theme;else doc.dataset.theme=t
+ $('theme').querySelector('use').setAttribute('href','#i-'+t)
+ $('theme').title=`外观：${THEME[t]}，点击切换`
+ $('theme').setAttribute('aria-label',$('theme').title)
+}
+theme(THEME[doc.dataset.theme]?doc.dataset.theme:'auto')
+$('theme').onclick=()=>{
+ const o=Object.keys(THEME),t=o[(o.indexOf(doc.dataset.theme||'auto')+1)%3]
+ try{localStorage.setItem('wb-theme',t==='auto'?'':t)}catch{}
+ theme(t)
+}
+setInterval(()=>{if(!document.hidden)render()},1000)
+start()
+</script>
+</body>
+</html>

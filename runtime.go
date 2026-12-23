@@ -25,7 +25,16 @@ type service struct {
 	bad        bool
 	management *management
 	journal    *journal
+	hub        *hub
 }
+
+// engine returns the engine currently serving, nil while shutting down.
+func (s *service) engine() *engine {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.current
+}
+
 type report struct {
 	Version      string
 	ReloadFailed bool
@@ -100,6 +109,10 @@ func (s *service) close() {
 	s.current = nil
 	s.mu.Unlock()
 	old.stop(true)
+	if s.hub != nil {
+		s.hub.settle(old, true)
+		s.hub.close()
+	}
 	if s.management != nil {
 		s.management.db.Close()
 	}
@@ -130,6 +143,16 @@ func serve(cfg *settings, container bool) (*service, error) {
 		}
 		s.management = m
 		s.current.management = m
+		if cfg.portal != nil {
+			h, e := openHub(cfg.portal, cfg, dir, s)
+			if e != nil {
+				s.close()
+				return nil, e
+			}
+			s.hub = h
+			s.current.dir = h
+			cfg.tls.ClientCAs.AddCert(h.ca.cert)
+		}
 	}
 	for name, addr := range endpoints(cfg.Config) {
 		l, e := net.Listen("tcp", addr)
@@ -171,6 +194,13 @@ func serve(cfg *settings, container bool) (*service, error) {
 		}
 		s.http = &http.Server{Handler: s, ReadHeaderTimeout: 4 * time.Second, ReadTimeout: 8 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8192, ErrorLog: log.New(io.Discard, "", 0)}
 		go s.http.Serve(l)
+		if s.hub != nil {
+			if e := s.hub.listen(container); e != nil {
+				s.close()
+				return nil, e
+			}
+			s.hub.start()
+		}
 	}
 	s.current.start()
 	return s, nil
@@ -182,6 +212,12 @@ func (s *service) reload(path string) error {
 	if e == nil && (old.Role != next.Role || old.Admin != next.Admin || !maps.Equal(endpoints(old.Config), endpoints(next.Config))) {
 		e = errors.New("监听地址或角色变化，请重新启动")
 	}
+	if e == nil && (s.hub == nil) != (next.portal == nil) {
+		e = errors.New("增加或移除 hub.yaml 需要重新启动")
+	}
+	if e == nil && s.hub != nil {
+		e = s.hub.apply(next.portal)
+	}
 	s.bad = e != nil
 	if e != nil || old.digest == next.digest {
 		s.mu.Unlock()
@@ -190,9 +226,16 @@ func (s *service) reload(path string) error {
 	s.current = newEngine(next)
 	s.current.log = s.journal
 	s.current.management = s.management
+	if s.hub != nil {
+		s.current.dir = s.hub
+		next.tls.ClientCAs.AddCert(s.hub.ca.cert)
+	}
 	s.current.start()
 	s.mu.Unlock()
 	old.stop(false)
+	if s.hub != nil {
+		s.hub.settle(old, true)
+	}
 	return nil
 }
 func run(ctx context.Context, cfg *settings, path string, container bool) error {
