@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"math/rand/v2"
@@ -31,6 +32,10 @@ const (
 	removedAsks  = 3                // how often in a row the hub has to say the computer was removed
 	removedSpan  = 10 * time.Minute // and how far apart the first and the last of those have to be
 )
+
+// placeRetry is how long the service waits before it gives the system
+// another go at starting it, when the place of its state is missing.
+var placeRetry = 30 * time.Second
 
 type keeper struct {
 	m      *machine
@@ -284,7 +289,19 @@ func daemon(ctx context.Context) error {
 // daemonIn runs the service of the computer enrolled in dir, for the program
 // at exe.
 func daemonIn(ctx context.Context, dir, exe string, brewed bool) error {
+	// First of all, so that a service which ends at once, over and over, does
+	// not fill the disk with what it says each time.
+	trimLog(logPath())
 	m, e := openMachine(dir)
+	if errors.Is(e, errNotEnrolled) && !exists(filepath.Dir(dir)) {
+		// The place the enrolment is kept in is not there at all: a disk that
+		// is not mounted yet. Nothing is concluded from that.
+		select {
+		case <-ctx.Done():
+		case <-time.After(placeRetry):
+		}
+		return fmt.Errorf("状态目录 %s 所在的位置不存在（磁盘可能还没有挂载），稍后重试", dir)
+	}
 	if errors.Is(e, errNotEnrolled) {
 		// Started by the system with nothing to run. The registration goes, so
 		// that it is not started over and over.
@@ -304,6 +321,9 @@ func daemonIn(ctx context.Context, dir, exe string, brewed bool) error {
 	}
 	if cfg.Role != "device" {
 		return errors.New("本机的配置不是由 whale up 写的")
+	}
+	for _, path := range sweep(dir, exe, brewed, staleAfter) {
+		log.Print("清理了上次中断时留下的 ", path)
 	}
 	svc, e := serve(cfg, false)
 	if e != nil {

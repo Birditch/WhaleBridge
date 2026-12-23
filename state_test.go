@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func names(t *testing.T, dir string) (list []string) {
@@ -118,5 +119,104 @@ func TestEnrolmentThatCannotBeKeptIsWithdrawn(t *testing.T) {
 	}
 	if got := names(t, dir); !slices.Equal(got, []string{"notes.txt"}) {
 		t.Fatalf("别人的文件应当原样留着，本机不留半份登记：%v", got)
+	}
+}
+
+func TestWriteFileLeavesNothingBeside(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "join.json")
+	must(t, writeFile(path, []byte("one"), 0600))
+	must(t, writeFile(path, []byte("two"), 0640))
+	got, _ := os.ReadFile(path)
+	if st, e := os.Stat(path); e != nil || string(got) != "two" || st.Mode().Perm() != 0640 || len(names(t, dir)) != 1 {
+		t.Fatalf("文件应当整份换掉且不留副本：%q %v", got, names(t, dir))
+	}
+	if os.Getuid() == 0 {
+		return
+	}
+	// A place that cannot be written to: the file stays as it was.
+	must(t, os.Chmod(dir, 0500))
+	e := writeFile(path, []byte("three"), 0600)
+	must(t, os.Chmod(dir, 0700))
+	if got, _ = os.ReadFile(path); e == nil || string(got) != "two" || len(names(t, dir)) != 1 {
+		t.Fatalf("写不进去时原文件应当不变：%v %q %v", e, got, names(t, dir))
+	}
+}
+
+// The service tidies away what an interrupted run left behind, and nothing
+// that merely looks similar.
+func TestSweepTakesOnlyWhatInterruptedRunsLeft(t *testing.T) {
+	d := sit(t, "mini")
+	dir, _ := stateDir()
+	bin := filepath.Dir(d.exe)
+	must(t, os.MkdirAll(filepath.Join(dir, "logs"), 0700))
+	half := dir + ".tmp-0a1b2c3d"
+	must(t, os.MkdirAll(half, 0700))
+	must(t, os.WriteFile(filepath.Join(half, "identity.key"), []byte("secret"), 0600))
+	foreign := dir + ".tmp-backup01"
+	must(t, os.MkdirAll(foreign, 0700))
+	must(t, os.WriteFile(filepath.Join(foreign, "thesis.doc"), []byte("x"), 0600))
+	must(t, os.MkdirAll(filepath.Join(bin, ".whale-install.Ab12Cd"), 0700))
+	must(t, os.WriteFile(filepath.Join(bin, ".whale-install.Ab12Cd", "whale"), []byte("x"), 0755))
+	stale := []string{filepath.Join(dir, ".join.json.whale-123"), filepath.Join(dir, "bridge.yaml.new"), filepath.Join(dir, "logs", ".whale.log.1.whale-9"),
+		filepath.Join(bin, ".whale-update-77")}
+	keep := []string{filepath.Join(dir, "join.json"), filepath.Join(dir, "identity.key"), filepath.Join(dir, "notes.new"), filepath.Join(dir, ".zshrc.whale-1"),
+		filepath.Join(dir, "logs", "whale.log"), filepath.Join(bin, "whale-update-notes"), filepath.Join(foreign, "thesis.doc"), d.exe}
+	for _, path := range slices.Concat(stale, keep) {
+		if !exists(path) {
+			must(t, os.WriteFile(path, []byte("x"), 0600))
+		}
+	}
+	fresh := filepath.Join(dir, ".bridge.yaml.whale-456")
+	must(t, os.WriteFile(fresh, []byte("x"), 0600))
+	long := time.Now().Add(-time.Hour)
+	for _, path := range slices.Concat(stale, keep, []string{half, foreign, filepath.Join(bin, ".whale-install.Ab12Cd")}) {
+		must(t, os.Chtimes(path, long, long))
+	}
+
+	gone := sweep(dir, d.exe, false, staleAfter)
+	for _, path := range slices.Concat(stale, []string{half, filepath.Join(bin, ".whale-install.Ab12Cd")}) {
+		if exists(path) || !slices.Contains(gone, path) {
+			t.Fatalf("%s 是中断后留下的，应当清掉：%v", path, gone)
+		}
+	}
+	for _, path := range slices.Concat(keep, []string{fresh, foreign}) {
+		if !exists(path) {
+			t.Fatalf("%s 不该被清掉", path)
+		}
+	}
+	// A package manager's program is not this program's to tidy around.
+	must(t, os.WriteFile(filepath.Join(bin, ".whale-update-88"), []byte("x"), 0600))
+	must(t, os.Chtimes(filepath.Join(bin, ".whale-update-88"), long, long))
+	if sweep(dir, d.exe, true, staleAfter); !exists(filepath.Join(bin, ".whale-update-88")) {
+		t.Fatal("由包管理器管理的程序旁边不应动")
+	}
+	// On uninstalling nothing waits to grow old.
+	if sweep(dir, d.exe, false, 0); exists(fresh) || exists(filepath.Join(bin, ".whale-update-88")) || !exists(foreign) {
+		t.Fatal("卸载时刚留下的也应当清掉，别人的仍然不动")
+	}
+}
+
+// A state directory whose place is missing is a disk that is not mounted: the
+// service waits, it does not conclude that it was uninstalled.
+func TestServiceWaitsForItsPlace(t *testing.T) {
+	d := sit(t, "mini")
+	old := placeRetry
+	placeRetry = 10 * time.Millisecond
+	t.Cleanup(func() { placeRetry = old })
+	missing := filepath.Join(d.home, "volume-not-mounted", "state")
+	e := daemonIn(context.Background(), missing, d.exe, false)
+	if e == nil || !strings.Contains(e.Error(), "稍后重试") || d.ran("launchctl") != 0 {
+		t.Fatalf("状态目录所在的位置不存在时应当等待，不动后台服务：%v %v", e, d.calls)
+	}
+	// With its place there and no enrolment in it, the service has nothing to
+	// run and takes its registration away.
+	must(t, os.MkdirAll(filepath.Dir((&background{home: d.home}).plist()), 0755))
+	must(t, os.WriteFile((&background{home: d.home}).plist(), []byte("x"), 0644))
+	if e = daemonIn(context.Background(), filepath.Join(d.home, "state"), d.exe, false); e != nil {
+		t.Fatalf("没有登记时应当安静地结束：%v", e)
+	}
+	if exists((&background{home: d.home}).plist()) {
+		t.Fatal("没有登记时后台服务应当自行移除")
 	}
 }

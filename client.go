@@ -21,6 +21,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -196,6 +197,75 @@ func roomFor(dir string) error {
 func exists(path string) bool {
 	_, e := os.Lstat(path)
 	return e == nil
+}
+
+// staleAfter is how old something an interrupted run left behind has to be
+// before the service tidies it away. Younger, it may be a command at work.
+const staleAfter = 10 * time.Minute
+
+// sweep removes what an interrupted run of this program left behind: the
+// copies it writes beside a file before putting it in place, half an
+// enrolment with a private key in it, half an update, the working directory
+// of the install script. Only names this program makes up are matched, and
+// only what is at least age old. It reports what it removed.
+func sweep(dir, exe string, brewed bool, age time.Duration) (gone []string) {
+	old := func(path string) bool {
+		st, e := os.Lstat(path)
+		return e == nil && time.Since(st.ModTime()) >= age
+	}
+	beside := func(place string, list []string) {
+		entries, _ := os.ReadDir(place)
+		for _, f := range entries {
+			name := f.Name()
+			if f.IsDir() || slices.Contains(list, name) || !own(name, list) {
+				continue
+			}
+			if path := filepath.Join(place, name); old(path) && os.Remove(path) == nil {
+				gone = append(gone, path)
+			}
+		}
+	}
+	beside(dir, stateFiles)
+	beside(filepath.Join(dir, "logs"), logFiles)
+	beside(filepath.Dir(logPath()), logFiles)
+	if b, e := newBackground(); e == nil {
+		beside(filepath.Dir(b.plist()), []string{serviceLabel + ".plist"})
+		beside(filepath.Dir(b.unit()), []string{serviceUnit})
+	}
+	// Half an enrolment is a directory beside the state directory.
+	parent, base := filepath.Dir(dir), filepath.Base(dir)
+	entries, _ := os.ReadDir(parent)
+	for _, f := range entries {
+		tail, found := strings.CutPrefix(f.Name(), base+".tmp-")
+		if !found || !f.IsDir() || len(tail) != 8 || strings.Trim(tail, "0123456789abcdef") != "" {
+			continue
+		}
+		path := filepath.Join(parent, f.Name())
+		inside, e := os.ReadDir(path)
+		mine := e == nil && old(path)
+		for _, i := range inside {
+			mine = mine && !i.IsDir() && own(i.Name(), stateFiles)
+		}
+		if mine && os.RemoveAll(path) == nil {
+			gone = append(gone, path)
+		}
+	}
+	// Half an update or half an installation lies beside the program.
+	if brewed || exe == "" {
+		return gone
+	}
+	place := filepath.Dir(exe)
+	entries, _ = os.ReadDir(place)
+	for _, f := range entries {
+		name, path := f.Name(), filepath.Join(place, f.Name())
+		switch {
+		case !f.IsDir() && strings.HasPrefix(name, ".whale-update-") && old(path) && os.Remove(path) == nil:
+			gone = append(gone, path)
+		case f.IsDir() && strings.HasPrefix(name, ".whale-install.") && old(path) && os.RemoveAll(path) == nil:
+			gone = append(gone, path)
+		}
+	}
+	return gone
 }
 
 // --- an enrolled computer ------------------------------------------------------------
@@ -1009,6 +1079,8 @@ func purge(ctx context.Context, self bool) (done, trouble []string) {
 		}
 	}
 	logs := filepath.Dir(logPath())
+	// What an interrupted run left lying about goes as well, however new.
+	sweep(dir, exe, brewed, 0)
 	gone, left := clearState(dir)
 	if gone {
 		done = append(done, "已删除登记和密钥 "+dir)

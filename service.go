@@ -217,21 +217,44 @@ func (b *background) state() (installed, running bool, pid int) {
 	return installed, running, pid
 }
 
-// writeFile replaces a file in one step.
+// writeFile replaces a file in one step. What it writes is on the disk before
+// it takes the place of what was there, so that a power cut leaves the old
+// file or the new one and never an empty one. The copy it writes first has a
+// name of its own, which nothing of the person's can have.
 func writeFile(path string, data []byte, mode os.FileMode) error {
-	tmp := path + ".new"
-	if e := os.WriteFile(tmp, data, mode); e != nil {
+	dir, base := filepath.Dir(path), filepath.Base(path)
+	f, e := os.CreateTemp(dir, "."+base+".whale-*")
+	if e != nil {
 		return e
 	}
-	if e := os.Chmod(tmp, mode); e != nil {
+	tmp := f.Name()
+	if _, e = f.Write(data); e == nil {
+		e = f.Sync()
+	}
+	if ce := f.Close(); e == nil {
+		e = ce
+	}
+	if e == nil {
+		e = os.Chmod(tmp, mode)
+	}
+	if e == nil {
+		e = os.Rename(tmp, path)
+	}
+	if e != nil {
 		os.Remove(tmp)
 		return e
 	}
-	if e := os.Rename(tmp, path); e != nil {
-		os.Remove(tmp)
-		return e
-	}
+	syncDir(dir)
 	return nil
+}
+
+// syncDir makes a rename in dir last through a power cut, where the system
+// lets a directory be flushed.
+func syncDir(dir string) {
+	if d, e := os.Open(dir); e == nil {
+		d.Sync()
+		d.Close()
+	}
 }
 
 // unload takes the service out of launchd and waits until it is gone, so a
