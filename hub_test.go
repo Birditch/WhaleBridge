@@ -318,6 +318,10 @@ func localOf(t *testing.T, dir string) string {
 
 func TestHubEndToEnd(t *testing.T) {
 	r := hubStage(t, nil)
+	// The rig names its administrator by login, which a hub points out as it starts.
+	if n := r.relay.journal.count("admin_by_name"); n != 1 {
+		t.Fatalf("按用户名写的管理员在启动时应有一条提醒，记了 %d 条", n)
+	}
 	var sum struct {
 		Signup                                      string
 		SignedIn, Login                             bool
@@ -879,6 +883,66 @@ func TestHubConfig(t *testing.T) {
 // The hub stops taking computers while the relay still has connections for
 // the ones it took: each needs its idle pool, and as much again while it is
 // in use.
+// TestHubAdminsByNumber: an administrator is safest named by the number of
+// the account. A login made of digits must not pass for that number, and an
+// administrator named by login is pointed out to whoever runs the hub.
+func TestHubAdminsByNumber(t *testing.T) {
+	for _, c := range []struct {
+		list  []string
+		login string
+		id    int64
+		want  bool
+	}{
+		{[]string{"1001"}, "captain", 1001, true},
+		{[]string{"1001"}, "renamed", 1001, true},
+		{[]string{"1001"}, "1001", 3003, false}, // somebody took the number for a name
+		{[]string{"captain"}, "Captain", 1001, true},
+		{[]string{"captain"}, "stranger", 1001, false},
+		{[]string{"captain", "1001"}, "1001", 3003, false},
+		{[]string{""}, "", 0, false},
+		{nil, "captain", 1001, false},
+	} {
+		if got := listed(c.list, c.login, c.id); got != c.want {
+			t.Fatalf("listed(%q, %q, %d) = %v", c.list, c.login, c.id, got)
+		}
+	}
+
+	r := hubStage(t, func(c *HubConfig) { c.Admins = []string{"1001"} })
+	if n := r.relay.journal.count("admin_by_name"); n != 0 {
+		t.Fatalf("按数字 ID 写的管理员不该有提醒，记了 %d 条", n)
+	}
+	captain, squatter := browser(), browser()
+	r.signIn(captain, 1001, "renamed-captain", "")
+	r.signIn(squatter, 3003, "1001", "")
+	if code := r.do(captain, "GET", "/api/v1/admin/users", nil, nil); code != 200 {
+		t.Fatalf("改了名的管理员应仍是管理员，得到 %d", code)
+	}
+	if code := r.do(squatter, "GET", "/api/v1/admin/users", nil, nil); code != 403 {
+		t.Fatalf("用户名恰好是管理员数字 ID 的人不应成为管理员，得到 %d", code)
+	}
+
+	// Naming one by login keeps working, and is pointed out: at the start, which
+	// the other tests see, and when hub.yaml changes.
+	dir := filepath.Join(r.root, "kit", "relay")
+	raw, e := os.ReadFile(filepath.Join(dir, "hub.yaml"))
+	must(t, e)
+	var c HubConfig
+	must(t, yaml.Unmarshal(raw, &c))
+	c.Admins = []string{"1001", "captain"}
+	raw, e = yaml.Marshal(c)
+	must(t, e)
+	must(t, os.WriteFile(filepath.Join(dir, "hub.yaml"), raw, 0600))
+	next, e := loadHub(dir)
+	must(t, e)
+	must(t, r.hub.apply(next))
+	if n := r.relay.journal.count("admin_by_name"); n != 1 {
+		t.Fatalf("按用户名写的管理员应有一条提醒，记了 %d 条", n)
+	}
+	if text := r.relay.journal.recent(1)[0].Text; !strings.Contains(text, "captain") || strings.Contains(text, "1001") || !strings.Contains(text, "数字 ID") {
+		t.Fatalf("提醒没有说清是谁、该怎么改：%s", text)
+	}
+}
+
 func TestHubCapacity(t *testing.T) {
 	r := hubStage(t, func(c *HubConfig) { c.Limits.Bridges = 10 })
 	r.restart(func(c *Config) { c.Limit, c.Pool = 24, 4 })

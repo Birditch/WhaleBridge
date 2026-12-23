@@ -213,14 +213,37 @@ func loadHub(dir string) (*hubSettings, error) {
 }
 
 // listed reports whether an account is named in a list, by login or by id.
+// An entry made of digits is an id and nothing else: GitHub lets a login be
+// all digits too, and whoever registered the number of an administrator as
+// their name would otherwise pass for them.
 func listed(list []string, login string, id int64) bool {
 	n := strconv.FormatInt(id, 10)
 	for _, v := range list {
-		if v == n || strings.EqualFold(v, login) {
+		if byID(v) {
+			if v == n {
+				return true
+			}
+		} else if v != "" && strings.EqualFold(v, login) {
 			return true
 		}
 	}
 	return false
+}
+
+// byID reports whether a list entry names an account by its number.
+func byID(entry string) bool {
+	return entry != "" && strings.Trim(entry, "0123456789") == ""
+}
+
+// renamable lists the administrators named by login. A login can be given
+// up and taken by somebody else, an id cannot.
+func (s *hubSettings) renamable() (logins []string) {
+	for _, v := range s.Admins {
+		if !byID(v) {
+			logins = append(logins, v)
+		}
+	}
+	return logins
 }
 
 func (s *hubSettings) admin(u *hubUser) bool { return listed(s.Admins, u.Login, u.ID) }
@@ -504,6 +527,7 @@ func openHub(cfg *hubSettings, relay *settings, dir string, svc *service) (*hub,
 		flows: map[string]hubFlow{}, grants: map[string]*hubGrant{}, polls: map[string]*hubGrant{}, tickets: map[string]*hubTicket{},
 		replays: map[string]time.Time{}, probing: map[string]bool{}, stop: make(chan struct{})}
 	h.cfg.Store(cfg)
+	h.caution(cfg)
 	h.shelf.dir = filepath.Join(relay.dir, "downloads")
 	h.endpoint.authorize = "https://github.com/login/oauth/authorize"
 	h.endpoint.token = "https://github.com/login/oauth/access_token"
@@ -632,6 +656,16 @@ func (h *hub) close() {
 	h.store.db.Close()
 }
 
+// caution says what in a configuration is allowed but unwise. A GitHub login
+// can be changed, and the name its owner gave up is free for anyone to take, so
+// an administrator written by login is whoever holds that name today.
+func (h *hub) caution(cfg *hubSettings) {
+	if names := cfg.renamable(); len(names) > 0 && h.svc != nil {
+		h.svc.journal.add("warn", "", "", "admin_by_name", "hub.yaml 的 admins 按用户名写了 "+strings.Join(names, "、")+
+			"：GitHub 用户名可以更改，原来的名字随后谁都能注册，拿到它的人就成了管理员。请换成不会变的数字 ID（https://api.github.com/users/<用户名> 返回的 id）")
+	}
+}
+
 // apply takes over a changed hub.yaml. Policy takes effect at once; what the
 // process is bound to needs a restart.
 func (h *hub) apply(next *hubSettings) error {
@@ -643,6 +677,7 @@ func (h *hub) apply(next *hubSettings) error {
 		return errors.New("hub.yaml 的 url、listen 或 database 变化，请重新启动")
 	}
 	h.cfg.Store(next)
+	h.caution(next)
 	h.brief.Store(nil)
 	return nil
 }
