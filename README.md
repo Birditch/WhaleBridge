@@ -213,6 +213,7 @@ curl -fsSL https://bridge.example.com/install.sh | sh -s -- up
 | [docs/performance.md](docs/performance.md) | 性能与弱网恢复的测量 |
 | [docs/acceptance.md](docs/acceptance.md) | 验收记录与未验证范围 |
 | [CHANGELOG.md](CHANGELOG.md) | 各版本的变化 |
+| [RELEASE.md](RELEASE.md) | 发布说明：这一版的变化、发布文件与校验、尚未验证的事项 |
 | [SECURITY.md](SECURITY.md) | 安全策略与漏洞报告 |
 | [SUPPORT.md](SUPPORT.md) · [CONTRIBUTING.md](CONTRIBUTING.md) | 获取帮助与参与贡献 |
 
