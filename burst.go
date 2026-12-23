@@ -5,7 +5,10 @@ import "time"
 // Keep the baseline available to every configured route. Extra connections
 // may use at most half the remaining budget, leaving room for active sessions.
 func (g *engine) extraSlots() int {
-	return min(g.BurstPool, max(0, (g.Limit/len(g.routes)-g.Pool)/2))
+	g.rmu.RLock()
+	n := len(g.routes) + len(g.extra)
+	g.rmu.RUnlock()
+	return min(g.BurstPool, max(0, (g.Limit/max(n, 1)-g.Pool)/2))
 }
 
 // Device-side rolling demand hint. No payload, destination or peer address is

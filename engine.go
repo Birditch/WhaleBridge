@@ -65,9 +65,11 @@ type Probe struct {
 
 type tunnel struct {
 	Route
-	g      *engine
-	mu     sync.Mutex
-	status Status
+	g       *engine
+	dynamic bool        // registered with the hub at run time: who may use it is asked there
+	dropped atomic.Bool // the hub removed the route; nothing can reach this state any more
+	mu      sync.Mutex
+	status  Status
 
 	// Hot-path counters, updated without the route lock.
 	up, down  atomic.Int64
@@ -192,6 +194,25 @@ type engine struct {
 	// local address has left the machine can be closed at once.
 	cmu    sync.Mutex
 	dialed map[*tracked]struct{}
+
+	// Relay with a hub: routes registered at run time, beside the configured
+	// ones. Adding or removing one never touches another.
+	dir   directory
+	rmu   sync.RWMutex
+	extra map[string]*tunnel
+}
+
+// directory is the run-time register of routes and identities kept by the
+// hub. The relay only ever asks it who may use which route; it cannot name a
+// destination, which stays fixed in the device's own configuration.
+type directory interface {
+	// admits reports whether this exact certificate is registered for the
+	// route, as its device or as one of its access identities.
+	admits(route, identity, fingerprint string, device bool) bool
+	// paused reports whether the route is switched off for the time being.
+	paused(route string) bool
+	// streams caps the simultaneous requests of one route, 0 for no cap.
+	streams(route string) int
 }
 
 // tracked is a relay-bound TCP connection that removes itself from the
@@ -225,7 +246,23 @@ type PeerState struct {
 	Platform string
 	LastSeen time.Time
 	Expires  time.Time
+	Since    time.Time // last change of Online
 	presence int
+}
+
+// present counts one presence connection of an identity in, or with a nil
+// greeting out.
+func (g *engine) present(name string, remote *hello) {
+	g.peer(name, func(p *PeerState) {
+		if remote != nil {
+			if p.presence++; p.presence == 1 {
+				p.Online, p.Since = true, time.Now().UTC()
+			}
+			p.Version, p.Platform = remote.Version, remote.Platform
+		} else if p.presence--; p.presence == 0 {
+			p.Online, p.RTTms, p.Since = false, 0, time.Now().UTC()
+		}
+	})
 }
 
 func newEngine(s *settings) *engine {
@@ -237,17 +274,84 @@ func newEngine(s *settings) *engine {
 		waiting: make(chan struct{}, s.Queue), visitors: make(chan struct{}, s.Limit+s.Queue),
 		handshakes: make(chan struct{}, min(s.Limit+2*s.Queue+len(s.Routes), 8192)),
 		ctx:        ctx, cancel: cancel, life: life, kill: kill,
-		epoch: time.Now(), peers: map[string]*PeerState{}, dialed: map[*tracked]struct{}{},
+		epoch: time.Now(), peers: map[string]*PeerState{}, dialed: map[*tracked]struct{}{}, extra: map[string]*tunnel{},
 	}
 	for _, r := range s.Routes {
-		t := &tunnel{Route: r, g: g, grow: make(chan struct{}, 1), pending: map[*claim]struct{}{}, holding: map[net.Conn]time.Time{},
-			status: Status{Name: r.Name, Device: r.Device, Access: r.Access, Target: "未知", Expires: map[string]time.Time{}}}
-		t.gate = newGate(g, t, s.Role == "device")
-		t.late.Store(int64(min(s.Pong, time.Second)))
-		t.hedge.Store(int64(min(s.Pong, time.Second)))
-		g.routes[r.Name] = t
+		g.routes[r.Name] = g.newTunnel(r)
 	}
 	return g
+}
+
+func (g *engine) newTunnel(r Route) *tunnel {
+	t := &tunnel{Route: r, g: g, grow: make(chan struct{}, 1), pending: map[*claim]struct{}{}, holding: map[net.Conn]time.Time{},
+		status: Status{Name: r.Name, Device: r.Device, Access: r.Access, Target: "未知", Expires: map[string]time.Time{}}}
+	t.gate = newGate(g, t, g.Role == "device")
+	t.late.Store(int64(min(g.Pong, time.Second)))
+	t.hedge.Store(int64(min(g.Pong, time.Second)))
+	return t
+}
+
+// adopt returns the state of a hub route, creating it for the first peer the
+// hub has admitted. It is nil once the engine is stopping.
+func (g *engine) adopt(name string) *tunnel {
+	g.rmu.Lock()
+	defer g.rmu.Unlock()
+	t := g.extra[name]
+	if t == nil && g.ctx.Err() == nil {
+		t = g.newTunnel(Route{Name: name})
+		t.dynamic = true
+		g.extra[name] = t
+		if g.SelfTest > 0 {
+			g.wg.Go(func() { g.selfTestLoop(t) })
+		}
+	}
+	return t
+}
+
+// peek returns a route's state without creating it.
+func (g *engine) peek(name string) *tunnel {
+	if t := g.routes[name]; t != nil {
+		return t
+	}
+	g.rmu.RLock()
+	defer g.rmu.RUnlock()
+	return g.extra[name]
+}
+
+// forget drops the state of a route the hub has removed and returns it, so
+// its final counters can still be read.
+func (g *engine) forget(name string) *tunnel {
+	g.rmu.Lock()
+	t := g.extra[name]
+	delete(g.extra, name)
+	g.rmu.Unlock()
+	if t != nil {
+		t.dropped.Store(true)
+	}
+	return t
+}
+
+// tunnels lists every route this engine currently holds state for.
+func (g *engine) tunnels() []*tunnel {
+	g.rmu.RLock()
+	defer g.rmu.RUnlock()
+	out := make([]*tunnel, 0, len(g.routes)+len(g.extra))
+	for _, t := range g.routes {
+		out = append(out, t)
+	}
+	for _, t := range g.extra {
+		out = append(out, t)
+	}
+	return out
+}
+
+// halted reports whether a route is switched off: by a rule of the local
+// console for a configured route, by the hub for one of its own.
+func (g *engine) halted(t *tunnel) bool {
+	if t.dynamic {
+		return g.dir.paused(t.Name)
+	}
+	return g.management != nil && g.management.paused(t.Name, t.Device)
 }
 
 // now is the engine's monotonic clock in nanoseconds. Liveness bookkeeping
@@ -358,7 +462,7 @@ func (g *engine) stop(grace bool) {
 
 // active reports the number of confirmed streams still running.
 func (g *engine) active() (n int) {
-	for _, t := range g.routes {
+	for _, t := range g.tunnels() {
 		t.mu.Lock()
 		n += t.status.Active
 		t.mu.Unlock()
@@ -495,7 +599,7 @@ func (g *engine) networkChanged(present map[string]bool) {
 
 // reverify distrusts every idle connection until it proves itself again.
 func (g *engine) reverify() {
-	for _, t := range g.routes {
+	for _, t := range g.tunnels() {
 		switch g.Role {
 		case "relay":
 			t.suspectAll(false)

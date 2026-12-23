@@ -31,7 +31,28 @@ type Rule struct {
 type peer struct {
 	route, identity string
 	visitor         bool
+	cap             int // a cap the hub sets on its own routes, 0 for none
 }
+
+// narrow combines two caps on simultaneous requests, where 0 means none.
+func narrow(a, b int) int {
+	if a == 0 || b != 0 && b < a {
+		return b
+	}
+	return a
+}
+
+// kick closes every admitted connection the predicate selects.
+func (m *management) kick(match func(route, identity string) bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for conn, p := range m.peers {
+		if match(p.route, p.identity) {
+			conn.Close()
+		}
+	}
+}
+
 type management struct {
 	mu     sync.Mutex
 	db     *sql.DB
@@ -103,7 +124,7 @@ func (m *management) enter(c net.Conn, p peer) byte {
 		return whyPaused
 	}
 	if p.visitor {
-		if r.Cap != 0 && m.visits[p.route] >= r.Cap {
+		if limit := narrow(r.Cap, p.cap); limit != 0 && m.visits[p.route] >= limit {
 			return whyCap
 		}
 		m.visits[p.route]++
@@ -124,7 +145,7 @@ func (m *management) activate(c net.Conn) byte {
 		return whyClosing
 	case r.Paused || m.rules["peer/"+p.identity].Paused:
 		return whyPaused
-	case r.Cap > 0 && m.visits[p.route] >= r.Cap:
+	case narrow(r.Cap, p.cap) != 0 && m.visits[p.route] >= narrow(r.Cap, p.cap):
 		return whyCap
 	}
 	p.visitor = true

@@ -37,6 +37,7 @@ type worker struct {
 	t     *tunnel
 	c     *tls.Conn
 	raw   net.Conn
+	peer  string // the device identity that registered this slot
 	extra bool
 
 	verified atomic.Int64 // engine clock of the latest proof of life
@@ -100,8 +101,12 @@ func (g *engine) incoming(raw net.Conn) {
 	if _, e := io.ReadFull(c, id); e != nil {
 		return
 	}
-	t := g.routes[string(id)]
-	if t == nil {
+	// A route is either configured here or registered with the hub. The two
+	// never mix: a configured route is governed by the pins and grants of the
+	// configuration file alone, a hub route by the hub's register alone.
+	route := string(id)
+	t := g.routes[route]
+	if t == nil && g.dir == nil {
 		return
 	}
 	state := c.ConnectionState()
@@ -114,20 +119,28 @@ func (g *engine) incoming(raw net.Conn) {
 	}
 	name := cert.Subject.CommonName
 	kind := header[3]
-	if !slices.Contains(g.Pins[name], pin(cert)) {
-		return
-	}
+	var device bool
 	switch kind {
 	case roleVisitor, roleStandby, roleProbe, rolePresence:
-		if !slices.Contains(t.Access, name) {
-			return
-		}
 	case roleWorker, roleBurst, roleMonitor:
-		if name != t.Device {
-			return
-		}
+		device = true
 	default:
 		return
+	}
+	fingerprint, limit := pin(cert), 0
+	if t != nil {
+		if !slices.Contains(g.Pins[name], fingerprint) || device && name != t.Device || !device && !slices.Contains(t.Access, name) {
+			return
+		}
+	} else {
+		if !g.dir.admits(route, name, fingerprint, device) {
+			return
+		}
+		// State for a hub route exists only once an admitted peer shows up.
+		if t = g.adopt(route); t == nil {
+			return
+		}
+		limit = g.dir.streams(route)
 	}
 	v2 := state.NegotiatedProtocol == alpn
 	if kind == rolePresence && !v2 {
@@ -135,11 +148,21 @@ func (g *engine) incoming(raw net.Conn) {
 	}
 	// The peer is authenticated and authorised for this route. From here on a
 	// refusal carries a reason; everything above stays silent.
-	if why := g.management.enter(raw, peer{t.Name, name, kind == roleVisitor || kind == roleProbe}); why != 0 {
+	if t.dynamic && g.dir.paused(route) {
+		refuse(c, whyPaused)
+		return
+	}
+	if why := g.management.enter(raw, peer{t.Name, name, kind == roleVisitor || kind == roleProbe, limit}); why != 0 {
 		refuse(c, why)
 		return
 	}
 	defer g.management.leave(raw)
+	// Revoking an identity closes its registered connections. Asking the hub
+	// again after registering leaves no gap between the two: a connection is
+	// either registered before the revocation and closed by it, or sees it here.
+	if t.dynamic && (!g.dir.admits(route, name, fingerprint, device) || t.dropped.Load()) {
+		return
+	}
 	g.peer(name, func(p *PeerState) { p.Conns++; p.LastSeen, p.Expires = time.Now().UTC(), cert.NotAfter })
 	defer g.peer(name, func(p *PeerState) { p.Conns--; p.LastSeen = time.Now().UTC() })
 	t.update(func(s *Status) {
@@ -179,7 +202,7 @@ func (g *engine) incoming(raw net.Conn) {
 			return
 		}
 		defer release(g.limit)
-		g.serveWorker(t, c, raw, kind == roleBurst)
+		g.serveWorker(t, c, raw, name, kind == roleBurst)
 	case roleVisitor, roleProbe:
 		g.serveVisitor(t, c, kind == roleProbe)
 	}
@@ -401,16 +424,16 @@ func (t *tunnel) suspectAll(reregistered bool) bool {
 
 // --- device slots ------------------------------------------------------------
 
-func (g *engine) serveWorker(t *tunnel, c *tls.Conn, raw net.Conn, extra bool) {
+func (g *engine) serveWorker(t *tunnel, c *tls.Conn, raw net.Conn, name string, extra bool) {
 	victim, ok := t.reserve(extra)
 	if !ok {
 		refuse(c, whyFull)
-		t.note("warn", t.Device, "pool_full", "设备空闲通道数超出配置且顶替过于频繁，疑似同一身份有多个设备进程")
+		t.note("warn", name, "pool_full", "设备空闲通道数超出配置且顶替过于频繁，疑似同一身份有多个设备进程")
 		return
 	}
 	if victim != nil {
 		victim.discard()
-		t.note("info", t.Device, "slot_replaced", "空闲池已满，新注册的通道顶替了最久未确认的一条")
+		t.note("info", name, "slot_replaced", "空闲池已满，新注册的通道顶替了最久未确认的一条")
 	}
 	c.SetDeadline(time.Now().Add(g.Pong))
 	if send(c, ctlReady) != nil {
@@ -418,7 +441,7 @@ func (g *engine) serveWorker(t *tunnel, c *tls.Conn, raw net.Conn, extra bool) {
 		return
 	}
 	c.SetDeadline(time.Time{})
-	w := &worker{g: g, t: t, c: c, raw: raw, extra: extra}
+	w := &worker{g: g, t: t, c: c, raw: raw, peer: name, extra: extra}
 	w.verified.Store(g.now())
 	w.mu.Lock()
 	w.ping = time.AfterFunc(g.phase(), w.tick)
@@ -495,7 +518,7 @@ func (w *worker) lost(e error) {
 		// An idle slot closed without the relay asking. Its siblings may have
 		// gone the same way without a FIN reaching us yet.
 		if w.t.remove(w) && w.g.ctx.Err() == nil && w.t.suspectAll(false) {
-			w.t.note("info", w.t.Device, "slot_lost", "设备空闲通道断开（"+lapse(e)+"），已立即复核其余通道")
+			w.t.note("info", w.peer, "slot_lost", "设备空闲通道断开（"+lapse(e)+"），已立即复核其余通道")
 		}
 	case slotClaimed:
 		cl.result <- 0
@@ -804,13 +827,12 @@ func (g *engine) selfTest(t *tunnel) Probe {
 }
 
 func (g *engine) selfTestLoop(t *tunnel) {
-	for g.pause(g.SelfTest/2 + time.Duration(g.now()%int64(g.SelfTest/2+1))) {
+	for g.pause(g.SelfTest/2+time.Duration(g.now()%int64(g.SelfTest/2+1))) && !t.dropped.Load() {
 		t.mu.Lock()
 		online, last := t.status.Online, t.status.Probe
 		t.mu.Unlock()
-		paused := g.management != nil && g.management.paused(t.Name, t.Device)
 		// A real stream confirmed recently already proves the path.
-		if !online || paused || last.State == "ok" && time.Since(last.At) < g.SelfTest {
+		if !online || g.halted(t) || last.State == "ok" && time.Since(last.At) < g.SelfTest {
 			continue
 		}
 		g.selfTest(t)
@@ -865,11 +887,7 @@ func (g *engine) serveMonitor(t *tunnel, c *tls.Conn, raw net.Conn, name string,
 		// it believes the previous one is gone.
 		old.raw.Close()
 	}
-	g.peer(name, func(p *PeerState) {
-		p.presence++
-		p.Online = true
-		p.Version, p.Platform = remote.Version, remote.Platform
-	})
+	g.present(name, &remote)
 	t.note("info", name, "device_online", "设备上线，监测连接已建立")
 	t.suspectAll(true)
 	why := g.keepPresence(c, func(rtt time.Duration, state byte) {
@@ -886,11 +904,7 @@ func (g *engine) serveMonitor(t *tunnel, c *tls.Conn, raw net.Conn, name string,
 			}
 		})
 	})
-	g.peer(name, func(p *PeerState) {
-		if p.presence--; p.presence == 0 {
-			p.Online, p.RTTms = false, 0
-		}
-	})
+	g.present(name, nil)
 	t.mu.Lock()
 	current := t.monitor == m
 	if current {
@@ -912,16 +926,8 @@ func (g *engine) serveMonitor(t *tunnel, c *tls.Conn, raw net.Conn, name string,
 // servePresence tracks one access identity. It carries no authority: it only
 // tells the operator whether the access side is connected and how far away.
 func (g *engine) servePresence(t *tunnel, c *tls.Conn, name string, remote hello) {
-	g.peer(name, func(p *PeerState) {
-		p.presence++
-		p.Online = true
-		p.Version, p.Platform = remote.Version, remote.Platform
-	})
-	defer g.peer(name, func(p *PeerState) {
-		if p.presence--; p.presence == 0 {
-			p.Online, p.RTTms = false, 0
-		}
-	})
+	g.present(name, &remote)
+	defer g.present(name, nil)
 	g.keepPresence(c, func(rtt time.Duration, _ byte) {
 		g.peer(name, func(p *PeerState) { p.RTTms, p.LastSeen = float64(rtt.Microseconds())/1000, time.Now().UTC() })
 	})
