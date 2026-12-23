@@ -231,10 +231,11 @@ GitHub OAuth App 的回调地址填 `<url>/auth/github/callback`。
 | `whalebridge-<系统>-<架构>` | 六个程序文件：`darwin`、`linux`、`windows` 与 `amd64`、`arm64` 的组合，Windows 的带 `.exe` |
 | `SHA256SUMS` | 安装脚本用它核对下载 |
 | `RELEASE.json` | 版本清单：版本号与每个程序文件的 SHA-256、大小 |
-| `RELEASE.json.sig` | 清单的 Ed25519 签名。**没有它，已安装的程序不会自动更新** |
+| `RELEASE.json.sig` | 清单的 Ed25519 签名，须出自程序内置的发布公钥。**目录里的清单没有配套的签名时，已安装的程序不会自动更新** |
 
 - 门户每 5 秒看一次 `RELEASE.json`，把其中的版本当作自己提供的版本。
 - 请求带 `?v=版本` 且与提供的版本不同，或文件不存在时，应答 302 到 `<repo>/releases/download/v<版本>/<文件>`；不带版本则到 `<repo>/releases/latest/download/<文件>`。
+- 目录是空的时候，所有请求都按上一条转到 `repo` 的发布页。从 0.3.0 起，发布页上的每个版本都带有签好名的清单，所以这样的门户上的电脑会跟着发布页的最新版本安装和更新，节奏不由门户决定。0.3.0 还没有发布，这条路径没有验证过。
 - 文件须对容器用户（UID 65532）可读。[scripts/deploy-hub.sh](../scripts/deploy-hub.sh) 会整套替换这个目录并保留上一套。
 
 ### 数据目录
@@ -650,6 +651,6 @@ whale issue -ca kit/offline -dir relay-new -id relay -role relay \
 | 登记 CA 私钥 `data/hub-ca.key` | 能签出设备证书。但中继还要求证书的密钥是门户登记过的，所以单凭它连不上任何一条隧道 | 影响有限。更换它意味着每台电脑重新登记，见 [operations.md](operations.md#登记-ca) |
 | `github.secret` | 配合用户的授权码，冒充你的门户向 GitHub 换取令牌 | 在 GitHub 上重置 Client secret，更新文件，3 秒内生效 |
 | `database.secret` | 读写门户的全部数据 | 改数据库口令，更新文件，重启容器 |
-| 发布签名私钥 | 再加上控制下载来源，可以向已安装的电脑推送任意程序 | 按 [operations.md](operations.md#发布签名密钥) 的流程轮换，并通知用户升级 |
+| 发布签名私钥 | 再加上控制下载来源，可以向已安装的电脑推送任意程序 | 按 [operations.md](operations.md#发布签名密钥) 的流程轮换，把仓库机密 `RELEASE_SIGNING_KEY` 换成新私钥，并通知用户升级 |
 
 处理完之后，到审计记录里核对那段时间发生过什么，见 [operations.md](operations.md#审计日志)。记录保留 180 天。
