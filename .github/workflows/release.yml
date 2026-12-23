@@ -44,6 +44,10 @@ jobs:
     needs: [tag, checks]
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # The signing key can be kept as a secret of this environment, with rules
+    # on who may approve a run and which tags may start one. A secret of the
+    # repository is within reach of every workflow anyone with write access adds.
+    environment: release
     permissions:
       contents: write # create the release
       id-token: write # sign the build provenance

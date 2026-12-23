@@ -651,6 +651,6 @@ whale issue -ca kit/offline -dir relay-new -id relay -role relay \
 | 登记 CA 私钥 `data/hub-ca.key` | 能签出设备证书。但中继还要求证书的密钥是门户登记过的，所以单凭它连不上任何一条隧道 | 影响有限。更换它意味着每台电脑重新登记，见 [operations.md](operations.md#登记-ca) |
 | `github.secret` | 配合用户的授权码，冒充你的门户向 GitHub 换取令牌 | 在 GitHub 上重置 Client secret，更新文件，3 秒内生效 |
 | `database.secret` | 读写门户的全部数据 | 改数据库口令，更新文件，重启容器 |
-| 发布签名私钥 | 再加上控制下载来源，可以向已安装的电脑推送任意程序 | 按 [operations.md](operations.md#发布签名密钥) 的流程轮换，把仓库机密 `RELEASE_SIGNING_KEY` 换成新私钥，并通知用户升级 |
+| 发布签名私钥 | 再加上控制下载来源，可以向已安装的电脑推送任意程序 | 按 [operations.md](operations.md#发布签名密钥) 的流程轮换，把 GitHub 上的机密 `RELEASE_SIGNING_KEY` 换成新私钥，并通知用户升级 |
 
 处理完之后，到审计记录里核对那段时间发生过什么，见 [operations.md](operations.md#审计日志)。记录保留 180 天。

@@ -394,15 +394,24 @@ go run scripts/sign-release.go -new release.key
 
 | 在哪里签 | 私钥从哪来 | 签的是哪一份 |
 |---|---|---|
-| GitHub 的发布流程，`.github/workflows/release.yml` 的 `publish` 作业 | 仓库机密 `RELEASE_SIGNING_KEY`，内容是私钥文件的 PEM 全文 | GitHub Release 资产里的清单 |
+| GitHub 的发布流程，`.github/workflows/release.yml` 的 `publish` 作业 | 机密 `RELEASE_SIGNING_KEY`，内容是私钥文件的 PEM 全文。这个作业在名为 `release` 的环境里运行，机密可以放在这个环境里（推荐），也可以放在仓库一级 | GitHub Release 资产里的清单 |
 | 维护者自己的电脑，`sign-release.go -key` | 离线保管的原件 | 门户下载目录里的清单 |
 
 发布流程里的那一步有三道检查：机密没有配置，不发布；机密里的私钥不是这一版 `releaseKeys` 里某把公钥对应的私钥，不发布；签完用公钥再验证一遍。
 
-把私钥放进仓库机密，有两件事要清楚：
+把私钥放到 GitHub 上，有几件事要清楚：
 
-- **接触得到它的人变多了。** GitHub 本身接触得到。对仓库有写权限的人可以让一份工作流带着仓库机密运行，也应当看作接触得到。这是 GitHub Actions 的性质，不是本项目的代码能改变的。仓库的写权限要限制在最小范围。
-- **它不是备份。** 仓库机密只能被工作流使用，不能从设置页面读回。原件丢了，机密里的那一份取不出来。
+- **放在哪一级，决定了谁接触得到它。** GitHub 的文档写明：对仓库有写权限的人读得到仓库一级的全部机密。放在仓库一级，这把私钥的保密程度就不高于仓库的写权限。放在 `release` 环境里，并给这个环境加上保护规则，作业要等规则通过之后才拿得到机密。
+- **推荐的设置**（仓库设置 → Environments → `release`，需所有者执行）：
+  1. 先建好环境再放机密。工作流引用一个不存在的环境时，GitHub 会自动建一个没有任何规则的同名环境。
+  2. Required reviewers 填所有者自己：每一次发布都要本人点一次批准。
+  3. Deployment branches and tags 选 Selected branches and tags，加一条类型为 Tag、模式为 `v*` 的规则：只有版本标签触发的运行能进入这个环境。
+  4. 取消 Allow administrators to bypass configured protection rules。
+  5. 把 `RELEASE_SIGNING_KEY` 加为这个环境的机密，并删掉仓库一级的同名机密（两处同名时作业拿到的是环境里的那一份）。
+- **GitHub 本身始终接触得到。** 这是把签名放进发布流程的代价，换来的是发布不依赖某一台电脑。
+- **它不是备份。** 机密只能被工作流使用，不能从设置页面读回。原件丢了，机密里的那一份取不出来。
+
+上面的设置没有在本仓库实际配置和运行过：环境与机密都要所有者在 GitHub 上操作。
 
 用自己的密钥、又不打算用 GitHub 发布的自建者，不需要配置这个机密，只在自己的电脑上签。
 
@@ -417,7 +426,7 @@ go run scripts/sign-release.go -new release.key
 | 再晚一些 | 只有新 | 新 | 去掉旧钥 |
 
 - 跳过了版本 N 的电脑不认新钥签的清单，会停在旧版本，需要重新运行安装脚本。所以 N 发布后要等足够久再换用新钥。
-- 改用新私钥签的那一次发布之前，把仓库机密 `RELEASE_SIGNING_KEY` 换成新私钥。发布流程会核对机密里的私钥对应 `releaseKeys` 里的某一把公钥，对不上就不发布。
+- 改用新私钥签的那一次发布之前，把机密 `RELEASE_SIGNING_KEY` 换成新私钥。发布流程会核对机密里的私钥对应 `releaseKeys` 里的某一把公钥，对不上就不发布。
 - **没有吊销机制。** 旧私钥一旦泄露，在还没升级的电脑上它始终有效。攻击者还需要控制下载来源才能利用，但这不能当作保障。泄露后应尽快完成上面的轮换并通知用户升级。
 - 这套轮换流程是按代码的校验逻辑推出来的，尚未实际演练。
 
@@ -458,7 +467,7 @@ DELETE FROM wb_audit WHERE at < (extract(epoch from now() - interval '90 days') 
 | 本机控制台的规则 | `relay/data/management.db` | 改动后 | 只影响私有模式路由的暂停与上限 |
 
 - 中继配置目录里有中继私钥、`admin.token`、`github.secret`、`database.secret`，备份必须加密。
-- 离线 CA 与发布签名私钥不与服务器备份放在一起。GitHub 仓库机密里的那一份私钥读不回来，不算备份。
+- 离线 CA 与发布签名私钥不与服务器备份放在一起。GitHub 机密里的那一份私钥读不回来，不算备份。
 - 网站证书可以重新签发，不必备份。
 
 ### 备份数据库
