@@ -192,6 +192,9 @@ func (g *engine) dial(ctx context.Context, t *tunnel, role byte) (*tls.Conn, err
 		if v2 && (role == roleMonitor || role == rolePresence) {
 			first = append(first, helloBytes(localHello(0))...)
 		}
+		if role == roleMonitor {
+			t.hailed = time.Now() // nothing the relay does in response can precede this
+		}
 		_, e = c.Write(first)
 	}
 	if e != nil {

@@ -47,6 +47,7 @@ type worker struct {
 	mu    sync.Mutex // guards state, claim, timers and every control write
 	state int
 	claim *claim
+	owed  int // answers due to pings sent on top of an unanswered one
 	ping  *time.Timer
 	pong  *time.Timer
 }
@@ -417,7 +418,7 @@ func (t *tunnel) suspectAll(reregistered bool) bool {
 	}
 	t.mu.Unlock()
 	for _, w := range slots {
-		w.probe()
+		w.probe(reregistered)
 	}
 	return true
 }
@@ -529,7 +530,7 @@ func (w *worker) lost(e error) {
 // registered, so the pool's pings stay spread over the interval and a silent
 // failure of the whole path shows on some slot after a fraction of it.
 func (w *worker) tick() {
-	w.probe()
+	w.probe(false)
 	w.mu.Lock()
 	if w.state == slotIdle {
 		w.ping.Reset(w.g.Heartbeat)
@@ -537,11 +538,15 @@ func (w *worker) tick() {
 	w.mu.Unlock()
 }
 
-// probe pings an idle slot, or retires it when it is a quiet temporary one.
-func (w *worker) probe() {
+// probe pings an idle slot, or retires it when it is a quiet temporary one. A
+// slot that still owes an answer is pinged again only on demand: a device that
+// registers anew expects a ping on every slot and gives up those that get none
+// (see tunnel.distrust), and it cannot know that its last answer is delayed.
+func (w *worker) probe(demand bool) {
 	g := w.g
 	w.mu.Lock()
-	if w.state != slotIdle || w.pinged.Load() != 0 {
+	waiting := w.pinged.Load() != 0
+	if w.state != slotIdle || waiting && !demand {
 		w.mu.Unlock()
 		return
 	}
@@ -557,6 +562,11 @@ func (w *worker) probe() {
 		w.mu.Unlock()
 		w.t.remove(w)
 		w.kill()
+		return
+	}
+	if waiting {
+		w.owed++ // the limits of the first ping stay in force
+		w.mu.Unlock()
 		return
 	}
 	sent := g.now()
@@ -595,16 +605,22 @@ func (w *worker) ponged() bool {
 	now := w.g.now()
 	w.mu.Lock()
 	sent := w.pinged.Load()
-	if sent == 0 {
+	if sent == 0 && w.owed == 0 {
 		w.mu.Unlock()
 		return false
 	}
-	w.pinged.Store(0)
-	w.pong.Stop()
+	if sent == 0 {
+		w.owed--
+	} else {
+		w.pinged.Store(0)
+		w.pong.Stop()
+	}
 	idle := w.state == slotIdle
 	w.mu.Unlock()
 	w.verified.Store(now)
-	w.t.sample(time.Duration(now - sent))
+	if sent != 0 {
+		w.t.sample(time.Duration(now - sent))
+	}
 	if idle {
 		w.t.mu.Lock()
 		w.t.dispatchLocked()

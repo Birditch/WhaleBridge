@@ -1,7 +1,9 @@
 package main
 
 import (
+	"maps"
 	"net"
+	"slices"
 	"testing"
 	"time"
 )
@@ -291,6 +293,119 @@ func TestResumeReverifiesAtOnce(t *testing.T) {
 		t.Fatalf("唤醒恢复后有 %d 个请求失败，首个：%v", n, first)
 	}
 	w.audit(t, out)
+}
+
+// slots returns the device's idle slots and when the relay last pinged each.
+func (w *world) slots() map[net.Conn]time.Time {
+	t := w.device.current.routes["orca"]
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return maps.Clone(t.holding)
+}
+
+// settled reports whether no slot owes the relay an answer.
+func (w *world) settled() bool {
+	t := w.relay.current.routes["orca"]
+	t.mu.Lock()
+	idle := slices.Clone(t.idle)
+	t.mu.Unlock()
+	for _, s := range idle {
+		s.mu.Lock()
+		busy := s.pinged.Load() != 0 || s.owed != 0
+		s.mu.Unlock()
+		if busy {
+			return false
+		}
+	}
+	return len(idle) == 4
+}
+
+// When the presence connection is registered anew, the device must tell idle
+// slots that survived the outage from those that did not, whatever they
+// answered shortly before. Healthy ones used to be given up when an earlier
+// answer was still on its way, because the relay then skipped its ping. Dead
+// ones used to stay for a whole heartbeat when they had answered within the
+// last second.
+func TestReconnectSortsLiveSlotsFromDead(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		lost bool          // the presence connection fails before the slots answer, not after
+		rest time.Duration // at least this long between the answers and the new registration
+		dead bool          // the slots die right after answering
+	}{
+		{"答复滞留后监测断开", false, 1100 * time.Millisecond, false},
+		{"监测断开后答复滞留", true, 1100 * time.Millisecond, false},
+		{"监测断开后答复再失效", true, 0, true},
+		{"答复后立即失效", false, 0, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := stage(t, func(_ string, c *Config) { c.Heartbeat, c.Pong = 30*time.Second, 10*time.Second })
+			within(t, 5*time.Second, "空闲通道无未决应答", w.settled)
+			before, reconnects := w.slots(), w.device.report().Routes[0].Reconnects
+			deliver := w.dev.backlog()
+			defer deliver()
+			admit := w.dev.queueDials()
+			defer admit()
+			mark := time.Now()
+			if tc.lost {
+				w.device.current.reverify()
+				within(t, 5*time.Second, "中继发现监测断开", func() bool { return !w.status().Online })
+			}
+			// Every slot answers a ping. The answers do not reach the relay.
+			within(t, 5*time.Second, "全部通道应答一次", func() bool {
+				w.relay.current.reverify()
+				for c := range before {
+					if !w.slots()[c].After(mark) {
+						return false
+					}
+				}
+				return true
+			})
+			if tc.dead {
+				w.dev.freeze()
+			}
+			time.Sleep(tc.rest)
+			mark = time.Now()
+			if !tc.lost {
+				w.device.current.reverify()
+			}
+			admit()
+			within(t, 8*time.Second, "监测连接重新建立", func() bool { return w.device.report().Routes[0].Reconnects > reconnects })
+			if tc.dead {
+				took := within(t, 6*time.Second, "失效通道被替换", func() bool {
+					now := w.slots()
+					for c := range before {
+						if _, held := now[c]; held {
+							return false
+						}
+					}
+					return len(now) == 4 && w.full()
+				})
+				t.Logf("重连后 %v 失效通道全部换新（心跳 30s）", took.Round(time.Millisecond))
+				return
+			}
+			survived := func() bool {
+				now, asked := w.slots(), true
+				for c := range before {
+					at, held := now[c]
+					if !held {
+						t.Fatal("健康的空闲通道被误判失效")
+					}
+					asked = asked && at.After(mark)
+				}
+				return asked
+			}
+			within(t, 5*time.Second, "重新注册后每条通道都被复核", survived)
+			deliver()
+			within(t, 5*time.Second, "滞留的应答全部被中继接受", w.settled)
+			survived()
+			out := w.hammer(200*time.Millisecond, 10*time.Millisecond)
+			if n, first := failures(out); n != 0 {
+				t.Fatalf("重连后有 %d 个请求失败，首个：%v", n, first)
+			}
+			w.audit(t, out)
+		})
+	}
 }
 
 // While the relay is unreachable a device makes one attempt per backoff

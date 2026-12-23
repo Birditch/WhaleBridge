@@ -109,11 +109,15 @@ func (g *engine) probeTarget(t *tunnel) byte {
 }
 
 // distrust is called when the presence connection had to be re-established.
-// A wb2 relay pings every idle slot at that moment, so a slot that stays
-// silent is dead and is replaced after one "late" interval instead of a full
-// heartbeat. A slot that answered a ping within the last second has usually
-// just answered that very round and is left alone. One that was never pinged
-// is included: replacing a healthy slot costs a handshake, keeping a dead one
+// A wb2 relay pings every idle slot at that moment, even one whose previous
+// answer has not reached it yet, so a slot that stays silent is dead and is
+// replaced after one "late" interval instead of a full heartbeat.
+//
+// That round may overtake the registration and be answered before this runs.
+// The relay cannot have sent it before it was asked to register, so a slot
+// pinged since then is left alone. An earlier ping proves nothing, however recent:
+// the path may have failed right after it. A slot that was never pinged is
+// included: replacing a healthy slot costs a handshake, keeping a dead one
 // costs a place in the pool for a whole heartbeat.
 func (t *tunnel) distrust() {
 	g := t.g
@@ -124,7 +128,7 @@ func (t *tunnel) distrust() {
 	limit := now.Add(time.Duration(t.late.Load()))
 	t.mu.Lock()
 	for c, pinged := range t.holding {
-		if pinged.IsZero() || now.Sub(pinged) > time.Second {
+		if pinged.Before(t.hailed) { // also true when never pinged
 			c.SetReadDeadline(limit)
 		}
 	}

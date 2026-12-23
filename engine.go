@@ -100,6 +100,7 @@ type tunnel struct {
 	srtt, rttvar time.Duration          // smoothed round trip to the relay, as TCP estimates it
 	late, hedge  atomic.Int64           // derived from the estimate, see sample
 	holding      map[net.Conn]time.Time // device: idle slots and when the relay last pinged each
+	hailed       time.Time              // device: when it last asked to register presence, used by keepMonitor only
 	link         net.Conn               // device and access: the current presence connection
 	reached      atomic.Int64           // device: engine clock of the latest successful target dial
 }

@@ -26,11 +26,13 @@ type chaos struct {
 	lag     time.Duration
 	dials   atomic.Int64
 	closed  bool
+	queue   chan struct{} // non-nil while new connections are accepted but not served
 }
 
 type link struct {
 	a, b net.Conn
-	dead atomic.Bool // bytes are dropped and closes are not forwarded
+	dead atomic.Bool                   // bytes are dropped and closes are not forwarded
+	held atomic.Pointer[chan struct{}] // bytes towards the relay wait here, none is lost
 }
 
 func newChaos(t *testing.T, target string) *chaos {
@@ -55,6 +57,12 @@ func (c *chaos) accept() {
 }
 
 func (c *chaos) serve(a net.Conn) {
+	c.mu.Lock()
+	queue := c.queue
+	c.mu.Unlock()
+	if queue != nil {
+		<-queue
+	}
 	b, e := net.DialTimeout("tcp", c.target, 2*time.Second)
 	if e != nil {
 		a.Close()
@@ -91,6 +99,9 @@ func (c *chaos) pump(lk *link, dst, src net.Conn) {
 		n, e := src.Read(buf)
 		if n > 0 {
 			lag, hole := c.pause()
+			if ch := lk.held.Load(); ch != nil && dst == lk.b {
+				<-*ch
+			}
 			if hole {
 				lk.dead.Store(true)
 			}
@@ -136,6 +147,34 @@ func (c *chaos) freeze() {
 		lk.dead.Store(true)
 	}
 	c.mu.Unlock()
+}
+
+// backlog holds back, without loss, what the existing connections send towards
+// the relay, while new connections pass. That is a path which has just come
+// back: old flows still sit out their retransmission backoff when a new one
+// already gets through. The returned function lets the held bytes go.
+func (c *chaos) backlog() (release func()) {
+	ch := make(chan struct{})
+	c.mu.Lock()
+	for lk := range c.links {
+		lk.held.Store(&ch)
+	}
+	c.mu.Unlock()
+	return sync.OnceFunc(func() { close(ch) })
+}
+
+// queueDials leaves new connections waiting until the returned function runs.
+func (c *chaos) queueDials() (release func()) {
+	ch := make(chan struct{})
+	c.mu.Lock()
+	c.queue = ch
+	c.mu.Unlock()
+	return sync.OnceFunc(func() {
+		c.mu.Lock()
+		c.queue = nil
+		c.mu.Unlock()
+		close(ch)
+	})
 }
 
 func (c *chaos) heal() {
