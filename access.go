@@ -395,14 +395,14 @@ func (g *engine) visit(ctx context.Context, t *tunnel) *tls.Conn {
 		if e == nil {
 			// Proof that the relay answers. A visitor is not a supervised
 			// connection, so the count goes straight back.
-			t.gate.settle(false, true, "")
+			t.gate.settle(false, true, nil, "")
 			t.gate.left()
 			return c
 		}
 		if ctx.Err() != nil {
 			return nil
 		}
-		t.gate.settle(false, false, g.diagnose(0, e))
+		t.gate.settle(false, false, e, g.diagnose(0, e))
 		t.doubtWarm()
 		if shut, _ := t.gate.state(); !shut {
 			select {

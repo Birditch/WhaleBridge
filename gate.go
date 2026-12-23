@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"math/rand/v2"
+	"net"
 	"sync"
 	"time"
 )
@@ -20,6 +21,14 @@ var errRefused = errors.New("relay declined the registration")
 // the first connection is accepted rather than as each private timer expires.
 // On a device only the presence connection probes, which also makes it the
 // first to register and to learn the relay's heartbeat.
+//
+// How long the prober rests depends on how far the last attempt got. One that
+// was answered and turned down, or that died in the handshake, cost the relay
+// something: those back off to retry_max. One that never became a TCP
+// connection cost a packet or nothing at all, and says that the path is down
+// rather than that the relay is busy. For the first minutes of an outage such
+// attempts follow each other about every retry_min, so that the tunnel is
+// back within a second of the path instead of at the end of a long rest.
 type gate struct {
 	g      *engine
 	t      *tunnel
@@ -29,13 +38,26 @@ type gate struct {
 	shut    bool
 	probing bool
 	fails   int
-	live    int // registered connections whose liveness is being supervised
+	unheard bool      // the last probe never reached the relay
+	since   time.Time // when the gate shut
+	live    int       // registered connections whose liveness is being supervised
 	wake    chan struct{}
 	poke    chan struct{}
 }
 
+// eager is how long a path that gives no answer is tried at the short rest.
+// An outage that lasts longer falls back to the usual backoff.
+const eager = 5 * time.Minute
+
 func newGate(g *engine, t *tunnel, leader bool) *gate {
-	return &gate{g: g, t: t, leader: leader, shut: leader, wake: make(chan struct{}), poke: make(chan struct{}, 1)}
+	return &gate{g: g, t: t, leader: leader, shut: leader, since: time.Now(), wake: make(chan struct{}), poke: make(chan struct{}, 1)}
+}
+
+// unheard reports whether an attempt failed before a TCP connection came
+// about: nothing answered, the port was closed, or there was no way out.
+func unheard(e error) bool {
+	var op *net.OpError
+	return errors.As(e, &op) && op.Op == "dial"
 }
 
 // enter blocks until the caller may dial. probe is true for the one caller
@@ -54,6 +76,8 @@ func (gt *gate) enter(lead bool) (probe, ok bool) {
 			switch {
 			case gt.fails == 1:
 				wait = g.RetryMin/2 + time.Duration(rand.Int64N(int64(g.RetryMin)/2+1))
+			case gt.fails > 1 && gt.unheard && time.Since(gt.since) < eager:
+				wait = min(g.RetryMax, g.RetryMin+time.Duration(rand.Int64N(int64(g.RetryMin)+1)))
 			case gt.fails > 1:
 				wait = g.backoff(gt.fails - 2)
 			}
@@ -95,9 +119,10 @@ func (gt *gate) rest(d time.Duration) bool {
 	return true
 }
 
-// settle records the outcome of one attempt. A success counts one supervised
-// connection, which the caller gives back with left.
-func (gt *gate) settle(probe, ok bool, why string) {
+// settle records the outcome of one attempt, e being what it failed with. A
+// success counts one supervised connection, which the caller gives back with
+// left.
+func (gt *gate) settle(probe, ok bool, e error, why string) {
 	opened, closed := false, false
 	gt.mu.Lock()
 	if probe {
@@ -115,9 +140,11 @@ func (gt *gate) settle(probe, ok bool, why string) {
 	case gt.shut:
 		if probe {
 			gt.fails++
+			gt.unheard = unheard(e)
 		}
 	case gt.live == 0:
 		gt.shut, gt.fails, closed = true, 1, true
+		gt.unheard, gt.since = unheard(e), time.Now()
 	}
 	gt.mu.Unlock()
 	if opened {
@@ -262,7 +289,7 @@ func (g *engine) register(t *tunnel, role byte) *tls.Conn {
 		}
 		c, refused, e := g.enroll(t, role)
 		why := g.diagnose(refused, e)
-		t.gate.settle(probe, c != nil, why)
+		t.gate.settle(probe, c != nil, e, why)
 		if c != nil {
 			return c
 		}
