@@ -314,3 +314,40 @@ func TestOutageCostsOneDialPerInterval(t *testing.T) {
 	back := within(t, 2*time.Second, "中继恢复后通道池恢复", w.full)
 	t.Logf("中继恢复后 %v 通道池恢复（retry_max 400ms）", back.Round(time.Millisecond))
 }
+
+// A machine that changes networks loses the local address its connections are
+// bound to. Those connections can never carry another byte, so they are
+// closed at once: the client sees the end of its stream immediately instead
+// of discovering it by timeout, and new requests go through on new ones.
+func TestAddressChangeEndsStrandedStreams(t *testing.T) {
+	w := stage(t, func(_ string, c *Config) { c.Heartbeat = 30 * time.Second })
+	c, e := net.DialTimeout("tcp", w.local, 2*time.Second)
+	must(t, e)
+	defer c.Close()
+	_, e = c.Write([]byte("request-roaming"))
+	must(t, e)
+	within(t, 2*time.Second, "流建立", func() bool { return w.status().Active == 1 })
+	elsewhere := func() ([]net.Addr, error) {
+		return []net.Addr{&net.IPNet{IP: net.ParseIP("192.0.2.7"), Mask: net.CIDRMask(24, 32)}}, nil
+	}
+	addressSource.Store(&elsewhere)
+	defer addressSource.Store(nil)
+	begin := time.Now()
+	c.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if _, e = c.Read(make([]byte, 1)); e == nil || isTimeout(e) {
+		t.Fatalf("源地址失效后本机连接没有被立即关闭：%v", e)
+	}
+	t.Logf("本机地址变化后 %v 关闭了滞留的连接（心跳 30s）", time.Since(begin).Round(time.Millisecond))
+	out := w.hammer(time.Second, 5*time.Millisecond)
+	if n, first := failures(out); n != 0 {
+		t.Fatalf("网络切换后有 %d 个请求失败，首个：%v", n, first)
+	}
+	addressSource.Store(nil)
+	within(t, 5*time.Second, "网络切换后恢复", w.full)
+	w.audit(t, out)
+}
+
+func isTimeout(e error) bool {
+	ne, ok := e.(net.Error)
+	return ok && ne.Timeout()
+}

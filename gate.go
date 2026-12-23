@@ -180,6 +180,7 @@ func (g *engine) dial(ctx context.Context, t *tunnel, role byte) (*tls.Conn, err
 	if e != nil {
 		return nil, e
 	}
+	raw = g.track(raw)
 	c := tls.Client(raw, g.tls)
 	stop := context.AfterFunc(g.life, func() { raw.Close() })
 	defer stop()

@@ -2,8 +2,11 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"math/rand/v2"
 	"net"
+	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -184,6 +187,33 @@ type engine struct {
 	pmu   sync.Mutex
 	peers map[string]*PeerState
 	v2    chan struct{} // closed once the relay is known to speak wb2
+
+	// Device and access: every connection dialled to the relay, so those whose
+	// local address has left the machine can be closed at once.
+	cmu    sync.Mutex
+	dialed map[*tracked]struct{}
+}
+
+// tracked is a relay-bound TCP connection that removes itself from the
+// engine's set when it is closed.
+type tracked struct {
+	net.Conn
+	g *engine
+}
+
+func (c *tracked) Close() error {
+	c.g.cmu.Lock()
+	delete(c.g.dialed, c)
+	c.g.cmu.Unlock()
+	return c.Conn.Close()
+}
+
+func (g *engine) track(c net.Conn) net.Conn {
+	t := &tracked{Conn: c, g: g}
+	g.cmu.Lock()
+	g.dialed[t] = struct{}{}
+	g.cmu.Unlock()
+	return t
 }
 
 // PeerState is what a relay knows about one identity.
@@ -207,7 +237,7 @@ func newEngine(s *settings) *engine {
 		waiting: make(chan struct{}, s.Queue), visitors: make(chan struct{}, s.Limit+s.Queue),
 		handshakes: make(chan struct{}, min(s.Limit+2*s.Queue+len(s.Routes), 8192)),
 		ctx:        ctx, cancel: cancel, life: life, kill: kill,
-		epoch: time.Now(), peers: map[string]*PeerState{},
+		epoch: time.Now(), peers: map[string]*PeerState{}, dialed: map[*tracked]struct{}{},
 	}
 	for _, r := range s.Routes {
 		t := &tunnel{Route: r, g: g, grow: make(chan struct{}, 1), pending: map[*claim]struct{}{}, holding: map[net.Conn]time.Time{},
@@ -296,7 +326,7 @@ func (t *tunnel) sample(rtt time.Duration) {
 }
 
 func (g *engine) start() {
-	g.wg.Go(g.watchClock)
+	g.wg.Go(g.watch)
 	switch g.Role {
 	case "relay":
 		g.startRelay()
@@ -379,16 +409,51 @@ func (g *engine) pause(d time.Duration) bool {
 	}
 }
 
-// watchClock notices that the machine was suspended: wall time moved on while
-// the monotonic clock, and with it every timer and deadline, stood still.
-// Connections that looked healthy before the pause are then re-verified at
-// once instead of at their next scheduled heartbeat.
-func (g *engine) watchClock() {
-	const step = 2 * time.Second
+// addressSource replaces net.InterfaceAddrs in tests.
+var addressSource atomic.Pointer[func() ([]net.Addr, error)]
+
+// localIPs lists the addresses currently assigned to this machine.
+func localIPs() (set map[string]bool, key string) {
+	source := net.InterfaceAddrs
+	if f := addressSource.Load(); f != nil {
+		source = *f
+	}
+	addrs, e := source()
+	if e != nil {
+		return nil, ""
+	}
+	set = map[string]bool{}
+	list := make([]string, 0, len(addrs))
+	for _, a := range addrs {
+		if n, ok := a.(*net.IPNet); ok {
+			ip := n.IP.String()
+			if !set[ip] {
+				set[ip] = true
+				list = append(list, ip)
+			}
+		}
+	}
+	slices.Sort(list)
+	return set, strings.Join(list, ",")
+}
+
+// watch notices two events that no heartbeat reports in time.
+//
+// The machine was suspended: wall time moved on while the monotonic clock,
+// and with it every timer and deadline, stood still. Connections that looked
+// healthy before the pause are re-verified at once.
+//
+// The machine's addresses changed, as when a laptop moves between networks.
+// A connection whose local address is gone cannot carry another byte, so it
+// is closed now. That ends its stream immediately and lets the application
+// reconnect, instead of leaving it to find out by its own timeout.
+func (g *engine) watch() {
+	const step = time.Second
 	tick := time.NewTicker(step)
 	defer tick.Stop()
 	mono := time.Now()
 	wall := mono.Round(0)
+	_, known := localIPs()
 	for {
 		select {
 		case <-g.ctx.Done():
@@ -398,11 +463,34 @@ func (g *engine) watchClock() {
 		now := time.Now()
 		gap := now.Round(0).Sub(wall) - now.Sub(mono)
 		mono, wall = now, now.Round(0)
-		if gap > 5*time.Second {
+		set, key := localIPs()
+		switch {
+		case set != nil && key != known:
+			known = key
+			g.networkChanged(set)
+		case gap > 5*time.Second:
 			g.log.add("info", "", "", "resumed", "检测到系统休眠后恢复，立即复核全部空闲连接")
 			g.reverify()
 		}
 	}
+}
+
+// networkChanged closes every relay-bound connection whose local address has
+// left the machine and re-verifies the rest.
+func (g *engine) networkChanged(present map[string]bool) {
+	var gone []*tracked
+	g.cmu.Lock()
+	for c := range g.dialed {
+		if a, ok := c.LocalAddr().(*net.TCPAddr); ok && !present[a.IP.String()] {
+			gone = append(gone, c)
+		}
+	}
+	g.cmu.Unlock()
+	for _, c := range gone {
+		c.Close()
+	}
+	g.log.add("info", "", "", "network_changed", fmt.Sprintf("本机网络地址发生变化，已关闭 %d 条源地址失效的连接并复核其余连接", len(gone)))
+	g.reverify()
 }
 
 // reverify distrusts every idle connection until it proves itself again.
