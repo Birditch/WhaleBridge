@@ -4,31 +4,51 @@
 
 | 问题 | 文档 |
 |---|---|
-| 安装、隔离演练、各角色部署 | [SETUP.md](SETUP.md) |
-| 设备离线、目标不可达、频繁断线等现象 | [运维手册的“运行维护”](docs/operations.md#运行维护) |
-| 命令、配置项、状态字段、证书轮换 | [配置参考](docs/configuration.md) |
+| 安装、登录、配对、开机自启、更新、卸载 | [SETUP.md](SETUP.md) |
+| `whale status` 的各种状态、连接的设备看到的报错、后台服务没有运行 | [故障排查](docs/troubleshooting.md) |
+| Orca 一侧的配对、监听范围和断线重连 | [与 Orca 的对接细节](docs/orca-integration.md) |
+| 自建门户与中继的部署、升级和回滚 | [运维手册](docs/operations.md) |
+| 配置项、状态字段、高级命令、证书 | [配置参考](docs/configuration.md) |
 | 性能数据与测量方法 | [性能对照](docs/performance.md) |
 
 ## 定位是哪一段出了问题
 
-在对应机器上运行，`-config` 指向该机器自己的 `bridge.yaml`。
+在被连接的电脑（装着 Orca 的那台）上运行：
+
+```sh
+whale version
+whale status
+```
+
+`whale status` 的“状态”一行说明卡在哪里：
+
+| 状态 | 哪一段 |
+|---|---|
+| 这台电脑还没有登记 | 还没有运行过 `whale up`，或者登记已被清理 |
+| 没有连接：后台服务没有在运行 | 这台电脑上的后台服务 |
+| 没有连上服务器，正在重试 | 这台电脑到鲸桥服务器的网络 |
+| 已连上服务器，但 Orca 没有在这台电脑上运行 | 这台电脑上的 Orca |
+| 已连上服务器，Orca 可以被访问 | 鲸桥这一段正常，问题在连接的设备或 Orca 的配对 |
+
+每种状态的原因和处理，以及连接的设备看到的 HTTP 状态码，见[故障排查](docs/troubleshooting.md)。
+
+### 高级用法和自建中继
+
+私有模式（`whale join`）和自己部署的中继没有 `whale status`，在对应机器上运行下面的命令，`-config` 指向该机器自己的 `bridge.yaml`。
 
 | 机器 | 命令 | 说明 |
 |---|---|---|
-| 任意 | `whale version` | 版本、系统、架构和 Go 工具链 |
 | 任意 | `whale check -config …` | 校验配置与证书，显示角色和到期日，不发起连接 |
-| 日本中继 | `whale health -config …` | 管理端是否应答 |
-| 日本中继 | `whale diagnose -config …` | 各隧道的 `Online`、`Target`、`Ready`、`LastOK` 等状态 |
-| 日本设备 | `whale probe -config …` | 固定目标的 TCP 是否可达 |
-| 国内电脑 | `whale doctor -config …` | 经中继到固定目标的完整拨号，不发送业务数据 |
+| 中继 | `whale health -config …` | 管理端是否应答 |
+| 中继 | `whale diagnose -config …` | 各隧道的 `Online`、`Target`、`Ready`、`LastOK` 等状态 |
+| 设备端（被访问的电脑） | `whale probe -config …` | 固定目标的 TCP 是否可达 |
+| 接入端（发起访问的电脑） | `whale doctor -config …` | 经中继到固定目标的完整拨号，不发送业务数据 |
 
 Docker 中继在部署目录运行：
 
 ```sh
 docker compose exec -T relay /whale diagnose -config /etc/whalebridge/bridge.yaml
 ```
-
-`doctor` 通过说明隧道可用。此时 Orca 仍无法连接，通常与配对或地址有关，见运维手册。
 
 ## 提问
 
@@ -39,12 +59,19 @@ docker compose exec -T relay /whale diagnose -config /etc/whalebridge/bridge.yam
 | 新功能或改进 | [功能建议](https://github.com/Birditch/WhaleBridge/issues/new?template=feature_request.yml) |
 | 安全漏洞 | [私密报告](https://github.com/Birditch/WhaleBridge/security/advisories/new)，见 [SECURITY.md](SECURITY.md) |
 
-提问前请脱敏。不要粘贴 `identity.key`、CA 私钥、`admin.token`、配对链接、完整证书、完整的 `bridge.yaml`、真实公网 IP 或域名。`diagnose` 输出含身份 ID、隧道名和别名，如有敏感命名请替换。
+提问前请脱敏。Issue 是公开的，下面这些不要粘贴：
+
+- 这台电脑的地址。`wss://…/t/…` 整段都是密钥，`whale status` 的“地址”一行和 `whale status --json` 里的 `address` 都要删掉。
+- API 密钥（`wbk_` 开头）、Orca 的访问链接和二维码。
+- `identity.key`、CA 私钥、`admin.token`、完整证书、完整的 `bridge.yaml`。
+- 自建部署的真实公网 IP 或域名。
+
+怎样收集诊断信息又不泄漏地址，见[故障排查的最后一节](docs/troubleshooting.md#收集诊断信息)。`diagnose` 的输出含身份 ID、隧道名和别名，有敏感命名时请替换。
 
 ## 支持范围
 
 项目由个人维护，尽力回复，没有时限承诺。只处理[受支持版本](SECURITY.md#受支持的版本)的问题。以下内容不在范围内：
 
 - Orca 自身的功能、账号和配对问题
-- 代为部署、远程登录或索取你的凭证。任何以项目名义索要私钥、口令或配对链接的人都不可信
+- 代为部署、远程登录或索取你的凭证。任何以项目名义索要私钥、口令、地址或配对链接的人都不可信
 - 线路质量、运营商限制和云主机选购

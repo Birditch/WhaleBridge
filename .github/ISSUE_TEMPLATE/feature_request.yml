@@ -7,12 +7,12 @@ body:
       value: |
         请先描述要解决的问题，再描述方案。以下方向与项目的安全边界冲突，不会接受：
 
-        - 任意目标代理，或由接入端、中继指定目标地址
-        - 跳过证书校验、指纹钉扎或路由授权，多台设备共用身份
+        - 任意目标代理，或由连接的一方、接入端、中继指定目标地址
+        - 跳过证书校验或授权，多台电脑共用身份
         - 匿名或对公网开放的管理接口
         - 自动重放已开始转发的业务数据
 
-        不要粘贴私钥（`identity.key`、`ca.key`）、`admin.token`、配对链接、完整证书、真实公网 IP 或域名。Never paste secrets or real public addresses.
+        不要粘贴电脑的地址（`wss://…/t/…`）、API 密钥（`wbk_` 开头）、Orca 访问链接、私钥（`identity.key`、`ca.key`）、`admin.token`、完整证书、真实公网 IP 或域名。Never paste addresses, API keys, secrets or real public addresses.
   - type: textarea
     id: problem
     attributes:
@@ -28,16 +28,18 @@ body:
     validations:
       required: true
   - type: dropdown
-    id: roles
+    id: parts
     attributes:
-      label: 涉及角色 / Roles
+      label: 涉及的部分 / Component
       multiple: true
       options:
-        - relay（日本中继）
-        - device（日本设备）
-        - access（国内电脑）
-        - 管理页 / Admin console
-        - 安装与发布 / Install and release
+        - 被连接的电脑上的 whale（whale up、whale pair、后台服务）/ whale on the computer that runs Orca
+        - 连接的设备，经公开地址连接 / The connecting device, through the public address
+        - 门户（登录、面板、批准页）/ Hub
+        - 中继 / Relay
+        - 私有模式（whale join、whale run）/ Private mode
+        - 中继管理页 / Relay admin console
+        - 安装、更新与发布 / Install, update and release
         - 文档 / Documentation
         - 不确定 / Not sure
     validations:
@@ -58,7 +60,7 @@ body:
       options:
         - label: 该建议不削弱上述安全边界 / This does not weaken the security boundaries above
           required: true
-        - label: 已确认未粘贴任何密钥、口令、配对链接或真实公网地址 / No secrets or real public addresses are included
+        - label: 已确认未粘贴电脑的地址、API 密钥、口令、配对链接或真实公网地址 / No addresses, API keys, secrets or real public addresses are included
           required: true
         - label: 已搜索现有 Issue，没有相同建议 / I searched existing issues
           required: true

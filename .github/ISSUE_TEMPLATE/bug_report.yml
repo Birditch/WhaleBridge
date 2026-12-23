@@ -7,35 +7,41 @@ body:
       value: |
         **提交前请先脱敏。Issue 是公开的，编辑或删除后仍可能被他人看到。**
 
-        不要粘贴：私钥（`identity.key`、`ca.key`）、`admin.token`、Orca 配对链接、完整证书、完整的 `bridge.yaml`、真实公网 IP 或域名。地址可替换为 `relay.example.invalid`、`203.0.113.10`。
+        不要粘贴：电脑的地址（`wss://…/t/…`，整段都是密钥）、API 密钥（`wbk_` 开头）、Orca 的访问链接或二维码、私钥（`identity.key`、`ca.key`）、`admin.token`、完整证书、完整的 `bridge.yaml`、自建部署的真实公网 IP 或域名。粘贴 `whale status` 的输出前，请删掉“地址”一行。
 
-        Never paste private keys, `admin.token`, pairing links, certificates, or real public addresses.
+        Never paste a computer's address (`wss://…/t/…`), API keys (`wbk_…`), Orca access links, private keys, `admin.token`, certificates, or real public addresses.
 
-        如果已经泄露，请立即按[配置参考](https://github.com/Birditch/WhaleBridge/blob/main/docs/configuration.md)撤销并轮换。安全漏洞请走[私密报告](https://github.com/Birditch/WhaleBridge/security/advisories/new)，不要在这里提交。
+        地址泄露时请立即在面板里更换地址，API 密钥泄露时请立即删除它。证书或私钥泄露时按[配置参考](https://github.com/Birditch/WhaleBridge/blob/main/docs/configuration.md)撤销并轮换。安全漏洞请走[私密报告](https://github.com/Birditch/WhaleBridge/security/advisories/new)，不要在这里提交。
   - type: dropdown
     id: area
     attributes:
       label: 影响范围 / Area
       options:
+        - 登录与登记 / Sign-in and enrolment
+        - 后台服务与开机自启 / Background service and autostart
+        - 配对（whale pair）/ Pairing
         - 连接建立 / Establishing connections
         - 已建立的连接中断 / Established connections dropping
         - 性能 / Performance
-        - 安装升级 / Install or upgrade
-        - 管理页 / Admin console
+        - 安装、更新与卸载 / Install, update and uninstall
+        - 门户与面板 / Hub and panel
+        - 中继管理页 / Relay admin console
         - 文档 / Documentation
         - 其他 / Other
     validations:
       required: true
   - type: dropdown
-    id: roles
+    id: parts
     attributes:
-      label: 涉及角色 / Roles
+      label: 涉及的部分 / Component
       description: 出现异常的一端，可多选。
       multiple: true
       options:
-        - relay（日本中继）
-        - device（日本设备）
-        - access（国内电脑）
+        - 被连接的电脑上的 whale（whale up、后台服务）/ whale on the computer that runs Orca
+        - 连接的设备，经公开地址连接 / The connecting device, through the public address
+        - 门户（登录、面板、批准页）/ Hub
+        - 中继 / Relay
+        - 私有模式（whale join、whale run）/ Private mode
         - 不确定 / Not sure
     validations:
       required: true
@@ -78,11 +84,7 @@ body:
     id: version
     attributes:
       label: 版本 / Version
-      description: 在涉及的每台机器上运行 `whale version`。Docker 中继在部署目录运行 `docker compose exec -T relay /whale version`。自行编译的请附提交号。
-      placeholder: |
-        relay:
-        device:
-        access:
+      description: 在涉及的每台机器上运行 `whale version`。Docker 部署的门户或中继在部署目录运行 `docker compose exec -T relay /whale version`。自行编译的请附提交号。
       render: text
     validations:
       required: true
@@ -93,8 +95,10 @@ body:
       description: 填写涉及的机器即可。
       value: |
         - 操作系统与架构 / OS and arch：
-        - 安装方式（Release 程序、Docker、源码编译）/ Install method：
-        - 运行方式（前台、launchd、systemd、任务计划程序、Compose）/ Run method：
+        - 安装方式（安装脚本、Release 程序、Homebrew、Docker、源码编译）/ Install method：
+        - 运行方式（自动安装的后台服务、手动运行 whale daemon、自己的 launchd 或 systemd、Compose）/ Run method：
+        - 门户（官方，还是自建）/ Hub：
+        - Orca 版本（两端）/ Orca versions：
         - 网络情况（家庭宽带、公司网络、NAT、代理等）/ Network：
     validations:
       required: true
@@ -103,24 +107,28 @@ body:
     attributes:
       label: 诊断输出 / Diagnostics
       description: |
-        能运行哪条就附哪条，先脱敏。`-config` 指向该机器自己的 `bridge.yaml`。
-        中继：`whale diagnose -config …`，Docker 为 `docker compose exec -T relay /whale diagnose -config /etc/whalebridge/bridge.yaml`。
-        日本设备：`whale probe -config …`。
-        国内电脑：`whale doctor -config …`。
-        `diagnose` 输出含身份 ID、隧道名和管理页别名，如有敏感命名请替换。
+        能运行哪条就附哪条，先脱敏。
+        被连接的电脑：`whale status`，删掉“地址”一行。
+        私有模式或自建部署，`-config` 指向该机器自己的 `bridge.yaml`：
+        中继用 `whale diagnose -config …`，Docker 为 `docker compose exec -T relay /whale diagnose -config /etc/whalebridge/bridge.yaml`；
+        设备端用 `whale probe -config …`；接入端用 `whale doctor -config …`。
+        `diagnose` 的输出含身份 ID、隧道名和管理页别名，如有敏感命名请替换。
       render: text
   - type: textarea
     id: logs
     attributes:
       label: 脱敏后的日志 / Redacted logs
-      description: 问题发生前后几分钟的程序日志，附时区。提交后会自动按代码显示。
+      description: |
+        问题发生前后几分钟的程序日志，附时区。
+        macOS 的后台服务：`~/Library/Logs/WhaleBridge/whale.log`。
+        Linux 的后台服务：`journalctl --user -u whalebridge.service`。
       render: text
   - type: checkboxes
     id: confirmations
     attributes:
       label: 提交前确认 / Before submitting
       options:
-        - label: 已确认未粘贴任何密钥、口令、配对链接、完整证书或真实公网地址 / No secrets, pairing links, certificates or real public addresses are included
+        - label: 已确认未粘贴电脑的地址、API 密钥、Orca 访问链接、私钥、口令、完整证书或真实公网地址 / No addresses, API keys, access links, private keys, passwords, certificates or real public addresses are included
           required: true
         - label: 已搜索现有 Issue，没有相同问题 / I searched existing issues
           required: true
