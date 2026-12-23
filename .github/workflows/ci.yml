@@ -1,0 +1,200 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  # release.yml runs the same jobs for a version tag and publishes their artifact.
+  workflow_call:
+    inputs:
+      tag:
+        description: Version tag to build. Empty rehearses the version in main.go.
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  # Must differ from the group in release.yml, or a release would wait for itself.
+  group: whalebridge-ci-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  GO_VERSION: '1.27.5' # the only place that sets the toolchain for checks and releases
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          # A cache of its own that also keeps the compiled tools, whose versions check.sh pins.
+          cache-dependency-path: |
+            go.sum
+            scripts/check.sh
+      - run: ./scripts/check.sh tools
+      - run: ./scripts/check.sh fmt mod vet lint vuln scripts deploy package bench
+
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: go.sum
+      - run: ./scripts/check.sh test race integration
+
+  # Runs the platform-specific code where it is used. Not a release gate until these runners
+  # have proven stable: skipped on tags, reported elsewhere. Then drop if and continue-on-error.
+  native:
+    if: ${{ !inputs.tag }}
+    name: native (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-latest, python: python3 }
+          - { runner: windows-latest, python: python }
+    runs-on: ${{ matrix.runner }}
+    continue-on-error: true
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: go.sum
+      - run: go test -count=1 -timeout 5m ./...
+      - run: ${{ matrix.python }} scripts/setup.py demo --seconds 1
+        env:
+          PYTHONUTF8: '1'
+
+  cross-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: go.sum
+      - run: ./scripts/check.sh build
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: go.sum
+      - run: ./scripts/check.sh docker
+
+  # Release rehearsal on pull requests and main. On a tag, its artifact is what gets published.
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: go.sum
+          # Released binaries are compiled from source, never taken from a shared cache.
+          cache: ${{ !inputs.tag }}
+      - name: Build and verify every release asset
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          TAG=${TAG:-v$(python3 scripts/package.py version)}
+          ./scripts/release.sh "$TAG"
+          # upload-artifact skips hidden directories such as .release.
+          mkdir "$RUNNER_TEMP/release"
+          mv .release "$RUNNER_TEMP/release/assets"
+          python3 scripts/package.py notes "$TAG" | tee "$RUNNER_TEMP/release/notes.md"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: ${{ runner.temp }}/release
+          if-no-files-found: error
+          overwrite: true # a rerun replaces the artifact of the failed attempt
+          compression-level: 0
+          retention-days: 5
+
+  # Installs what users download, without a checkout, on both Linux architectures.
+  integration:
+    name: integration (${{ matrix.arch }})
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-latest }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: ${{ runner.temp }}/release
+      - name: Verify and unpack the package as SETUP.md describes
+        run: |
+          umask 077
+          # Outside the runner's home, which uid 65532 may not be able to enter below.
+          dir=$(mktemp -d /tmp/whalebridge.XXXXXX)
+          echo "DIR=$dir" >> "$GITHUB_ENV"
+          cd "$RUNNER_TEMP/release/assets"
+          pkg=$(echo whalebridge-v*.tar.gz)
+          cp "$pkg" SHA256SUMS "$dir"
+          cd "$dir"
+          awk -v file="./$pkg" '$2==file {print $1, $2}' SHA256SUMS > bundle.sha256
+          test "$(wc -l < bundle.sha256)" -eq 1
+          sha256sum -c bundle.sha256
+          tar -xzf "$pkg"
+          python3 scripts/setup.py preflight
+      - name: Setup tests and isolated demo
+        run: |
+          cd "$DIR"
+          python3 scripts/test_setup.py
+          python3 scripts/setup.py demo --seconds 1
+      - name: Build the image from the package, then run the released one
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          cd "$DIR"
+          image=$(docker compose config --images)
+          docker compose build
+          docker run --rm --network none "$image" version
+          docker load -i "$RUNNER_TEMP/release/assets/whalebridge-docker-linux-$ARCH.tar.gz"
+          # compose_smoke.py starts the default image name of compose.yaml.
+          docker tag "$image-$ARCH" "$image"
+          # Generated credentials are readable by their owner only, and the container runs as
+          # 65532. On Linux the smoke test must therefore create them as that user.
+          sudo chown -R 65532:65532 .
+          sudo setpriv --reuid=65532 --regid=65532 --groups="$(stat -c %g /var/run/docker.sock)" \
+            env HOME="$DIR" python3 scripts/compose_smoke.py

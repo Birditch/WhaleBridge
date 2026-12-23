@@ -1,37 +1,62 @@
 #!/bin/sh
+# Cross-compile the six release targets, or only the os/arch pairs given as arguments.
+#   VERSION=x.y.z  override main.version    DIST=dir  write there instead of dist
 set -eu
 cd "$(dirname "$0")/.."
-mkdir -p dist
-export CGO_ENABLED=0
+out=${DIST:-dist}
+export CGO_ENABLED=0 LC_ALL=C
+
 flags="-s -w"
+# The revision is shown by "whale version": which source a program was built from.
+if revision=$(git rev-parse --short=12 HEAD 2>/dev/null); then
+    [ -z "$(git status --porcelain --untracked-files=no 2>/dev/null)" ] || revision="$revision-dirty"
+    flags="$flags -X main.revision=$revision"
+fi
 if [ -n "${VERSION:-}" ]; then
-    printf '%s\n' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'
+    case $VERSION in *[!0-9.]*) valid=no ;; *) valid=yes ;; esac
+    if [ "$valid" = no ] || ! echo "$VERSION" | grep -Eqx '(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}'; then
+        echo "VERSION 必须是 主.次.修订" >&2
+        exit 2
+    fi
     flags="$flags -X main.version=$VERSION"
 fi
+
+[ $# -gt 0 ] || set -- darwin/amd64 darwin/arm64 linux/amd64 linux/arm64 windows/amd64 windows/arm64
+for target in "$@"; do
+    case $target in
+        darwin/amd64 | darwin/arm64 | linux/amd64 | linux/arm64 | windows/amd64 | windows/arm64) ;;
+        *) echo "不支持的目标 $target" >&2; exit 2 ;;
+    esac
+done
+
+mkdir -p "$out"
+# Replace old outputs only after every target has compiled.
+stage=$(mktemp -d "$out/.build.XXXXXX")
+# Compilers still running after an interrupt would write into the directory being removed.
+trap 'wait; rm -rf "$stage"' EXIT
+trap 'exit 130' INT TERM
 build_one() {
-    os=$1
-    arch=$2
-    file="dist/whalebridge-$os-$arch"
+    os=${1%/*}
+    arch=${1#*/}
+    file="$stage/whalebridge-$os-$arch"
     if [ "$os" = windows ]; then file="$file.exe"; fi
     GOOS="$os" GOARCH="$arch" go build -buildvcs=false -trimpath -ldflags="$flags" -o "$file" .
     echo "built $os/$arch"
 }
 pids=""
-for os in linux darwin windows; do
-    for arch in arm64 amd64; do
-        build_one "$os" "$arch" &
-        pids="$pids $!"
-    done
+for target in "$@"; do
+    build_one "$target" &
+    pids="$pids $!"
 done
 failed=0
 for pid in $pids; do wait "$pid" || failed=1; done
-[ "$failed" = 0 ]
-cd dist
-set -- whalebridge-darwin-amd64 whalebridge-darwin-arm64 \
-    whalebridge-linux-amd64 whalebridge-linux-arm64 \
-    whalebridge-windows-amd64.exe whalebridge-windows-arm64.exe
-if command -v sha256sum >/dev/null; then
-    sha256sum "$@" > SHA256SUMS
-else
-    shasum -a 256 "$@" > SHA256SUMS
+if [ "$failed" != 0 ]; then
+    echo "编译失败，$out 中的原有文件未改动" >&2
+    exit 1
 fi
+(
+    cd "$stage"
+    if command -v sha256sum >/dev/null; then sha256sum -- *; else shasum -a 256 -- *; fi
+) > "$out/SHA256SUMS.new"
+mv -f "$stage"/whalebridge-* "$out/"
+mv -f "$out/SHA256SUMS.new" "$out/SHA256SUMS"

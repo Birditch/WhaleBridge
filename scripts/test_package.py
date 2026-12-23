@@ -1,0 +1,326 @@
+"""Offline tests for package.py. Every repository, binary, key and image here is synthetic."""
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import unittest
+
+sys.path.insert(0, str(Path(__file__).parent))
+import package
+
+TAG = "v1.2.3"
+HEADER, BODY = "-----BEGIN {}PRIVATE KEY-----", "MC4CAQAwBQYDK2VwBCIEI" + "A" * 43
+KEY = HEADER.format("") + "\n" + BODY
+# When started by a git hook, GIT_DIR would point these commands at the real repository.
+ENV = {key: value for key, value in os.environ.items() if not key.startswith("GIT_") and key != "SOURCE_DATE_EPOCH"}
+ENV |= {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "PYTHONUTF8": "1"}
+FILES = {
+    ".gitignore": "/dist/\n/.release/\n", ".dockerignore": "**\n", "Dockerfile": "FROM scratch\n",
+    "README.md": "# 示例\n", "RELEASE.md": "## 鲸桥\n\n说明\n",
+    "SETUP.md": "以稳定版本 v1.2.3 为例\ntag=v1.2.3\n导入 whalebridge:1.2.3-arm64\n", "LICENSE": "条款\n", "NOTICE": "声明\n",
+    "SECURITY.md": "当前为 v1.2.3\n", ".github/CODEOWNERS": "* @x\n", ".github/ISSUE_TEMPLATE/bug_report.yml": "", "compose.yaml": "image: whalebridge:1.2.3\n",
+    "go.mod": "module x\n", "go.sum": "", "main.go": 'package main\n\nvar version = "1.2.3"\n',
+    "deploy/volume/.keep": "", "deploy/whalebridge@.service": "[Unit]\n",
+    "docs/results/ok.json": '{"relay": "127.0.0.1", "subnet": "10.254.9.0/29", "go": "1.27.5"}\n',
+    "docs/results/SHA256SUMS": "", "bench/load/main.go": "package main\n", "bench/load/go.mod": "module y\n",
+    "bench/load/Dockerfile": "FROM scratch\n", "bench/load/compose.yaml": "", "bench/load/.gitignore": "/raw/\n",
+    "scripts/setup.py": "", "scripts/demo.py": "", "scripts/compose_smoke.py": "", "scripts/build.sh": "#!/bin/sh\n",
+}
+
+
+def executable(target):
+    """The smallest header that identifies a platform, padded to be unique per target."""
+    goos, arch = target.split("-")
+    if goos == "linux":
+        head = b"\x7fELF" + bytes(14) + {"amd64": b"\x3e\0", "arm64": b"\xb7\0"}[arch]
+    elif goos == "darwin":
+        head = b"\xcf\xfa\xed\xfe" + {"amd64": b"\x07\0\0\x01", "arm64": b"\x0c\0\0\x01"}[arch]
+    else:
+        head = b"MZ" + bytes(58) + b"\x40\0\0\0" + b"PE\0\0" + {"amd64": b"\x64\x86", "arm64": b"\x64\xaa"}[arch]
+    return head + target.encode()
+
+
+def write_image(path, arch, tag="whalebridge:1.2.3-{}", files=(), padding=b"", **changes):
+    """A docker archive with the layout BuildKit exports. Padding breaks the digest of its layer."""
+    blobs = {}
+
+    def put(data):
+        digest = hashlib.sha256(data).hexdigest()
+        blobs[f"blobs/sha256/{digest}"] = data
+        return {"digest": "sha256:" + digest}
+    layer = io.BytesIO()
+    with tarfile.open(fileobj=layer, mode="w") as content:
+        for name, owner, mode, data in (("data/", 65532, 0o755, None), ("data/.keep", 65532, 0o644, b""),
+                                        ("whale", 0, 0o555, executable("linux-" + arch)), *files):
+            info = tarfile.TarInfo(name)
+            info.type = tarfile.DIRTYPE if data is None else tarfile.REGTYPE
+            info.uid = info.gid = owner
+            info.mode, info.size = mode, len(data or b"")
+            content.addfile(info, io.BytesIO(data or b""))
+    run = {"User": "65532:65532", "Entrypoint": ["/whale"], "Env": ["PATH=/bin"],
+           "Labels": {"org.opencontainers.image.version": "1.2.3"}} | changes
+    config = put(json.dumps({"architecture": arch, "os": "linux", "config": run}).encode())
+    content = put(layer.getvalue())
+    manifest = put(json.dumps({"config": config, "layers": [content]}).encode())
+    blobs["blobs/" + content["digest"].replace(":", "/")] += padding
+    blobs["index.json"] = json.dumps({"manifests": [manifest]}).encode()
+    blobs["manifest.json"] = json.dumps([{"RepoTags": [tag.format(arch)]}]).encode()
+    with tarfile.open(path, "w:gz") as archive:
+        for name, data in blobs.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            archive.addfile(info, io.BytesIO(data))
+
+
+class PackageTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve() / "repo"
+        self.write(FILES)
+        for args in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "fixture"]):
+            self.git(*args)
+        (self.root / ".release").mkdir()
+        (self.root / "dist").mkdir()
+        for name, target in package.BINARIES.items():
+            (self.root / "dist" / name).write_bytes(executable(target))
+        self.sums("dist", package.BINARIES)
+
+    def write(self, files):
+        for name, data in files.items():
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data if isinstance(data, bytes) else data.encode())
+
+    def git(self, *args):
+        subprocess.run(["git", "-c", "user.name=test", "-c", "user.email=test@example.invalid", *args],
+                       cwd=self.root, env=ENV, check=True, stdout=subprocess.DEVNULL)
+
+    def sums(self, directory, names, prefix=""):
+        (self.root / directory / "SHA256SUMS").write_text("".join(
+            f"{hashlib.sha256((self.root / directory / name).read_bytes()).hexdigest()}  {prefix}{name}\n"
+            for name in sorted(names)))
+
+    def run_script(self, *args, ok=True):
+        done = subprocess.run([sys.executable, package.__file__, *args], cwd=self.root, env=ENV,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", check=False)
+        self.assertEqual(done.returncode == 0, ok, done.stdout)
+        self.assertNotIn("Traceback", done.stdout)
+        return done.stdout
+
+    def bundle(self):
+        self.run_script("bundle", TAG)
+        return self.root / ".release" / f"whalebridge-{TAG}.tar.gz"
+
+    def test_bundle_is_complete_and_reproducible(self):
+        first = self.bundle().read_bytes()
+        with tarfile.open(fileobj=io.BytesIO(first)) as archive:
+            self.assertEqual(archive.getnames(), sorted({*FILES, *package.DIST}))
+            self.assertEqual({info.mode for info in archive}, {0o644, 0o755})
+        self.run_script("bundle", TAG, ok=False)  # never overwrites
+        (self.root / ".release" / f"whalebridge-{TAG}.tar.gz").unlink()
+        for path in self.root.rglob("*.md"):
+            os.utime(path, (1, 1))
+            path.chmod(0o600)
+        self.assertEqual(self.bundle().read_bytes(), first)
+
+    def test_unexpected_paths_are_all_reported(self):
+        denied = ["revtcp-WhaleBridge-1/README.md", "Private/notes.md", ".omc/state.md", "dist/extra.md", ".release/x.md",
+                  "kit/relay/ca.md", "docs/offline/a.md", "docs/bridge.yaml", ".env", "deploy/.env.production",
+                  "deploy/relay.local.yaml", "docs/identity.key", "docs/ca.crt", "docs/ca.PEM", "deploy/admin.token",
+                  "docs/id_ed25519", "state.db", "docs/management.db-wal", "docs/a.sqlite3", "cover.out", "x.test",
+                  "bench/load/cpu.prof", "bench/load/raw/report.md", "bench/.work/a/main.go", "bench/load/bridge.yaml",
+                  "docs/results/run.log", "scripts/__pycache__/x.pyc", "tool.exe", "backup.tar.gz"]
+        unlisted = ["bench/load/load", "bench/load/result.json", "docs/results/chart.svg", "docs/results/run.csv",
+                    "notes.txt", "scripts/deep/x.py"]
+        bad = [*denied, *unlisted, "docs/with space.md", "docs/说明.md"]
+        # DENY must name its reason by itself: it is the safety net for a wider ALLOW.
+        self.assertEqual([name for name in denied if "白名单" in (package.path_problem(name) or "白名单")], [])
+        self.assertEqual([name for name in unlisted if "白名单" not in (package.path_problem(name) or "")], [])
+        self.write(dict.fromkeys(bad, "x"))
+        self.git("add", "-f", "-A")
+        output = self.run_script("audit", ok=False)
+        for name in bad:
+            self.assertIn(f"\n  {name}: ", output)
+        self.run_script("bundle", TAG, "--allow-dirty", ok=False)
+
+    def test_new_files_are_audited_before_they_are_committed(self):
+        self.write({"docs/note.txt": "x"})
+        self.assertIn("docs/note.txt", self.run_script("audit", ok=False))
+
+    def test_links_and_submodules_are_rejected(self):
+        (self.root / "docs" / "link.md").symlink_to("/etc/hosts")
+        self.git("add", "-A")
+        self.git("update-index", "--add", "--cacheinfo", "160000," + "1" * 40 + ",bench/sub")
+        output = self.run_script("audit", ok=False)
+        self.assertIn("docs/link.md: 符号链接或子模块", output)
+        self.assertIn("bench/sub: 符号链接或子模块", output)
+
+    def test_unresolved_conflicts_are_rejected(self):
+        self.git("checkout", "-qb", "side")
+        self.write({"README.md": "a\n"})
+        self.git("commit", "-qam", "side")
+        self.git("checkout", "-q", "-")
+        self.write({"README.md": "b\n"})
+        self.git("commit", "-qam", "main")
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.git("merge", "-q", "side")
+        self.assertIn("README.md: 存在未解决的合并冲突", self.run_script("audit", ok=False))
+
+    def test_directory_replaced_by_link_is_rejected(self):
+        shutil.move(self.root / "scripts", self.root.parent / "elsewhere")
+        (self.root / "scripts").symlink_to(self.root.parent / "elsewhere")
+        self.assertIn("scripts/setup.py: 工作区中缺失，或经过符号链接", self.run_script("audit", ok=False))
+
+    def test_private_content_is_rejected(self):
+        for name, data in {
+            "README.md": KEY, "main.go": f'key := "{HEADER.format("EC ")}\\n" +\n\t"{BODY}\\n"',
+            "deploy/x.yaml": f"key: |\n    {HEADER.format('OPENSSH ')}\n    {BODY}\n",
+            "docs/h.md": HEADER.format("RSA ") + "\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC," + "0F" * 16 + "\n\n" + BODY,
+            "docs/results/h.json": json.dumps({"log": KEY}), "docs/a.md": "ghp_" + "a" * 36, "docs/b.md": "orca://pair?code=" + "A1b2" * 8,
+            "docs/c.md": "Authorization: Basic " + "YWRtaW46" * 3, "docs/d.md": b"\xff\xfe", "docs/e.md": "a\0b",
+            "docs/f.md": "x" * (package.MAX_SIZE + 1), "docs/g.png": "not a picture", "docs/i.md": "AKIA" + "A1B2" * 4,
+            "docs/results/a.json": '{"cwd": "/Users/alice/lab"}', "docs/results/b.txt": "C:\\Users\\alice",
+            "docs/results/c.txt": "peer 8.8.8.8.", "docs/results/d.txt": "tailnet 100.101.102.103",
+            "docs/results/e.json": "{", "docs/results/f.txt": "-----BEGIN CERTIFICATE-----",
+            "docs/results/g.md": "alice@example.com",
+        }.items():
+            with self.subTest(name=name):
+                self.assertIsNone(package.path_problem(name))
+                self.assertIsNotNone(package.content_problem(name, data if isinstance(data, bytes) else data.encode()))
+        for harmless in ("粘贴 `orca://pair?...` 完整链接", f'assertNotIn("{HEADER.format("")}", output)\n'):
+            self.assertIsNone(package.content_problem("docs/a.md", harmless.encode()))
+        self.write({"README.md": KEY})
+        self.assertIn("README.md: 含有私钥", self.run_script("audit", ok=False))
+
+    def test_bundle_requires_a_clean_tree(self):
+        self.write({"extra.go": "package main\n"})
+        self.run_script("audit")
+        self.assertIn("未提交", self.run_script("audit", TAG, ok=False))
+        self.assertIn("未提交", self.run_script("bundle", TAG, ok=False))
+        self.run_script("bundle", TAG, "--allow-dirty")
+        with tarfile.open(self.root / ".release" / f"whalebridge-{TAG}.tar.gz") as archive:
+            self.assertNotIn("extra.go", archive.getnames())
+
+    def test_binaries_must_match_checksums_and_platform(self):
+        path = self.root / "dist" / "whalebridge-linux-amd64"
+        original = path.read_bytes()
+        path.write_bytes(original + b"x")
+        self.assertIn("校验和不符", self.run_script("bundle", TAG, ok=False))
+        path.write_bytes(executable("linux-arm64"))
+        self.sums("dist", package.BINARIES)
+        self.assertIn("文件头不是 linux-amd64", self.run_script("bundle", TAG, ok=False))
+        path.unlink()
+        path.symlink_to("whalebridge-linux-arm64")
+        self.assertIn("不是普通文件", self.run_script("bundle", TAG, ok=False))
+        path.unlink()
+        path.write_bytes(original)
+        self.sums("dist", [name for name in package.BINARIES if "windows" not in name])
+        self.assertIn("六个平台", self.run_script("bundle", TAG, ok=False))
+
+    def test_versions_must_agree(self):
+        for tag in ("1.2.3", "v1.2", "v01.2.3", "v1.2.3-rc1", "v1.2.3\n", "latest"):
+            with self.subTest(tag=tag):
+                self.assertIn("标签必须是", self.run_script("audit", tag, ok=False))
+        self.assertIn("标签为 v1.2.4", self.run_script("audit", "v1.2.4", ok=False))
+        self.run_script("audit", TAG)
+        self.write({"compose.yaml": "image: whalebridge:1.2.2\n", "SECURITY.md": "1.2.x，当前为 v1.2.0\n",
+                    "SETUP.md": "以稳定版本 v1.1.0 为例\n  tag=v1.2.1\nwhalebridge:1.2.0-arm64\n"})
+        output = self.run_script("audit", ok=False)
+        for text in ("compose.yaml: 仍引用 1.2.2", "SECURITY.md: 仍引用 1.2.0", "SETUP.md: 仍引用 1.1.0",
+                     "SETUP.md: 仍引用 1.2.1", "离线镜像示例仍为 1.2.0"):
+            self.assertIn(text, output)
+
+    def test_finished_archive_is_audited_independently(self):
+        with tarfile.open(self.bundle()) as archive:
+            good = [(info, archive.extractfile(info).read()) for info in archive]
+        link = tarfile.TarInfo("docs/link.md")
+        link.type, link.linkname = tarfile.SYMTYPE, "/etc/passwd"
+        cases = {"identity.key": [(tarfile.TarInfo("kit/relay/identity.key"), b"")],
+                 "../evil.go": [(tarfile.TarInfo("../evil.go"), b"")], "/etc/evil.go": [(tarfile.TarInfo("/etc/evil.go"), b"")],
+                 "dist/extra": [(tarfile.TarInfo("dist/extra"), b"")], "docs/link.md": [(link, b"")],
+                 "重名": [(tarfile.TarInfo("readme.md"), b"")]}
+        path = self.root / "crafted.tar.gz"
+
+        def craft(entries):
+            with tarfile.open(path, "w:gz") as archive:
+                for info, data in entries:
+                    info.size = len(data)
+                    archive.addfile(info, io.BytesIO(data))
+        for expected, extra in cases.items():
+            for info, _ in extra:
+                info.mtime = good[0][0].mtime
+            craft(sorted([*good, *extra], key=lambda entry: entry[0].name))
+            with self.subTest(expected), self.assertRaises(SystemExit) as caught:
+                package.check_bundle(path)
+            self.assertIn(expected, str(caught.exception))
+        craft([entry for entry in good if entry[0].name not in ("LICENSE", "SETUP.md")])
+        with self.assertRaisesRegex(SystemExit, "LICENSE: 缺失\n  SETUP.md: 缺失"):
+            package.check_bundle(path)
+        craft(reversed(good))
+        with self.assertRaisesRegex(SystemExit, "条目未排序"):
+            package.check_bundle(path)
+        good[0][0].mode = 0o4755
+        craft(good)
+        with self.assertRaisesRegex(SystemExit, "权限或属主未归一"):
+            package.check_bundle(path)
+
+    def test_image_must_contain_only_the_released_program(self):
+        path = self.root / "image.tar.gz"
+        digests = {"arm64": hashlib.sha256(executable("linux-arm64")).hexdigest()}
+        write_image(path, "arm64")
+        package.check_image(path, "1.2.3", digests, "whalebridge:1.2.3-arm64")
+        for changes in ({"User": "0:0"}, {"Env": ["TOKEN=x"]}, {"Entrypoint": ["/bin/sh"]}, {"Labels": {}},
+                        {"tag": "whalebridge:latest"}, {"files": [("etc/whalebridge/identity.key", 0, 0o600, b"x")]},
+                        {"files": [("whale", 0, 0o4755, executable("linux-arm64"))]},
+                        {"files": [("whale", 0, 0o555, b"other")]}, {"padding": bytes(512)}):
+            write_image(path, "arm64", **changes)
+            with self.subTest(changes=changes), self.assertRaises(SystemExit):
+                package.check_image(path, "1.2.3", digests, "whalebridge:1.2.3-arm64")
+        write_image(path, "arm64")
+        with self.assertRaisesRegex(SystemExit, "架构应为"):
+            package.check_image(path, "1.2.3", digests | {"amd64": "0" * 64})
+
+    def test_release_directory_is_exact(self):
+        self.bundle()
+        release = self.root / ".release"
+        shutil.copy(self.root / "SETUP.md", release)
+        for name in package.BINARIES:
+            shutil.copy(self.root / "dist" / name, release)
+        for arch in package.ARCHES:
+            write_image(release / f"whalebridge-docker-linux-{arch}.tar.gz", arch)
+        assets = [path.name for path in release.iterdir()]
+        self.sums(".release", assets, "./")
+        self.assertIn("11 个发布资产", self.run_script("verify", TAG))
+        listing = (release / "SHA256SUMS").read_text()
+        (release / "SHA256SUMS").write_text(re.sub(r"(?m)^\w{4}(.*arm64\.tar\.gz)$", r"0000\1", listing))
+        self.assertIn("与 SHA256SUMS 不一致", self.run_script("verify", TAG, ok=False))
+        self.sums(".release", assets)  # SETUP.md selects "./name"
+        self.run_script("verify", TAG, ok=False)
+        (release / "whalebridge-linux-amd64").write_bytes(executable("linux-amd64") + b"x")
+        self.sums(".release", assets, "./")
+        self.assertIn("与安装包内不一致", self.run_script("verify", TAG, ok=False))
+        (release / "debug.log").write_text("x")
+        self.assertIn("多余 debug.log", self.run_script("verify", TAG, ok=False))
+
+    def test_notes_prefer_the_matching_changelog_section(self):
+        self.assertEqual(self.run_script("notes", TAG), FILES["RELEASE.md"])
+        for heading in ("## 1.2.3", "## v1.2.3（2026-12-23）", "## [1.2.3] - 2026-12-23"):
+            self.write({"CHANGELOG.md": f"# 变更\n\n## 1.2.30\n\n- 不相关\n\n{heading}\n\n### 新增\n\n- 本版\n\n"
+                                        "## 1.2.3-rc1\n\n- 预览\n\n[1.2.3]: https://example.invalid\n"})
+            with self.subTest(heading=heading):
+                self.assertEqual(self.run_script("notes", TAG),
+                                 FILES["RELEASE.md"] + "\n## v1.2.3 变更记录\n\n### 新增\n\n- 本版\n")
+        self.write({"CHANGELOG.md": "# 变更\n\n## 1.2.2\n\n- 旧版\n"})
+        self.assertIn("仅使用 RELEASE.md", self.run_script("notes", TAG))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,42 +1,420 @@
 #!/usr/bin/env python3
-"""Create the offline distribution from tracked source and the six build outputs."""
+"""Audit distributable files, assemble the offline bundle and verify release assets.
+
+Deny by default. A tracked file ships only when ALLOW matches its path, DENY does
+not, and its content passes content_problem(). Shipping a new kind of file needs a
+deliberate edit of these rules. The finished archives are audited a second time,
+independently of the working tree that produced them.
+"""
+import argparse
+import gzip
 import hashlib
+import io
+import ipaddress
+import json
+import os
 from pathlib import Path
 import re
 import subprocess
 import sys
 import tarfile
 
-tag = sys.argv[1]
-if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag):
-    raise SystemExit("invalid tag")
-files = subprocess.check_output(["git", "ls-files", "-z"]).decode().split("\0")[:-1]
-for name in files:
-    path = Path(name)
-    if (path.is_symlink() or path.suffix.lower() in {".key",".crt",".db",".token",".pem",".dmg"}
-            or path.name in {"bridge.yaml",".env"} or path.parts[0].startswith(("revtcp-","Private",".omc"))):
-        raise SystemExit("Unexpected private or linked file in release")
-checksums = Path("dist/SHA256SUMS")
-items = [line.split() for line in checksums.read_text().splitlines()]
-assert len(items) == 6
-for digest, name in items:
-    if not re.fullmatch(r"whalebridge-(?:darwin|linux|windows)-(?:amd64|arm64)(?:\.exe)?", name):
-        raise SystemExit("Unexpected binary name")
-    file = Path("dist") / name
-    if file.is_symlink() or hashlib.sha256(file.read_bytes()).hexdigest() != digest:
-        raise SystemExit("Binary checksum mismatch")
-    files.append(str(file))
-files.append(str(checksums))
-bundle = Path(".release") / f"whalebridge-{tag}.tar.gz"
-with tarfile.open(bundle, "x:gz") as archive:
-    for name in files:
-        info = archive.gettarinfo(name)
-        info.uid = info.gid = 0
-        info.uname = info.gname = ""
-        info.mode = 0o755 if info.mode & 0o100 else 0o644
-        with open(name,"rb") as src:
-            archive.addfile(info,src)
-with tarfile.open(bundle) as archive:
-    if archive.getnames() != files:
-        raise SystemExit("Unexpected archive contents")
-print(f"{bundle}: {len(files)} files")
+SEMVER = r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
+ARCHES = ("amd64", "arm64")
+BINARIES = {f"whalebridge-{goos}-{arch}" + (".exe" if goos == "windows" else ""): f"{goos}-{arch}"
+            for goos in ("darwin", "linux", "windows") for arch in ARCHES}
+DIST = {f"dist/{name}" for name in (*BINARIES, "SHA256SUMS")}
+MAX_SIZE = 1 << 20
+
+DIRS = r"(?:[\w.-]+/)*"
+ALLOW = re.compile("|".join(f"(?:{rule})" for rule in (
+    rf"(?:(?:cmd|internal)/{DIRS})?[\w-]+\.go",
+    r"go\.(?:mod|sum)",
+    r"[\w-]+\.html",
+    r"hub\.md|install\.sh",  # embedded in the hub: the guide it serves and its installer
+    r"(?:README|SETUP|RELEASE|CHANGELOG|SECURITY|SUPPORT|CONTRIBUTING|CODE_OF_CONDUCT)\.md|LICENSE|NOTICE",
+    r"Dockerfile|compose\.yaml|\.dockerignore|\.gitignore|\.gitattributes|\.golangci\.yml",
+    r"\.github/(?:(?:workflows/[\w-]+|ISSUE_TEMPLATE/[\w-]+|dependabot)\.yml|PULL_REQUEST_TEMPLATE\.md|CODEOWNERS)",
+    r"deploy/[\w@.-]+\.(?:yaml|conf|service|plist)|deploy/volume/\.keep",
+    rf"docs/(?!results/){DIRS}[\w.-]+\.(?:md|svg|png)",
+    rf"docs/results/{DIRS}[\w.-]+\.(?:json|txt|md)|docs/results/(?:SHA256SUMS|source\.sha256)",
+    r"examples/[\w.-]+\.yaml",
+    r"scripts/[\w.-]+\.(?:py|sh|yaml)",
+    rf"bench/{DIRS}(?:[\w-]+\.(?:go|py|sh|md|yaml)|go\.(?:mod|sum)|Dockerfile|\.dockerignore|\.gitignore)",
+)), re.ASCII)
+
+# DENY wins over ALLOW, so widening ALLOW later cannot let these through.
+DENY = tuple((re.compile(rule, re.I), reason) for rule, reason in (
+    (r"^(?:revtcp-|private|\.omc)", "本机参考资料或智能体状态"),
+    (r"^(?:dist|\.release|state|kit|lab)(?:/|$)", "构建产物或签发目录"),
+    (r"^bench/(?:.*/)?(?:\.work|bin|raw|out|results?)/", "基准测试生成物"),
+    (r"(?:^|/)(?:offline|__pycache__|node_modules|\.git)(?:/|$)", "离线 CA、缓存或仓库元数据"),
+    (r"(?:^|/)(?:bridge\.yaml|\.env[^/]*|[^/]*\.local\.yaml|id_(?:rsa|dsa|ecdsa|ed25519)[^/]*)$", "部署配置或凭证"),
+    (r"\.(?:key|crt|cer|der|pem|csr|p12|pfx|jks|token)$", "密钥、证书或口令"),
+    (r"\.(?:db|sqlite)[^/]*$", "数据库"),
+    (r"\.(?:test|p?prof|out|cover|trace|log|pid|sock|tmp|bak|orig|rej|swp)$|(?:^|/)\.ds_store$", "测试产物或临时文件"),
+    (r"\.(?:exe|dll|so|dylib|a|o|dmg|pkg|msi|zip|tar|tgz|gz|xz|7z|iso)$", "二进制或归档"),
+))
+SECRETS = tuple((re.compile(rule), reason) for rule, reason in (
+    # Needs key material after the header, which tests and documents may mention by itself.
+    (r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----[\s\S]{0,200}?[A-Za-z0-9+/]{40}", "含有私钥"),
+    (r"\b(?:gh[pousr]_[A-Za-z0-9]{36}|github_pat_\w{60})", "含有 GitHub 令牌"),
+    (r"\bAKIA[0-9A-Z]{16}\b", "含有云访问密钥"),
+    (r"\borca://pair\?[\w%&=+/.-]{16}", "含有 Orca 配对链接"),
+    (r"(?i)\bauthorization:\s*(?:basic|bearer)\s+[\w+/=.-]{16}", "含有认证头"),
+))
+# Published measurements must not identify the machine or network they came from.
+TRACES = tuple((re.compile(rule), reason) for rule, reason in (
+    (r"(?i)[/\\-]users[/\\-]\w|/home/\w", "未脱敏，含有用户目录"),
+    (r"-----BEGIN ", "未脱敏，含有 PEM 内容"),
+    (r"[\w.+-]+@[\w-]+\.[a-z]{2,}", "未脱敏，含有邮箱"),
+))
+# Every match has to name the version being released.
+REFERENCES = {name: re.compile(rule) for name, rule in {
+    "compose.yaml": rf"whalebridge:({SEMVER})", "deploy/compose.device.yaml": rf"whalebridge:({SEMVER})",
+    "scripts/compose_smoke.py": rf"whalebridge:({SEMVER})", "scripts/check-deploy.sh": rf"whalebridge:({SEMVER})",
+    "SETUP.md": rf"(?:\btag=|稳定版本 )v({SEMVER})", "SECURITY.md": rf"当前为 v({SEMVER})",
+}.items()}
+# The bundle is useless without these: licence terms, manual, demo, compose build, source build.
+REQUIRED = DIST | {
+    "LICENSE", "NOTICE", "SETUP.md", "README.md", "Dockerfile", ".dockerignore", "compose.yaml", "deploy/volume/.keep",
+    "go.mod", "go.sum", "main.go", "scripts/setup.py", "scripts/demo.py", "scripts/compose_smoke.py",
+}
+
+
+def fail(title, problems):
+    raise SystemExit("\n  ".join([title, *problems]))
+
+
+def sha256(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def git(*args):
+    return os.fsdecode(subprocess.run(["git", *args], stdout=subprocess.PIPE, check=True).stdout)
+
+
+def path_problem(name):
+    if not re.fullmatch(r"[\w@.-]+(?:/[\w@.-]+)*", name, re.ASCII) or {".", ".."} & set(name.split("/")):
+        return "路径含有不可移植的字符"
+    for rule, reason in DENY:
+        if rule.search(name):
+            return reason
+    if not ALLOW.fullmatch(name):
+        return "不在发布白名单，确需分发时在 scripts/package.py 的 ALLOW 登记"
+    return None
+
+
+def content_problem(name, data):
+    if len(data) > MAX_SIZE:
+        return "超过 1 MiB"
+    if name.endswith(".png"):
+        return None if data.startswith(b"\x89PNG\r\n\x1a\n") else "不是 PNG 图片"
+    try:
+        text = data.decode()
+    except UnicodeDecodeError:
+        return "不是 UTF-8 文本"
+    if "\0" in text:
+        return "含有二进制内容"
+    for rule, reason in SECRETS:
+        if rule.search(text):
+            return reason
+    if name.startswith("docs/results/"):
+        for rule, reason in TRACES:
+            if rule.search(text):
+                return reason
+        for found in re.findall(r"(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?!\.?\d)", text):
+            try:
+                if not ipaddress.ip_address(found).is_private:  # loopback, LAN and example ranges are private
+                    return "未脱敏，含有可路由的 IP 地址"
+            except ValueError:
+                pass
+        if name.endswith(".json"):
+            try:
+                json.loads(text)
+            except ValueError:
+                return "不是有效 JSON"
+    return None
+
+
+def audit():
+    """Return {tracked name: executable}. New, not yet ignored files are checked as well."""
+    rows = [row.split("\t", 1) for row in git("ls-files", "-s", "-z").split("\0")[:-1]]
+    entries = [(name, *meta.split()) for meta, name in rows]
+    entries += [(name, "120000" if Path(name).is_symlink() else "100644", "", "new")
+                for name in git("ls-files", "-o", "--exclude-standard", "-z").split("\0")[:-1]]
+    root, files, problems = Path.cwd().resolve(), {}, []
+    for name, mode, _, stage in entries:
+        path = Path(name)
+        problem = path_problem(name)
+        if mode not in ("100644", "100755"):
+            problem = "符号链接或子模块"
+        elif stage not in ("0", "new"):
+            problem = "存在未解决的合并冲突"
+        elif problem is None and (not path.is_file() or path.resolve() != root / name):
+            problem = "工作区中缺失，或经过符号链接"
+        problem = problem or content_problem(name, path.read_bytes())
+        if problem:
+            problems.append(f"{name}: {problem}")
+        elif stage == "0":
+            files[name] = mode == "100755"
+    if problems:
+        fail("以下文件不得进入发布包", sorted(set(problems)))
+    return files
+
+
+def source_version():
+    found = [v for path in sorted(Path().glob("*.go"))
+             for v in re.findall(r'(?m)^var version = "([^"]*)"', path.read_text(encoding="utf-8"))]
+    if len(found) != 1 or not re.fullmatch(SEMVER, found[0]):
+        raise SystemExit('Go 源码中需要唯一的 var version = "主.次.修订"')
+    return found[0]
+
+
+def check_versions(tag):
+    """The bundled manual and manifests must install the version they ship with."""
+    version = source_version()
+    problems = [] if tag in (None, "v" + version) else [f"源码版本为 {version}，标签为 {tag}"]
+    for name, rule in REFERENCES.items():
+        if Path(name).is_file():
+            found = set(rule.findall(Path(name).read_text(encoding="utf-8")))
+            problems += [f"{name}: 仍引用 {other}" for other in sorted(found - {version})]
+    images = re.findall(rf"whalebridge:({SEMVER})", Path("SETUP.md").read_text(encoding="utf-8"))
+    if images and version not in images:
+        problems.append(f"SETUP.md: 离线镜像示例仍为 {images[0]}")
+    if problems:
+        fail(f"版本号不一致，应统一为 {version}", problems)
+    return version
+
+
+def platform_of(data):
+    """Identify a Go executable from its header instead of trusting the file name."""
+    if data[:4] == b"\x7fELF":
+        return {0x3e: "linux-amd64", 0xb7: "linux-arm64"}.get(int.from_bytes(data[18:20], "little"))
+    if data[:4] == b"\xcf\xfa\xed\xfe":
+        return {0x1000007: "darwin-amd64", 0x100000c: "darwin-arm64"}.get(int.from_bytes(data[4:8], "little"))
+    if data[:2] == b"MZ":
+        at = int.from_bytes(data[60:64], "little")
+        if data[at:at + 4] == b"PE\0\0":
+            return {0x8664: "windows-amd64", 0xaa64: "windows-arm64"}.get(int.from_bytes(data[at + 4:at + 6], "little"))
+    return None
+
+
+def parse_sums(text, prefix=""):
+    rows = [re.fullmatch(rf"([0-9a-f]{{64}}) [ *]{re.escape(prefix)}([\w.-]+)", row) for row in text.splitlines()]
+    if not all(rows) or len({row[2] for row in rows}) != len(rows):
+        raise SystemExit("SHA256SUMS 格式错误")
+    return {row[2]: row[1] for row in rows}
+
+
+def check_binaries(read):
+    """read(name) returns a file of dist/. Exactly six binaries, matching digests and headers."""
+    sums = parse_sums(read("SHA256SUMS").decode())
+    if set(sums) != set(BINARIES):
+        raise SystemExit("dist/SHA256SUMS 必须恰好包含六个平台文件")
+    for name, target in BINARIES.items():
+        data = read(name)
+        if sha256(data) != sums[name]:
+            raise SystemExit(f"dist/{name}: 校验和不符")
+        if platform_of(data) != target:
+            raise SystemExit(f"dist/{name}: 文件头不是 {target}")
+    return sums
+
+
+def releasable(tag, allow_dirty):
+    """Return the tracked files if this commit may be released as tag."""
+    check_versions(tag)
+    files = audit()
+    if not allow_dirty and git("status", "--porcelain"):
+        raise SystemExit("工作区有未提交的改动，发布包必须与提交一致。仅演练时使用 --allow-dirty。")
+    return files
+
+
+def bundle(tag, allow_dirty):
+    files = releasable(tag, allow_dirty)
+
+    def read(name):
+        path = Path("dist", name)
+        if path.is_symlink() or not path.is_file():
+            raise SystemExit(f"dist/{name}: 缺失或不是普通文件")
+        return path.read_bytes()
+    check_binaries(read)
+    files.update({name: not name.endswith("SUMS") for name in DIST})
+    epoch = int(os.environ.get("SOURCE_DATE_EPOCH") or git("log", "-1", "--format=%ct"))
+    target = Path(".release", f"whalebridge-{tag}.tar.gz")
+    if target.exists():
+        raise SystemExit(f"{target} 已存在，不覆盖")
+    draft = target.with_suffix(".partial")
+    # Fixed order, owner, mode and time, and no name or time in the gzip header.
+    with draft.open("wb") as raw, gzip.GzipFile("", "wb", 9, raw, 0) as packed, \
+            tarfile.open(fileobj=packed, mode="w", format=tarfile.USTAR_FORMAT) as archive:
+        for name in sorted(files):
+            data = Path(name).read_bytes()
+            info = tarfile.TarInfo(name)
+            info.size, info.mtime, info.mode = len(data), epoch, 0o755 if files[name] else 0o644
+            archive.addfile(info, io.BytesIO(data))
+    check_bundle(draft)
+    draft.rename(target)
+    print(f"{target}: {len(files)} 个文件")
+
+
+def check_bundle(path):
+    """Audit a finished archive without consulting git. Returns its files."""
+    files, problems = {}, []
+    with tarfile.open(path, "r:gz") as archive:
+        members = archive.getmembers()
+        for info in members:
+            data = archive.extractfile(info).read() if info.isreg() else b""
+            if not info.isreg():
+                problem = "不是普通文件"
+            elif info.mode not in (0o644, 0o755) or info.uid or info.gid or info.uname or info.gname:
+                problem = "权限或属主未归一"
+            elif info.name in DIST:
+                problem = None
+            else:
+                problem = path_problem(info.name) or content_problem(info.name, data)
+            if problem:
+                problems.append(f"{info.name}: {problem}")
+            files[info.name] = data
+    names = [info.name for info in members]
+    if names != sorted(names) or len({name.lower() for name in names}) != len(names):
+        problems.append("条目未排序或重名")
+    if len({info.mtime for info in members}) > 1:
+        problems.append("时间戳未归一")
+    problems += [f"{name}: 缺失" for name in sorted(REQUIRED - set(names))]
+    if problems:
+        fail(f"{path} 未通过审计", problems)
+    check_binaries(lambda name: files["dist/" + name])
+    return files
+
+
+def check_image(path, version, binaries, tag=None):
+    """Audit a docker or OCI archive. binaries maps each expected arch to its digest."""
+    problems, seen = [], set()
+    with tarfile.open(path) as archive:
+        def blob(digest):
+            data = archive.extractfile("blobs/" + digest.replace(":", "/")).read()
+            if "sha256:" + sha256(data) != digest:
+                raise SystemExit(f"{path}: 镜像层校验和不符")
+            return data
+
+        def manifests(index):
+            for item in index["manifests"]:
+                body = json.loads(blob(item["digest"]))
+                if "manifests" in body:
+                    yield from manifests(body)
+                elif item.get("platform", {}).get("os") != "unknown":  # skip attestations
+                    yield body
+
+        if tag and [item["RepoTags"] for item in json.load(archive.extractfile("manifest.json"))] != [[tag]]:
+            problems.append(f"镜像标签应为 {tag}")
+        for manifest in manifests(json.load(archive.extractfile("index.json"))):
+            config = json.loads(blob(manifest["config"]["digest"]))
+            arch, run, files, program = config["architecture"], config["config"], {}, None
+            for layer in manifest["layers"]:
+                with tarfile.open(fileobj=io.BytesIO(blob(layer["digest"]))) as content:
+                    for info in content:
+                        kind = "file" if info.isreg() else "dir" if info.isdir() else "other"
+                        files[info.name.strip("/")] = (kind, info.uid, info.gid)
+                        if info.name.strip("/") == "whale" and info.isreg():
+                            program = (info.mode, sha256(content.extractfile(info).read()))
+            if files != {"data": ("dir", 65532, 65532), "data/.keep": ("file", 65532, 65532),
+                         "whale": ("file", 0, 0)}:
+                problems.append(f"{arch}: 镜像应只有 /whale 和属于 65532 的 /data/.keep，实际为 {files}")
+            if program != (0o555, binaries.get(arch)):
+                problems.append(f"{arch}: 镜像内程序与 dist 不一致")
+            if run.get("User") != "65532:65532" or run.get("Entrypoint") != ["/whale"]:
+                problems.append(f"{arch}: 运行身份或入口错误")
+            if [value for value in run.get("Env", []) if not value.startswith("PATH=")]:
+                problems.append(f"{arch}: 镜像不应带有环境变量")
+            if run.get("Labels", {}).get("org.opencontainers.image.version") != version:
+                problems.append(f"{arch}: 版本标签不是 {version}")
+            seen.add(arch)
+    if seen != set(binaries):
+        problems.append(f"架构应为 {sorted(binaries)}，实际为 {sorted(seen)}")
+    if problems:
+        fail(f"{path} 未通过审计", problems)
+
+
+def verify(tag, directory):
+    """Check the complete set of release assets, exactly as they will be uploaded."""
+    package = f"whalebridge-{tag}.tar.gz"
+    images = {arch: f"whalebridge-docker-linux-{arch}.tar.gz" for arch in ARCHES}
+    expected = {"SETUP.md", package, *BINARIES, *images.values()}
+    present = {path.name for path in directory.iterdir()}
+    if present != expected | {"SHA256SUMS"}:
+        fail("发布资产清单不符", [f"多余 {name}" for name in sorted(present - expected - {"SHA256SUMS"})]
+             + [f"缺少 {name}" for name in sorted((expected | {"SHA256SUMS"}) - present)])
+    if any(path.is_symlink() or not path.is_file() for path in directory.iterdir()):
+        raise SystemExit("发布资产必须是普通文件")
+    # SETUP.md selects its line with awk by the leading "./".
+    sums = parse_sums((directory / "SHA256SUMS").read_text(), "./")
+    data = {name: (directory / name).read_bytes() for name in expected}
+    if sums != {name: sha256(body) for name, body in data.items()}:
+        raise SystemExit("发布资产与 SHA256SUMS 不一致")
+    files = check_bundle(directory / package)
+    for name, source in {"SETUP.md": "SETUP.md", **{name: "dist/" + name for name in BINARIES}}.items():
+        if files[source] != data[name]:
+            raise SystemExit(f"{name}: 单独下载的文件与安装包内不一致")
+    for arch, name in images.items():
+        check_image(directory / name, tag[1:], {arch: sums[f"whalebridge-linux-{arch}"]}, f"whalebridge:{tag[1:]}-{arch}")
+    print(f"{directory}: {len(present)} 个发布资产核对通过")
+
+
+def notes(tag):
+    """RELEASE.md, plus the matching CHANGELOG.md section once such a file exists."""
+    text = Path("RELEASE.md").read_text(encoding="utf-8").strip()
+    changelog = Path("CHANGELOG.md")
+    if changelog.is_file():
+        found = re.search(rf"(?ms)^## +\[?v?{re.escape(tag[1:])}(?![\w.]|-\w).*?$(.*?)(?=^## |^\[[^\]]+\]: |\Z)",
+                          changelog.read_text(encoding="utf-8"))
+        if found and found[1].strip():
+            text += f"\n\n## {tag} 变更记录\n\n{found[1].strip()}"
+        else:
+            print(f"CHANGELOG.md 没有 {tag} 的内容，仅使用 RELEASE.md", file=sys.stderr)
+    print(text)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="审计、打包和核对发布资产")
+    sub = parser.add_subparsers(dest="action", required=True)
+    commands = {name: sub.add_parser(name, help=text) for name, text in {
+        "version": "输出源码版本号",
+        "audit": "检查文件白名单、内容和版本引用；给出标签时还要求工作区干净",
+        "bundle": "生成 .release 下的完整安装包",
+        "image": "审计镜像归档，与 dist 中的程序比对",
+        "verify": "核对整个发布目录",
+        "notes": "输出发布说明",
+    }.items()}
+    commands["audit"].add_argument("tag", nargs="?")
+    for name in ("audit", "bundle"):
+        commands[name].add_argument("--allow-dirty", action="store_true", help="仅供演练")
+    commands["image"].add_argument("archive", type=Path)
+    for name in ("bundle", "verify", "notes"):
+        commands[name].add_argument("tag")
+    commands["verify"].add_argument("directory", type=Path, nargs="?", default=Path(".release"))
+    args = parser.parse_args()
+    if getattr(args, "tag", None) is not None and not re.fullmatch("v" + SEMVER, args.tag):
+        raise SystemExit(f"标签必须是 v主.次.修订，收到 {args.tag!r}")
+    if args.action == "version":
+        print(source_version())
+    elif args.action == "audit":
+        files = releasable(args.tag, args.allow_dirty or args.tag is None)
+        print(f"{len(files)} 个已跟踪文件符合发布规则，版本引用统一为 {source_version()}")
+    elif args.action == "bundle":
+        bundle(args.tag, args.allow_dirty)
+    elif args.action == "image":
+        check_image(args.archive, source_version(),
+                    {arch: sha256(Path(f"dist/whalebridge-linux-{arch}").read_bytes()) for arch in ARCHES})
+        print(f"{args.archive}: 镜像内容、身份、标签与架构核对通过")
+    elif args.action == "verify":
+        verify(args.tag, args.directory)
+    else:
+        notes(args.tag)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, subprocess.CalledProcessError, tarfile.TarError) as err:
+        raise SystemExit(f"打包检查失败：{err}") from None

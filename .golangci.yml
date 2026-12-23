@@ -1,0 +1,89 @@
+# Checked by scripts/check.sh lint. Findings block a merge, so every rule here has to earn its place.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    # Correctness
+    - durationcheck
+    - errcheck
+    - errorlint
+    - govet
+    - ineffassign
+    - nilerr
+    - nilnesserr
+    - staticcheck
+    - unused
+    - wastedassign
+    # Leaked responses, rows and contexts
+    - bodyclose
+    - fatcontext
+    - rowserrcheck
+    - sqlclosecheck
+    # Security, including invisible or misleading Unicode in source
+    - asciicheck
+    - bidichk
+    - gosec
+    # Hygiene
+    - misspell
+    - nolintlint
+    - unconvert
+
+  settings:
+    errcheck:
+      # Ignoring these is the design: there is nothing left to do about the failure, and the
+      # next read or write on the same connection reports it. Everything else, including
+      # Close on a file that was written, stays checked. Write `_ = f()` to ignore on purpose.
+      exclude-functions:
+        - (net.Conn).Close
+        - (*crypto/tls.Conn).Close
+        - (net.Listener).Close
+        - (*net/http.Server).Close
+        - (net.Conn).SetDeadline
+        - (net.Conn).SetReadDeadline
+        - (net.Conn).SetWriteDeadline
+        - (*crypto/tls.Conn).SetDeadline
+        - (*crypto/tls.Conn).SetReadDeadline
+        - (*crypto/tls.Conn).SetWriteDeadline
+        # The process is stopping, or opening already failed with a better error.
+        - (*database/sql.DB).Close
+        # The client is gone. net/http has already sent the status line.
+        - (net/http.ResponseWriter).Write
+        # hash.Hash never returns an error.
+        - fmt.Fprintf(hash.Hash)
+    gosec:
+      excludes:
+        - G104 # errcheck decides which errors may be ignored
+        - G304 # reading files named by the operator is what this program does
+        - G703 # same, reported by taint analysis for paths from the configuration
+        - G704 # the admin address comes from the operator's validated configuration
+        - G706 # logged values are validated configuration, never peer input
+    govet:
+      enable:
+        - nilness
+        - unusedwrite
+        - waitgroup
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+
+  exclusions:
+    warn-unused: true
+    rules:
+      # Tests assert the results they care about and tear down the rest.
+      - path: _test\.go
+        linters: [bodyclose, errcheck, errorlint, gosec]
+      # Backoff jitter needs no cryptographic randomness. Tokens and serials still do.
+      - linters: [gosec]
+        text: G404
+        source: rand\.(Int64N|IntN|N|Float64)\(
+      # Same as ResponseWriter.Write above.
+      - linters: [errcheck]
+        source: json\.NewEncoder\(w\)\.Encode\(
+      # A deferred Close belongs to a file that is only read. Written files are closed explicitly.
+      - linters: [errcheck]
+        source: ^\s*defer .*\.Close\(\)
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
