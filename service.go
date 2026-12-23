@@ -322,8 +322,8 @@ func syncDir(dir string) {
 // How long the service manager is waited for. Tests shorten all of them.
 var (
 	// unloadWait is how long a service gets to go once it was told to: longer
-	// than the ExitTimeOut of its property list, after which the system ends
-	// it by force.
+	// than the ExitTimeOut of its property list and the TimeoutStopSec of its
+	// unit, after which the system ends it by force.
 	unloadWait = 20 * time.Second
 	// startWait is how long a service gets to be running once it was loaded.
 	startWait = 5 * time.Second
@@ -435,25 +435,101 @@ func (b *background) ensure() error {
 		return nil
 	case "linux":
 		want := b.systemdUnit()
-		have, _ := os.ReadFile(b.unit())
-		if _, running, _ := b.state(); running && string(have) == want {
-			return nil
+		if _, running, _ := b.state(); running {
+			for _, u := range b.units() {
+				if have, e := os.ReadFile(u); e == nil {
+					if string(have) == want {
+						return nil
+					}
+					break
+				}
+			}
 		}
-		if os.MkdirAll(filepath.Dir(b.unit()), 0755) != nil || writeFile(b.unit(), []byte(want), 0644) != nil {
-			return errors.New("不能写入 " + b.unit())
-		}
+		// Asked before anything is written: where this user has no systemd
+		// session, no unit is left behind that nothing would ever read.
 		if out, e := tool("systemctl", "--user", "daemon-reload"); e != nil {
 			return fmt.Errorf("%w：这里没有可用的 systemd 用户会话（%s）", errNoService, plain(out))
 		}
-		if out, e := tool("systemctl", "--user", "enable", serviceUnit); e != nil {
-			return errors.New("后台服务没有登记成功：" + plain(out))
+		// The first place is the one XDG_CONFIG_HOME names for this command.
+		// systemd may have been started without it and look in the usual place
+		// only: then the unit goes there.
+		var failed error
+		for _, path := range b.units() {
+			if failed = b.install(path, want); failed == nil {
+				// A unit an earlier run left in the other place would only confuse.
+				for _, other := range b.units() {
+					if other != path && os.Remove(other) == nil {
+						tool("systemctl", "--user", "daemon-reload")
+					}
+				}
+				break
+			}
+			if errors.Is(failed, errNoService) {
+				return failed
+			}
+		}
+		if failed != nil {
+			return failed
 		}
 		if out, e := tool("systemctl", "--user", "restart", serviceUnit); e != nil {
 			return errors.New("后台服务没有启动起来：" + plain(out) + "\n查看日志：journalctl --user -u " + serviceUnit)
 		}
+		if !b.started() {
+			return errors.New("后台服务启动后没有保持运行。查看日志：journalctl --user -u " + serviceUnit)
+		}
 		return nil
 	}
 	return errNoService
+}
+
+// install writes the unit to path and has systemd take note of it. When
+// systemd does not, because this user has no session or because it does not
+// read that place, everything is put back as it was: nothing half done stays.
+func (b *background) install(path, want string) error {
+	had, e := os.ReadFile(path)
+	old := e == nil
+	var made []string // directories that were not there before, the innermost first
+	for d := filepath.Dir(path); !exists(d) && d != filepath.Dir(d); d = filepath.Dir(d) {
+		made = append(made, d)
+	}
+	undo := func() {
+		if old {
+			writeFile(path, had, 0644)
+		} else {
+			os.Remove(path)
+		}
+		for _, d := range made {
+			os.Remove(d)
+		}
+		tool("systemctl", "--user", "daemon-reload")
+	}
+	if os.MkdirAll(filepath.Dir(path), 0755) != nil || writeFile(path, []byte(want), 0644) != nil {
+		undo()
+		return errors.New("不能写入 " + path)
+	}
+	if out, e := tool("systemctl", "--user", "daemon-reload"); e != nil {
+		undo()
+		return fmt.Errorf("%w：这里没有可用的 systemd 用户会话（%s）", errNoService, plain(out))
+	}
+	// A systemd that was started without this command's XDG_CONFIG_HOME reads
+	// another place, and would go on running whatever unit it finds there.
+	if out, e := tool("systemctl", "--user", "show", serviceUnit, "--property=FragmentPath"); e == nil {
+		read, _ := strings.CutPrefix(strings.TrimSpace(out), "FragmentPath=")
+		theirs, e1 := os.Stat(read)
+		ours, e2 := os.Stat(path)
+		if e1 != nil || e2 != nil || !os.SameFile(theirs, ours) {
+			undo()
+			if read == "" {
+				return errors.New("后台服务没有登记成功：systemd 不读取 " + filepath.Dir(path) + " 里的单元文件")
+			}
+			return errors.New("后台服务没有登记成功：systemd 读取的是 " + plain(read) + "，不是 " + path)
+		}
+	}
+	if out, e := tool("systemctl", "--user", "enable", serviceUnit); e != nil {
+		undo()
+		return errors.New("后台服务没有登记成功：" + plain(out))
+	}
+	return nil
 }
 
 // remove stops the service and takes its registration away. It reports what
@@ -489,20 +565,38 @@ func (b *background) remove(last bool) (gone []string, err error) {
 			}
 		}
 	case "linux":
-		if _, e := os.Stat(b.unit()); e == nil {
-			if last {
-				tool("systemctl", "--user", "disable", serviceUnit)
-			} else {
-				tool("systemctl", "--user", "disable", "--now", serviceUnit)
+		held := slices.DeleteFunc(b.units(), func(u string) bool { return !exists(u) })
+		if _, running, _ := b.state(); len(held) == 0 && !running {
+			return nil, nil
+		}
+		if last {
+			tool("systemctl", "--user", "disable", serviceUnit)
+		} else {
+			tool("systemctl", "--user", "disable", "--now", serviceUnit)
+		}
+		for _, u := range held {
+			if e := os.Remove(u); e == nil {
+				gone = append(gone, u)
+			} else if !errors.Is(e, os.ErrNotExist) {
+				err = errors.Join(err, errors.New("不能删除 "+u+"，请手动删除"))
 			}
-			if e := os.Remove(b.unit()); e == nil {
-				gone = append(gone, b.unit())
-			} else {
-				err = errors.New("不能删除 " + b.unit())
+		}
+		tool("systemctl", "--user", "daemon-reload")
+		if last {
+			tool("systemctl", "--user", "stop", "--no-block", serviceUnit)
+			break
+		}
+		// A unit whose file was already gone is not stopped by disabling it.
+		if _, running, _ := b.state(); running {
+			tool("systemctl", "--user", "stop", serviceUnit)
+		}
+		for end := time.Now().Add(unloadWait); ; time.Sleep(100 * time.Millisecond) {
+			if _, running, _ := b.state(); !running {
+				break
 			}
-			tool("systemctl", "--user", "daemon-reload")
-			if last {
-				tool("systemctl", "--user", "stop", "--no-block", serviceUnit)
+			if !time.Now().Before(end) {
+				err = errors.Join(err, errors.New("后台服务没有停下来。可以手动执行：systemctl --user stop "+serviceUnit))
+				break
 			}
 		}
 	}

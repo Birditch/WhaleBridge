@@ -3,11 +3,13 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -130,5 +132,197 @@ func TestServiceIsLoadedWhereItBelongs(t *testing.T) {
 		if e != nil || len(gone) != 1 || exists(b.plist()) || !slices.Equal(d.bootouts(), want) {
 			t.Fatalf("自己所在的域（%s）应当最后退出：%v %v", own, d.bootouts(), e)
 		}
+	}
+}
+
+// userd is a pretend systemd of one user. It reads units from one directory,
+// and runs what it was told to start.
+type userd struct {
+	mu      sync.Mutex
+	dir     string // where it reads units
+	absent  bool   // this user has no session: nothing answers
+	reloads int    // how often it was told to read its units again
+	breaks  int    // the reload with this number fails
+	enabled bool
+	active  bool
+	pid     int
+	dies    bool // what it starts ends at once, and is started again
+	stuck   bool // what it runs does not stop
+	calls   []string
+}
+
+func (s *userd) tool(name string, args ...string) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.calls = append(s.calls, filepath.Base(name)+" "+strings.Join(args, " "))
+	if filepath.Base(name) != "systemctl" || len(args) < 2 || args[0] != "--user" {
+		return "", errors.New("not available in tests")
+	}
+	if s.absent {
+		return "Failed to connect to bus: No medium found", errors.New("exit status 1")
+	}
+	unit := filepath.Join(s.dir, serviceUnit)
+	switch args[1] {
+	case "daemon-reload":
+		if s.reloads++; s.reloads == s.breaks {
+			return "Failed to connect to bus: Connection refused", errors.New("exit status 1")
+		}
+	case "show":
+		switch {
+		case slices.Contains(args, "--property=FragmentPath") && exists(unit):
+			return "FragmentPath=" + unit, nil
+		case slices.Contains(args, "--property=FragmentPath"):
+			return "FragmentPath=", nil
+		case !s.active:
+			return "MainPID=0\nActiveState=inactive", nil
+		case s.dies:
+			s.pid++
+		}
+		return "MainPID=" + strconv.Itoa(s.pid) + "\nActiveState=active", nil
+	case "enable":
+		if !exists(unit) {
+			return "Failed to enable unit: Unit file " + serviceUnit + " does not exist.", errors.New("exit status 1")
+		}
+		s.enabled = true
+	case "restart":
+		if !exists(unit) {
+			return "Failed to restart " + serviceUnit + ": Unit " + serviceUnit + " not found.", errors.New("exit status 5")
+		}
+		s.active = true
+		s.pid++
+	case "disable":
+		s.enabled = false
+		if slices.Contains(args, "--now") && !s.stuck {
+			s.active = false
+		}
+	case "stop":
+		if !s.stuck {
+			s.active = false
+		}
+	}
+	return "", nil
+}
+
+func (s *userd) ran(prefix string) (n int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, c := range s.calls {
+		if strings.HasPrefix(c, prefix) {
+			n++
+		}
+	}
+	return n
+}
+
+// On Linux the unit goes where systemd reads it, is confirmed to stay up, and
+// leaves nothing behind where it could not be registered.
+func TestSystemdService(t *testing.T) {
+	quick(t)
+	home, e := filepath.EvalSymlinks(t.TempDir())
+	must(t, e)
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", "")
+	usual := filepath.Join(home, ".config", "systemd", "user")
+	s := &userd{dir: usual, pid: 100}
+	old := tool
+	t.Cleanup(func() { tool = old })
+	tool = s.tool
+	state := filepath.Join(home, "state")
+	b := &background{exe: filepath.Join(home, "bin", "whale"), home: home, dir: state, env: map[string]string{"WHALE_HOME": state}, system: "linux"}
+	read := func(path string) string {
+		raw, _ := os.ReadFile(path)
+		return string(raw)
+	}
+
+	// No session of this user's systemd: nothing is written at all.
+	s.absent = true
+	if e := b.ensure(); !errors.Is(e, errNoService) || exists(filepath.Join(home, ".config")) {
+		t.Fatalf("没有用户会话时不应写下任何东西：%v", e)
+	}
+	// The session goes away halfway: what was written is taken back, and a
+	// unit from before is as it was.
+	s.absent, s.breaks = false, 2
+	if e := b.ensure(); !errors.Is(e, errNoService) || exists(filepath.Join(home, ".config")) {
+		t.Fatalf("写到一半会话没了，不应留下单元文件：%v", e)
+	}
+	must(t, os.MkdirAll(usual, 0755))
+	must(t, os.WriteFile(b.unit(), []byte("earlier"), 0644))
+	s.reloads = 0
+	if e := b.ensure(); !errors.Is(e, errNoService) || read(b.unit()) != "earlier" {
+		t.Fatalf("没装成时原来的单元文件应当原样留着：%v %q", e, read(b.unit()))
+	}
+	must(t, os.Remove(b.unit()))
+	s.breaks = 0
+
+	// Installed, started, and seen to stay up. A second run changes nothing.
+	must(t, b.ensure())
+	if read(b.unit()) != b.systemdUnit() || !s.enabled || !s.active || s.ran("systemctl --user restart") != 1 {
+		t.Fatalf("单元没有按预期安装：%v", s.calls)
+	}
+	if installed, running, pid := b.state(); !installed || !running || pid != s.pid {
+		t.Fatal("安装后应当显示为运行中")
+	}
+	must(t, b.ensure())
+	if s.ran("systemctl --user restart") != 1 {
+		t.Fatal("已经在运行的服务不应被重新启动")
+	}
+
+	// This command has XDG_CONFIG_HOME, the systemd that was started at login
+	// has not: the unit goes where systemd reads, and nothing is left in the
+	// other place.
+	xdg := filepath.Join(home, "xdg")
+	t.Setenv("XDG_CONFIG_HOME", xdg)
+	b.exe = filepath.Join(home, "elsewhere", "whale")
+	must(t, b.ensure())
+	if exists(xdg) || read(filepath.Join(usual, serviceUnit)) != b.systemdUnit() || s.ran("systemctl --user restart") != 2 {
+		t.Fatalf("单元应当写到 systemd 读取的位置：%v", s.calls)
+	}
+	// A systemd that does read the place XDG_CONFIG_HOME names gets it there,
+	// and the unit an earlier run left in the usual place goes.
+	s.dir, s.active, s.enabled = filepath.Join(xdg, "systemd", "user"), false, false
+	must(t, b.ensure())
+	if read(filepath.Join(xdg, "systemd", "user", serviceUnit)) != b.systemdUnit() || exists(filepath.Join(usual, serviceUnit)) || !s.enabled || !s.active {
+		t.Fatalf("单元应当写到 XDG_CONFIG_HOME 指的位置：%v", s.calls)
+	}
+
+	// A service that ends as soon as it starts is not reported as started.
+	s.dies, b.exe = true, filepath.Join(home, "broken", "whale")
+	if e := b.ensure(); e == nil || !strings.Contains(e.Error(), "没有保持运行") || !strings.Contains(e.Error(), "journalctl --user -u "+serviceUnit) {
+		t.Fatalf("启动后立刻退出的服务不应算作已启动：%v", e)
+	}
+	s.dies = false
+
+	// Removing takes the unit from every place it may be in, and makes sure
+	// the service has stopped.
+	must(t, os.WriteFile(filepath.Join(usual, serviceUnit), []byte("earlier"), 0644))
+	gone, e := b.remove(false)
+	must(t, e)
+	if len(gone) != 2 || s.active || s.enabled || exists(b.unit()) || exists(filepath.Join(usual, serviceUnit)) || s.ran("systemctl --user disable --now") != 1 {
+		t.Fatalf("两处的单元文件都应当删除：%v %v", gone, s.calls)
+	}
+	if installed, running, _ := b.state(); installed || running {
+		t.Fatal("移除后应当显示为未安装")
+	}
+	if gone, e = b.remove(false); e != nil || len(gone) != 0 {
+		t.Fatalf("再移除一次应当无事可做：%v %v", gone, e)
+	}
+	// A service that would not stop is reported.
+	must(t, b.ensure())
+	s.stuck = true
+	if gone, e = b.remove(false); e == nil || !strings.Contains(e.Error(), "没有停下来") || len(gone) != 1 {
+		t.Fatalf("停不下来的服务应当报告：%v %v", gone, e)
+	}
+	s.stuck = false
+
+	// The service removing itself tells systemd to stop it at the very end,
+	// and does not wait for that.
+	must(t, b.ensure())
+	s.mu.Lock()
+	s.calls = nil
+	s.mu.Unlock()
+	gone, e = b.remove(true)
+	if e != nil || len(gone) != 1 || exists(b.unit()) || s.ran("systemctl --user disable --now") != 0 || s.ran("systemctl --user disable "+serviceUnit) != 1 ||
+		s.calls[len(s.calls)-1] != "systemctl --user stop --no-block "+serviceUnit {
+		t.Fatalf("自行移除时应当最后才让 systemd 停掉自己：%v %v", s.calls, e)
 	}
 }
