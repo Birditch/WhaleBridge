@@ -86,10 +86,10 @@ flowchart LR
 | 命令 | 作用 |
 |---|---|
 | `whale up` | 登录并登记这台电脑，安装并启动后台服务。第一次会打开浏览器；重复运行是安全的 |
-| `whale pair` | 让 Orca 生成访问链接；加 `--mobile` 生成手机二维码 |
-| `whale status` | 查看状态和地址；加 `--json` 输出给程序读 |
+| `whale pair` | 让 Orca 生成访问链接；加 `--mobile` 生成手机二维码。不改动后台服务 |
+| `whale status` | 查看状态、地址、后台服务和证书；加 `--json` 输出给程序读 |
 | `whale down` | 停止后台服务，取消自动启动。登记和地址都保留，`whale up` 随时恢复 |
-| `whale update` | 更新到最新版本。`--check` 只检查；`--auto on` 和 `--auto off` 开关自动更新 |
+| `whale update` | 更新到最新版本。平时自动更新，不用运行它。新版本先预检，换上后连不上服务器会自动换回。`--check` 只检查；`--auto on` 和 `--auto off` 开关自动更新 |
 | `whale uninstall` | 从账号里注销这台电脑，并删除后台服务、登记、日志和程序本身 |
 | `whale version` | 显示版本 |
 
@@ -106,7 +106,7 @@ curl -fsSL https://bridge.birditch.net/install.sh | sh            # 只安装
 curl -fsSL https://bridge.birditch.net/install.sh | sh -s -- up   # 安装后接着登录并启动
 ```
 
-脚本支持 macOS 和 Linux。它下载对应系统的程序，核对 SHA-256，装到 `~/.local/bin/whale`。这个目录不在 `PATH` 里时，脚本会在你的 shell 配置文件里加一小段带标记的设置，`whale uninstall` 会原样去掉。
+脚本支持 macOS 和 Linux。它下载对应系统的程序，核对 SHA-256，装到 `~/.local/bin/whale`。`up` 后面可以接着写 `whale up` 的选项。这个目录不在 `PATH` 里时，脚本会在你的 shell 配置文件里加一小段带标记的设置，`whale uninstall` 会原样去掉。
 
 ### 从 GitHub Release 下载
 
@@ -139,7 +139,7 @@ go build -o whale .
 mkdir -p ~/.local/bin && mv whale ~/.local/bin/whale
 ```
 
-自己编译的程序同样会自动更新成官方发布的版本。不想这样，登记后运行 `whale update --auto off`。
+自己编译的程序同样会自动更新成门户提供的正式版本，前提是那个版本比它新。不想这样，登记后运行 `whale update --auto off`。
 
 ### Homebrew（尚未提供）
 
@@ -153,7 +153,7 @@ mkdir -p ~/.local/bin && mv whale ~/.local/bin/whale
 - **只转发到一个固定目标。** 后台服务只把连接转给本机的 Orca。目标写在本机的配置里，连接的一方无法指定，鲸桥不做任意地址的代理。
 - **电脑到服务器双向认证。** 这一段用 TLS 1.3，双方互相验证证书，电脑只向外连接。私钥在本机生成，不离开这台电脑；本机不保存 GitHub 凭据，也不保存 API 密钥。
 - **公开地址不是网页。** 它只接受 WebSocket 握手，不能在浏览器里打开，也不传递门户的 Cookie。
-- **更新要有签名。** `whale update` 和自动更新只接受带有效签名的版本清单，并核对程序的 SHA-256。安装脚本核对的是与程序同一来源的 `SHA256SUMS`，能发现下载损坏，不能代替对来源的信任。
+- **更新要有签名。** `whale update` 和自动更新只接受带有效签名、版本更高的清单，并核对程序的 SHA-256。替换之前先让新程序在本机预检一次；换上以后启动 3 次都连不上服务器，就换回原来的程序。安装脚本核对的是与程序同一来源的 `SHA256SUMS`，能发现下载损坏，不能代替对来源的信任。
 - **你需要信任服务器的运营者。** 服务器知道每台电脑的地址，最后一道防线是 Orca 自己的配对和加密。信不过官方门户，可以[自己搭一个](#自建门户)。
 
 漏洞报告方式和更完整的边界说明见 [SECURITY.md](SECURITY.md)。
@@ -177,7 +177,7 @@ mkdir -p ~/.local/bin && mv whale ~/.local/bin/whale
 - 真实的 `orca pair` 配对：`whale pair` 生成的链接在另一台 Orca 里添加、断线重连，以及手机扫码。
 - Windows 上的全部流程。
 - Homebrew 的安装、升级和卸载。
-- 对正式发布版本的自动更新。0.3.0 是第一个带自动更新的版本。
+- 对正式发布版本的自动更新，以及更新失败后的自动换回。0.3.0 是第一个带自动更新的版本。
 
 性能和弱网恢复的数据不在本文重复，见 [docs/performance.md](docs/performance.md)。
 
