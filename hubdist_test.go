@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -105,7 +106,7 @@ func TestInstallScript(t *testing.T) {
 	}
 	r := hubStage(t, nil)
 	file := "whalebridge-" + runtime.GOOS + "-" + runtime.GOARCH
-	program := "#!/bin/sh\necho WhaleBridge 9.9.9 test\nif [ $# -gt 1 ]; then echo \"args: $*\"; fi\n"
+	program := "#!/bin/sh\necho WhaleBridge 9.9.9 test\nif [ $# -gt 1 ]; then echo \"args: $*\"; for a in \"$@\"; do printf '<%s>' \"$a\"; done; echo; fi\n"
 	sums := func(body string) string {
 		return fmt.Sprintf("%x  whalebridge-other\n%x  ./%s\n", sha256.Sum256([]byte("other")), sha256.Sum256([]byte(body)), file)
 	}
@@ -161,6 +162,59 @@ func TestInstallScript(t *testing.T) {
 		t.Fatalf("安装后应当接着运行 whale up：%v %v\n%s", e, leftovers(bin), raw)
 	}
 
+	// What follows "up" belongs to whale up and reaches it as it was typed,
+	// spaces and all. A hub the person names is not named a second time.
+	then := func(args ...string) (string, error) {
+		cmd := exec.Command("sh", append([]string{"-s", "--"}, args...)...)
+		cmd.Stdin = strings.NewReader(script)
+		cmd.Env = append(os.Environ(), "WHALE_BIN="+bin, "HOME="+t.TempDir())
+		raw, e := cmd.CombinedOutput()
+		return string(raw), e
+	}
+	if out, e := then("up", "--name", "书房的 Mac mini", "--no-service", "", "a'b\"c $HOME *"); e != nil ||
+		!strings.Contains(out, "<up><--hub><"+r.base+"><--name><书房的 Mac mini><--no-service><><a'b\"c $HOME *>\n") {
+		t.Fatalf("up 后面的参数应当原样传给 whale：%v\n%s", e, out)
+	}
+	for _, own := range [][]string{{"--hub", "https://other.example"}, {"--hub=https://other.example"}, {"-hub", "https://other.example"}} {
+		want := "<up><" + strings.Join(own, "><") + "><--json>\n"
+		if out, e := then(append(append([]string{"up"}, own...), "--json")...); e != nil || !strings.Contains(out, want) || strings.Contains(out, r.base+">") {
+			t.Fatalf("自己指定了门户就不应再加一个：%v\n%s", e, out)
+		}
+	}
+	// Anything else in the place of "up" is refused before a byte is fetched.
+	fresh := filepath.Join(t.TempDir(), "bin")
+	cmd = exec.Command("sh", "-s", "--", "pair")
+	cmd.Stdin = strings.NewReader(script)
+	cmd.Env = append(os.Environ(), "WHALE_BIN="+fresh, "HOME="+t.TempDir())
+	if raw, e := cmd.CombinedOutput(); e == nil || !strings.Contains(string(raw), "不认识的参数 pair") || exists(fresh) {
+		t.Fatalf("不认识的参数应当直接报告：%v\n%s", e, raw)
+	}
+
+	// The script does its work in one function called on its last line. A
+	// download that breaks off anywhere before that installs nothing.
+	lines := strings.SplitAfter(script, "\n")
+	if last := strings.TrimSpace(lines[len(lines)-2]); last != `main "$@"` || lines[len(lines)-1] != "" {
+		t.Fatalf("脚本的最后一行应当是对 main 的调用：%q", last)
+	}
+	for cut := 1; cut < len(lines)-1; cut++ {
+		if cut%7 != 0 && cut != len(lines)-2 {
+			continue
+		}
+		cmd := exec.Command("sh", "-s", "--", "up")
+		cmd.Stdin = strings.NewReader(strings.Join(lines[:cut], ""))
+		cmd.Env = append(os.Environ(), "WHALE_BIN="+fresh, "HOME="+t.TempDir())
+		if raw, _ := cmd.CombinedOutput(); exists(fresh) || strings.Contains(string(raw), "WhaleBridge") {
+			t.Fatalf("只下载到前 %d 行的脚本不应做任何事：\n%s", cut, raw)
+		}
+	}
+	// The same holds when the last line arrives without its end.
+	cmd = exec.Command("sh", "-s", "--", "up")
+	cmd.Stdin = strings.NewReader(strings.TrimSuffix(script, "main \"$@\"\n") + "mai")
+	cmd.Env = append(os.Environ(), "WHALE_BIN="+fresh, "HOME="+t.TempDir())
+	if raw, _ := cmd.CombinedOutput(); exists(fresh) {
+		t.Fatalf("最后一行不完整的脚本不应做任何事：\n%s", raw)
+	}
+
 	// The default place is put on PATH with one marked block, once, and
 	// uninstalling takes exactly that block out again.
 	home := t.TempDir()
@@ -194,5 +248,69 @@ func TestInstallScript(t *testing.T) {
 	install("WHALE_NO_PATH=1")
 	if text, _ := os.ReadFile(rc); string(text) != "alias ll='ls -l'\n" {
 		t.Fatalf("要求不改配置时不应改动：%q", text)
+	}
+
+	// A shell that did not say which it is: nothing is guessed, and the script
+	// does not stop over the missing variable. bash fills the variable in by
+	// itself, so this takes a shell that does not.
+	if dash, e := exec.LookPath("dash"); e == nil {
+		lone := t.TempDir()
+		cmd = exec.Command(dash, "-s")
+		cmd.Stdin = strings.NewReader(script)
+		for _, v := range os.Environ() {
+			if !strings.HasPrefix(v, "SHELL=") {
+				cmd.Env = append(cmd.Env, v)
+			}
+		}
+		cmd.Env = append(cmd.Env, "HOME="+lone, "PATH=/usr/bin:/bin", "WHALE_BIN=", "ZDOTDIR=")
+		if raw, e := cmd.CombinedOutput(); e != nil || !strings.Contains(string(raw), "还不在 PATH 里") || !exists(filepath.Join(lone, ".local", "bin", "whale")) {
+			t.Fatalf("没有 SHELL 变量时也应当装得上：%v\n%s", e, raw)
+		}
+		if got := leftovers(lone); len(got) != 1 || got[0] != ".local" {
+			t.Fatalf("不知道是哪种 shell 时不应新建配置文件：%v", got)
+		}
+	}
+
+	// bash. On a Mac its login shell reads the first of three files that
+	// exists and no other, so the block goes into that one: a new
+	// .bash_profile would put an existing .profile out of use. Elsewhere it
+	// is .bashrc.
+	bash := func(existing ...string) (string, []string) {
+		home = t.TempDir()
+		for _, name := range existing {
+			must(t, os.WriteFile(filepath.Join(home, name), []byte("# mine\n"), 0644))
+		}
+		install("SHELL=/bin/bash")
+		var holding []string
+		for _, name := range leftovers(home) {
+			if text, _ := os.ReadFile(filepath.Join(home, name)); strings.Contains(string(text), profileBegin) {
+				holding = append(holding, name)
+			}
+		}
+		return home, holding
+	}
+	cases := map[string][]string{".bashrc": {}, ".bashrc ": {".profile"}}
+	if runtime.GOOS == "darwin" {
+		cases = map[string][]string{".bash_profile": {}, ".profile": {".profile", ".bashrc"}, ".bash_login": {".bash_login", ".profile"}, ".bash_profile ": {".bash_profile", ".bash_login", ".profile"}}
+	}
+	for want, existing := range cases {
+		want = strings.TrimSpace(want)
+		home, holding := bash(existing...)
+		if len(holding) != 1 || holding[0] != want {
+			t.Fatalf("已有 %v 时，PATH 应当写进 %s：%v", existing, want, holding)
+		}
+		for _, name := range leftovers(home) {
+			if name != ".local" && name != want && !slices.Contains(existing, name) {
+				t.Fatalf("已有 %v 时不应新建 %s", existing, name)
+			}
+		}
+		// Uninstalling finds the block wherever the script put it.
+		found := false
+		for _, f := range profiles(home) {
+			found = unprofile(f) || found
+		}
+		if text, _ := os.ReadFile(filepath.Join(home, want)); !found || strings.Contains(string(text), profileBegin) {
+			t.Fatalf("卸载应当从 %s 里去掉那一段：%q", want, text)
+		}
 	}
 }

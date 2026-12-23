@@ -29,19 +29,25 @@ const (
 
 // tool runs a system command and returns what it printed. Tests replace it.
 var tool = func(name string, args ...string) (string, error) {
-	out, e := exec.Command(name, args...).CombinedOutput()
+	out, e := exec.Command(name, args...).CombinedOutput() //nolint:gosec // G204: the service manager of the system, by its fixed name, with arguments this program composes; no shell reads them
 	return strings.TrimSpace(string(out)), e
 }
 
 // executable is the path of the running program. Tests replace it.
 var executable = os.Executable
 
+// manager names the system whose service manager this program registers
+// with. Tests replace it.
+var manager = runtime.GOOS
+
 var errNoService = errors.New("这个系统上还不能自动安装后台服务")
 
 type background struct {
-	exe  string // the program the service starts
-	home string
-	env  map[string]string // passed on to the service, for a state directory in an unusual place
+	exe    string // the program the service starts
+	home   string
+	dir    string            // the state directory of the computer it runs
+	env    map[string]string // passed on to the service
+	system string            // whose service manager keeps it: darwin for launchd, linux for systemd
 }
 
 // program is the path a service should start, and whether Homebrew manages
@@ -55,8 +61,7 @@ func program() (path string, brewed bool, err error) {
 	if real, e := filepath.EvalSymlinks(exe); e == nil {
 		exe = real
 	}
-	if prefix, rest, cellar := strings.Cut(exe, "/Cellar/"); cellar {
-		formula, _, _ := strings.Cut(rest, "/")
+	if prefix, formula, cellar := brewCut(exe, "/Cellar/"); cellar {
 		link := filepath.Join(prefix, "opt", formula, "bin", filepath.Base(exe))
 		if target, e := filepath.EvalSymlinks(link); e == nil && target == exe {
 			return link, true, nil
@@ -64,6 +69,30 @@ func program() (path string, brewed bool, err error) {
 		return exe, true, nil
 	}
 	return exe, false, nil
+}
+
+// brewCut splits a path at the last place it has mark in it, into what is in
+// front and the first name behind. The last one counts: on Apple silicon
+// Homebrew lives in /opt/homebrew, so that the opt link of a formula,
+// /opt/homebrew/opt/<formula>, has an "opt" in front of the one that is meant.
+func brewCut(path, mark string) (prefix, formula string, ok bool) {
+	i := strings.LastIndex(path, mark)
+	if i <= 0 {
+		return "", "", false
+	}
+	formula, _, _ = strings.Cut(path[i+len(mark):], "/")
+	return path[:i], formula, formula != ""
+}
+
+// brewPlace tells, from the path of a program Homebrew installed, where
+// Homebrew keeps its things and what the formula is called. The path is
+// either inside the keg, <prefix>/Cellar/<formula>/<version>/bin/whale, or
+// the opt link to it, <prefix>/opt/<formula>/bin/whale.
+func brewPlace(exe string) (prefix, formula string, ok bool) {
+	if strings.LastIndex(exe, "/Cellar/") > strings.LastIndex(exe, "/opt/") {
+		return brewCut(exe, "/Cellar/")
+	}
+	return brewCut(exe, "/opt/")
 }
 
 func newBackground() (*background, error) {
@@ -75,33 +104,46 @@ func newBackground() (*background, error) {
 	if e != nil {
 		return nil, errors.New("找不到用户主目录")
 	}
-	b := &background{exe: exe, home: home, env: map[string]string{}}
-	if v := os.Getenv("WHALE_HOME"); v != "" {
-		if abs, e := filepath.Abs(v); e == nil {
-			b.env["WHALE_HOME"] = abs
-		}
+	dir, e := stateDir()
+	if e != nil {
+		return nil, e
 	}
-	return b, nil
+	// The service is always told where its state is. Left to work it out, it
+	// might arrive somewhere else than the command that installed it: a
+	// service manager does not pass on XDG_DATA_HOME or WHALE_HOME.
+	return &background{exe: exe, home: home, dir: dir, env: map[string]string{"WHALE_HOME": dir}, system: manager}, nil
 }
 
 func (b *background) plist() string {
 	return filepath.Join(b.home, "Library", "LaunchAgents", serviceLabel+".plist")
 }
 
-func (b *background) unit() string {
-	return filepath.Join(b.home, ".config", "systemd", "user", serviceUnit)
+// units are the places a unit of this user is looked for by systemd, the one
+// this program writes to first.
+func (b *background) units() []string {
+	list := []string{filepath.Join(b.home, ".config", "systemd", "user", serviceUnit)}
+	if d := os.Getenv("XDG_CONFIG_HOME"); filepath.IsAbs(d) && filepath.Clean(d) != filepath.Join(b.home, ".config") {
+		list = slices.Insert(list, 0, filepath.Join(d, "systemd", "user", serviceUnit))
+	}
+	return list
 }
+
+func (b *background) unit() string { return b.units()[0] }
 
 func escape(s string) string {
 	var out bytes.Buffer
-	xml.EscapeText(&out, []byte(s))
+	_ = xml.EscapeText(&out, []byte(s))
 	return out.String()
 }
 
 // launchAgent is the property list of the macOS service. It starts at login
 // and is restarted whenever it exits. Interactive keeps the system from
 // throttling its timers and network the way it does for background jobs: the
-// process forwards terminal traffic a person is waiting for.
+// process forwards terminal traffic a person is waiting for. The two session
+// types let it be loaded where somebody sits at the screen and where the
+// computer is only reached over SSH. Where both sessions exist the system
+// starts it in each, and the lock on the state directory lets one of the two
+// do the work.
 func (b *background) launchAgent() string {
 	env := ""
 	if len(b.env) > 0 {
@@ -111,7 +153,7 @@ func (b *background) launchAgent() string {
 		}
 		env += "  </dict>\n"
 	}
-	log := escape(logPath())
+	log := escape(logPathFor(b.dir))
 	return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -127,6 +169,11 @@ func (b *background) launchAgent() string {
   <key>ThrottleInterval</key><integer>5</integer>
   <key>ProcessType</key><string>Interactive</string>
   <key>ExitTimeOut</key><integer>15</integer>
+  <key>LimitLoadToSessionType</key>
+  <array>
+    <string>Aqua</string>
+    <string>Background</string>
+  </array>
   <key>StandardOutPath</key><string>` + log + `</string>
   <key>StandardErrorPath</key><string>` + log + `</string>
 </dict>
@@ -162,23 +209,62 @@ WantedBy=default.target
 
 func sortedKeys(m map[string]string) []string { return slices.Sorted(maps.Keys(m)) }
 
-// domains lists where a LaunchAgent of this user can live: the login session
-// with a screen, then the plain per-user domain for a machine reached only
-// over SSH.
-func domains() []string {
+// domains are the two places launchd keeps a LaunchAgent of this user in:
+// the session at the screen, and the one a user has without a screen, which
+// is all there is on a computer reached only over SSH.
+func domains() (gui, user string) {
 	uid := strconv.Itoa(os.Getuid())
-	return []string{"gui/" + uid, "user/" + uid}
+	return "gui/" + uid, "user/" + uid
 }
 
-// loaded finds the domain the service is registered in and what launchd says
-// about it.
-func (b *background) loaded() (domain, report string) {
-	for _, d := range domains() {
+// domain is where this program loads the service: at the screen when somebody
+// is signed in there, in the user's own domain otherwise. It is asked for and
+// not found by trying one after the other, so that a refusal at the screen is
+// reported as what it is, and not covered by what the other domain answers.
+func (b *background) domain() string {
+	gui, user := domains()
+	if _, e := tool("/bin/launchctl", "print", gui); e == nil {
+		return gui
+	}
+	return user
+}
+
+// loading is the service as launchd has it in one domain.
+type loading struct{ domain, report string }
+
+// loaded lists the domains launchd has the service in, the one at the screen
+// first.
+func (b *background) loaded() (found []loading) {
+	gui, user := domains()
+	for _, d := range []string{gui, user} {
 		if out, e := tool("/bin/launchctl", "print", d+"/"+serviceLabel); e == nil {
-			return d, out
+			found = append(found, loading{d, out})
 		}
 	}
-	return "", ""
+	return found
+}
+
+// disabled reports whether the person has switched the service off, in System
+// Settings or with launchctl. What is switched off is not started at login
+// and cannot be loaded. Newer systems list it as disabled or enabled, older
+// ones as true or false.
+func (b *background) disabled() bool {
+	if b.system != "darwin" {
+		return false
+	}
+	gui, user := domains()
+	for _, d := range []string{gui, user} {
+		out, e := tool("/bin/launchctl", "print-disabled", d)
+		if e != nil {
+			continue
+		}
+		for _, line := range strings.Split(out, "\n") {
+			if v, ok := strings.CutPrefix(strings.TrimSpace(line), `"`+serviceLabel+`" => `); ok && (v == "disabled" || v == "true") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func field(report, key string) string {
@@ -192,18 +278,17 @@ func field(report, key string) string {
 
 // state reports whether the service is installed and running, and its pid.
 func (b *background) state() (installed, running bool, pid int) {
-	switch runtime.GOOS {
+	switch b.system {
 	case "darwin":
-		_, report := b.loaded()
-		if _, e := os.Stat(b.plist()); e == nil || report != "" {
+		installed = exists(b.plist())
+		for _, l := range b.loaded() {
 			installed = true
+			if p, _ := strconv.Atoi(field(l.report, "pid")); !running && p > 0 && field(l.report, "state") == "running" {
+				running, pid = true, p
+			}
 		}
-		pid, _ = strconv.Atoi(field(report, "pid"))
-		running = field(report, "state") == "running" && pid > 0
 	case "linux":
-		if _, e := os.Stat(b.unit()); e == nil {
-			installed = true
-		}
+		installed = slices.ContainsFunc(b.units(), exists)
 		out, _ := tool("systemctl", "--user", "show", serviceUnit, "--property=ActiveState,MainPID")
 		for _, line := range strings.Split(out, "\n") {
 			if v, ok := strings.CutPrefix(strings.TrimSpace(line), "MainPID="); ok {
@@ -217,138 +302,333 @@ func (b *background) state() (installed, running bool, pid int) {
 	return installed, running, pid
 }
 
-// writeFile replaces a file in one step.
+// logs says where what the service writes can be read: a file, or on Linux
+// the command that shows it, as the journal keeps it there.
+func (b *background) logs() string {
+	if b.system == "linux" {
+		return "journalctl --user -u " + serviceUnit
+	}
+	return logPathFor(b.dir)
+}
+
+// writeFile replaces a file in one step. What it writes is on the disk before
+// it takes the place of what was there, so that a power cut leaves the old
+// file or the new one and never an empty one. The copy it writes first has a
+// name of its own, which nothing of the person's can have.
 func writeFile(path string, data []byte, mode os.FileMode) error {
-	tmp := path + ".new"
-	if e := os.WriteFile(tmp, data, mode); e != nil {
+	dir, base := filepath.Dir(path), filepath.Base(path)
+	f, e := os.CreateTemp(dir, "."+base+".whale-*")
+	if e != nil {
 		return e
 	}
-	if e := os.Chmod(tmp, mode); e != nil {
-		os.Remove(tmp)
+	tmp := f.Name()
+	if _, e = f.Write(data); e == nil {
+		e = f.Sync()
+	}
+	if ce := f.Close(); e == nil {
+		e = ce
+	}
+	if e == nil {
+		e = os.Chmod(tmp, mode)
+	}
+	if e == nil {
+		e = os.Rename(tmp, path)
+	}
+	if e != nil {
+		_ = os.Remove(tmp)
 		return e
 	}
-	if e := os.Rename(tmp, path); e != nil {
-		os.Remove(tmp)
-		return e
-	}
+	syncDir(dir)
 	return nil
 }
 
-// unload takes the service out of launchd and waits until it is gone, so a
-// following load does not collide with the one still shutting down.
-func (b *background) unload() {
-	d, _ := b.loaded()
-	if d == "" {
-		return
+// syncDir makes a rename in dir last through a power cut, where the system
+// lets a directory be flushed.
+func syncDir(dir string) {
+	if d, e := os.Open(dir); e == nil {
+		_ = d.Sync()
+		_ = d.Close()
 	}
-	tool("/bin/launchctl", "bootout", d+"/"+serviceLabel)
-	for i := 0; i < 100; i++ {
-		if d, _ = b.loaded(); d == "" {
-			return
+}
+
+// How long the service manager is waited for. Tests shorten all of them.
+var (
+	// unloadWait is how long a service gets to go once it was told to: longer
+	// than the ExitTimeOut of its property list and the TimeoutStopSec of its
+	// unit, after which the system ends it by force.
+	unloadWait = 20 * time.Second
+	// startWait is how long a service gets to be running once it was loaded.
+	startWait = 5 * time.Second
+	// startProof is how long it then has to stay the same process. A service
+	// that ends at once is started again by the system every few seconds, and
+	// looks alive at each of those moments.
+	startProof = 1500 * time.Millisecond
+	// loadRetry is the pause before the system is asked again to load a
+	// service it has just refused.
+	loadRetry = 500 * time.Millisecond
+)
+
+// unload takes the service out of launchd, wherever it is loaded, and waits
+// until it is gone, so that a following load does not collide with a service
+// still shutting down. It reports a service that would not go.
+func (b *background) unload() error {
+	found := b.loaded()
+	if len(found) == 0 {
+		return nil
+	}
+	said := map[string]string{}
+	for _, l := range found {
+		if out, e := tool("/bin/launchctl", "bootout", l.domain+"/"+serviceLabel); e != nil {
+			said[l.domain] = out
 		}
-		time.Sleep(100 * time.Millisecond)
+	}
+	for end := time.Now().Add(unloadWait); ; time.Sleep(100 * time.Millisecond) {
+		if found = b.loaded(); len(found) == 0 {
+			return nil
+		}
+		if !time.Now().Before(end) {
+			break
+		}
+	}
+	d := found[0].domain
+	text := "后台服务没有停下来（" + d + "）"
+	if said[d] != "" {
+		text += "：" + plain(said[d])
+	}
+	return errors.New(text + "\n可以手动执行：launchctl bootout " + d + "/" + serviceLabel)
+}
+
+// started waits for the service to run and reports whether it is still the
+// same process a moment later.
+func (b *background) started() bool {
+	for end := time.Now().Add(startWait); ; time.Sleep(100 * time.Millisecond) {
+		if _, running, pid := b.state(); running {
+			time.Sleep(startProof)
+			_, still, now := b.state()
+			return still && now == pid
+		}
+		if !time.Now().Before(end) {
+			return false
+		}
 	}
 }
 
 // ensure installs the service and starts it. A service that is already
 // running the same program is left alone.
 func (b *background) ensure() error {
-	switch runtime.GOOS {
+	switch b.system {
 	case "darwin":
+		const reopen = "\n如果你在“系统设置 → 通用 → 登录项与扩展”里关掉过 whale，请在那里重新打开，再运行 whale up"
 		want := b.launchAgent()
 		have, _ := os.ReadFile(b.plist())
+		target, off := b.domain(), b.disabled()
+		enable := func() (string, error) { return tool("/bin/launchctl", "enable", target+"/"+serviceLabel) }
 		if _, running, _ := b.state(); running && string(have) == want {
+			// Running, and switched off for the next login. The person asked for
+			// the service by running up, so it is switched on again.
+			if off {
+				if out, e := enable(); e != nil {
+					return errors.New("后台服务在运行，但开机自动启动是关闭的，没能重新打开：" + plain(out) + reopen)
+				}
+			}
 			return nil
 		}
-		if os.MkdirAll(filepath.Dir(b.plist()), 0755) != nil || os.MkdirAll(filepath.Dir(logPath()), 0700) != nil {
+		if os.MkdirAll(filepath.Dir(b.plist()), 0755) != nil || os.MkdirAll(filepath.Dir(logPathFor(b.dir)), 0700) != nil { //nolint:gosec // G301: ~/Library/LaunchAgents is the system's directory, which it makes with 0755 itself
 			return errors.New("不能创建 ~/Library/LaunchAgents 或日志目录，请检查权限")
 		}
-		b.unload()
+		if e := b.unload(); e != nil {
+			return e
+		}
 		if e := writeFile(b.plist(), []byte(want), 0644); e != nil {
 			return errors.New("不能写入 " + b.plist())
+		}
+		if off {
+			_, _ = enable()
 		}
 		var out string
 		var e error
 		for attempt := 0; attempt < 3; attempt++ {
-			for _, d := range domains() {
-				// Someone who once switched the item off in System Settings gets it back.
-				tool("/bin/launchctl", "enable", d+"/"+serviceLabel)
-				if out, e = tool("/bin/launchctl", "bootstrap", d, b.plist()); e == nil {
+			if out, e = tool("/bin/launchctl", "bootstrap", target, b.plist()); e == nil {
+				break
+			}
+			// What is switched off cannot be read on every system, and a refusal
+			// may be just that. It is switched on in this one domain, once.
+			if attempt == 0 && !off {
+				_, _ = enable()
+			}
+			time.Sleep(loadRetry)
+		}
+		if e != nil {
+			return errors.New("系统没有接受后台服务（" + target + "）：" + plain(out) + reopen)
+		}
+		if !b.started() {
+			return errors.New("后台服务没有启动起来，或者启动后又退出了。请查看日志 " + logPathFor(b.dir) + "\n也请确认“系统设置 → 通用 → 登录项与扩展”里的 whale 是打开的")
+		}
+		return nil
+	case "linux":
+		want := b.systemdUnit()
+		if _, running, _ := b.state(); running {
+			for _, u := range b.units() {
+				if have, e := os.ReadFile(u); e == nil {
+					if string(have) == want {
+						return nil
+					}
 					break
 				}
 			}
-			if e == nil {
-				break
-			}
-			time.Sleep(500 * time.Millisecond)
 		}
-		if e != nil {
-			return errors.New("系统没有接受后台服务：" + plain(out) + "\n如果你在“系统设置 → 通用 → 登录项与扩展”里关掉过 whale，请重新打开它")
-		}
-		for i := 0; i < 50; i++ {
-			if _, running, _ := b.state(); running {
-				return nil
-			}
-			time.Sleep(100 * time.Millisecond)
-		}
-		return errors.New("后台服务没有启动起来，请查看日志 " + logPath() + "\n也请确认“系统设置 → 通用 → 登录项与扩展”里的 whale 是打开的")
-	case "linux":
-		want := b.systemdUnit()
-		have, _ := os.ReadFile(b.unit())
-		if _, running, _ := b.state(); running && string(have) == want {
-			return nil
-		}
-		if os.MkdirAll(filepath.Dir(b.unit()), 0755) != nil || writeFile(b.unit(), []byte(want), 0644) != nil {
-			return errors.New("不能写入 " + b.unit())
-		}
+		// Asked before anything is written: where this user has no systemd
+		// session, no unit is left behind that nothing would ever read.
 		if out, e := tool("systemctl", "--user", "daemon-reload"); e != nil {
 			return fmt.Errorf("%w：这里没有可用的 systemd 用户会话（%s）", errNoService, plain(out))
 		}
-		if out, e := tool("systemctl", "--user", "enable", serviceUnit); e != nil {
-			return errors.New("后台服务没有登记成功：" + plain(out))
+		// The first place is the one XDG_CONFIG_HOME names for this command.
+		// systemd may have been started without it and look in the usual place
+		// only: then the unit goes there.
+		var failed error
+		for _, path := range b.units() {
+			if failed = b.install(path, want); failed == nil {
+				// A unit an earlier run left in the other place would only confuse.
+				for _, other := range b.units() {
+					if other != path && os.Remove(other) == nil {
+						_, _ = tool("systemctl", "--user", "daemon-reload")
+					}
+				}
+				break
+			}
+			if errors.Is(failed, errNoService) {
+				return failed
+			}
+		}
+		if failed != nil {
+			return failed
 		}
 		if out, e := tool("systemctl", "--user", "restart", serviceUnit); e != nil {
 			return errors.New("后台服务没有启动起来：" + plain(out) + "\n查看日志：journalctl --user -u " + serviceUnit)
+		}
+		if !b.started() {
+			return errors.New("后台服务启动后没有保持运行。查看日志：journalctl --user -u " + serviceUnit)
 		}
 		return nil
 	}
 	return errNoService
 }
 
+// install writes the unit to path and has systemd take note of it. When
+// systemd does not, because this user has no session or because it does not
+// read that place, everything is put back as it was: nothing half done stays.
+func (b *background) install(path, want string) error {
+	had, e := os.ReadFile(path)
+	old := e == nil
+	var made []string // directories that were not there before, the innermost first
+	for d := filepath.Dir(path); !exists(d) && d != filepath.Dir(d); d = filepath.Dir(d) {
+		made = append(made, d)
+	}
+	undo := func() {
+		if old {
+			_ = writeFile(path, had, 0644)
+		} else {
+			_ = os.Remove(path)
+		}
+		for _, d := range made {
+			_ = os.Remove(d)
+		}
+		_, _ = tool("systemctl", "--user", "daemon-reload")
+	}
+	if os.MkdirAll(filepath.Dir(path), 0755) != nil || writeFile(path, []byte(want), 0644) != nil { //nolint:gosec // G301: the directory systemd reads units from, made the way systemd and the distributions make it
+		undo()
+		return errors.New("不能写入 " + path)
+	}
+	if out, e := tool("systemctl", "--user", "daemon-reload"); e != nil {
+		undo()
+		return fmt.Errorf("%w：这里没有可用的 systemd 用户会话（%s）", errNoService, plain(out))
+	}
+	// A systemd that was started without this command's XDG_CONFIG_HOME reads
+	// another place, and would go on running whatever unit it finds there.
+	if out, e := tool("systemctl", "--user", "show", serviceUnit, "--property=FragmentPath"); e == nil {
+		read, _ := strings.CutPrefix(strings.TrimSpace(out), "FragmentPath=")
+		theirs, e1 := os.Stat(read)
+		ours, e2 := os.Stat(path)
+		if e1 != nil || e2 != nil || !os.SameFile(theirs, ours) {
+			undo()
+			if read == "" {
+				return errors.New("后台服务没有登记成功：systemd 不读取 " + filepath.Dir(path) + " 里的单元文件")
+			}
+			return errors.New("后台服务没有登记成功：systemd 读取的是 " + plain(read) + "，不是 " + path)
+		}
+	}
+	if out, e := tool("systemctl", "--user", "enable", serviceUnit); e != nil {
+		undo()
+		return errors.New("后台服务没有登记成功：" + plain(out))
+	}
+	return nil
+}
+
 // remove stops the service and takes its registration away. It reports what
-// it deleted. With last set the caller is the service itself: launchd is told
+// it deleted, and a service that would not stop or a file that would not go.
+// With last set the caller is the service itself: the service manager is told
 // at the very end, because that ends this process.
 func (b *background) remove(last bool) (gone []string, err error) {
-	switch runtime.GOOS {
+	switch b.system {
 	case "darwin":
 		if !last {
-			b.unload()
+			err = b.unload()
 		}
 		if e := os.Remove(b.plist()); e == nil {
 			gone = append(gone, b.plist())
 		} else if !errors.Is(e, os.ErrNotExist) {
-			err = errors.New("不能删除 " + b.plist())
+			err = errors.Join(err, errors.New("不能删除 "+b.plist()+"，请手动删除"))
 		}
 		if last {
-			if d, _ := b.loaded(); d != "" {
-				tool("/bin/launchctl", "bootout", d+"/"+serviceLabel)
+			// The domain this very process runs in comes last: leaving it ends
+			// the process.
+			found, self := b.loaded(), strconv.Itoa(os.Getpid())
+			slices.SortStableFunc(found, func(x, y loading) int {
+				switch mine, theirs := field(x.report, "pid") == self, field(y.report, "pid") == self; {
+				case mine && !theirs:
+					return 1
+				case theirs && !mine:
+					return -1
+				}
+				return 0
+			})
+			for _, l := range found {
+				_, _ = tool("/bin/launchctl", "bootout", l.domain+"/"+serviceLabel)
 			}
 		}
 	case "linux":
-		if _, e := os.Stat(b.unit()); e == nil {
-			if last {
-				tool("systemctl", "--user", "disable", serviceUnit)
-			} else {
-				tool("systemctl", "--user", "disable", "--now", serviceUnit)
+		held := slices.DeleteFunc(b.units(), func(u string) bool { return !exists(u) })
+		if _, running, _ := b.state(); len(held) == 0 && !running {
+			return nil, nil
+		}
+		if last {
+			_, _ = tool("systemctl", "--user", "disable", serviceUnit)
+		} else {
+			_, _ = tool("systemctl", "--user", "disable", "--now", serviceUnit)
+		}
+		for _, u := range held {
+			if e := os.Remove(u); e == nil {
+				gone = append(gone, u)
+			} else if !errors.Is(e, os.ErrNotExist) {
+				err = errors.Join(err, errors.New("不能删除 "+u+"，请手动删除"))
 			}
-			if e := os.Remove(b.unit()); e == nil {
-				gone = append(gone, b.unit())
-			} else {
-				err = errors.New("不能删除 " + b.unit())
+		}
+		_, _ = tool("systemctl", "--user", "daemon-reload")
+		if last {
+			_, _ = tool("systemctl", "--user", "stop", "--no-block", serviceUnit)
+			break
+		}
+		// A unit whose file was already gone is not stopped by disabling it.
+		if _, running, _ := b.state(); running {
+			_, _ = tool("systemctl", "--user", "stop", serviceUnit)
+		}
+		for end := time.Now().Add(unloadWait); ; time.Sleep(100 * time.Millisecond) {
+			if _, running, _ := b.state(); !running {
+				break
 			}
-			tool("systemctl", "--user", "daemon-reload")
-			if last {
-				tool("systemctl", "--user", "stop", "--no-block", serviceUnit)
+			if !time.Now().Before(end) {
+				err = errors.Join(err, errors.New("后台服务没有停下来。可以手动执行：systemctl --user stop "+serviceUnit))
+				break
 			}
 		}
 	}

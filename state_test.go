@@ -1,0 +1,272 @@
+package main
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+func names(t *testing.T, dir string) (list []string) {
+	t.Helper()
+	entries, _ := os.ReadDir(dir)
+	for _, f := range entries {
+		list = append(list, f.Name())
+	}
+	return list
+}
+
+// A directory named with WHALE_HOME may hold more than this program put
+// there. Nothing of somebody else's is deleted, and nothing is registered
+// with the hub that could not be kept in it.
+func TestOnlyOwnFilesAreTouched(t *testing.T) {
+	r := hubStage(t, nil)
+	target := newWebTarget(t)
+	alice := browser()
+	r.signIn(alice, 2001, "alice", "")
+	d := sit(t, "mini")
+	ctx := context.Background()
+	dir, _ := stateDir()
+	must(t, os.MkdirAll(filepath.Join(dir, "logs"), 0755))
+	must(t, os.WriteFile(filepath.Join(dir, "notes.txt"), []byte("mine"), 0644))
+	must(t, os.WriteFile(filepath.Join(dir, "logs", "app.log"), []byte("mine"), 0644))
+	must(t, os.WriteFile(filepath.Join(dir, ".DS_Store"), []byte("finder"), 0644))
+	t.Setenv("WHALE_KEY", r.newKey(alice))
+	bridges := func() int {
+		var list struct{ Bridges []bridgeJSON }
+		r.do(alice, "GET", "/api/v1/bridges", nil, &list)
+		return len(list.Bridges)
+	}
+	o := upOptions{hub: r.base, target: target.l.Addr().String(), foreground: true, say: d.say}
+	if _, e := up(ctx, o); e == nil || !strings.Contains(e.Error(), "notes.txt") || !strings.Contains(e.Error(), "logs/app.log") || !strings.Contains(e.Error(), "WHALE_HOME") {
+		t.Fatalf("目录里有别人的文件时应当先说明：%v", e)
+	}
+	if bridges() != 0 {
+		t.Fatal("本机存不下登记时不应先去门户登记")
+	}
+	if got := names(t, dir); !slices.Equal(got, []string{".DS_Store", "logs", "notes.txt"}) {
+		t.Fatalf("别人的文件不应被改动：%v", got)
+	}
+
+	// Finder's note about the directory is in nobody's way.
+	must(t, os.Remove(filepath.Join(dir, "notes.txt")))
+	must(t, os.RemoveAll(filepath.Join(dir, "logs")))
+	now, e := up(ctx, o)
+	must(t, e)
+	if !now.Enrolled || bridges() != 1 {
+		t.Fatalf("只有 .DS_Store 的目录应当可以登记：%+v", now)
+	}
+
+	// Uninstalling takes this program's files and leaves the rest where it is.
+	must(t, os.MkdirAll(filepath.Join(dir, "logs"), 0755))
+	must(t, os.WriteFile(filepath.Join(dir, "notes.txt"), []byte("mine"), 0644))
+	must(t, os.WriteFile(filepath.Join(dir, "logs", "app.log"), []byte("mine"), 0644))
+	must(t, os.WriteFile(filepath.Join(dir, "logs", "whale.log"), []byte("ours"), 0600))
+	must(t, os.WriteFile(filepath.Join(dir, "logs", "whale.log.1"), []byte("ours"), 0600))
+	must(t, os.WriteFile(filepath.Join(dir, ".DS_Store"), []byte("finder"), 0644))
+	done, trouble, _ := purge(ctx, false)
+	if got := names(t, dir); !slices.Equal(got, []string{".DS_Store", "logs", "notes.txt"}) {
+		t.Fatalf("卸载后应当只剩别人的文件：%v", got)
+	}
+	if got := names(t, filepath.Join(dir, "logs")); !slices.Equal(got, []string{"app.log"}) {
+		t.Fatalf("日志目录里别人的文件应当留着，自己的应当删除：%v", got)
+	}
+	if text := strings.Join(trouble, "\n"); !strings.Contains(text, "notes.txt") || !strings.Contains(text, "没有删除") || len(done) == 0 {
+		t.Fatalf("卸载应当说明留下了什么：%v / %v", done, trouble)
+	}
+	if bridges() != 0 {
+		t.Fatal("卸载应当从账号里注销")
+	}
+
+	// With nothing foreign in it the directory goes, Finder's note included.
+	must(t, os.Remove(filepath.Join(dir, "notes.txt")))
+	must(t, os.RemoveAll(filepath.Join(dir, "logs")))
+	must(t, os.WriteFile(filepath.Join(dir, "join.json"), []byte("{}"), 0600))
+	if gone, left := clearState(dir); !gone || len(left) != 0 || exists(dir) {
+		t.Fatalf("只剩自己的文件时目录应当一并删除：%v %v", gone, left)
+	}
+	if gone, left := clearState(dir); gone || len(left) != 0 {
+		t.Fatal("不存在的目录没有可清理的")
+	}
+}
+
+// What the hub has registered and this computer could not keep is taken back.
+func TestEnrolmentThatCannotBeKeptIsWithdrawn(t *testing.T) {
+	r := hubStage(t, nil)
+	target := newWebTarget(t)
+	alice := browser()
+	r.signIn(alice, 2001, "alice", "")
+	d := sit(t, "mini")
+	dir, _ := stateDir()
+	approve := r.approve(alice, true, nil)
+	d.agree = func(link string) {
+		// Between the check of the directory and the enrolment something
+		// appears in it that is not this program's.
+		os.MkdirAll(dir, 0700)
+		os.WriteFile(filepath.Join(dir, "notes.txt"), []byte("mine"), 0644)
+		approve(link)
+	}
+	_, e := up(context.Background(), upOptions{hub: r.base, target: target.l.Addr().String(), foreground: true, say: d.say})
+	if e == nil || !strings.Contains(e.Error(), "已经撤销") {
+		t.Fatalf("存不下的登记应当撤销并说明：%v", e)
+	}
+	var list struct{ Bridges []bridgeJSON }
+	if r.do(alice, "GET", "/api/v1/bridges", nil, &list); len(list.Bridges) != 0 {
+		t.Fatalf("门户上不应留下没有密钥的电脑：%+v", list.Bridges)
+	}
+	if got := names(t, dir); !slices.Equal(got, []string{"notes.txt"}) {
+		t.Fatalf("别人的文件应当原样留着，本机不留半份登记：%v", got)
+	}
+}
+
+func TestWriteFileLeavesNothingBeside(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "join.json")
+	must(t, writeFile(path, []byte("one"), 0600))
+	must(t, writeFile(path, []byte("two"), 0640))
+	got, _ := os.ReadFile(path)
+	if st, e := os.Stat(path); e != nil || string(got) != "two" || st.Mode().Perm() != 0640 || len(names(t, dir)) != 1 {
+		t.Fatalf("文件应当整份换掉且不留副本：%q %v", got, names(t, dir))
+	}
+	if os.Getuid() == 0 {
+		return
+	}
+	// A place that cannot be written to: the file stays as it was.
+	must(t, os.Chmod(dir, 0500))
+	e := writeFile(path, []byte("three"), 0600)
+	must(t, os.Chmod(dir, 0700))
+	if got, _ = os.ReadFile(path); e == nil || string(got) != "two" || len(names(t, dir)) != 1 {
+		t.Fatalf("写不进去时原文件应当不变：%v %q %v", e, got, names(t, dir))
+	}
+}
+
+// The service tidies away what an interrupted run left behind, and nothing
+// that merely looks similar.
+func TestSweepTakesOnlyWhatInterruptedRunsLeft(t *testing.T) {
+	d := sit(t, "mini")
+	dir, _ := stateDir()
+	bin := filepath.Dir(d.exe)
+	must(t, os.MkdirAll(filepath.Join(dir, "logs"), 0700))
+	half := dir + ".tmp-0a1b2c3d"
+	must(t, os.MkdirAll(half, 0700))
+	must(t, os.WriteFile(filepath.Join(half, "identity.key"), []byte("secret"), 0600))
+	foreign := dir + ".tmp-backup01"
+	must(t, os.MkdirAll(foreign, 0700))
+	must(t, os.WriteFile(filepath.Join(foreign, "thesis.doc"), []byte("x"), 0600))
+	must(t, os.MkdirAll(filepath.Join(bin, ".whale-install.Ab12Cd"), 0700))
+	must(t, os.WriteFile(filepath.Join(bin, ".whale-install.Ab12Cd", "whale"), []byte("x"), 0755))
+	stale := []string{filepath.Join(dir, ".join.json.whale-123"), filepath.Join(dir, "bridge.yaml.new"), filepath.Join(dir, "logs", ".whale.log.1.whale-9"),
+		filepath.Join(bin, ".whale-update-77")}
+	keep := []string{filepath.Join(dir, "join.json"), filepath.Join(dir, "identity.key"), filepath.Join(dir, "notes.new"), filepath.Join(dir, ".zshrc.whale-1"),
+		filepath.Join(dir, "logs", "whale.log"), filepath.Join(bin, "whale-update-notes"), filepath.Join(foreign, "thesis.doc"), d.exe}
+	for _, path := range slices.Concat(stale, keep) {
+		if !exists(path) {
+			must(t, os.WriteFile(path, []byte("x"), 0600))
+		}
+	}
+	fresh := filepath.Join(dir, ".bridge.yaml.whale-456")
+	must(t, os.WriteFile(fresh, []byte("x"), 0600))
+	long := time.Now().Add(-time.Hour)
+	for _, path := range slices.Concat(stale, keep, []string{half, foreign, filepath.Join(bin, ".whale-install.Ab12Cd")}) {
+		must(t, os.Chtimes(path, long, long))
+	}
+
+	gone := sweep(dir, d.exe, false, staleAfter)
+	for _, path := range slices.Concat(stale, []string{half, filepath.Join(bin, ".whale-install.Ab12Cd")}) {
+		if exists(path) || !slices.Contains(gone, path) {
+			t.Fatalf("%s 是中断后留下的，应当清掉：%v", path, gone)
+		}
+	}
+	for _, path := range slices.Concat(keep, []string{fresh, foreign}) {
+		if !exists(path) {
+			t.Fatalf("%s 不该被清掉", path)
+		}
+	}
+	// A package manager's program is not this program's to tidy around.
+	must(t, os.WriteFile(filepath.Join(bin, ".whale-update-88"), []byte("x"), 0600))
+	must(t, os.Chtimes(filepath.Join(bin, ".whale-update-88"), long, long))
+	if sweep(dir, d.exe, true, staleAfter); !exists(filepath.Join(bin, ".whale-update-88")) {
+		t.Fatal("由包管理器管理的程序旁边不应动")
+	}
+	// On uninstalling nothing waits to grow old.
+	if sweep(dir, d.exe, false, 0); exists(fresh) || exists(filepath.Join(bin, ".whale-update-88")) || !exists(foreign) {
+		t.Fatal("卸载时刚留下的也应当清掉，别人的仍然不动")
+	}
+}
+
+// A state directory whose place is missing is a disk that is not mounted: the
+// service waits, it does not conclude that it was uninstalled.
+func TestServiceWaitsForItsPlace(t *testing.T) {
+	d := sit(t, "mini")
+	old := placeRetry
+	placeRetry = 10 * time.Millisecond
+	t.Cleanup(func() { placeRetry = old })
+	missing := filepath.Join(d.home, "volume-not-mounted", "state")
+	e := daemonIn(context.Background(), missing, d.exe, false)
+	if e == nil || !strings.Contains(e.Error(), "稍后重试") || d.ran("launchctl") != 0 {
+		t.Fatalf("状态目录所在的位置不存在时应当等待，不动后台服务：%v %v", e, d.calls)
+	}
+	// With its place there and no enrolment in it, the service has nothing to
+	// run and takes its registration away.
+	must(t, os.MkdirAll(filepath.Dir((&background{home: d.home}).plist()), 0755))
+	must(t, os.WriteFile((&background{home: d.home}).plist(), []byte("x"), 0644))
+	if e = daemonIn(context.Background(), filepath.Join(d.home, "state"), d.exe, false); e != nil {
+		t.Fatalf("没有登记时应当安静地结束：%v", e)
+	}
+	if exists((&background{home: d.home}).plist()) {
+		t.Fatal("没有登记时后台服务应当自行移除")
+	}
+}
+
+// The service is told where its state is, in so many words: left to work it
+// out from its own environment it might look somewhere else than the command
+// that installed it.
+func TestServiceIsToldItsStateDirectory(t *testing.T) {
+	d := sit(t, "mini")
+	t.Setenv("WHALE_HOME", "")
+	t.Setenv("XDG_DATA_HOME", filepath.Join(d.home, "data"))
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(d.home, "conf"))
+	dir, e := stateDir()
+	must(t, e)
+	b, e := newBackground()
+	must(t, e)
+	if b.dir != dir || b.env["WHALE_HOME"] != dir || !filepath.IsAbs(dir) {
+		t.Fatalf("服务应当被明确告知状态目录：%+v（%s）", b, dir)
+	}
+	if unit := b.systemdUnit(); !strings.Contains(unit, `Environment="WHALE_HOME=`+dir+`"`) {
+		t.Fatalf("systemd 单元里应当写明状态目录：\n%s", unit)
+	}
+	if agent := b.launchAgent(); !strings.Contains(agent, "<key>WHALE_HOME</key><string>"+dir+"</string>") || !strings.Contains(agent, "<string>"+logPathFor(dir)+"</string>") {
+		t.Fatalf("LaunchAgent 里应当写明状态目录和同一份日志：\n%s", agent)
+	}
+	// The unit goes where systemd looks for it, and an earlier one in the
+	// usual place is still found.
+	if want := filepath.Join(d.home, "conf", "systemd", "user", serviceUnit); b.unit() != want || len(b.units()) != 2 || b.units()[1] != filepath.Join(d.home, ".config", "systemd", "user", serviceUnit) {
+		t.Fatalf("单元文件的位置应当跟随 XDG_CONFIG_HOME：%v", b.units())
+	}
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(d.home, ".config"))
+	if len(b.units()) != 1 {
+		t.Fatalf("XDG_CONFIG_HOME 就是默认位置时只有一处：%v", b.units())
+	}
+	// The service, started with nothing but what its file gives it, arrives
+	// at the same directory and the same log.
+	command := logPath()
+	t.Setenv("XDG_DATA_HOME", "")
+	t.Setenv("WHALE_HOME", b.env["WHALE_HOME"])
+	if got, _ := stateDir(); got != dir {
+		t.Fatalf("服务算出的状态目录应当和安装它的命令一致：%s / %s", got, dir)
+	}
+	if service := logPath(); service != command || service != logPathFor(dir) {
+		t.Fatalf("服务和命令应当指向同一份日志：%s / %s", service, command)
+	}
+	if runtime.GOOS == "darwin" {
+		home, _ := os.UserHomeDir()
+		if got := logPathFor(filepath.Join(home, "Library", "Application Support", "WhaleBridge")); got != filepath.Join(home, "Library", "Logs", "WhaleBridge", "whale.log") {
+			t.Fatalf("默认位置的日志应当在 ~/Library/Logs：%s", got)
+		}
+	}
+}

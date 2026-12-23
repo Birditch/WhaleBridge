@@ -77,7 +77,7 @@ func echoes(c net.Conn) error {
 	return e
 }
 
-func working(conns ...net.Conn) (n int) {
+func stillEchoing(conns ...net.Conn) (n int) {
 	for _, c := range conns {
 		if echoes(c) == nil {
 			n++
@@ -125,7 +125,7 @@ func TestSweepEndsStreamsWhosePeerWentSilent(t *testing.T) {
 	eventually(t, func() bool { return len(tn.under()) == 2 })
 
 	g.sweep()
-	if n := working(one, two); n != 2 {
+	if n := stillEchoing(one, two); n != 2 {
 		t.Fatalf("两端都在应答，却只剩 %d 条连接能用", n)
 	}
 	gone := func() (pulse, bool) { return pulse{silent: g.KeepAlive, owed: true, resent: strandTries}, true }
@@ -140,7 +140,7 @@ func TestSweepEndsStreamsWhosePeerWentSilent(t *testing.T) {
 	k.say(victim.a, gone)
 	g.sweep()
 	ended(t, victim)
-	if n := working(one, two); n != 1 {
+	if n := stillEchoing(one, two); n != 1 {
 		t.Fatalf("设备一侧失联的那条连接断开之后，应当还剩 1 条能用，实际 %d 条", n)
 	}
 	eventually(t, func() bool { return l.relay.journal.count("stream_stranded") == 1 })
@@ -153,7 +153,7 @@ func TestSweepEndsStreamsWhosePeerWentSilent(t *testing.T) {
 	k.say(rest.b, gone)
 	g.sweep()
 	ended(t, rest)
-	if n := working(one, two); n != 0 {
+	if n := stillEchoing(one, two); n != 0 {
 		t.Fatalf("访问一侧失联的连接没有被断开，还有 %d 条能用", n)
 	}
 	eventually(t, func() bool { return l.relay.journal.count("stream_stranded") == 2 && len(tn.under()) == 0 })
@@ -210,7 +210,7 @@ func TestReviewEndsStreamsThatStayUnanswered(t *testing.T) {
 	if well.over() || mute.over() {
 		t.Fatal("没有失联的连接被断开了")
 	}
-	if n := working(conns...); n != 2 {
+	if n := stillEchoing(conns...); n != 2 {
 		t.Fatalf("应当还剩 2 条连接能用，实际 %d 条", n)
 	}
 	eventually(t, func() bool { return l.relay.journal.count("stream_stranded") == 2 })

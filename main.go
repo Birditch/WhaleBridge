@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"os/signal"
@@ -18,11 +19,39 @@ var version = "0.3.0"
 // revision names the source a release was built from. The build fills it in.
 var revision = ""
 
-func main() {
-	if e := execute(os.Args[1:]); e != nil {
-		fmt.Fprintln(os.Stderr, e)
-		os.Exit(1)
+func main() { os.Exit(finish(execute(os.Args[1:]), os.Stderr)) }
+
+// errSaid ends a command that has already told the person what went wrong.
+var errSaid = errors.New("已经说明")
+
+// finish turns the outcome of a command into the exit status of the process.
+// Asking for help is not a failure.
+func finish(e error, w io.Writer) int {
+	switch {
+	case e == nil, errors.Is(e, flag.ErrHelp):
+		return 0
+	case errors.Is(e, errSaid):
+		return 1
 	}
+	_, _ = fmt.Fprintln(w, e)
+	return 1
+}
+
+// parse reads the options of a command. Asked for help it prints them and
+// reports flag.ErrHelp, which nothing treats as a failure.
+func parse(f *flag.FlagSet, args []string) error {
+	f.SetOutput(io.Discard)
+	e := f.Parse(args)
+	switch {
+	case errors.Is(e, flag.ErrHelp):
+		f.SetOutput(os.Stdout)
+		fmt.Printf("用法：whale %s [选项]\n", f.Name())
+		f.PrintDefaults()
+		return flag.ErrHelp
+	case e != nil:
+		return fmt.Errorf("选项不对：%w\n查看可用的选项：whale %s -h", e, f.Name())
+	}
+	return nil
 }
 
 // banner is the line "version" prints. Scripts read the first two words.
@@ -61,7 +90,7 @@ func execute(args []string) error {
 		f.StringVar(&j.dir, "dir", "", "配置目录，默认 ~/.config/whalebridge/<角色>")
 		f.StringVar(&j.label, "label", "", "这台电脑在面板里显示的名字，默认取主机名")
 		f.BoolVar(&j.replace, "replace", false, "替换隧道上已有的设备端，或同名的接入端；旧的立即失效")
-		if e := f.Parse(args[1:]); e != nil {
+		if e := parse(f, args[1:]); e != nil {
 			return e
 		}
 		if f.NArg() != 0 {
@@ -72,8 +101,8 @@ func execute(args []string) error {
 	if cmd == "init" || cmd == "issue" {
 		f.StringVar(&o.dir, "dir", "kit", "新目录")
 		f.StringVar(&o.server, "server", "127.0.0.1:24443", "中继域名或 IP 加端口")
-		f.StringVar(&o.local, "local", "127.0.0.1:17681", "国内接入地址")
-		f.StringVar(&o.target, "target", "", "日本设备批准的固定服务 host:port")
+		f.StringVar(&o.local, "local", "127.0.0.1:17681", "接入端监听地址")
+		f.StringVar(&o.target, "target", "", "被连接的电脑批准的固定服务 host:port")
 		f.StringVar(&o.route, "route", "orca", "隧道 ID")
 		f.StringVar(&o.alt, "alt", "", "relay 证书额外包含的域名或 IP，逗号分隔")
 		if cmd == "init" {
@@ -86,7 +115,7 @@ func execute(args []string) error {
 			f.StringVar(&o.ca, "ca", "", "离线 CA 目录")
 			f.StringVar(&o.role, "role", "", "device、access 或 relay")
 		}
-		if e := f.Parse(args[1:]); e != nil {
+		if e := parse(f, args[1:]); e != nil {
 			return e
 		}
 		if f.NArg() != 0 {
@@ -116,7 +145,7 @@ func execute(args []string) error {
 	}
 	path := f.String("config", "bridge.yaml", "配置文件")
 	container := f.Bool("container", false, "仅限专用 Docker bridge 网络的中继")
-	if e := f.Parse(args[1:]); e != nil {
+	if e := parse(f, args[1:]); e != nil {
 		return e
 	}
 	if f.NArg() != 0 {
