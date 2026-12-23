@@ -76,6 +76,7 @@ TRACES = tuple((re.compile(rule), reason) for rule, reason in (
 # Every match has to name the version being released.
 REFERENCES = {name: re.compile(rule) for name, rule in {
     "compose.yaml": rf"whalebridge:({SEMVER})", "deploy/compose.device.yaml": rf"whalebridge:({SEMVER})",
+    "deploy/compose.hub.yaml": rf"whalebridge:({SEMVER})",
     "scripts/compose_smoke.py": rf"whalebridge:({SEMVER})", "scripts/check-deploy.sh": rf"whalebridge:({SEMVER})",
     "SETUP.md": rf"(?:\btag=|稳定版本 )v({SEMVER})", "SECURITY.md": rf"当前为 v({SEMVER})",
 }.items()}
