@@ -818,15 +818,15 @@ func TestKnock(t *testing.T) {
 		return s
 	}
 	ctx := context.Background()
-	if e := knock(ctx, calling(issue(known, knownKey, "device", x509.ExtKeyUsageClientAuth))); e != nil {
+	if e := tryRelay(ctx, calling(issue(known, knownKey, "device", x509.ExtKeyUsageClientAuth))); e != nil {
 		t.Fatalf("中继认得的证书应当敲得开门：%v", e)
 	}
-	if e := knock(ctx, calling(issue(other, otherKey, "device", x509.ExtKeyUsageClientAuth))); e == nil || !strings.Contains(e.Error(), "不接受这台电脑的证书") {
+	if e := tryRelay(ctx, calling(issue(other, otherKey, "device", x509.ExtKeyUsageClientAuth))); e == nil || !strings.Contains(e.Error(), "不接受这台电脑的证书") {
 		t.Fatalf("中继不认的证书应当被发现：%v", e)
 	}
 	stranger := calling(issue(known, knownKey, "device", x509.ExtKeyUsageClientAuth))
 	stranger.tls.RootCAs = pool(other)
-	if e := knock(ctx, stranger); e == nil || !strings.Contains(e.Error(), "握手没有成功") {
+	if e := tryRelay(ctx, stranger); e == nil || !strings.Contains(e.Error(), "握手没有成功") {
 		t.Fatalf("中继的证书不可信时握手应当失败：%v", e)
 	}
 	nobody := calling(issue(known, knownKey, "device", x509.ExtKeyUsageClientAuth))
@@ -834,7 +834,7 @@ func TestKnock(t *testing.T) {
 	must(t, e)
 	nobody.Server, nobody.Dial = closed.Addr().String(), time.Second
 	closed.Close()
-	if e := knock(ctx, nobody); e == nil || !strings.Contains(e.Error(), "连不上中继") {
+	if e := tryRelay(ctx, nobody); e == nil || !strings.Contains(e.Error(), "连不上中继") {
 		t.Fatalf("中继不在时应当报告连不上：%v", e)
 	}
 }

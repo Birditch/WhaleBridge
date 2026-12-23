@@ -566,11 +566,11 @@ func refresh(ctx context.Context, dir, exe string) string {
 // after the handshake. Tests shorten it.
 var knockWait = time.Second
 
-// knock opens a connection to the relay the way the service does, as far as
+// tryRelay opens a connection to the relay the way the service does, as far as
 // both sides having shown their certificates, and closes it again. No role
 // is announced, so the relay has nothing to act on and the service at work
 // keeps its place.
-func knock(ctx context.Context, cfg *settings) error {
+func tryRelay(ctx context.Context, cfg *settings) error {
 	g := newEngine(cfg)
 	defer g.cancel()
 	defer g.kill()
@@ -644,7 +644,7 @@ func selfCheck(ctx context.Context) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
-	if e = knock(ctx, cfg); e != nil {
+	if e = tryRelay(ctx, cfg); e != nil {
 		return fail("relay", e)
 	}
 	if _, e = m.status(ctx); e != nil {
