@@ -943,6 +943,67 @@ func TestHubAdminsByNumber(t *testing.T) {
 	}
 }
 
+// TestHubWebSignInsPerOrigin: one address holds a few unfinished sign-ins and
+// no more. A newer one takes the place of its own oldest, never of somebody
+// else's.
+func TestHubWebSignInsPerOrigin(t *testing.T) {
+	r := hubStage(t, nil)
+	get := func(b *http.Client, from, path string) *http.Response {
+		req, e := http.NewRequest("GET", r.base+path, nil)
+		must(t, e)
+		req.Header.Set("X-Real-IP", from)
+		res, e := b.Do(req)
+		must(t, e)
+		res.Body.Close()
+		return res
+	}
+	begin := func(b *http.Client, from string) string {
+		res := get(b, from, "/auth/github")
+		to, e := url.Parse(res.Header.Get("Location"))
+		must(t, e)
+		state := to.Query().Get("state")
+		if res.StatusCode != 302 || state == "" {
+			t.Fatalf("登录没有开始：%d %s", res.StatusCode, to)
+		}
+		r.mu.Lock()
+		r.challenges[state] = to.Query().Get("code_challenge")
+		r.mu.Unlock()
+		return state
+	}
+	finish := func(b *http.Client, from, state string) string {
+		return get(b, from, "/auth/github/callback?code="+url.QueryEscape("2001:alice")+"&state="+url.QueryEscape(state)).Header.Get("Location")
+	}
+	const here, elsewhere = "198.51.100.1", "198.51.100.2"
+	first, other, last := browser(), browser(), browser()
+	oldest := begin(first, here)
+	theirs := begin(other, elsewhere)
+	for range flowsPerOrigin - 1 {
+		begin(browser(), here)
+	}
+	held := func() (n int, has bool) {
+		r.hub.fmu.Lock()
+		defer r.hub.fmu.Unlock()
+		_, has = r.hub.flows[oldest]
+		return len(r.hub.flows), has
+	}
+	if n, has := held(); n != flowsPerOrigin+1 || !has {
+		t.Fatalf("上限以内的登录不该被顶掉：%d 个，最早的还在=%v", n, has)
+	}
+	newest := begin(last, here)
+	if n, has := held(); n != flowsPerOrigin+1 || has {
+		t.Fatalf("同一来源超过上限应顶掉自己最早的一个：%d 个，最早的还在=%v", n, has)
+	}
+	if to := finish(first, here, oldest); to != "/?login=failed" {
+		t.Fatalf("被顶掉的登录不应还能完成：%q", to)
+	}
+	if to := finish(other, elsewhere, theirs); to != "/app" {
+		t.Fatalf("别的来源的登录不应受影响：%q", to)
+	}
+	if to := finish(last, here, newest); to != "/app" {
+		t.Fatalf("最新的登录应能完成：%q", to)
+	}
+}
+
 func TestHubCapacity(t *testing.T) {
 	r := hubStage(t, func(c *HubConfig) { c.Limits.Bridges = 10 })
 	r.restart(func(c *Config) { c.Limit, c.Pool = 24, 4 })

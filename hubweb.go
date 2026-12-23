@@ -40,11 +40,15 @@ const hubCSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsaf
 const (
 	sessionLife = 30 * 24 * time.Hour
 	flowLife    = 10 * time.Minute
+
+	flowsPerOrigin = 20    // sign-ins one address may have under way
+	flowLimit      = 20000 // sign-ins under way altogether
 )
 
 // hubFlow is one sign-in in progress.
 type hubFlow struct {
 	verifier, next string
+	from           string
 	expires        time.Time
 }
 
@@ -512,18 +516,33 @@ func (h *hub) login(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/?login=unavailable", http.StatusFound)
 		return
 	}
-	if !h.meter.allow("login/"+cfg.caller(r), 30, time.Minute) {
+	from := cfg.caller(r)
+	if !h.meter.allow("login/"+from, 30, time.Minute) {
 		http.Error(w, "请求过于频繁，请稍后再试。", http.StatusTooManyRequests)
 		return
 	}
 	state, verifier := token(32), token(32)
 	h.fmu.Lock()
-	if len(h.flows) >= 20000 {
+	// As with the sign-ins of the command line: one address has a few under
+	// way, a newer one takes the place of its oldest, and nobody fills the
+	// table for everybody else.
+	held, oldest := 0, ""
+	for k, f := range h.flows {
+		if f.from == from {
+			if held++; oldest == "" || f.expires.Before(h.flows[oldest].expires) {
+				oldest = k
+			}
+		}
+	}
+	if held >= flowsPerOrigin {
+		delete(h.flows, oldest)
+	}
+	if len(h.flows) >= flowLimit {
 		h.fmu.Unlock()
 		http.Error(w, "登录请求过多，请稍后再试。", http.StatusServiceUnavailable)
 		return
 	}
-	h.flows[state] = hubFlow{verifier: verifier, next: safeNext(r.URL.Query().Get("next")), expires: time.Now().Add(flowLife)}
+	h.flows[state] = hubFlow{verifier: verifier, next: safeNext(r.URL.Query().Get("next")), from: from, expires: time.Now().Add(flowLife)}
 	h.fmu.Unlock()
 	// The state also travels in a cookie: only the browser that started a
 	// sign-in can finish it.
