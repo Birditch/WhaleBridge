@@ -1125,8 +1125,10 @@ func (o *standing) print(w io.Writer) {
 		line("状态    ", "没有连上服务器，正在重试")
 	case o.Orca == "unreachable":
 		line("状态    ", "已连上服务器，但 Orca 没有在这台电脑上运行（"+o.Target+" 连不上）。打开 Orca 就会接上")
-	default:
+	case o.Orca == "reachable":
 		line("状态    ", "已连上服务器，Orca 可以被访问")
+	default:
+		line("状态    ", "已连上服务器。Orca 能不能被访问还不知道")
 	}
 	if o.Address != "" {
 		line("地址    ", o.Address)
