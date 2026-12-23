@@ -465,6 +465,22 @@ func alone(ctx context.Context, dir string) (release func(), err error) {
 	}
 }
 
+// working reports whether a service is at work for the computer enrolled in
+// dir, whoever started it: somebody holds the lock a service keeps for as
+// long as it runs. Asking takes the lock for an instant when nobody has it;
+// a service that starts in that instant waits its turn and tries again.
+func working(dir string) bool {
+	path := filepath.Join(dir, "daemon.lock")
+	if dir == "" || !exists(path) {
+		return false
+	}
+	release, ok, e := hold(path)
+	if ok {
+		release()
+	}
+	return !ok && e == nil
+}
+
 func daemon(ctx context.Context) error {
 	dir, e := stateDir()
 	if e != nil {

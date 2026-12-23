@@ -1605,9 +1605,14 @@ func command(args []string) error {
 			return e
 		}
 		// Remembered, so that a later pair does not start it again.
-		if dir, e := stateDir(); e == nil && exists(filepath.Join(dir, "join.json")) {
+		dir, _ := stateDir()
+		if dir != "" && exists(filepath.Join(dir, "join.json")) {
 			park(dir, parkedStopped)
 		}
+		// A whale daemon somebody runs by hand is not this command's to stop,
+		// and the computer stays connected through it. That is said, and is
+		// not passed off as done.
+		byHand := "这台电脑还在线：有一个手动运行的 whale daemon，它不归后台服务管。请在运行它的地方结束它（例如按 Ctrl-C）"
 		installed, running, _ := b.state()
 		gone, e := b.remove(false)
 		// Said only once it is true: the service manager is asked again.
@@ -1621,10 +1626,16 @@ func command(args []string) error {
 			return fmt.Errorf("后台服务没有完全停止：\n%w", e)
 		}
 		if !installed && !running {
+			if working(dir) {
+				return errors.New("这台电脑没有装后台服务，没有需要停止的。" + byHand)
+			}
 			say("后台服务本来就没有安装，没有需要停止的。登记还在，whale up 随时恢复。")
 			return nil
 		}
 		say("已停止后台服务，并取消登录时自动启动。登记还在，whale up 随时恢复。")
+		if working(dir) {
+			return errors.New(byHand)
+		}
 		return nil
 	case "uninstall":
 		yes := f.Bool("yes", false, "不询问，直接卸载")
