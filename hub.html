@@ -510,7 +510,7 @@ function listView(p,admin){
 function expiry(v){
  if(!T(v))return['暂无']
  const d=Math.floor((T(v)-now())/86400000)
- return d<0?[day(v),'已过期，请在那台电脑上重新运行 whale up','err']:d<=7?[day(v),`${d?d+' 天后':'今天'}到期。那台电脑在线时会自动续期；长期不在线的话，到期后重新运行 whale up`,'warn']:[day(v),`${d} 天后到期`]
+ return d<0?[day(v),'已过期。那台电脑的后台服务下次启动时会先续期再连接；一直没有恢复的话，在那台电脑上运行 whale status 查看原因','err']:d<=7?[day(v),`${d?d+' 天后':'今天'}到期。那台电脑在线时会自动续期；不在线的话，它下次启动时会先续期再连接`,'warn']:[day(v),`${d} 天后到期`]
 }
 let shown=null // id of the computer whose address is spelled out on screen
 const mask=a=>a.replace(/[^/]+$/,k=>k.length>12?k.slice(0,4)+'•'.repeat(12)+k.slice(-4):'•'.repeat(12))
