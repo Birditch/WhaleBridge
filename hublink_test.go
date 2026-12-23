@@ -1,0 +1,248 @@
+package main
+
+import (
+	"bufio"
+	"fmt"
+	"io"
+	"net"
+	"net/url"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// webTarget stands in for the service behind a bridge: an HTTP server that
+// switches protocols when asked and then echoes, as a WebSocket server would
+// after its handshake.
+type webTarget struct {
+	l     net.Listener
+	mu    sync.Mutex
+	heads []string
+}
+
+func newWebTarget(t *testing.T) *webTarget {
+	w := &webTarget{l: listener(t)}
+	t.Cleanup(func() { w.l.Close() })
+	go func() {
+		for {
+			c, e := w.l.Accept()
+			if e != nil {
+				return
+			}
+			go w.serve(c)
+		}
+	}()
+	return w
+}
+
+func (w *webTarget) serve(c net.Conn) {
+	defer c.Close()
+	r := bufio.NewReader(c)
+	var head strings.Builder
+	for {
+		line, e := r.ReadString('\n')
+		if e != nil {
+			return
+		}
+		head.WriteString(line)
+		if line == "\r\n" {
+			break
+		}
+	}
+	w.mu.Lock()
+	w.heads = append(w.heads, head.String())
+	w.mu.Unlock()
+	if !strings.Contains(head.String(), "\r\nConnection: Upgrade\r\n") {
+		io.WriteString(c, "HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\r\nok\n")
+		return
+	}
+	io.WriteString(c, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n")
+	io.Copy(c, r)
+}
+
+func (w *webTarget) last() string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if len(w.heads) == 0 {
+		return ""
+	}
+	return w.heads[len(w.heads)-1]
+}
+
+// open dials a bridge's address the way a WebSocket client does and returns
+// the connection together with the status line of the answer.
+func (r *hubRig) open(address, path string) (net.Conn, *bufio.Reader, string) {
+	r.t.Helper()
+	u, e := url.Parse(address)
+	must(r.t, e)
+	c, e := net.DialTimeout("tcp", u.Host, 2*time.Second)
+	must(r.t, e)
+	r.t.Cleanup(func() { c.Close() })
+	c.SetDeadline(time.Now().Add(10 * time.Second))
+	fmt.Fprintf(c, "GET %s%s HTTP/1.1\r\nHost: orca.example\r\nConnection: keep-alive, Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Key: dGVzdA==\r\nX-Real-IP: 203.0.113.9\r\n\r\nearly", u.Path, path)
+	br := bufio.NewReader(c)
+	status, e := br.ReadString('\n')
+	must(r.t, e)
+	for {
+		line, e := br.ReadString('\n')
+		must(r.t, e)
+		if line == "\r\n" {
+			break
+		}
+	}
+	return c, br, strings.TrimSpace(status)
+}
+
+// status is the answer's status code for a plain request to a path.
+func (r *hubRig) status(path string) int {
+	r.t.Helper()
+	res, _ := r.fetch(path, "Connection", "Upgrade", "Upgrade", "websocket")
+	return res.StatusCode
+}
+
+// expectEcho sends text, if any, and waits for want to come back.
+func expectEcho(t *testing.T, c net.Conn, br *bufio.Reader, send, want string) {
+	t.Helper()
+	if send != "" {
+		_, e := io.WriteString(c, send)
+		must(t, e)
+	}
+	got := make([]byte, len(want))
+	if _, e := io.ReadFull(br, got); e != nil || string(got) != want {
+		t.Fatalf("回显不对：%q %v", got, e)
+	}
+}
+
+// expectClosed waits for the other side to end the connection.
+func expectClosed(t *testing.T, c net.Conn, br *bufio.Reader) {
+	t.Helper()
+	c.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if _, e := br.ReadByte(); e == nil || isTimeout(e) {
+		t.Fatalf("连接应已被关闭：%v", e)
+	}
+}
+
+func TestHubLink(t *testing.T) {
+	r := hubStage(t, func(c *HubConfig) { c.Limits.Streams = 3 })
+	target := newWebTarget(t)
+	r.target = target.l.Addr().String()
+	owner, admin := browser(), browser()
+	r.signIn(owner, 2001, "alice", "")
+	r.signIn(admin, 1001, "captain", "")
+	key := r.newKey(owner)
+	_, e := r.enlist(key, "书房的 Mac", "device", "mini", false)
+	must(t, e)
+
+	var list struct{ Bridges []bridgeJSON }
+	if code := r.do(owner, "GET", "/api/v1/bridges", nil, &list); code != 200 || len(list.Bridges) != 1 || list.Bridges[0].Address == nil {
+		t.Fatalf("隧道列表不对：%d %+v", code, list)
+	}
+	b := list.Bridges[0]
+	address := *b.Address
+	if !strings.HasPrefix(address, "ws://"+strings.TrimPrefix(r.base, "http://")+"/t/") || !validLink.MatchString(address[strings.LastIndex(address, "/")+1:]) {
+		t.Fatalf("地址格式不对：%q", address)
+	}
+	link := address[strings.LastIndex(address, "/")+1:]
+	// Only the owner is shown the address, an administrator included.
+	var all struct{ Bridges []bridgeJSON }
+	if code := r.do(admin, "GET", "/api/v1/bridges?all=1", nil, &all); code != 200 || len(all.Bridges) != 1 || all.Bridges[0].Address != nil {
+		t.Fatalf("管理员不应看到别人的地址：%d %+v", code, all)
+	}
+	// The bridge is usable as soon as its computer is ready: nothing has to be
+	// installed on the connecting side.
+	eventually(t, func() bool { got, _ := r.bridge(owner, b.ID); return got.State == "ready" })
+
+	c, br, status := r.open(address, "/pair/now?x=1%2F2")
+	if status != "HTTP/1.1 101 Switching Protocols" {
+		t.Fatalf("握手应答不对：%q", status)
+	}
+	expectEcho(t, c, br, "", "early")
+	expectEcho(t, c, br, "ping", "ping")
+	head := target.last()
+	for _, want := range []string{"GET /pair/now?x=1%2F2 HTTP/1.1\r\n", "\r\nHost: orca.example\r\n", "\r\nUpgrade: websocket\r\n", "\r\nSec-Websocket-Key: dGVzdA==\r\n", "\r\nConnection: Upgrade\r\n"} {
+		if !strings.Contains(head, want) {
+			t.Fatalf("转给服务的请求缺少 %q：\n%s", want, head)
+		}
+	}
+	if strings.Contains(head, link) || strings.Contains(strings.ToLower(head), "x-real-ip") || strings.Contains(head, "keep-alive") {
+		t.Fatalf("转给服务的请求带出了不该有的内容：\n%s", head)
+	}
+	eventually(t, func() bool { got, _ := r.bridge(owner, b.ID); return got.Pool.Active == 1 && got.Traffic.Streams == 1 && got.Traffic.Up > 0 })
+
+	// A request that is not an upgrade is passed on once and the connection ends.
+	if res, body := r.fetch("/t/" + link + "/health"); res.StatusCode != 200 || body != "ok\n" || !strings.Contains(target.last(), "GET /health HTTP/1.1\r\n") || !strings.Contains(target.last(), "\r\nConnection: close\r\n") {
+		t.Fatalf("普通请求没有原样转发：%d %q\n%s", res.StatusCode, body, target.last())
+	}
+
+	// Addresses that do not exist say nothing about those that do.
+	for _, bad := range []string{strings.Repeat("0", linkLength), link[:25], link + "0", strings.ToUpper(link), "..%2f" + link} {
+		if code := r.status("/t/" + bad); code != 404 {
+			t.Fatalf("%q 应为 404，得到 %d", bad, code)
+		}
+	}
+
+	// The cap on simultaneous streams holds for the address as well.
+	c2, br2, _ := r.open(address, "")
+	c3, br3, _ := r.open(address, "")
+	expectEcho(t, c2, br2, "", "early")
+	expectEcho(t, c3, br3, "", "early")
+	if code := r.status("/t/" + link); code != 429 {
+		t.Fatalf("超过并发上限应为 429，得到 %d", code)
+	}
+	c3.Close()
+	eventually(t, func() bool { got, _ := r.bridge(owner, b.ID); return got.Pool.Active == 2 })
+
+	// Pausing closes what is connected and admits nothing new.
+	if code := r.do(owner, "PATCH", "/api/v1/bridges/"+b.ID, map[string]any{"paused": true}, nil); code != 200 {
+		t.Fatalf("暂停失败：%d", code)
+	}
+	expectClosed(t, c, br)
+	expectClosed(t, c2, br2)
+	if code := r.status("/t/" + link); code != 403 {
+		t.Fatalf("暂停后应为 403，得到 %d", code)
+	}
+	if code := r.do(owner, "PATCH", "/api/v1/bridges/"+b.ID, map[string]any{"paused": false}, nil); code != 200 {
+		t.Fatalf("恢复失败：%d", code)
+	}
+	eventually(t, func() bool { got, _ := r.bridge(owner, b.ID); return got.State == "ready" })
+	c, br, status = r.open(address, "")
+	if status != "HTTP/1.1 101 Switching Protocols" {
+		t.Fatalf("恢复后握手应答不对：%q", status)
+	}
+	expectEcho(t, c, br, "", "early")
+
+	// A new address ends the old one, and the streams that came through it.
+	if code := r.do(key, "POST", "/api/v1/bridges/"+b.ID+"/address", nil, nil); code != 403 {
+		t.Fatalf("密钥不应能更换地址，得到 %d", code)
+	}
+	var moved bridgeJSON
+	if code := r.do(owner, "POST", "/api/v1/bridges/"+b.ID+"/address", nil, &moved); code != 200 || moved.Address == nil || *moved.Address == address {
+		t.Fatalf("更换地址失败：%d %+v", code, moved)
+	}
+	expectClosed(t, c, br)
+	if code := r.status("/t/" + link); code != 404 {
+		t.Fatalf("旧地址应为 404，得到 %d", code)
+	}
+	c, br, status = r.open(*moved.Address, "")
+	if status != "HTTP/1.1 101 Switching Protocols" {
+		t.Fatalf("新地址握手应答不对：%q", status)
+	}
+	expectEcho(t, c, br, "again", "earlyagain")
+	c.Close()
+
+	// The service being down and the computer being away are told apart.
+	target.l.Close()
+	eventually(t, func() bool { return r.status(strings.TrimPrefix(*moved.Address, "ws://"+strings.TrimPrefix(r.base, "http://"))) == 502 })
+	r.services[0].close()
+	r.services = nil
+	eventually(t, func() bool { return r.status(strings.TrimPrefix(*moved.Address, "ws://"+strings.TrimPrefix(r.base, "http://"))) == 503 })
+
+	// Deleting the bridge removes the address with it.
+	if code := r.do(owner, "DELETE", "/api/v1/bridges/"+b.ID, nil, nil); code != 204 {
+		t.Fatalf("删除失败：%d", code)
+	}
+	if code := r.status(strings.TrimPrefix(*moved.Address, "ws://"+strings.TrimPrefix(r.base, "http://"))); code != 404 {
+		t.Fatalf("删除后地址应为 404，得到 %d", code)
+	}
+}

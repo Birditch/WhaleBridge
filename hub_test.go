@@ -38,6 +38,7 @@ type hubRig struct {
 	base   string
 	github *httptest.Server
 	echo   net.Listener
+	target string // where the next device forwards to, the echo server when empty
 
 	mu         sync.Mutex
 	challenges map[string]string // state → PKCE challenge seen at the authorize step
@@ -245,7 +246,9 @@ func (r *hubRig) enlist(key, bridge, role, name string, replace bool) (dir strin
 	dir = filepath.Join(r.root, name)
 	o := joinOptions{hub: r.base, bridge: bridge, role: role, dir: dir, label: name, replace: replace}
 	if role == "device" {
-		o.target = r.echo.Addr().String()
+		if o.target = r.target; o.target == "" {
+			o.target = r.echo.Addr().String()
+		}
 	} else {
 		l := listener(r.t)
 		o.local = l.Addr().String()
@@ -262,6 +265,7 @@ func (r *hubRig) enlist(key, bridge, role, name string, replace bool) (dir strin
 
 type bridgeJSON struct {
 	ID, Name, State string
+	Address         *string
 	Paused          bool
 	Device          *struct {
 		ID, Label, Target string

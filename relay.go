@@ -813,6 +813,48 @@ func (g *engine) serveVisitor(t *tunnel, c *tls.Conn, probe bool) {
 	}
 }
 
+// linkPeer is the name streams from a bridge's public address are registered
+// under. It is no identity: it is not a valid one and can hold no certificate.
+const linkPeer = "@link"
+
+// carry serves one stream that reached a hub route through its public address
+// rather than from an access peer. The hub has already decided that the
+// caller may use the route. Until a device slot is confirmed nothing is
+// written to c, so the caller can still decline in its own protocol: the
+// reason is returned, zero once the stream has run.
+func (g *engine) carry(t *tunnel, c net.Conn, limit int) byte {
+	if !acquire(g.visitors) {
+		t.fail("visitor_limit", "接入达到上限")
+		return whyFull
+	}
+	defer release(g.visitors)
+	if why := g.management.enter(c, peer{t.Name, linkPeer, true, limit}); why != 0 {
+		return why
+	}
+	defer g.management.leave(c)
+	// Asked again after registering, as for a peer: a stream is either
+	// registered before its bridge is paused or removed and closed by that, or
+	// sees it here.
+	if t.dropped.Load() || g.dir != nil && g.dir.paused(t.Name) {
+		return whyPaused
+	}
+	w, cl, why := g.claimSlot(t, false, c, nil)
+	if w == nil {
+		return why
+	}
+	t.streams.Add(1)
+	t.update(func(s *Status) { s.Active++ })
+	cl.sess.pump(w.c, c, &t.up)
+	err := cl.sess.wait()
+	t.update(func(s *Status) { s.Active-- })
+	if code, text, broken := ending(err); broken {
+		t.fail(code, text)
+	} else if text != "" {
+		t.note("info", "", code, text)
+	}
+	return 0
+}
+
 // selfTest runs one end-to-end dial through a real slot: the device connects
 // to its fixed target and the slot is then closed without business data.
 func (g *engine) selfTest(t *tunnel) Probe {

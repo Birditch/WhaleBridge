@@ -689,6 +689,7 @@ type bridgeCopy struct {
 	owner   hubUser
 	tunnel  *tunnel
 	traffic hubCount
+	address string
 }
 
 // copyBridge is called with mu held.
@@ -708,6 +709,7 @@ func (h *hub) copyBridge(g *engine, b *hubBridge) bridgeCopy {
 		c.tunnel = g.peek(b.ID)
 	}
 	c.traffic = h.traffic(b.ID, c.tunnel)
+	c.address = h.cfg.Load().address(b.Link)
 	return c
 }
 
@@ -723,8 +725,6 @@ func bridgeState(b *bridgeCopy, st *Status) string {
 		return "target_down"
 	case st.Spare == 0 || st.Target != "可达":
 		return "no_slots"
-	case len(b.acc) == 0:
-		return "no_access"
 	}
 	return "ready"
 }
@@ -769,6 +769,9 @@ func (b *bridgeCopy) view(peers map[string]PeerState, withOwner bool) map[string
 	}
 	if withOwner {
 		out["owner"] = map[string]any{"id": b.owner.ID, "login": b.owner.Login}
+	} else {
+		// The address is the key to the bridge: only its owner is shown it.
+		out["address"] = b.address
 	}
 	return out
 }
@@ -1202,6 +1205,9 @@ func (h *hub) handler() http.Handler {
 	mux.HandleFunc("DELETE /api/v1/bridges/{id}", h.wrap(needSession, (*hubCall).deleteBridge))
 	mux.HandleFunc("DELETE /api/v1/bridges/{id}/identities/{identity}", h.wrap(needSession, (*hubCall).revoke))
 	mux.HandleFunc("POST /api/v1/bridges/{id}/probe", h.wrap(needRead, (*hubCall).probe))
+	mux.HandleFunc("POST /api/v1/bridges/{id}/address", h.wrap(needSession, (*hubCall).readdress))
+	mux.HandleFunc("/t/{link}", h.enter)
+	mux.HandleFunc("/t/{link}/{rest...}", h.enter)
 	mux.HandleFunc("POST /api/v1/enroll", h.wrap(needKey, (*hubCall).enroll))
 	mux.HandleFunc("GET /api/v1/admin/users", h.wrap(needSession, (*hubCall).listUsers))
 	mux.HandleFunc("PATCH /api/v1/admin/users/{id}", h.wrap(needSession, (*hubCall).editUser))

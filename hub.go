@@ -250,7 +250,7 @@ CREATE TABLE IF NOT EXISTS wb_sessions (hash TEXT PRIMARY KEY, uid BIGINT NOT NU
 CREATE TABLE IF NOT EXISTS wb_keys (id TEXT PRIMARY KEY, uid BIGINT NOT NULL, name TEXT NOT NULL, hash TEXT NOT NULL, scopes TEXT NOT NULL,
  created BIGINT NOT NULL, expires BIGINT NOT NULL, used BIGINT NOT NULL DEFAULT 0, used_count BIGINT NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS wb_bridges (id TEXT PRIMARY KEY, uid BIGINT NOT NULL, name TEXT NOT NULL, created BIGINT NOT NULL,
- paused BIGINT NOT NULL DEFAULT 0, UNIQUE (uid, name));
+ paused BIGINT NOT NULL DEFAULT 0, link TEXT NOT NULL DEFAULT '', UNIQUE (uid, name));
 CREATE TABLE IF NOT EXISTS wb_identities (id TEXT PRIMARY KEY, bridge TEXT NOT NULL, role TEXT NOT NULL, label TEXT NOT NULL,
  fingerprint TEXT NOT NULL, created BIGINT NOT NULL, expires BIGINT NOT NULL);
 CREATE TABLE IF NOT EXISTS wb_totals (route TEXT PRIMARY KEY, up BIGINT NOT NULL, down BIGINT NOT NULL, streams BIGINT NOT NULL);
@@ -423,6 +423,7 @@ type hubBridge struct {
 	Name    string
 	Created time.Time
 	Paused  bool
+	Link    string // the secret part of the bridge's public address
 	device  *hubIdentity
 	access  []*hubIdentity
 }
@@ -454,6 +455,7 @@ type hub struct {
 	mu      sync.RWMutex
 	users   map[int64]*hubUser
 	bridges map[string]*hubBridge
+	links   map[string]string // link → bridge
 	ids     map[string]*hubIdentity
 	totals  map[string]hubCount  // traffic already written down, per route
 	marks   map[*tunnel]hubCount // how much of a live counter that includes
@@ -493,7 +495,7 @@ func openHub(cfg *hubSettings, relay *settings, dir string, svc *service) (*hub,
 		return nil, e
 	}
 	h := &hub{svc: svc, store: store, root: relay.caPEM, pool: relay.Pool,
-		users: map[int64]*hubUser{}, bridges: map[string]*hubBridge{}, ids: map[string]*hubIdentity{},
+		users: map[int64]*hubUser{}, bridges: map[string]*hubBridge{}, links: map[string]string{}, ids: map[string]*hubIdentity{},
 		totals: map[string]hubCount{}, marks: map[*tunnel]hubCount{}, dirty: map[string]bool{},
 		flows: map[string]hubFlow{}, probing: map[string]bool{}, stop: make(chan struct{})}
 	h.cfg.Store(cfg)
@@ -537,13 +539,16 @@ func (h *hub) restore() error {
 	if e := st.rows(func(r *sql.Rows) error {
 		b := &hubBridge{}
 		var created, paused int64
-		if e := r.Scan(&b.ID, &b.User, &b.Name, &created, &paused); e != nil {
+		if e := r.Scan(&b.ID, &b.User, &b.Name, &created, &paused, &b.Link); e != nil {
 			return e
 		}
 		b.Created, b.Paused = time.Unix(created, 0).UTC(), paused != 0
 		h.bridges[b.ID] = b
+		if b.Link != "" {
+			h.links[b.Link] = b.ID
+		}
 		return nil
-	}, "SELECT id, uid, name, created, paused FROM wb_bridges"); e != nil {
+	}, "SELECT id, uid, name, created, paused, link FROM wb_bridges"); e != nil {
 		return e
 	}
 	if e := st.rows(func(r *sql.Rows) error {
@@ -909,12 +914,13 @@ func (h *hub) createBridge(u *hubUser, name, origin string) (*hubBridge, *hubErr
 	case h.room() <= 0:
 		return nil, refusal(409, "quota", "中继的容量已满，暂时不能创建新隧道，请联系管理员。")
 	}
-	b := &hubBridge{ID: randomID("b-", 12), User: u.ID, Name: name, Created: time.Now().UTC().Truncate(time.Second)}
-	if h.store.exec("INSERT INTO wb_bridges (id, uid, name, created, paused) VALUES (?, ?, ?, ?, 0)", b.ID, b.User, b.Name, b.Created.Unix()) != nil {
+	b := &hubBridge{ID: randomID("b-", 12), User: u.ID, Name: name, Created: time.Now().UTC().Truncate(time.Second), Link: randomID("", linkLength)}
+	if h.store.exec("INSERT INTO wb_bridges (id, uid, name, created, paused, link) VALUES (?, ?, ?, ?, 0, ?)", b.ID, b.User, b.Name, b.Created.Unix(), b.Link) != nil {
 		return nil, errUnavailable
 	}
 	h.mu.Lock()
 	h.bridges[b.ID] = b
+	h.links[b.Link] = b.ID
 	h.mu.Unlock()
 	h.audit(u.ID, "bridge.create", b.ID, origin)
 	return b, nil
@@ -990,6 +996,7 @@ func (h *hub) deleteBridge(u *hubUser, id, origin string) *hubError {
 	}
 	h.mu.Lock()
 	delete(h.bridges, id)
+	delete(h.links, b.Link)
 	if b.device != nil {
 		delete(h.ids, b.device.ID)
 	}
