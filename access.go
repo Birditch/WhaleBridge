@@ -471,14 +471,14 @@ func (g *engine) reach(ctx context.Context, t *tunnel) (*tls.Conn, byte) {
 		case <-hedge.C:
 			open()
 		case c := <-second:
+			// visit gives up only when the budget is spent, so without a
+			// connection there is nothing left to wait for either.
+			stop()
+			sb.drop()
 			if c != nil {
-				stop()
-				sb.drop()
 				t.doubtWarm()
-				return c, 0
 			}
-			// The second path failed for good. The warm one may still answer.
-			second = make(chan *tls.Conn)
+			return c, 0
 		case <-limit.C:
 			sb.drop()
 			t.fail("activate_timeout", "预热连接未在限期内应答，已弃用，未发送任何业务数据")
