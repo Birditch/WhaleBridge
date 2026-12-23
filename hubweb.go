@@ -130,6 +130,8 @@ type hubCall struct {
 	from string  // the caller's address
 	// ticket is set when a person approved this enrolment in their browser.
 	ticket *hubTicket
+	// enrolled is set once the enrolment this call asked for went through.
+	enrolled bool
 }
 
 const (
@@ -242,6 +244,9 @@ func (h *hub) wrap(need int, f func(*hubCall)) http.HandlerFunc {
 					return
 				}
 				c.user, c.ticket = u, t
+				// Held for this request alone, however it ends. Only an
+				// enrolment that went through uses it up.
+				defer func() { h.spend(t, c.enrolled) }()
 				break
 			}
 			u, k, e := h.keyOwner(bearer)
@@ -987,9 +992,7 @@ func (c *hubCall) enroll() {
 		c.fail(e)
 		return
 	}
-	if c.ticket != nil {
-		h.spend(c.ticket)
-	}
+	c.enrolled = true
 	h.brief.Store(nil)
 	h.mu.RLock()
 	name, link := done.bridge.Name, done.bridge.Link

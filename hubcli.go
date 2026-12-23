@@ -57,6 +57,7 @@ type hubGrant struct {
 
 // hubTicket lets one computer enrol on behalf of the account that agreed.
 type hubTicket struct {
+	busy           bool // an enrolment is using it right now
 	user           int64
 	name, resume   string
 	replace, named bool
@@ -341,10 +342,14 @@ func (h *hub) ticketOwner(secret string) (*hubUser, *hubTicket, *hubError) {
 	if !validTicket.MatchString(secret) {
 		return nil, nil, bad
 	}
+	// A ticket enrols one computer. While one request holds it, no other does.
 	h.fmu.Lock()
 	t := h.tickets[digest(secret)]
-	if t != nil && time.Now().After(t.expires) {
+	if t != nil && (time.Now().After(t.expires) || t.busy) {
 		t = nil
+	}
+	if t != nil {
+		t.busy = true
 	}
 	h.fmu.Unlock()
 	if t == nil {
@@ -355,17 +360,22 @@ func (h *hub) ticketOwner(secret string) (*hubUser, *hubTicket, *hubError) {
 	gone := u == nil || u.Disabled
 	h.mu.RUnlock()
 	if gone || !h.cfg.Load().welcome(u.Login, u.ID) {
+		h.spend(t, false)
 		return nil, nil, bad
 	}
 	return u, t, nil
 }
 
-// spend retires a ticket once it has enrolled its computer.
-func (h *hub) spend(t *hubTicket) {
+// spend retires a ticket once it has enrolled its computer. When the attempt
+// came to nothing the ticket is good for another one.
+func (h *hub) spend(t *hubTicket, used bool) {
 	h.fmu.Lock()
-	for k, v := range h.tickets {
-		if v == t {
-			delete(h.tickets, k)
+	t.busy = false
+	if used {
+		for k, v := range h.tickets {
+			if v == t {
+				delete(h.tickets, k)
+			}
 		}
 	}
 	h.fmu.Unlock()
