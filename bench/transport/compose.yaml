@@ -1,0 +1,41 @@
+# Isolated transport benchmark, started by run.sh. One client/server pair per
+# lane on a single internal network. Nothing is published to the host, netem
+# only touches eth0 inside these containers.
+name: ${WBT_PROJECT:?start through run.sh}
+
+x-node: &node
+  image: ${WBT_IMAGE:?start through run.sh}
+  pull_policy: never
+  # The driver and the agent need tc. The measured processes run as uid 65532
+  # without any capability, like the relay container.
+  cap_drop: [ALL]
+  cap_add: [NET_ADMIN, NET_RAW, SETUID, SETGID, KILL, DAC_OVERRIDE]
+  security_opt: ["no-new-privileges:true"]
+  sysctls:
+    net.ipv4.conf.all.promote_secondaries: 1 # lets the client change its address in one step
+  cpus: 2
+  mem_limit: 1g
+  pids_limit: 512
+  init: true
+  networks: [lab]
+
+services:
+  server:
+    <<: *node
+    command: [agent]
+  client:
+    <<: *node
+    command: [idle]
+    volumes:
+      - type: bind
+        source: ${WBT_RAW:?start through run.sh}
+        target: /out
+
+networks:
+  lab:
+    internal: true
+    ipam:
+      config:
+        # Explicit small subnet: the default Docker address pools of a busy
+        # machine may be exhausted.
+        - subnet: ${WBT_SUBNET:-10.231.77.0/26}
