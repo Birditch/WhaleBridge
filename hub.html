@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>鲸桥 · 我的隧道</title>
+<title>我的电脑 · 鲸桥</title>
 <link rel="icon" href="data:,">
 <script>try{const t=localStorage.getItem('wb-theme');if(t)document.documentElement.dataset.theme=t}catch{}</script>
 <style>
@@ -128,11 +128,7 @@ h2{margin:0}
 .kv b{font-size:15px}
 .kv [data-s=warn] b,.kv [data-s=err] b{color:var(--tone)}
 .pad{padding:18px 22px}
-.id{padding:16px 22px}
-.id+.id,.row+.row{border-top:1px solid var(--line)}
-.id .top{display:flex;align-items:center;gap:8px 14px;margin-bottom:12px}
-.id .top .name{flex:1}
-.role{color:var(--ink2);font-size:12.5px}
+.row+.row{border-top:1px solid var(--line)}
 .zone{display:flex;align-items:center;gap:12px 20px;flex-wrap:wrap}
 .zone p{flex:1 1 300px;color:var(--ink2)}
 .ghost{color:var(--err)}
@@ -147,41 +143,39 @@ h2{margin:0}
 .row code{display:block;color:var(--ink2);overflow-wrap:anywhere}
 .row>button,.row>small{justify-self:end}
 
-.step{margin-bottom:14px;overflow:hidden}
-.step>.top{display:flex;align-items:center;gap:8px 14px;padding:16px 22px}
-.step>.top>div{flex:1;min-width:0}
-.step>.top p{color:var(--ink2);font-size:13px}
-.no{flex:none;width:32px;height:32px;border-radius:50%;display:grid;place-content:center;font-weight:650;background:var(--wash);color:var(--tone)}
-.no .ic{width:32px;height:32px}
-.step .in{padding:4px 22px 20px 68px}
-.field{display:block;font-weight:600;max-width:560px}
-.field small{display:block;font-weight:400}
-.field input{width:100%;max-width:300px;font:14px ui-monospace,SFMono-Regular,Menlo,monospace;margin-top:5px;display:block}
-.wrong{color:var(--err)}
-input[aria-invalid=true]{border-color:var(--err)}
-.ai{margin-top:18px;border:1px solid var(--link);border-radius:10px;overflow:hidden}
-.ai>div,.ai>form{padding:14px 16px}
-.ai h3{font-size:15px}
-.ai h3+p{color:var(--ink2)}
-.ai .do{background:var(--linkw);display:flex;align-items:flex-end;gap:10px 14px;flex-wrap:wrap}
-.do p{flex:1 1 260px;font-size:13px}
-.do label{font-size:13px;font-weight:600}
-.do label select{display:block;margin-top:3px;min-width:130px}
-pre{margin:0;padding:13px 16px;background:var(--sunk);font:13px/1.7 ui-monospace,SFMono-Regular,Menlo,Consolas,"PingFang SC",monospace;white-space:pre-wrap;overflow-wrap:anywhere;border:solid var(--line);border-width:1px 0}
-mark{background:var(--warnw);color:inherit;border-radius:3px;padding:1px 3px}
-.big{min-height:42px;padding:8px 20px;font-size:14.5px}
-details{margin-top:12px}
+pre{margin:0;padding:13px 16px;background:var(--sunk);font:13px/1.7 ui-monospace,SFMono-Regular,Menlo,Consolas,"PingFang SC",monospace;white-space:pre-wrap;overflow-wrap:anywhere;border:1px solid var(--line);border-radius:8px}
 summary{padding:5px 0;cursor:pointer;color:var(--ink2);font-size:13.5px;font-weight:600;width:max-content;max-width:100%;border-radius:4px}
 summary:hover{color:var(--link)}
 .cmd{position:relative;margin-top:8px}
-.cmd pre{border:1px solid var(--line);border-radius:8px;padding-right:74px}
+.cmd pre{padding-right:74px}
 .cmd button{position:absolute;right:7px;top:7px;min-height:30px;padding:2px 10px}
-details p{color:var(--ink2);font-size:13px;margin-top:6px}
-.use{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-top:6px}
-.use input{width:min(340px,100%)}
+.steps{counter-reset:s;display:grid;gap:18px;margin-top:16px;max-width:680px}
+.steps li{counter-increment:s;position:relative;padding-left:40px}
+.steps li::before{content:counter(s);position:absolute;left:0;top:-2px;width:26px;height:26px;border-radius:50%;display:grid;place-content:center;font-size:13px;font-weight:650;background:var(--linkw);color:var(--link)}
+.steps small{display:block;margin-top:6px}
+.first{padding:28px 30px}
+.first>p{color:var(--ink2);margin-top:6px}
+.first>.wait{margin-top:20px}
+.more summary{color:var(--link)}
+.more>p{color:var(--ink2);margin-top:6px}
+.redo{padding:0 22px 18px;max-width:640px}
+.redo small{display:block;margin-top:12px}
+.addr{display:flex;align-items:center;gap:10px 12px;flex-wrap:wrap}
+.addr pre{flex:1 1 420px;min-width:0}
+.addr+.zone{margin-top:14px}
+.zone p b{color:var(--ink)}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.two h3{font-size:15px}
+.two p{color:var(--ink2);margin-top:8px}
+.list{list-style:decimal;padding-left:1.4em;margin-top:8px;color:var(--ink2)}
+.list li+li{margin-top:6px}
+.inline{min-height:28px;padding:1px 9px;margin-left:8px}
+.after{margin-top:12px;color:var(--ink2)}
+.row.log{grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.6fr) minmax(0,1.2fr) auto;padding:10px 22px}
+.row.log span{overflow-wrap:anywhere}
 .wait{display:flex;align-items:center;gap:8px;margin-top:16px;color:var(--ink2);font-size:13px}
 .wait .ic{width:16px;height:16px}
-.secret{border:1px solid var(--line);border-radius:8px;margin:12px 0}
+.secret{margin:12px 0}
 dialog select{width:100%;max-width:none;min-height:40px;margin-top:5px;font-weight:400}
 dialog p{color:var(--ink2)}
 dialog .banner{margin:0;color:var(--ink)}
@@ -205,27 +199,31 @@ nav a{flex:auto;text-align:center;padding:9px 4px;white-space:nowrap}
 main{padding:16px 14px 40px}
 h1{font-size:21px}
 button,.btn,select,input{min-height:40px}
-input,.field input{font-size:16px}
-.t .top,.id .top{flex-wrap:wrap}
+input{font-size:16px}
+.t .top{flex-wrap:wrap}
 .t .top{padding:14px 16px 0}
 .next{padding:8px 16px 14px}
-.next p,.next .btn{flex:1 1 100%}
+.next p{flex:1 1 100%}
 .facts{grid-template-columns:1fr}
 .facts>div{display:grid;grid-template-columns:5.4em minmax(0,1fr);border-left:0;padding:9px 16px}
 .facts>div+div{border-top:1px solid var(--line)}
 .facts dt{padding-top:3px}
 .aside{padding:10px 16px}
-.pad,.id{padding:15px 16px}
+.pad{padding:15px 16px}
 .kv{grid-template-columns:repeat(2,minmax(0,1fr))}
 .row{padding:14px 16px}
 .row.key,.row.user{grid-template-columns:repeat(2,minmax(0,1fr))}
 .row.key>.p,.row.user>.p{grid-column:1/-1}
 .row.key>button{grid-area:auto}
 .row>button,.row>small{justify-self:start}
-.step>.top{padding:14px 16px}
-.step .in{padding:2px 16px 18px}
-.big{width:100%}
-.do label,.do label select{width:100%;max-width:none}
+.two{grid-template-columns:minmax(0,1fr)}
+.first{padding:20px 16px}
+.redo{padding:0 16px 16px}
+.addr pre{flex-basis:100%}
+.addr .acts{width:100%}
+.addr .acts button{flex:1}
+.inline{min-height:34px}
+.row.log{grid-template-columns:repeat(2,minmax(0,1fr));padding:12px 16px}
 .cmd button{min-height:34px}
 summary{padding:9px 0}
 .title .acts>*{flex:1 0 auto}
@@ -255,8 +253,7 @@ summary{padding:9px 0}
 <button id="theme"><svg class="ic" aria-hidden="true"><use href="#i-auto"/></svg></button>
 <button id="out">退出</button>
 </div></header>
-<main id="main" tabindex="-1"><p>正在读取…</p><noscript><p>鲸桥控制台需要启用 JavaScript。</p></noscript></main>
-<p class="sr" role="status" id="say"></p>
+<main id="main" tabindex="-1"><p>正在读取…</p><noscript><p>鲸桥面板需要启用 JavaScript。</p></noscript></main>
 <dialog id="dlg" aria-labelledby="dlgT"></dialog>
 <div id="toast" role="status" popover="manual"></div>
 <script>
@@ -335,19 +332,18 @@ async function load(p){
  try{const j=await call('GET',p);if(me===s.seq){s.data=j;s.at=Date.now();s.err=null}}
  catch(e){if(me===s.seq)s.err=e}
 }
-const LIST='/api/v1/bridges',KEYS='/api/v1/keys',ALL=LIST+'?all=1',USERS='/api/v1/admin/users'
+const LIST='/api/v1/bridges',KEYS='/api/v1/keys',ALL=LIST+'?all=1',USERS='/api/v1/admin/users',AUDIT='/api/v1/admin/audit'
 const one=id=>LIST+'/'+encodeURIComponent(id)
-const slow=p=>p===KEYS||p===USERS
+const slow=p=>p===KEYS||p===USERS||p===AUDIT
 const old=p=>{const s=slot(p);return !s.data||!!s.err||Date.now()-s.at>(slow(p)?75000:15000)}
 
 let me=null,meErr=null,timer,turn=0
 async function poll(){
  clearTimeout(timer)
  if(gone||!me||document.hidden)return
- const mine=++turn,r=route(),was=r.id&&slot(r.path).data
+ const mine=++turn,r=route()
  await load(r.path)
  if(gone||mine!==turn)return
- if(r.view==='setup')arrived(r.id,was,slot(r.path).data)
  render()
  timer=setTimeout(poll,slow(r.path)?30000:5000)
 }
@@ -355,53 +351,50 @@ document.onvisibilitychange=()=>{if(document.hidden)clearTimeout(timer);else{ren
 
 // --- Routes ----------------------------------------------------------------------
 function route(){
- const [,a,id,sub,step]=location.hash.split('/')
+ const [,a,id]=location.hash.split('/')
  if(a==='keys')return{view:'keys',path:KEYS,title:'API 密钥'}
- if(me?.admin&&a==='all')return{view:'all',path:ALL,title:'全部隧道'}
+ if(me?.admin&&a==='all')return{view:'all',path:ALL,title:'全部电脑'}
  if(me?.admin&&a==='users')return{view:'users',path:USERS,title:'用户'}
- if(a==='t'&&id){let x=id;try{x=decodeURIComponent(id)}catch{}return{view:sub==='setup'?'setup':'detail',id:x,step,path:one(x),title:sub==='setup'?'安装引导':'隧道详情'}}
- return{view:'list',path:LIST,title:'我的隧道'}
+ if(me?.admin&&a==='audit')return{view:'audit',path:AUDIT,title:'审计'}
+ if(a==='t'&&id){let x=id;try{x=decodeURIComponent(id)}catch{}return{view:'detail',id:x,path:one(x),title:'电脑详情'}}
+ return{view:'list',path:LIST,title:'我的电脑'}
 }
-const to=(id,sub='')=>'#/t/'+encodeURIComponent(id)+sub
+const to=id=>'#/t/'+encodeURIComponent(id)
 window.onhashchange=()=>{
  if(location.hash==='#main')return
  const r=route()
+ shown=null
  if($('dlg').open)$('dlg').close()
  if(r.id&&!slot(r.path).data){ // show what the list already knows while the detail loads
   const L=slot(LIST),b=L.data?.bridges?.find(x=>x.id===r.id)
   if(b)Object.assign(slot(r.path),{data:b,at:L.at})
  }
- if(r.view==='setup'){guide(r.id).open=r.step||null;load(KEYS).then(render)}
+ if(r.view==='audit'&&!slot(USERS).data)load(USERS).then(render)
  render();scrollTo(0,0);$('main').focus({preventScroll:true})
  poll()
 }
 $('skip').onclick=e=>{e.preventDefault();$('main').focus()}
 
-// --- What a tunnel's state means ----------------------------------------------------
-const access=b=>b.access||[]
-const live=b=>access(b).filter(a=>a.online)
+// --- What a computer's state means ---------------------------------------------------
+const UP='请在那台电脑上重新运行 whale up。'
 const STATE={
- new:['info','待安装设备端','还没有登记设备。下一步：在日本的 Mac mini 上安装设备端。','/setup/device','安装设备端'],
- ready:['ok','可用','端到端可用。'],
- device_offline:['err','设备离线','中继收不到设备端的连接。请检查日本的 Mac 是否开机并联网，鲸桥设备端是否在运行。','/setup/device','查看安装步骤'],
- target_down:['err','目标不可达','设备端在线，但连不上它本机的目标服务。请在日本的 Mac 上确认 Orca 正在运行，并监听设备端配置的地址。'],
- no_slots:['warn','没有空闲通道','设备在线，但暂时没有空闲通道，新请求会排队等待。如果持续几分钟，请检查日本那端的网络。'],
- no_access:['info','待安装接入端','日本这端已就绪。下一步：在国内的 Mac 上安装接入端。','/setup/access','安装接入端'],
- paused:['pause','已暂停','隧道已暂停，不接受任何连接。恢复后，设备端和接入端会自动重连。']
+ new:['info','等待安装','还没有电脑登记，或者登记已被吊销。'+UP],
+ ready:['ok','可用','一切正常，可以在其他设备的 Orca 里连接。'],
+ device_offline:['err','不在线','这台电脑没有连上服务器。请检查它是否开机、没有睡眠并且能上网；如果都正常，'+UP],
+ target_down:['err','Orca 没在运行','这台电脑在线，但它上面的 Orca 没有应答。请在那台电脑上打开 Orca。'],
+ no_slots:['warn','暂时没有空闲通道','这台电脑在线，新的连接会排队等待，通常很快恢复。如果持续几分钟，请检查它的网络。'],
+ paused:['pause','已暂停','暂停期间不接受任何连接，地址保留不变。']
 }
-function verdict(b){
- if(b.state==='ready'&&access(b).length&&!live(b).length)return['warn','接入端离线','日本这端可用，但国内没有接入端在线。请检查国内的 Mac 是否联网，鲸桥接入端是否在运行。']
- return STATE[b.state]||['off','状态未知','门户返回了本页不认识的状态，请刷新页面。']
-}
-// Device, target, channels and the end-to-end check are four separate facts: none is inferred from another.
+const verdict=b=>STATE[b.state]||['off','状态未知','门户返回了本页不认识的状态，请刷新页面。']
+// The computer, Orca, the channels and the end-to-end check are four separate facts: none is inferred from another.
 function facts(b){
- const d=b.device,on=d?.online&&!b.paused,p=b.pool||{},e=b.probe||{},flow=b.state==='ready'||b.state==='no_access'
- const none=!d?'等待安装设备端':b.paused?'隧道已暂停':'设备离线，无法确认'
+ const d=b.device,off=b.paused||b.state==='paused',on=d?.online&&!off,p=b.pool||{},e=b.probe||{}
+ const none=!d?'等待这台电脑登记':off?'已暂停':'电脑不在线，无法确认'
  return[
-  ['设备',...!d?['off','未登记','还没有安装设备端']:b.paused?['pause','已暂停',d.label]:d.online?['ok','在线',`${d.label} · 往返 ${ms(d.rttMs)}`]:['err','离线',d.label+(T(d.since)?` · 已离线 ${span(since(d.since))}`:'')]],
-  ['目标服务',...!on?['off','无法确认',none]:d.target==='reachable'?['ok','可达','设备能连上本机目标']:d.target==='unreachable'?['err','不可达','设备连不上本机目标']:['off','尚未确认','等待设备首次探测']],
-  ['可用通道',...!on?['off','无',none]:p.idle>0?['ok',`${p.idle} 条空闲`,`使用中 ${p.active||0} · 排队 ${p.waiting||0}`]:['warn','没有空闲',`使用中 ${p.active||0} · 待确认 ${p.unverified||0} · 排队 ${p.waiting||0}`]],
-  ['端到端检查',...busy.has('probe/'+b.id)?['busy','正在检查','最长约 25 秒']:e.state==='ok'?flow&&since(e.at)<1800?['ok','通过',`${ago(e.at)} · ${ms(e.ms)}`]:['off','上次通过',`${ago(e.at)}，不代表现在`]:e.state==='fail'?[flow?'warn':b.paused?'pause':'err','未通过',`${ago(e.at)} · ${e.error||'没有给出原因'}`]:['off','从未检查','可在详情页立即检查']]
+  ['电脑',...!d?['off','未登记','还没有运行 whale up']:off?['pause','已暂停',d.label]:d.online?['ok','在线',T(d.since)?`已在线 ${span(since(d.since))}`:d.label]:['err','不在线',T(d.since)?`最近在线：${ago(d.since)}`:'还没有上线过']],
+  ['Orca',...!on?['off','无法确认',none]:d.target==='reachable'?['ok','正在运行','电脑能连上本机的 Orca']:d.target==='unreachable'?['err','没有运行','电脑连不上本机的 Orca']:['off','尚未确认','等待首次检查']],
+  ['空闲通道',...!on?['off','无',none]:p.idle>0?['ok',`${p.idle} 条`,`使用中 ${p.active||0} · 排队 ${p.waiting||0}`]:['warn','没有空闲',`使用中 ${p.active||0} · 待确认 ${p.unverified||0} · 排队 ${p.waiting||0}`]],
+  ['端到端检查',...busy.has('probe/'+b.id)?['busy','正在检查','最长约 25 秒']:e.state==='ok'?b.state==='ready'&&since(e.at)<1800?['ok','通过',`${ago(e.at)} · ${ms(e.ms)}`]:['off','上次通过',`${ago(e.at)}，不代表现在`]:e.state==='fail'?[b.state==='ready'?'warn':off?'pause':'err','未通过',`${ago(e.at)} · ${e.error||'没有给出原因'}`]:['off','从未检查','还没有检查记录']]
  ]
 }
 const factGrid=(b,stale)=>h('dl.facts',0,facts(b).map(([k,s,v,n])=>h('div',{'data-s':stale&&s!=='busy'?'off':s},h('dt',0,k),h('dd',0,h('b',0,icon(stale&&s!=='busy'?'off':s,s==='busy'?'spin':''),h('span',0,stale&&s!=='busy'?'上次：'+v:v)),h('small',0,n)))))
@@ -417,10 +410,11 @@ function toast(text,s='ok'){
  t.hidePopover();t.showPopover() // re-enter the top layer, above any open dialog
  clearTimeout(toastT);toastT=setTimeout(()=>t.hidePopover(),s==='ok'?4000:8000)
 }
-async function copy(btn,text,done){
+async function copy(btn,text,done,reveal){
  try{await navigator.clipboard.writeText(text);toast(done)}
  catch{
-  const pre=btn.closest('.ai,.cmd,form').querySelector('pre')
+  reveal?.()
+  const pre=btn.closest('.cmd,.addr,form').querySelector('pre')
   getSelection().selectAllChildren(pre);toast('浏览器不允许自动复制，内容已选中，请手动复制。','warn')
  }
 }
@@ -433,7 +427,7 @@ const blank=(title,text,...more)=>h('div.card.blank',0,h('h2',0,title),h('p',0,t
 function pending(p){
  const e=slot(p).err
  if(!e)return h('p',{role:'status'},'正在读取…')
- return e.status===404?blank('找不到这条隧道','它可能已被删除，或不属于当前账号。',h('a.btn',{href:'#/'},'返回我的隧道')):blank('暂时读取不到数据',e.message+' 页面会自动重试。',h('button',{type:'button',onclick:poll},'立即重试'))
+ return e.status===404?blank('找不到这台电脑','它可能已被移除，或不属于当前账号。',h('a.btn',{href:'#/'},'返回我的电脑')):blank('暂时读取不到数据',e.message+' 页面会自动重试。',h('button',{type:'button',onclick:poll},'立即重试'))
 }
 // submit() may throw: the message is shown and everything typed stays. It may return true to keep the dialog open.
 function sheet(title,body,yes,cls,submit){
@@ -456,27 +450,25 @@ function nameOf(f,max=48){
 }
 const nameField=(label,note,value='')=>h('label',0,label,h('small',0,note),h('input',{name:'name',value,autocomplete:'off',maxlength:96}))
 
-// --- Tunnel actions ------------------------------------------------------------------
-function create(){
- sheet('创建隧道',nameField('名称','用来辨认这条隧道，例如“东京 Mac mini”。1 到 48 个字符，不能与已有隧道重名。'),'创建并开始安装','primary',async f=>{
-  const b=await call('POST',LIST,{name:nameOf(f)})
-  put(one(b.id),b);location.hash=to(b.id,'/setup')
- })
-}
+// --- Actions on a computer --------------------------------------------------------------
 const saved=(b,text)=>{put(one(b.id),b);toast(text);render()}
-const rename=b=>sheet('修改名称',nameField('名称','设备端和接入端不受影响，不用重新安装。',b.name),'保存','primary',async f=>saved(await call('PATCH',one(b.id),{name:nameOf(f)}),'名称已修改'))
+const rename=b=>sheet('修改名称',nameField('名称','只影响这里的显示，地址和已有的 Orca 链接不变。',b.name),'保存','primary',async f=>saved(await call('PATCH',one(b.id),{name:nameOf(f)}),'名称已修改'))
 const pause=b=>b.paused
- ?sheet(`恢复“${b.name}”？`,points('重新接受设备端和接入端的连接，它们会自动重连。','之前断开的应用连接不会自动接回，需要在应用中重新连接。'),'恢复','primary',async()=>saved(await call('PATCH',one(b.id),{paused:false}),'隧道已恢复'))
- :sheet(`暂停“${b.name}”？`,points('这条隧道上的连接会断开，应用会掉线。','恢复之前不接受任何新连接。','证书和安装都保留，随时可以恢复。'),'暂停并断开','danger',async()=>saved(await call('PATCH',one(b.id),{paused:true}),'隧道已暂停'))
-const remove=b=>sheet(`删除“${b.name}”？`,points('立即断开全部连接，应用会掉线。',`吊销这条隧道的全部身份（${(b.device?1:0)+access(b).length} 个），对应的证书不能再用。`,'无法撤销。以后要用，需要新建隧道并在两台 Mac 上重新安装。','不会卸载各台电脑上的鲸桥程序，也不影响 Orca 本身。'),'删除隧道','danger',async()=>{
+ ?sheet(`恢复“${b.name}”？`,points('重新接受连接，地址不变，已有的 Orca 链接继续有效。','之前断开的连接可能需要在 Orca 里重新连接。'),'恢复','primary',async()=>saved(await call('PATCH',one(b.id),{paused:false}),'已恢复'))
+ :sheet(`暂停“${b.name}”？`,points('正在使用的连接会立即断开。','恢复之前，任何设备都连不上这台电脑。','地址和登记都保留，随时可以恢复。'),'暂停并断开','danger',async()=>saved(await call('PATCH',one(b.id),{paused:true}),'已暂停'))
+const readdress=b=>sheet(`更换“${b.name}”的地址？`,points('旧地址立即失效，正在使用的连接会断开。','现有的 Orca 链接和二维码会全部失效，每台设备都需要重新配对。','无法换回旧地址。'),'更换地址','danger',async()=>{
+ const x=await call('POST',one(b.id)+'/address',{})
+ shown=null;saved(x,'地址已更换，请重新配对')
+})
+const remove=b=>sheet(`移除“${b.name}”？`,points('立即断开全部连接，地址和现有的 Orca 链接永久失效。','无法撤销。以后要用，需要在那台电脑上重新运行 whale up，并重新配对。','不会卸载那台电脑上的 whale 命令，也不影响 Orca 本身。'),'移除这台电脑','danger',async()=>{
  await call('DELETE',one(b.id))
  cache.delete(one(b.id));const L=slot(LIST).data
  if(L)L.bridges=L.bridges.filter(x=>x.id!==b.id)
- toast('隧道已删除');location.hash='#/'
+ toast('已移除');location.hash='#/'
 })
-const revoke=(b,x,dev)=>sheet(`吊销${dev?'设备':'接入端'}“${x.label}”？`,points('它的连接立即断开，证书不能再用。',dev?'整条隧道会不可用，直到重新安装设备端。':'那台电脑将无法再使用这条隧道，其他接入端不受影响。','无法撤销。要恢复使用，需要在那台电脑上重新安装。'),'吊销','danger',async()=>{
- await call('DELETE',one(b.id)+'/identities/'+encodeURIComponent(x.id))
- toast(`已吊销“${x.label}”`);poll()
+const revoke=b=>sheet(`吊销“${b.device.label||b.name}”的登记？`,points('这台电脑立即断开，它手里的证书不能再用。','名称和地址都保留。在电脑上重新运行 whale up 即可再次登记。','如果担心地址已经泄露，请改用“更换地址”。'),'吊销登记','danger',async()=>{
+ await call('DELETE',one(b.id)+'/identities/'+encodeURIComponent(b.device.id))
+ toast('登记已吊销');poll()
 })
 async function probe(b){
  const k='probe/'+b.id
@@ -490,185 +482,127 @@ async function probe(b){
  busy.delete(k);render();poll()
 }
 
-// --- Views: tunnels ---------------------------------------------------------------------
+// --- Views: computers ---------------------------------------------------------------------
+const command=(text,label='命令')=>h('div.cmd',0,h('pre',{tabindex:0},text),h('button',{type:'button','aria-label':'复制'+label+' '+text,onclick:e=>copy(e.currentTarget,text,label+'已复制')},'复制'))
+const install=()=>h('ol.steps',0,
+ h('li',0,h('b',0,'在装着 Orca 的电脑上运行这一条命令'),command(`curl -fsSL ${location.origin}/install.sh | sh -s -- up`),h('small',0,'它会装好 whale 命令，然后打开浏览器让你确认。')),
+ h('li',0,h('b',0,'在浏览器里批准'),h('small',0,'确认验证码和终端里的一致，点批准。以后它登录后自动运行，不用再管。')))
 function card(b,gray,admin){
- const [s,t,text,sub,act]=verdict(b),n=access(b).length,due=[b.device,...access(b)].filter(x=>x&&expiry(x.expires)[2])
+ const [s,t,text]=verdict(b),f=b.traffic||{},due=b.device&&expiry(b.device.expires)[2]
  return h('article.card.t',{'data-k':b.id},
   h('div.top',0,h('div.name',0,h('h2',0,admin?b.name:h('a',{href:to(b.id)},b.name)),badge(s,t,gray)),!admin&&h('a.btn',{href:to(b.id),'aria-label':'查看详情 '+b.name},'详情')),
-  h('div.next',0,h('p',0,admin?`所有者 ${b.owner?.login||'未知'}`:gray?'等待最新数据。':text),!admin&&!gray&&sub&&h('a.btn'+(s==='info'?'.primary':''),{href:to(b.id,sub)},act)),
+  h('div.next',0,h('p',0,admin?`所有者 ${b.owner?.login||'未知'}`:gray?'等待最新数据。':text)),
   factGrid(b,gray),
-  h('p.aside',0,n?`接入端 ${gray?'上次 ':''}${live(b).length} / ${n} 在线`:'还没有接入端',` · 累计 ${num(b.traffic?.streams)} 个连接 · ${size((b.traffic?.up||0)+(b.traffic?.down||0))}`,
-   due.length>0&&h('span.due',{'data-s':'warn'},icon('warn'),`${due.map(x=>x.label).join('、')} 的证书${due.some(x=>T(x.expires)<now())?'已过期或':''}即将到期`)))
+  h('p.aside',0,`发往电脑 ${size(f.up)} · 来自电脑 ${size(f.down)} · 累计 ${num(f.streams)} 个连接`,
+   due&&h('span.due',{'data-s':'warn'},icon('warn'),'登记证书'+expiry(b.device.expires)[1])))
 }
 function listView(p,admin){
  const s=slot(p),bs=s.data?.bridges||[],ok=bs.filter(b=>verdict(b)[0]==='ok').length,gray=old(p)
- const sub=!s.data?'':admin?`全站 ${bs.length} 条，仅供查看。`:bs.length?`共 ${bs.length} 条，${gray?'状态待更新':ok+' 条可用'}。最多可建 ${me.limits.bridges} 条。`:''
+ const sub=!s.data?'':admin?`全站 ${bs.length} 台，仅供查看。`:bs.length?`共 ${bs.length} 台，${gray?'状态待更新':ok+' 台可用'}。最多可添加 ${me.limits.bridges} 台。`:''
  return[
-  h('div.title',0,h('div',0,h('h1',0,admin?'全部隧道':'我的隧道'),h('p',0,sub)),!admin&&bs.length>0&&h('button.primary',{type:'button',onclick:create},'创建隧道')),
+  h('div.title',0,h('div',0,h('h1',0,admin?'全部电脑':'我的电脑'),h('p',0,sub))),
   stale(p,'状态'),
-  !s.data?pending(p):bs.length?bs.map(b=>card(b,gray,admin)):admin?blank('还没有隧道','用户创建隧道后会显示在这里。')
-  :blank('创建第一条隧道','一条隧道连接一台日本的 Mac mini 和你在国内的 Mac。先起个名字，接着页面会给出一段话，交给 AI 就能完成安装。',h('button.primary.big',{type:'button',onclick:create},'创建隧道'))
+  !s.data?pending(p):bs.length?[bs.map(b=>card(b,gray,admin)),!admin&&h('details.card.pad.more',{'data-k':'more'},h('summary',0,'添加另一台电脑'),h('p',0,'在要添加的那台装着 Orca 的电脑上，打开终端依次执行：'),install())]
+  :admin?blank('还没有电脑','用户添加电脑后会显示在这里。')
+  :h('div.card.first',{'data-k':'first'},h('h2',0,'添加第一台电脑'),h('p',0,'在装着 Orca 的那台电脑上，打开终端依次执行下面两条命令。其他设备不需要安装任何东西。'),install(),h('p.wait',0,icon('busy','spin'),'正在等待，完成后电脑会自动出现在这里。'))
  ]
 }
 function expiry(v){
  if(!T(v))return['暂无']
  const d=Math.floor((T(v)-now())/86400000)
- return d<0?[day(v),'已过期，需要重新安装','err']:d<=30?[day(v),d?`${d} 天后到期，请尽快重新安装`:'今天到期，请尽快重新安装','warn']:[day(v),`${d} 天后到期`]
+ return d<0?[day(v),'已过期，请在那台电脑上重新运行 whale up','err']:d<=7?[day(v),`${d?d+' 天后':'今天'}到期。那台电脑在线时会自动续期；长期不在线的话，到期后重新运行 whale up`,'warn']:[day(v),`${d} 天后到期`]
 }
-function identity(b,x,dev,gray){
- return h('div.id',{'data-k':x.id},
-  h('div.top',0,h('div.name',0,h('h3',0,x.label||x.id),badge(...b.paused?['pause','已暂停']:x.online?['ok','在线']:['err','离线'],gray),h('span.role',0,dev?'设备端 · 日本':'接入端 · 国内')),h('button.ghost',{type:'button',onclick:()=>revoke(b,x,dev),'aria-label':'吊销 '+x.label},'吊销')),
-  h('dl.kv',0,
-   kv('到中继往返',x.online?ms(x.rttMs):'暂无'),
-   kv(x.online?'已在线':'已离线',T(x.since)?span(since(x.since)):'暂无',T(x.since)?`自 ${stamp(x.since)}`:'从未连接'),
-   dev?kv('目标服务',!x.online?'无法确认':{reachable:'可达',unreachable:'不可达'}[x.target]||'尚未确认','',!gray&&x.online&&x.target==='unreachable'?'err':null):kv('当前连接',num(x.conns)),
-   kv('版本',x.version||'未上报'),kv('平台',x.platform||'未上报'),kv('证书到期',...expiry(x.expires))))
+let shown=null // id of the computer whose address is spelled out on screen
+const mask=a=>a.replace(/[^/]+$/,k=>k.length>12?k.slice(0,4)+'•'.repeat(12)+k.slice(-4):'•'.repeat(12))
+function address(b){
+ const a=b.address,open=shown===b.id
+ return h('section.sect',{'data-k':'addr'},h('div.head',0,h('h2',0,'地址')),h('div.card.pad',0,
+  !a?h('p',0,'地址只展示给这台电脑的主人，门户这次没有返回地址。')
+  :[h('div.addr',0,h('pre',{tabindex:0,'aria-label':open?'完整地址':'地址，中间部分已隐藏'},open?a:mask(a)),
+    h('div.acts',0,h('button',{type:'button','aria-pressed':String(open),onclick:()=>{shown=open?null:b.id;render()}},open?'隐藏':'显示'),
+     h('button.primary',{type:'button',onclick:e=>copy(e.currentTarget,a,'地址已复制',()=>{shown=b.id;render()})},'复制地址'))),
+   h('div.zone',0,h('p',0,h('b',0,'地址就是密钥，别发到公开场合。'),'如果怀疑泄露，请更换地址；更换后需要重新配对。'),h('button.ghost',{type:'button',onclick:()=>readdress(b)},'更换地址'))]))
 }
+const howto=b=>h('section.sect',{'data-k':'how'},h('div.head',0,h('h2',0,'怎么用它'),h('p',0,'两种办法任选其一，得到 Orca 的访问链接或二维码。')),
+ h('div.two',0,
+  h('div.card.pad',0,h('h3',0,'用命令生成（推荐）'),h('p',0,'在这台电脑的终端里运行，得到给另一台电脑用的链接：'),command('whale pair'),h('p',0,'给手机用，生成二维码：'),command('whale pair --mobile')),
+  h('div.card.pad',0,h('h3',0,'在 Orca 里生成'),h('ol.list',0,h('li',0,'在这台电脑的 Orca 里打开 Settings → Remote Orca Servers → Share。'),h('li',0,'选择 “Custom address”。'),h('li',0,b.address?['粘贴上面的地址。',h('button.inline',{type:'button',onclick:()=>$('main').querySelector('.addr .primary')?.click()},'复制地址')]:'粘贴这台电脑的地址。')))),
+ h('p.after',0,'然后在另一台设备的 Orca 里粘贴链接或扫码。那台设备不需要安装鲸桥，也不需要账号。'))
 function detailView(r){
- const s=slot(r.path),b=s.data,back=h('a.back',{href:'#/'},'← 我的隧道')
- if(!b||s.err?.status===404)return[back,h('h1.sr',0,'隧道详情'),pending(r.path)]
- const gray=old(r.path),[tone,t,text,sub,act]=verdict(b),checking=busy.has('probe/'+b.id),p=b.pool||{},f=b.traffic||{},e=b.lastError
+ const s=slot(r.path),b=s.data,back=h('a.back',{href:'#/'},'← 我的电脑')
+ if(!b||s.err?.status===404)return[back,h('h1.sr',0,'电脑详情'),pending(r.path)]
+ const gray=old(r.path),[tone,t,text]=verdict(b),checking=busy.has('probe/'+b.id),p=b.pool||{},f=b.traffic||{},e=b.lastError,d=b.device
  return[back,
-  h('div.title',0,h('div',0,h('div.name',0,h('h1',0,b.name),badge(tone,t,gray)),h('p',0,`创建于 ${day(b.created)} · `,h('code',0,b.id))),
-   h('div.acts',0,h('button',{type:'button',disabled:checking||b.paused||!b.device,onclick:()=>probe(b)},checking?'正在检查…':'立即检查'),h('button',{type:'button',onclick:()=>rename(b)},'改名'),h('button',{type:'button',onclick:()=>pause(b)},b.paused?'恢复':'暂停'))),
+  h('div.title',0,h('div',0,h('div.name',0,h('h1',0,b.name),badge(tone,t,gray)),h('p',0,`添加于 ${day(b.created)}`)),
+   h('div.acts',0,h('button',{type:'button',disabled:checking||b.paused||!d,onclick:()=>probe(b)},checking?'正在检查…':'端到端检查'),h('button',{type:'button',onclick:()=>rename(b)},'改名'),h('button',{type:'button',onclick:()=>pause(b)},b.paused?'恢复':'暂停'))),
   stale(r.path,'状态'),
-  h('div.card',{'data-k':'state'},h('div.next',{style:'padding-top:16px'},h('p',0,gray?'等待最新数据。':text),!gray&&sub&&h('a.btn'+(tone==='info'?'.primary':''),{href:to(b.id,sub)},act)),factGrid(b,gray)),
-  h('section.sect',{'data-k':'ids'},h('div.head',0,h('h2',0,'设备与接入端'),h('p',0,`接入端 ${access(b).length} / ${me.limits.access}`),h('a.btn',{href:to(b.id,b.device?'/setup/access':'/setup/device')},b.device?'添加接入端':'安装设备端')),
-   b.device||access(b).length?h('div.card',0,b.device&&identity(b,b.device,true,gray),access(b).map(a=>identity(b,a,false,gray))):h('div.card.pad',0,'还没有登记任何电脑。')),
-  h('section.sect',{'data-k':'use'},h('div.head',0,h('h2',0,'通道与流量')),h('dl.card.pad.kv',0,
-   kv('空闲通道',num(p.idle),`待确认 ${num(p.unverified)}`),kv('使用中',num(p.active)),kv('排队',num(p.waiting)),
-   kv('流量','↓ '+size(f.down),'↑ '+size(f.up)),kv('累计连接',num(f.streams)),
+  h('div.card',{'data-k':'state'},h('div.next',{style:'padding-top:16px'},h('p',0,gray?'等待最新数据。':text)),
+   !d&&h('div.redo',0,command('whale up'),h('small',0,'如果那台电脑还没有 whale 命令，请先安装：'),command(`curl -fsSL ${location.origin}/install.sh | sh`)),factGrid(b,gray)),
+  address(b),howto(b),
+  d&&h('section.sect',{'data-k':'pc'},h('div.head',0,h('h2',0,'这台电脑'),h('button.ghost',{type:'button',onclick:()=>revoke(b)},'吊销登记')),h('dl.card.pad.kv',0,
+   kv('登记名称',d.label||'未上报'),kv('到服务器往返',d.online?ms(d.rttMs):'暂无'),
+   kv(d.online?'已在线':'最近在线',!T(d.since)?'暂无':d.online?span(since(d.since)):ago(d.since),T(d.since)?(d.online?'自 ':'')+stamp(d.since):'从未连接'),
+   kv('版本',d.version||'未上报'),kv('系统',d.platform||'未上报'),kv('证书到期',...expiry(d.expires)))),
+  h('section.sect',{'data-k':'use'},h('div.head',0,h('h2',0,'连接与流量')),h('dl.card.pad.kv',0,
+   kv('使用中',num(p.active),`排队 ${num(p.waiting)}`),kv('空闲通道',num(p.idle),`待确认 ${num(p.unverified)}`),kv('累计连接',num(f.streams)),
+   kv('发往电脑',size(f.up)),kv('来自电脑',size(f.down)),
    e?kv('最近错误',e.text||e.code,ago(e.at),null,`${e.code} · ${stamp(e.at)}`):kv('最近错误','无'))),
-  h('section.sect',{'data-k':'del'},h('div.head',0,h('h2',0,'删除隧道')),h('div.card.pad.zone',0,h('p',0,'断开全部连接并吊销所有证书，无法撤销。只想临时停用，请用“暂停”。'),h('button.ghost',{type:'button',onclick:()=>remove(b)},'删除隧道')))
+  h('section.sect',{'data-k':'del'},h('div.head',0,h('h2',0,'移除这台电脑')),h('div.card.pad.zone',0,h('p',0,'断开全部连接，地址永久失效，无法撤销。只想临时停用，请用“暂停”。'),h('button.ghost',{type:'button',onclick:()=>remove(b)},'移除这台电脑')))
  ]
 }
 
-// --- Views: setup guide -------------------------------------------------------------------
+// --- Views: keys -------------------------------------------------------------------------------
 // The plain key lives only in this variable: never in storage, the URL or a log. Reloading the page drops it.
-let secret=null // {text, id, expires}
+let secret=null // {text, id, expires, at}
 const TTL=[[3600,'1 小时'],[86400,'24 小时'],[604800,'7 天'],[2592000,'30 天'],[0,'不过期']]
-const ttlSelect=(v,on)=>h('select',{name:'ttl',onchange:on},TTL.map(([s,t])=>h('option',{value:s,selected:s===v},t)))
 const alive=k=>!T(k.expires)||T(k.expires)>now()
 function key(){
  const ks=slot(KEYS)
- if(secret&&(!alive(secret)||secret.id&&ks.at>secret.at&&!ks.data.keys?.some(k=>k.id===secret.id)))secret=null
+ if(secret&&(!alive(secret)||ks.at>secret.at&&!ks.data.keys?.some(k=>k.id===secret.id)))secret=null
  return secret
 }
-async function newKey(name,ttl){
- const j=await call('POST',KEYS,{name,ttl,scopes:['enroll','read']})
- secret={text:j.secret,id:j.key.id,expires:j.key.expires,at:Date.now()}
- await load(KEYS)
- return j
-}
-const guides={}
-const guide=id=>guides[id]||(guides[id]={open:null,target:'127.0.0.1:6768',local:'127.0.0.1:17681',ttl:86400,err:'',pasteErr:''})
-function badAddr(v,loop){
- const m=/^(\[[0-9a-fA-F:.]+\]|[A-Za-z0-9.-]+):(\d{1,5})$/.exec(v)
- if(!m||+m[2]<1||+m[2]>65535)return'请按“地址:端口”填写，例如 127.0.0.1:6768。'
- return loop&&!/^(127\.\d+\.\d+\.\d+|localhost|\[::1\])$/.test(m[1])?'接入端只监听本机，请使用 127.0.0.1。':''
-}
-// Values end up in a terminal, so anything a shell could interpret goes into single quotes.
-const sh=v=>/^[\w.:\/@%+=,\[\]-]+$/.test(v)?v:"'"+v.replace(/'/g,"'\\''")+"'"
-const ps=v=>"'"+v.replace(/['‘’‚‛]/g,"$&$&")+"'"
-const quote=(v,win)=>!/["$`\\!“”„%]/.test(v)?`"${v}"`:win?ps(v):sh(v)
-const line=(b,dev,addr,win)=>`whale join -hub ${win?ps(me.hub):sh(me.hub)} -bridge ${quote(b.name,win)} -role ${dev?`device -target ${win?ps(addr):sh(addr)}`:`access -local ${win?ps(addr):sh(addr)}`}`
-function arrived(id,was,b){
- if(!was||!b||was===b)return
- const g=guide(id)
- if(b.device?.online&&!was.device?.online){g.open=null;toast(`设备端“${b.device.label}”已上线`)}
- const fresh=live(b).find(a=>!live(was).some(x=>x.id===a.id))
- if(fresh){g.open=null;toast(`接入端“${fresh.label}”已上线`)}
-}
-function command(text,shown=text){
- return h('div.cmd',0,h('pre',{tabindex:0},shown),h('button',{type:'button',disabled:!key(),onclick:e=>copy(e.currentTarget,text,'命令已复制')},'复制'))
-}
-function step(b,dev,open,gray){
- const g=guide(b.id),who=dev?b.device?[b.device]:[]:access(b),on=who.filter(x=>x.online),done=on.length>0&&!gray
- const field=dev?'target':'local',addr=g[field],bad=badAddr(addr,!dev),k=key(),where=dev?'日本的 Mac mini':'国内的 Mac'
- const setOpen=()=>{g.open=open?'none':dev?'device':'access';render()}
- const head=done?`已上线：${on.map(x=>x.label).join('、')}`:gray&&on.length?'状态待更新':who.length?`已登记“${who.map(x=>x.label).join('、')}”，但还没有上线。请确认那台电脑联网，且鲸桥正在运行。`:dev?'在运行 Orca 的那台 Mac 上执行。它只向外连接，不需要公网 IP。':'在你平时使用的 Mac 上执行。可以给多台电脑各装一次。'
- const secretText=k?k.text:'（创建密钥后自动填入）'
- const prompt=`请阅读 ${me.hub}/setup.md 并按其中步骤在这台电脑上安装鲸桥。\n隧道名：${b.name}；角色：${dev?'device':'access'}；${dev?'目标地址':'本机监听地址'}：${addr}；API 密钥：`
- const usable=(slot(KEYS).data?.keys||[]).filter(x=>alive(x)&&x.scopes?.includes('enroll')).length
- const env=k?k.text:'<密钥>'
- return h('section.card.step',{'data-k':dev?'device':'access','aria-label':`第 ${dev?1:2} 步`},
-  h('div.top',0,h('span.no',{'data-s':done?'ok':open?'info':'off'},done?icon('ok'):dev?'1':'2'),h('div',0,h('h2',0,dev?'日本 Mac mini：安装设备端':'国内 Mac：安装接入端',h('span.sr',0,done?'（已完成）':'（未完成）')),h('p',0,head)),
-   h('button',{type:'button','aria-expanded':String(open),onclick:setOpen},open?'收起':done?dev?'重新安装':'再装一台':'展开')),
-  open&&h('div.in',0,
-   h('label.field',0,dev?'Orca 在日本 Mac 上的监听地址':'在国内 Mac 上监听的地址',h('small',0,dev?'写入设备端自己的配置文件，不会发给门户。默认值就是 Orca 的常用地址，一般不用改。':'安装后，让 Orca 桌面端连接这个地址。端口被占用时再改。'),
-    h('input',{value:addr,spellcheck:'false',autocapitalize:'off',autocomplete:'off','aria-invalid':String(!!bad),'aria-describedby':'bad-'+field,oninput:e=>{g[field]=e.currentTarget.value.trim();render()}}),h('small.wrong',{id:'bad-'+field},bad)),
-   h('div.ai',{'data-k':k?'ready':'nokey'},
-    h('div',0,h('h3',0,'交给 AI 安装（推荐）'),h('p',0,`在${where} 上打开 Claude Code 等 AI 助手，把这段话发给它。`)),
-    h('pre',{tabindex:0},prompt,h('mark',0,secretText)),
-    k?h('div.do',0,h('p',0,h('b',0,'密钥只在这次显示。'),`刷新或关闭页面后无法再看到。${T(k.expires)?`${stamp(k.expires)} 到期。`:k.id?'此密钥不过期，装完请到“API 密钥”吊销。':''}`),h('button',{type:'button',onclick:()=>{secret=null;render()}},'换一个密钥'),h('button.primary.big',{type:'button',disabled:!!bad,onclick:e=>copy(e.currentTarget,prompt+k.text,'已复制，去粘贴给 AI 助手')},'复制给 AI'))
-    :h('form.do',{onsubmit:async e=>{
-      e.preventDefault()
-      if(busy.has('key'))return
-      busy.add('key');g.err='';render()
-      try{await newKey('安装 '+[...b.name].slice(0,40).join(''),g.ttl);say('密钥已创建并填入，可以复制了')}catch(x){g.err=x.message}
-      busy.delete('key');render()
-      $('main').querySelector('.ai .primary')?.focus()
-     }},h('p',0,h('b',0,'还差一个密钥。'),usable?`你有 ${usable} 个有效密钥，但明文只在创建时显示过。请新建一个，或在下方粘贴已保存的密钥。`:'AI 用它把这台电脑登记到你的账号。有效期越短越安全。',g.err&&h('span.wrong',{role:'alert',style:'display:block'},g.err)),
-     h('label',0,'有效期',ttlSelect(g.ttl,e=>{g.ttl=+e.currentTarget.value})),h('button.primary.big',{disabled:busy.has('key')},busy.has('key')?'正在创建…':'创建密钥并填入'))),
-   !k&&h('details',{'data-k':'paste'},h('summary',0,'粘贴已有的密钥'),h('form.use',{onsubmit:e=>{
-     e.preventDefault()
-     const v=e.currentTarget.elements.k.value.trim()
-     if(/^wbk_[\w-]{12,}$/.test(v)){secret={text:v,at:Date.now()};g.pasteErr=''}else g.pasteErr='密钥以 wbk_ 开头，请粘贴完整内容。'
-     render()
-    }},h('input',{name:'k',type:'password',autocomplete:'off','aria-label':'已有的 API 密钥',placeholder:'wbk_…'}),h('button',0,'填入')),h('p.wrong',{role:'alert'},g.pasteErr)),
-   h('details',{'data-k':'manual'},h('summary',0,'手动执行命令'),
-    h('p',0,'先按',h('a',{href:'/setup.md',target:'_blank',rel:'noopener noreferrer'},'安装说明'),`在${where} 上装好 whale 命令，再在“终端”里依次执行：`),
-    command(`export WHALE_KEY=${env}`),bad?h('p.wrong',0,'请先改正上面的地址。'):command(line(b,dev,addr)),
-    h('details',{'data-k':'other'},h('summary',0,'Linux 或 Windows'),h('p',0,'Linux 使用与 Mac 相同的命令。Windows 在 PowerShell 中执行：'),command(`$env:WHALE_KEY = '${env}'`),!bad&&command(line(b,dev,addr,true)))),
-   !done&&h('p.wait',0,icon('busy','spin'),'正在等待上线，完成后这里会自动更新。')))
-}
-function setupView(r){
- const s=slot(r.path),b=s.data,back=h('a.back',{href:b?to(b.id):'#/'},b?'← 隧道详情':'← 我的隧道')
- if(!b||s.err?.status===404)return[back,h('h1.sr',0,'安装引导'),pending(r.path)]
- const gray=old(r.path),g=guide(b.id),d=!!b.device?.online,a=live(b).length>0,open=g.open||(!d?'device':!a?'access':'none')
- return[back,
-  h('div.title',0,h('div',0,h('h1',0,`安装“${b.name}”`),h('p',0,'两台 Mac 各装一次，隧道就建成了。每一步都可以交给 AI 完成。'))),
-  stale(r.path,'状态'),
-  b.paused&&h('div.banner',{'data-s':'warn','data-k':'paused'},icon('pause'),h('p',0,h('b',0,'隧道已暂停'),'恢复之前，新装的电脑无法上线。'),h('button',{type:'button',onclick:()=>pause(b)},'恢复')),
-  !gray&&d&&a&&h('div.banner',{'data-s':'ok','data-k':'done'},icon('ok'),h('p',0,h('b',0,'两端都已上线'),`让国内 Mac 上的 Orca 桌面端连接接入端的监听地址（默认 127.0.0.1:17681）。`),h('a.btn',{href:to(b.id)},'查看隧道')),
-  step(b,true,open==='device',gray),step(b,false,open==='access',gray)
- ]
-}
-const say=t=>{$('say').textContent=t}
-
-// --- Views: keys -------------------------------------------------------------------------------
-const SCOPE={enroll:'创建隧道、登记电脑',read:'读取状态'}
+const SCOPE={enroll:'添加电脑',read:'读取状态'}
+const forAI=k=>`请阅读 ${location.origin}/setup.md，并按其中的步骤在这台电脑上安装鲸桥。\nAPI 密钥：${k}`
 function createKey(){
- sheet('创建 API 密钥',[nameField('名称','方便以后辨认用途。','给 AI 安装用'),h('label',0,'有效期',h('small',0,'越短越安全。安装只需几分钟，选 24 小时足够；到期不影响已建成的隧道。'),ttlSelect(86400))],'创建','primary',async f=>{
-  const j=await newKey(nameOf(f),+f.elements.ttl.value)
-  render()
+ sheet('创建 API 密钥',[nameField('名称','方便以后辨认用途。','给 AI 安装用'),h('label',0,'有效期',h('small',0,'越短越安全。安装只需几分钟，选 24 小时足够；到期不影响已经添加的电脑。'),h('select',{name:'ttl'},TTL.map(([s,t])=>h('option',{value:s,selected:s===86400},t))))],'创建','primary',async f=>{
+  const j=await call('POST',KEYS,{name:nameOf(f),ttl:+f.elements.ttl.value,scopes:['enroll','read']})
+  secret={text:j.secret,id:j.key.id,expires:j.key.expires,at:Date.now()}
+  await load(KEYS);render()
   if(!f.isConnected)return
   const ok=h('button.primary',{type:'button',onclick:()=>copy(ok,j.secret,'密钥已复制')},'复制密钥')
   f.onsubmit=e=>e.preventDefault()
-  f.replaceChildren(h('h2',{id:'dlgT'},'密钥已创建'),h('div.banner',{'data-s':'warn'},icon('warn'),h('p',0,h('b',0,'请现在就保存'),'明文只显示这一次，请保存后再关闭。')),h('pre.secret',{tabindex:0},j.secret),h('p',0,'不要发到公开的地方。泄露时请立即吊销。'),h('div.foot',0,h('button',{type:'button',onclick:()=>$('dlg').close()},'我已保存，关闭'),ok))
+  f.replaceChildren(h('h2',{id:'dlgT'},'密钥已创建'),h('div.banner',{'data-s':'warn'},icon('warn'),h('p',0,h('b',0,'请现在就保存'),'刷新或离开本站后，无法再看到明文。')),h('pre.secret',{tabindex:0},j.secret),h('p',0,'关闭后，页面上的命令和“给 AI 的话”会自动填入这把密钥。不要把它发到公开的地方，泄露时请立即删除。'),h('div.foot',0,h('button',{type:'button',onclick:()=>$('dlg').close()},'关闭'),ok))
   ok.focus()
   return true
  })
 }
-const dropKey=k=>sheet(`吊销密钥“${k.name}”？`,points('使用它的 AI 助手和命令会立即失去权限。','已经建成的隧道不受影响，它们用的是各自的证书。','无法撤销，需要时可以再创建。'),'吊销','danger',async()=>{
+const dropKey=k=>sheet(`删除密钥“${k.name}”？`,points('使用它的 AI 助手和命令会立即失去权限。','已经添加的电脑不受影响。','无法撤销，需要时可以再创建。'),'删除','danger',async()=>{
  await call('DELETE',KEYS+'/'+encodeURIComponent(k.id))
  if(secret?.id===k.id)secret=null
- toast('密钥已吊销');poll()
+ toast('密钥已删除');poll()
 })
+function keyUse(){
+ const k=key(),v=k?k.text:'（先创建密钥）'
+ const box=(title,note,make,done)=>h('div.card.pad',0,h('h3',0,title),h('p',0,note),h('div.cmd',0,h('pre',{tabindex:0},make(v)),h('button',{type:'button',disabled:!k,'aria-label':'复制：'+title,onclick:e=>copy(e.currentTarget,make(k.text),done)},'复制')))
+ return h('section.sect',{'data-k':'keyuse'},h('div.head',0,h('h2',0,'怎么用密钥'),h('p',0,k?'已填入刚创建的密钥，刷新页面后消失。':'密钥明文只在创建后可见，创建后会自动填入下面的内容。')),h('div.two',0,
+  box('给 AI 的话','在要添加的电脑上，把这段话发给 Claude Code 等 AI 助手。',forAI,'已复制，去粘贴给 AI 助手'),
+  box('无人值守','在已经装好 whale 的电脑或脚本里执行，不会打开浏览器。',x=>`WHALE_KEY=${x} whale up`,'命令已复制')))
+}
 function keysView(){
  const s=slot(KEYS),ks=s.data?.keys||[]
  return[
-  h('div.title',0,h('div',0,h('h1',0,'API 密钥'),h('p',0,`供 AI 助手和命令行登记电脑、读取隧道状态，不能管理密钥。${s.data?`已用 ${ks.length} / ${me.limits.keys}。`:''}`)),(!s.data||ks.length>0)&&h('button.primary',{type:'button',onclick:createKey},'创建密钥')),
+  h('div.title',0,h('div',0,h('h1',0,'API 密钥'),h('p',0,`用于无人值守或交给 AI 安装。自己动手安装时不需要密钥，直接运行 whale up 即可。${s.data?`已用 ${ks.length} / ${me.limits.keys}。`:''}`)),(!s.data||ks.length>0)&&h('button.primary',{type:'button',onclick:createKey},'创建密钥')),
   stale(KEYS,'列表'),
-  !s.data?pending(KEYS):!ks.length?blank('还没有密钥','安装隧道时，引导页会替你创建一个；也可以在这里提前创建。',h('button.primary',{type:'button',onclick:createKey},'创建密钥'))
-  :h('div.card',0,ks.map(k=>{
+  !s.data?pending(KEYS):!ks.length?blank('还没有密钥','需要让脚本或 AI 助手替你添加电脑时，再创建一把。',h('button.primary',{type:'button',onclick:createKey},'创建密钥'))
+  :h('div.card',{'data-k':'keys'},ks.map(k=>{
    const dead=!alive(k),left=(T(k.expires)-now())/1000
    return h('div.row.key',{'data-k':k.id},h('div.p',0,h('div',0,h('b',0,k.name),dead&&[' ',badge('off','已过期')],h('code',0,k.prefix+'_…'))),
     kv('范围',(k.scopes||[]).map(x=>SCOPE[x]||x).join('；')),kv('创建',day(k.created),ago(k.created)),
-    kv('到期',T(k.expires)?day(k.expires):'不过期',!T(k.expires)?'用完请吊销':dead?'已失效':span(left)+'后'),
+    kv('到期',T(k.expires)?day(k.expires):'不过期',!T(k.expires)?'用完请删除':dead?'已失效':span(left)+'后'),
     kv('最近使用',T(k.used)?ago(k.used):'从未使用',k.usedCount?`共 ${num(k.usedCount)} 次`:''),
-    h('button.ghost',{type:'button',onclick:()=>dropKey(k),'aria-label':'吊销 '+k.name},'吊销'))
-  }))
+    h('button.ghost',{type:'button',onclick:()=>dropKey(k),'aria-label':'删除 '+k.name},'删除'))
+  })),
+  s.data&&keyUse()
  ]
 }
 
@@ -676,7 +610,7 @@ function keysView(){
 const face=u=>String(u.avatar||'').startsWith('https://avatars.githubusercontent.com/')?h('img.av',{src:u.avatar,alt:'',referrerpolicy:'no-referrer'}):null
 function toggleUser(u){
  const off=!u.disabled
- sheet(`${off?'停用':'恢复'}用户 ${u.login}？`,off?points('会话和 API 密钥立即失效，无法再登录。',`${u.bridges} 条隧道全部断开。`,'数据保留，之后可以恢复。'):points('可以重新登录。','隧道重新接受连接。'),off?'停用并断开':'恢复',off?'danger':'primary',async()=>{
+ sheet(`${off?'停用':'恢复'}用户 ${u.login}？`,off?points('会话和 API 密钥立即失效，无法再登录。',`${u.bridges} 台电脑全部断开，地址暂停使用。`,'数据保留，之后可以恢复。'):points('可以重新登录。','电脑重新接受连接。'),off?'停用并断开':'恢复',off?'danger':'primary',async()=>{
   const x=await call('PATCH',USERS+'/'+encodeURIComponent(u.id),{disabled:off}),s=slot(USERS)
   if(s.data)put(USERS,{users:s.data.users.map(y=>y.id===x.id?x:y)})
   toast(`已${off?'停用':'恢复'} ${u.login}`);render()
@@ -684,31 +618,38 @@ function toggleUser(u){
 }
 function usersView(){
  const s=slot(USERS),us=s.data?.users||[]
- return[h('div.title',0,h('div',0,h('h1',0,'用户'),h('p',0,s.data?`共 ${us.length} 个账号。停用会立即断开该用户的全部隧道。`:''))),stale(USERS,'列表'),
+ return[h('div.title',0,h('div',0,h('h1',0,'用户'),h('p',0,s.data?`共 ${us.length} 个账号。停用会立即断开该用户的全部电脑。`:''))),stale(USERS,'列表'),
   !s.data?pending(USERS):!us.length?blank('还没有用户','有人登录后会显示在这里。'):h('div.card',0,us.map(u=>h('div.row.user',{'data-k':u.id},
    h('div.p',0,face(u),h('div',0,h('b',0,u.login),u.disabled&&[' ',badge('pause','已停用')],h('small',{style:'display:block'},u.name))),
-   kv('隧道',num(u.bridges),`密钥 ${num(u.keys)}`),kv('首次登录',day(u.created)),kv('最近活动',ago(u.seen)),
+   kv('电脑',num(u.bridges),`密钥 ${num(u.keys)}`),kv('首次登录',day(u.created)),kv('最近活动',ago(u.seen)),
    u.id===me.id?h('small',0,'当前账号'):h('button'+(u.disabled?'':'.ghost'),{type:'button',onclick:()=>toggleUser(u),'aria-label':(u.disabled?'恢复 ':'停用 ')+u.login},u.disabled?'恢复':'停用'))))]
+}
+const ACTION={'bridge.create':'添加电脑','bridge.rename':'改名','bridge.pause':'暂停','bridge.resume':'恢复','bridge.readdress':'更换地址','bridge.delete':'移除电脑','identity.enrol':'登记电脑','identity.replace':'替换登记','identity.revoke':'吊销登记','identity.renew':'证书续期','cli.approve':'批准电脑登录','cli.refuse':'拒绝电脑登录','machine.leave':'电脑自行注销','key.create':'创建密钥','key.delete':'删除密钥','user.disable':'停用用户','user.enable':'恢复用户','login.denied':'拒绝登录',login:'登录',logout:'退出'}
+function auditView(){
+ const s=slot(AUDIT),es=s.data?.entries||[],who=id=>slot(USERS).data?.users.find(u=>u.id===id)?.login||'用户 '+id
+ return[h('div.title',0,h('div',0,h('h1',0,'审计'),h('p',0,s.data?`最近 ${es.length} 条操作记录。`:''))),stale(AUDIT,'记录'),
+  !s.data?pending(AUDIT):!es.length?blank('还没有记录','登录、添加电脑等操作会记录在这里。'):h('div.card',0,es.map(e=>h('div.row.log',0,
+   h('b',0,ACTION[e.action]||e.action),h('span',0,who(e.user)),h('code',0,e.subject),h('code',0,e.origin),h('small',{title:stamp(e.at)},stamp(e.at)))))]
 }
 
 // --- Frame -------------------------------------------------------------------------------------------
 function render(){
  if(gone)return
  if(!me){
-  if(meErr)fill($('main'),[h('div',0,h('h1.sr',0,'鲸桥'),blank('暂时打不开控制台',meErr.message,h('button',{type:'button',onclick:start},'重试')))])
+  if(meErr)fill($('main'),[h('div',0,h('h1.sr',0,'鲸桥'),blank('暂时打不开面板',meErr.message,h('button',{type:'button',onclick:start},'重试')))])
   return
  }
  const r=route(),b=r.id&&slot(r.path).data
  document.title=`${b?b.name+' · ':''}${r.title} · 鲸桥`
- fill($('nav'),[['list','#/','我的隧道'],['keys','#/keys','API 密钥'],...me.admin?[['all','#/all','全部隧道'],['users','#/users','用户']]:[]].map(([v,href,t])=>h('a',{href,'aria-current':v===r.view||v==='list'&&r.id?'page':null},t)))
- const view={list:()=>listView(LIST),all:()=>listView(ALL,true),detail:()=>detailView(r),setup:()=>setupView(r),keys:keysView,users:usersView}[r.view]()
+ fill($('nav'),[['list','#/','我的电脑'],['keys','#/keys','API 密钥'],...me.admin?[['all','#/all','全部电脑'],['users','#/users','用户'],['audit','#/audit','审计']]:[]].map(([v,href,t])=>h('a',{href,'aria-current':v===r.view||v==='list'&&r.id?'page':null},t)))
+ const view={list:()=>listView(LIST),all:()=>listView(ALL,true),detail:()=>detailView(r),keys:keysView,users:usersView,audit:auditView}[r.view]()
  fill($('main'),[h('div',{'data-k':r.view+(r.id||'')},view)])
 }
 async function start(){
  try{me=await call('GET','/api/v1/me')}catch(e){meErr=e;return render()}
  fill($('me'),[face(me),h('span',{title:me.login},me.login)].filter(Boolean))
  const r=route()
- if(r.view==='setup'){guide(r.id).open=r.step||null;load(KEYS).then(render)}
+ if(r.view==='audit'&&!slot(USERS).data)load(USERS).then(render)
  render();poll()
 }
 $('out').onclick=async e=>{
