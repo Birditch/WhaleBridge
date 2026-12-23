@@ -12,7 +12,7 @@
 
 ## 开始前
 
-向用户要一把 **API 密钥**：在 {{HUB}}/app 的“密钥”页创建，以 `wbk_` 开头。
+向用户要一把 **API 密钥**：在 {{HUB}}/app 的“API 密钥”页创建，以 `wbk_` 开头。
 
 没有密钥也可以：第 2 步不设 `WHALE_KEY`，`whale up` 会打开浏览器，让用户用 GitHub 登录并确认一个验证码。这一步只能由用户本人完成，你只需要把终端里显示的地址和验证码告诉用户。
 
@@ -96,7 +96,7 @@ WHALE_KEY='用户提供的密钥' ~/.local/bin/whale up
 |---|---|
 | `门户拒绝了登记` | 按提示处理。常见原因：密钥过期；账号里的电脑数量到了上限；用 `--name` 指定的名字已被另一台电脑占用（确认是同一台电脑重装时加 `--replace`）。 |
 | `连不上门户` | 检查网络，确认能打开 {{HUB}}/healthz 。 |
-| 状态显示“没有连上服务器” | 这台电脑连不上 {{RELAY}} 。检查出站网络；日志在 `whale status` 提示的位置。 |
+| 状态显示“没有连上服务器” | 这台电脑连不上 {{RELAY}} 。检查出站网络。后台服务的日志：macOS 在 `~/Library/Logs/WhaleBridge/whale.log`，Linux 用 `journalctl --user -u whalebridge.service` 查看。 |
 | 状态显示“Orca 没有在这台电脑上运行” | 打开 Orca。用 `lsof -nP -iTCP:6768 -sTCP:LISTEN` 查看它是否在监听；端口不同就用 `whale up --target` 指定。 |
 | macOS 提示后台服务没有启动 | 请用户在“系统设置 → 通用 → 登录项与扩展”里确认 whale 是打开的，再运行一次 `whale up`。 |
 

@@ -466,7 +466,7 @@ const remove=b=>sheet(`移除“${b.name}”？`,points('立即断开全部连�
  if(L)L.bridges=L.bridges.filter(x=>x.id!==b.id)
  toast('已移除');location.hash='#/'
 })
-const revoke=b=>sheet(`吊销“${b.device.label||b.name}”的登记？`,points('这台电脑立即断开，它手里的证书不能再用。','名称和地址都保留。在电脑上重新运行 whale up 即可再次登记。','如果担心地址已经泄露，请改用“更换地址”。'),'吊销登记','danger',async()=>{
+const revoke=b=>sheet(`吊销“${b.device.label||b.name}”的登记？`,points('这台电脑立即断开，它手里的证书不能再用。','名称和地址都保留。在那台电脑上重新运行 whale up，并在批准页确认沿用这个地址，即可再次登记；在这里改过名的话，命令要加上 --name 指定现在的名字。','如果担心地址已经泄露，请改用“更换地址”。'),'吊销登记','danger',async()=>{
  await call('DELETE',one(b.id)+'/identities/'+encodeURIComponent(b.device.id))
  toast('登记已吊销');poll()
 })
@@ -526,7 +526,7 @@ function address(b){
 const howto=b=>h('section.sect',{'data-k':'how'},h('div.head',0,h('h2',0,'怎么用它'),h('p',0,'两种办法任选其一，得到 Orca 的访问链接或二维码。')),
  h('div.two',0,
   h('div.card.pad',0,h('h3',0,'用命令生成（推荐）'),h('p',0,'在这台电脑的终端里运行，得到给另一台电脑用的链接：'),command('whale pair'),h('p',0,'给手机用，生成二维码：'),command('whale pair --mobile')),
-  h('div.card.pad',0,h('h3',0,'在 Orca 里生成'),h('ol.list',0,h('li',0,'在这台电脑的 Orca 里打开 Settings → Remote Orca Servers → Share。'),h('li',0,'选择 “Custom address”。'),h('li',0,b.address?['粘贴上面的地址。',h('button.inline',{type:'button',onclick:()=>$('main').querySelector('.addr .primary')?.click()},'复制地址')]:'粘贴这台电脑的地址。')))),
+  h('div.card.pad',0,h('h3',0,'在 Orca 里生成'),h('ol.list',0,h('li',0,'在这台电脑的 Orca 里打开 Settings → Remote Orca Servers，在 “This computer” 下点 Share。'),h('li',0,'“Who will open the link” 选 “Custom address”。'),h('li',0,b.address?['粘贴上面的地址，再点 Create link。',h('button.inline',{type:'button',onclick:()=>$('main').querySelector('.addr .primary')?.click()},'复制地址')]:'粘贴这台电脑的地址，再点 Create link。')))),
  h('p.after',0,'然后在另一台设备的 Orca 里粘贴链接或扫码。那台设备不需要安装鲸桥，也不需要账号。'))
 function detailView(r){
  const s=slot(r.path),b=s.data,back=h('a.back',{href:'#/'},'← 我的电脑')
@@ -586,7 +586,7 @@ function keyUse(){
  const box=(title,note,make,done)=>h('div.card.pad',0,h('h3',0,title),h('p',0,note),h('div.cmd',0,h('pre',{tabindex:0},make(v)),h('button',{type:'button',disabled:!k,'aria-label':'复制：'+title,onclick:e=>copy(e.currentTarget,make(k.text),done)},'复制')))
  return h('section.sect',{'data-k':'keyuse'},h('div.head',0,h('h2',0,'怎么用密钥'),h('p',0,k?'已填入刚创建的密钥，刷新页面后消失。':'密钥明文只在创建后可见，创建后会自动填入下面的内容。')),h('div.two',0,
   box('给 AI 的话','在要添加的电脑上，把这段话发给 Claude Code 等 AI 助手。',forAI,'已复制，去粘贴给 AI 助手'),
-  box('无人值守','在已经装好 whale 的电脑或脚本里执行，不会打开浏览器。',x=>`WHALE_KEY=${x} whale up`,'命令已复制')))
+  box('无人值守','在已经装好 whale 的电脑或脚本里执行，不会打开浏览器。命令会留在终端的历史记录里，用完请删除这把密钥。',x=>`WHALE_KEY=${x} whale up`,'命令已复制')))
 }
 function keysView(){
  const s=slot(KEYS),ks=s.data?.keys||[]
