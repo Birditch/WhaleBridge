@@ -224,21 +224,27 @@ func (m *machine) renew() error {
 
 // --- signing in ------------------------------------------------------------------------
 
-// browse opens an address in the person's browser. Tests replace it.
-var browse = func(address string) {
+// browse opens an address in the person's browser and reports whether it had
+// one to ask: over SSH, or on a machine without a screen, there is none. Tests
+// replace it.
+var browse = func(address string) bool {
 	if os.Getenv("WHALE_NO_BROWSER") != "" {
-		return
+		return false
 	}
 	switch runtime.GOOS {
 	case "darwin":
-		exec.Command("/usr/bin/open", address).Start()
-	case "windows":
-		exec.Command("rundll32", "url.dll,FileProtocolHandler", address).Start()
-	default:
-		if os.Getenv("DISPLAY") != "" || os.Getenv("WAYLAND_DISPLAY") != "" {
-			exec.Command("xdg-open", address).Start()
+		// Without a session at the screen, open has nowhere to show a window.
+		if os.Getenv("SSH_CONNECTION") != "" {
+			return false
 		}
+		return exec.Command("/usr/bin/open", address).Start() == nil
+	case "windows":
+		return exec.Command("rundll32", "url.dll,FileProtocolHandler", address).Start() == nil
 	}
+	if os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == "" {
+		return false
+	}
+	return exec.Command("xdg-open", address).Start() == nil
 }
 
 // computerName is what this computer is called in its owner's list. Tests
@@ -280,8 +286,11 @@ func signIn(ctx context.Context, p *portal, name, resume string, replace, named 
 	if !validPoll.MatchString(start.Secret) || !strings.HasPrefix(start.URL, p.base+"/") || start.Code == "" {
 		return "", errors.New("门户的回答格式不对，请确认两边版本一致")
 	}
-	say("请在浏览器里用 GitHub 登录并确认这台电脑（已尝试为你打开）：\n\n  %s\n\n验证码  %s\n\n等待确认…（Ctrl-C 取消）", start.URL, start.Code)
-	browse(start.URL)
+	how := "请在浏览器里打开下面的地址（用哪台设备都行），用 GitHub 登录并确认这台电脑："
+	if browse(start.URL) {
+		how = "已为你打开浏览器，请用 GitHub 登录并确认这台电脑。没有弹出的话，手动打开："
+	}
+	say("%s\n\n  %s\n\n验证码  %s\n\n等待确认…（Ctrl-C 取消）", how, start.URL, start.Code)
 	wait := time.Duration(min(max(start.Interval, 1), 10)) * time.Second
 	if v := os.Getenv("WHALE_POLL_MS"); v != "" { // tests do not wait whole seconds
 		if ms, e := strconv.Atoi(v); e == nil && ms > 0 {
@@ -354,6 +363,7 @@ type standing struct {
 	Managed     string `json:"managed,omitempty"` // "homebrew" when a package manager owns the program
 	Problem     string `json:"problem,omitempty"`
 	Awake       string `json:"awake,omitempty"` // macOS: when the service keeps the computer from idle sleep
+	manual      bool   // enrolled with --no-service: the person runs the daemon
 	streams     int64
 	up, down    int64
 	since       *time.Time
@@ -492,6 +502,7 @@ func up(ctx context.Context, o upOptions) (*standing, error) {
 	var now *standing
 	for i := 0; ; i++ {
 		now = survey(dir, m)
+		now.manual = o.foreground
 		if o.foreground || now.Online || now.Problem != "" || i >= 40 {
 			break
 		}
@@ -596,6 +607,8 @@ func (o *standing) print(w io.Writer) {
 		line("状态    ", "暂时无法从门户取得状态："+o.Problem)
 	case o.State == "paused":
 		line("状态    ", "已在面板里暂停")
+	case !o.Online && o.manual:
+		line("状态    ", "已登记，还没有连接：等你运行 whale daemon")
 	case !o.Online && !o.Service.Running:
 		line("状态    ", "没有连接：后台服务没有在运行。运行 whale up 启动")
 	case !o.Online:
@@ -613,6 +626,8 @@ func (o *standing) print(w io.Writer) {
 		line("后台服务", "运行中（进程 "+strconv.Itoa(o.Service.PID)+"），登录后自动启动")
 	case o.Service.Installed:
 		line("后台服务", "已安装，但没有在运行。日志："+logPath())
+	case o.manual:
+		line("后台服务", "没有安装（按你的要求）")
 	default:
 		line("后台服务", "没有安装（whale up 会安装并启动）")
 	}
@@ -875,9 +890,13 @@ func command(args []string) error {
 		}
 		fmt.Println()
 		now.print(os.Stdout)
+		self, next := invocation(), "下一步："
+		if o.foreground && !now.Online {
+			fmt.Printf("\n下一步：让下面这条命令一直运行，这台电脑才在线\n  %s daemon\n", self)
+			next = "然后"
+		}
 		if now.Address != "" {
-			self := invocation()
-			fmt.Printf("\n下一步：让 Orca 生成访问链接\n  %s pair            给另一台电脑\n  %s pair --mobile   给手机（二维码）\n", self, self)
+			fmt.Printf("\n%s让 Orca 生成访问链接\n  %s pair            给另一台电脑\n  %s pair --mobile   给手机（二维码）\n", next, self, self)
 		}
 		return nil
 	case "pair":

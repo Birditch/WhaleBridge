@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -62,7 +63,7 @@ func (d *desk) use(name string) {
 	d.t.Cleanup(func() { tool, browse, computerName, executable = oldTool, oldBrowse, oldName, oldExe })
 	computerName = func() string { return name }
 	executable = func() (string, error) { return d.exe, nil }
-	browse = func(link string) {
+	browse = func(link string) bool {
 		d.mu.Lock()
 		d.seen = append(d.seen, link)
 		agree := d.agree
@@ -70,6 +71,7 @@ func (d *desk) use(name string) {
 		if agree != nil {
 			go agree(link)
 		}
+		return true
 	}
 	tool = func(name string, args ...string) (string, error) {
 		d.mu.Lock()
@@ -194,6 +196,10 @@ func TestWhaleUp(t *testing.T) {
 	}
 	if mini.ran("launchctl bootstrap") != 0 {
 		t.Fatal("加了 no-service 就不应安装后台服务")
+	}
+	said := &bytes.Buffer{}
+	if now.print(said); !strings.Contains(said.String(), "等你运行 whale daemon") || strings.Contains(said.String(), "whale up 会安装") {
+		t.Fatalf("没装后台服务时应当说清楚接下来由谁运行：\n%s", said)
 	}
 	dir, _ := stateDir()
 	for _, name := range []string{"identity.key", "identity.crt", "ca.crt", "issuer.crt", "join.json", "bridge.yaml"} {
