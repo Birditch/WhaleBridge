@@ -1,0 +1,26 @@
+# 仅供自动化测试：门户的 PostgreSQL 存储后端。
+# 数据放在 tmpfs 里，容器停止即销毁；端口只绑定回环；口令是测试专用的固定值。
+#
+#   docker compose -p wbtest-pg -f scripts/compose.test-postgres.yaml up -d --wait
+#   WHALEBRIDGE_TEST_POSTGRES='postgres://wbtest@127.0.0.1:55439/wbtest?sslmode=disable' \
+#   WHALEBRIDGE_TEST_POSTGRES_PASSWORD=wbtest-only go test -run TestHub .
+#   docker compose -p wbtest-pg -f scripts/compose.test-postgres.yaml down
+name: wbtest-pg
+services:
+  postgres:
+    image: postgres:18-alpine
+    # 用默认网桥，不为一次性测试再占一个 Docker 网段。
+    network_mode: bridge
+    environment:
+      POSTGRES_USER: wbtest
+      POSTGRES_PASSWORD: wbtest-only
+      POSTGRES_DB: wbtest
+    ports:
+      - "127.0.0.1:${WBTEST_PG_PORT:-55439}:5432"
+    tmpfs:
+      - /var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U wbtest -d wbtest"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
