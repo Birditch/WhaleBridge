@@ -54,6 +54,9 @@ type Config struct {
 	// from the default, so a 0.2 binary can still read it after a rollback.
 	KeepAlive time.Duration `yaml:"keepalive,omitempty"` // dead-peer budget for TCP keep-alive, 0 keeps the system default
 	SelfTest  time.Duration `yaml:"selftest,omitempty"`  // relay: interval of the end-to-end self check, 0 disables it
+	// Device on macOS: by default the process asks the system not to idle-sleep
+	// while it runs, because a sleeping device is an unreachable one.
+	AllowSleep bool `yaml:"allow_sleep,omitempty"`
 }
 type settings struct {
 	Config
@@ -135,6 +138,9 @@ func (c Config) validate() error {
 	}
 	if c.SelfTest != 0 && (c.SelfTest < 5*time.Second || c.SelfTest > 24*time.Hour) {
 		return errors.New("selftest 请设为 5s..24h，或 0 关闭中继端到端自检")
+	}
+	if c.AllowSleep && c.Role != "device" {
+		return errors.New("allow_sleep 仅用于设备端")
 	}
 	if len(c.Routes) == 0 || len(c.Routes) > 64 {
 		return errors.New("routes 需要 1..64 条隧道")

@@ -202,6 +202,12 @@ func run(ctx context.Context, cfg *settings, path string, container bool) error 
 	}
 	defer svc.close()
 	log.Printf("WhaleBridge %s 已启动，角色 %s", version, cfg.Role)
+	if cfg.Role == "device" && !cfg.AllowSleep {
+		if release, ok := keepAwake(); ok {
+			defer release()
+			log.Print("已请求系统在本进程运行期间不进入空闲睡眠；如需允许睡眠，设置 allow_sleep: true")
+		}
+	}
 	tick := time.NewTicker(3 * time.Second)
 	defer tick.Stop()
 	failed := false
