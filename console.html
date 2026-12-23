@@ -76,7 +76,7 @@ function render(data){
  node.append(box('row',box('',el('h3',rule.Alias||r.Name),el('small',r.Name+' · '+r.Device+' → '+r.Access.join('、'))),box('row',el('em',state,r.Ready?'':'warn'),edit(rule,data.Limit))))
  const metrics=[['设备',r.Online?'在线':'离线'],['目标 TCP',r.Target],['活动 / 空闲 / 排队',[r.Active,r.Spare,r.Waiting].join(' / ')],['双向流量',amount(r.Bytes)],['心跳往返',r.Online?r.RTTms.toFixed(1)+' ms':'—'],['异常次数',r.Retries]]
  node.append(box('metrics',...metrics.map(([k,v])=>box('',el('small',k),el('b',v)))))
- node.append(box('detail',el('small','最近探测 '+date(r.Checked)),el('small','成功转发 '+date(r.LastOK)),el('small','监测重连 '+r.Reconnects+' 次 · '+(r.ReconnectReason||'无中断记录')),el('small','最近异常 '+(r.LastError?r.LastError+' · '+date(r.ErrorAt):'无'))))
+ node.append(box('detail',el('small','接入预热 '+r.Warm+' · 弹性空闲 '+r.Extra+' · TLS 恢复 '+r.Resumed),el('small','最近探测 '+date(r.Checked)),el('small','成功转发 '+date(r.LastOK)),el('small','监测重连 '+r.Reconnects+' 次 · '+(r.ReconnectReason||'无中断记录')),el('small','最近异常 '+(r.LastError?r.LastError+' · '+date(r.ErrorAt):'无'))))
  return node
  })
  by('routes').replaceChildren(...cards)

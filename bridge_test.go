@@ -85,6 +85,7 @@ func setup(t *testing.T, limit int) *lab {
 		p := l.path(role)
 		c := loadTest(t, p).Config
 		c.Pool = min(limit, 4)
+		c.BurstPool = 0
 		c.Limit = limit
 		c.Queue = min(limit, 24)
 		c.Heartbeat = 120 * time.Millisecond

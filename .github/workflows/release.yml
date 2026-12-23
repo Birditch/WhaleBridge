@@ -1,0 +1,66 @@
+name: Verify and release
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: whalebridge-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.5'
+      - name: Check and test
+        run: |
+          test -z "$(gofmt -l ./*.go)"
+          go mod verify
+          go vet ./...
+          go test -count=1 -race -timeout 3m ./...
+          docker compose config -q
+          docker compose -f deploy/compose.device.yaml config -q
+          python3 -m compileall -q scripts
+      - name: Verify isolated installation
+        run: |
+          mkdir -p dist
+          go build -trimpath -o dist/whalebridge-linux-amd64 .
+          python3 scripts/setup.py demo --seconds 1
+
+  publish:
+    needs: verify
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.5'
+      - name: Build six binaries and two Docker images
+        run: ./scripts/release.sh "$GITHUB_REF_NAME"
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd .release
+          sha256sum -c SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --verify-tag \
+            --repo "$GITHUB_REPOSITORY" --title "WhaleBridge 鲸桥 $GITHUB_REF_NAME" \
+            --notes-file ../RELEASE.md --latest ./*

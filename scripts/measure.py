@@ -10,6 +10,7 @@ import math
 from pathlib import Path
 import platform
 import random
+import re
 import shutil
 import socket
 import statistics
@@ -138,7 +139,7 @@ def summary(rows):
                 p95_ms=valid[math.ceil(.95*len(valid))-1] if valid else None)
 
 
-async def run(binary, old, idle, rate):
+async def run(binary, old, idle, rate, pool):
     with tempfile.TemporaryDirectory(prefix="whalebridge-lab-") as tmp, contextlib.ExitStack() as cleanup:
         root = Path(tmp)
         sockets = [cleanup.enter_context(reserve()) for _ in range(5)]
@@ -157,7 +158,7 @@ async def run(binary, old, idle, rate):
             cmds = [["server","--listen",address(relay),"--expose",address(local),
                      "--heartbeat","1s","--heartbeat-timeout","2s","--max-conns","256"],
                     ["client","--server",address(upstream),"--target",address(target),
-                     "--pool","8","--max-conns","256","--retry-min","500ms","--retry-max","30s"]]
+                     "--pool",str(pool),"--max-conns","256","--retry-min","500ms","--retry-max","30s"]]
         else:
             subprocess.run([binary, "init", "-server",address(upstream), "-listen",address(relay),
                             "-target",address(target), "-local",address(local), "-admin",address(admin)],check=True,**args)
@@ -165,7 +166,9 @@ async def run(binary, old, idle, rate):
             for role in ("relay","device","access"):
                 file = root / "kit" / role / "bridge.yaml"
                 config = file.read_text().replace("heartbeat: 15s","heartbeat: 1s").replace("pong: 6s","pong: 2s")
-                config = config.replace("rate: 33554432",f"rate: {rate}")
+                config = re.sub(r"(?m)^pool: [0-9]+$",f"pool: {pool}",config)
+                if rate is not None:
+                    config = re.sub(r"(?m)^rate: [0-9]+$",f"rate: {rate}",config)
                 if role == "access":
                     config = config.replace(address(upstream),address(relay))
                 file.write_text(config)
@@ -187,10 +190,14 @@ async def run(binary, old, idle, rate):
         cleanup.callback(stop)
         for cmd in cmds:
             procs.append(subprocess.Popen([binary,*cmd],**args))
-        result = dict(product="revtcp orca-relay-1" if old else "WhaleBridge 0.1.0",
+        result = dict(product="revtcp orca-relay-1" if old else subprocess.check_output([binary,"version"],text=True).strip(),
                       binary_sha256=hashlib.sha256(binary.read_bytes()).hexdigest(),
                       at=datetime.datetime.now(datetime.timezone.utc).isoformat(),
-                      os=platform.system(),arch=platform.machine(),rate=None if old else rate,samples={})
+                      os=platform.system(),arch=platform.machine(),pool=pool,rate=None if old else int(re.search(r"(?m)^rate: ([0-9]+)$",config)[1]),samples={})
+        if not old:
+            generated = (root / "kit" / "device" / "bridge.yaml").read_text()
+            burst = re.search(r"(?m)^burst_pool: ([0-9]+)$",generated)
+            result["burst_pool"] = int(burst[1]) if burst else 0
         started = clock()
 
         async def ready():
@@ -256,6 +263,7 @@ if __name__ == "__main__":
     parser.add_argument("binary",type=Path)
     parser.add_argument("--legacy",action="store_true")
     parser.add_argument("--idle",type=int,default=60)
-    parser.add_argument("--rate",type=int,default=33554432)
+    parser.add_argument("--rate",type=int)
+    parser.add_argument("--pool",type=int,default=8)
     a = parser.parse_args()
-    print(json.dumps(aio.run(run(a.binary.resolve(),a.legacy,a.idle,a.rate)),indent=2))
+    print(json.dumps(aio.run(run(a.binary.resolve(),a.legacy,a.idle,a.rate,a.pool)),indent=2))

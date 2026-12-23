@@ -4,9 +4,13 @@ import (
 	"context"
 	"io"
 	"net"
+	"sync"
 	"sync/atomic"
 	"time"
 )
+
+// Recycle fixed-size buffers across both directions and short-lived sessions.
+var copyBlocks = sync.Pool{New: func() any { return new([32 << 10]byte) }}
 
 // A single activity clock for both directions keeps one-way streams alive.
 // Each pump reads at most one block ahead of its writer.
@@ -14,7 +18,16 @@ func bridge(ctx context.Context, a, b net.Conn, c Config, count func(int64)) err
 	var last atomic.Int64
 	now := time.Now()
 	last.Store(0)
-	abort := func() { a.SetDeadline(time.Now()); b.SetDeadline(time.Now()) }
+	abort := func() {
+		// Terminal errors can race with clearing the device dial deadline.
+		// Closing the transport is irrevocable and interrupts both pumps.
+		for _, c := range []net.Conn{a, b} {
+			if tlsConn, ok := c.(interface{ NetConn() net.Conn }); ok {
+				c = tlsConn.NetConn()
+			}
+			c.Close()
+		}
+	}
 	stop := context.AfterFunc(ctx, abort)
 	defer stop()
 	done := make(chan struct{})
@@ -38,21 +51,42 @@ func bridge(ctx context.Context, a, b net.Conn, c Config, count func(int64)) err
 	}()
 	result := make(chan error, 2)
 	pump := func(dst, src net.Conn) {
-		buf := make([]byte, min(32768, max(1, c.Rate/10)))
-		var due time.Time
+		block := copyBlocks.Get().(*[32 << 10]byte)
+		defer copyBlocks.Put(block)
+		buf := block[:min(int64(len(block)), max(1, c.Rate/10))]
+		// Allow up to 100 ms of credit, capped at 256 KiB. Carry scheduler
+		// overshoot forward rather than sleeping for every TLS record.
+		burst := min(100*time.Millisecond, time.Duration(256<<10)*time.Second/time.Duration(c.Rate))
+		due := now.Add(-burst)
+		var timer *time.Timer
+		defer func() {
+			if timer != nil {
+				timer.Stop()
+			}
+		}()
 		for {
 			n, e := src.Read(buf)
 			if n > 0 {
 				last.Store(time.Since(now).Nanoseconds())
-				if delay := time.Until(due); delay > 0 {
+				at := time.Now()
+				if due.Before(at.Add(-burst)) {
+					due = at.Add(-burst)
+				}
+				due = due.Add(time.Duration(n) * time.Second / time.Duration(c.Rate))
+				if delay := due.Sub(at); delay > 0 {
+					if timer == nil {
+						timer = time.NewTimer(delay)
+					} else {
+						timer.Reset(delay)
+					}
 					select {
 					case <-ctx.Done():
 						result <- ctx.Err()
 						return
-					case <-time.After(delay):
+					case <-timer.C:
 					}
 				}
-				due = time.Now().Add(time.Duration(n) * time.Second / time.Duration(c.Rate))
+
 				m, err := dst.Write(buf[:n])
 				if m > 0 {
 					count(int64(m))

@@ -15,3 +15,10 @@
 __pycache__/
 .env
 *.local.yaml
+
+# Local reference material and runtime data are never distributed.
+/revtcp-*/
+/.omc/
+/Private/
+**/bridge.yaml
+/.release/

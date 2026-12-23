@@ -5,4 +5,6 @@ routes:
     # 仅作示意。替换为设备实际批准的服务。
     target: 127.0.0.1:18080
 pool: 8
+burst_pool: 16
+burst_hold: 45s
 limit: 256

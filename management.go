@@ -108,6 +108,19 @@ func (m *management) enter(c net.Conn, p peer) bool {
 	m.peers[c] = p
 	return true
 }
+func (m *management) activate(c net.Conn) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	p, ok := m.peers[c]
+	r := m.rules["route/"+p.route]
+	if !ok || p.visitor || r.Paused || m.rules["peer/"+p.identity].Paused || r.Cap > 0 && m.visits[p.route] >= r.Cap {
+		return false
+	}
+	p.visitor = true
+	m.peers[c] = p
+	m.visits[p.route]++
+	return true
+}
 func (m *management) leave(c net.Conn) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

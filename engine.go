@@ -14,28 +14,34 @@ import (
 )
 
 type Status struct {
-	Name                   string
-	Device                 string
-	Access                 []string
-	Online                 bool
-	Target                 string
-	Checked                time.Time
-	Ready                  bool
-	Spare, Active, Waiting int
-	Bytes, Retries         int64
-	Reconnects             int64
-	ReconnectReason        string
-	RTTms                  float64
-	LastOK                 time.Time
-	LastError              string
-	ErrorAt                time.Time
-	Expires                map[string]time.Time
+	Resumed                      int64
+	Extra                        int
+	Name                         string
+	Device                       string
+	Access                       []string
+	Online                       bool
+	Target                       string
+	Checked                      time.Time
+	Ready                        bool
+	Spare, Active, Waiting, Warm int
+	Bytes, Retries               int64
+	Reconnects                   int64
+	ReconnectReason              string
+	RTTms                        float64
+	LastOK                       time.Time
+	LastError                    string
+	ErrorAt                      time.Time
+	Expires                      map[string]time.Time
 }
 type tunnel struct {
 	Route
-	mu       sync.Mutex
-	status   Status
-	requests chan request
+	mu                             sync.Mutex
+	status                         Status
+	requests                       chan request
+	warm                           chan *tls.Conn
+	grow                           chan struct{}
+	claims                         int
+	lastClaim, window, expandUntil time.Time
 }
 
 func (t *tunnel) update(f func(*Status)) { t.mu.Lock(); defer t.mu.Unlock(); f(&t.status) }
@@ -55,19 +61,20 @@ func (t *tunnel) fail(msg string) {
 }
 
 type request struct {
+	probe   bool
 	visitor net.Conn
 	done    chan struct{}
 }
 
 type engine struct {
 	*settings
-	routes                               map[string]*tunnel
-	limit, waiting, handshakes, visitors chan struct{}
-	ctx                                  context.Context
-	cancel                               context.CancelFunc
-	life                                 context.Context
-	kill                                 context.CancelFunc
-	wg                                   sync.WaitGroup
+	routes                                          map[string]*tunnel
+	limit, waiting, handshakes, visitors, warmLimit chan struct{}
+	ctx                                             context.Context
+	cancel                                          context.CancelFunc
+	life                                            context.Context
+	kill                                            context.CancelFunc
+	wg                                              sync.WaitGroup
 	// The supplied policy can only narrow the YAML grants.
 	management *management
 }
@@ -75,19 +82,35 @@ type engine struct {
 func newEngine(s *settings) *engine {
 	ctx, cancel := context.WithCancel(context.Background())
 	life, kill := context.WithCancel(context.Background())
-	g := &engine{settings: s, routes: map[string]*tunnel{}, limit: make(chan struct{}, s.Limit), waiting: make(chan struct{}, s.Queue), handshakes: make(chan struct{}, min(s.Limit+2*s.Queue+len(s.Routes), 8192)), visitors: make(chan struct{}, s.Limit+s.Queue), ctx: ctx, cancel: cancel, life: life, kill: kill}
+	g := &engine{
+		settings: s, routes: map[string]*tunnel{},
+		warmLimit: make(chan struct{}, s.Limit), limit: make(chan struct{}, s.Limit),
+		waiting: make(chan struct{}, s.Queue), visitors: make(chan struct{}, s.Limit+s.Queue),
+		handshakes: make(chan struct{}, min(s.Limit+2*s.Queue+len(s.Routes), 8192)),
+		ctx:        ctx, cancel: cancel, life: life, kill: kill,
+	}
 	for _, r := range s.Routes {
-		g.routes[r.Name] = &tunnel{Route: r, requests: make(chan request), status: Status{Name: r.Name, Device: r.Device, Access: r.Access, Target: "未知", Expires: map[string]time.Time{}}}
+		g.routes[r.Name] = &tunnel{Route: r, requests: make(chan request), warm: make(chan *tls.Conn), grow: make(chan struct{}, 1), status: Status{Name: r.Name, Device: r.Device, Access: r.Access, Target: "未知", Expires: map[string]time.Time{}}}
 	}
 	return g
 }
 func (g *engine) start() {
+	if g.Role == "access" {
+		for _, t := range g.routes {
+			for range min(g.Pool, g.Limit/len(g.routes)) {
+				g.wg.Go(func() { g.keepAccess(t) })
+			}
+		}
+	}
 	if g.Role != "device" {
 		return
 	}
 	for _, t := range g.routes {
 		g.wg.Go(func() { g.monitor(t) })
-		g.wg.Go(func() { g.pool(t) })
+		g.wg.Go(func() { g.pool(t, 'D', g.Pool) })
+		if n := g.extraSlots(); n > 0 {
+			g.wg.Go(func() { g.pool(t, 'B', n) })
+		}
 	}
 }
 func (g *engine) stop(grace bool) {
@@ -123,8 +146,8 @@ func (g *engine) accept(c net.Conn, route string) {
 		}
 		defer release(g.limit)
 		t := g.routes[route]
-		remote, e := g.connect(t, 'A')
-		if e != nil {
+		remote := g.openAccess(t)
+		if remote == nil {
 			t.fail("中继连接或认证失败")
 			return
 		}
@@ -144,7 +167,11 @@ func (g *engine) pipe(t *tunnel, a, b net.Conn) {
 	clearDeadline(b)
 	t.update(func(s *Status) { s.Active++ })
 	defer t.update(func(s *Status) { s.Active-- })
-	err := bridge(g.life, a, b, g.Config, func(n int64) { t.update(func(s *Status) { s.Bytes += n; s.LastOK = time.Now().UTC() }) })
+	count := func(n int64) {}
+	if stream, ok := a.(*openingStream); ok {
+		count = stream.count
+	}
+	err := bridge(g.life, a, b, g.Config, count)
 	if err != nil {
 		t.fail("数据连接关闭或空闲超时")
 	}
@@ -195,39 +222,57 @@ func (g *engine) incoming(raw net.Conn) {
 	if t == nil {
 		return
 	}
-	cert := c.ConnectionState().PeerCertificates[0]
+	state := c.ConnectionState()
+	if len(state.VerifiedChains) == 0 || len(state.PeerCertificates) == 0 {
+		return
+	}
+	cert := state.PeerCertificates[0]
+	if time.Now().After(cert.NotAfter) || time.Now().After(g.leaf.NotAfter) {
+		return
+	}
 	name := cert.Subject.CommonName
 	kind := header[3]
 	if !slices.Contains(g.Pins[name], pin(cert)) {
 		return
 	}
-	if kind == 'A' {
+	if kind == 'A' || kind == 'W' || kind == 'T' {
 		if !slices.Contains(t.Access, name) {
 			return
 		}
-	} else if (kind != 'D' && kind != 'M') || name != t.Device {
+	} else if (kind != 'D' && kind != 'B' && kind != 'M') || name != t.Device {
 		return
 	}
-	if !g.management.enter(raw, peer{t.Name, name, kind == 'A'}) {
+	if !g.management.enter(raw, peer{t.Name, name, kind == 'A' || kind == 'T'}) {
 		return
 	}
 	defer g.management.leave(raw)
-	t.update(func(s *Status) { s.Expires[name] = cert.NotAfter })
+	t.update(func(s *Status) {
+		s.Expires[name] = cert.NotAfter
+		if state.DidResume {
+			s.Resumed++
+		}
+	})
 	expiry := time.AfterFunc(min(time.Until(cert.NotAfter), time.Until(g.leaf.NotAfter)), func() { raw.Close() })
 	defer expiry.Stop()
 	release(g.handshakes)
 	holding = false
+	if kind == 'W' {
+		if !g.standby(t, c) {
+			return
+		}
+		kind = 'A'
+	}
 	switch kind {
 	case 'M':
 		g.receiveStatus(t, c)
-	case 'D':
+	case 'D', 'B':
 		if !acquire(g.limit) {
 			t.fail("设备连接达到上限")
 			return
 		}
 		defer release(g.limit)
-		g.serveWorker(t, c)
-	case 'A':
+		g.serveWorker(t, c, kind == 'B')
+	case 'A', 'T':
 		if !acquire(g.visitors) {
 			t.fail("接入达到上限")
 			return
@@ -238,7 +283,7 @@ func (g *engine) incoming(raw net.Conn) {
 			return
 		}
 		t.update(func(s *Status) { s.Waiting++ })
-		req := request{c, make(chan struct{})}
+		req := request{visitor: c, done: make(chan struct{}), probe: kind == 'T'}
 		assigned := false
 		select {
 		case t.requests <- req:
@@ -254,10 +299,13 @@ func (g *engine) incoming(raw net.Conn) {
 		}
 	}
 }
-func (g *engine) serveWorker(t *tunnel, c net.Conn) {
+func (g *engine) serveWorker(t *tunnel, c *tls.Conn, extra bool) {
 	reserved := false
 	t.update(func(s *Status) {
-		if s.Spare < g.Pool {
+		if (!extra && s.Spare-s.Extra < g.Pool) || (extra && s.Extra < g.extraSlots()) {
+			if extra {
+				s.Extra++
+			}
 			s.Spare++
 			reserved = true
 		}
@@ -265,7 +313,14 @@ func (g *engine) serveWorker(t *tunnel, c net.Conn) {
 	if !reserved {
 		return
 	}
-	spare := func() { t.update(func(s *Status) { s.Spare-- }) }
+	spare := func() {
+		t.update(func(s *Status) {
+			s.Spare--
+			if extra {
+				s.Extra--
+			}
+		})
+	}
 	if send(c, '+') != nil {
 		spare()
 		return
@@ -279,6 +334,11 @@ func (g *engine) serveWorker(t *tunnel, c net.Conn) {
 			return
 		case <-tick.C:
 			timeout(c, g.Pong)
+			if extra && t.quiet(g.BurstHold) {
+				spare()
+				send(c, 'R')
+				return
+			}
 			if send(c, 'P') == nil {
 				if v, e := one(c); e == nil && v == 'P' {
 					continue
@@ -289,6 +349,7 @@ func (g *engine) serveWorker(t *tunnel, c net.Conn) {
 			t.fail("空闲通道心跳超时")
 			return
 		case q := <-t.requests:
+			t.update(func(s *Status) { t.lastClaim = time.Now() })
 			spare()
 			defer close(q.done)
 			timeout(c, g.Dial+g.Pong)
@@ -297,17 +358,19 @@ func (g *engine) serveWorker(t *tunnel, c net.Conn) {
 				t.fail("通道已断开")
 				return
 			}
-			v, e := one(c)
-			if e != nil || v != '+' {
-				if v == '-' {
-					t.update(func(s *Status) { s.Target = "不可达"; s.Checked = time.Now().UTC() })
+			if q.probe {
+				ack, err := one(c)
+				timeout(q.visitor, g.Pong)
+				if err == nil && ack == '+' {
+					send(q.visitor, '+')
+				} else {
+					send(q.visitor, '-')
+					t.fail("端到端拨号探测失败")
 				}
-				t.fail("目标拨号失败或通道断开")
 				return
 			}
-			timeout(q.visitor, g.Pong)
 			if send(q.visitor, '+') == nil {
-				g.pipe(t, c, q.visitor)
+				g.pipe(t, &openingStream{Conn: c, tunnel: t, pending: true, deadline: g.Dial + g.Pong}, q.visitor)
 			}
 			return
 		}
@@ -424,14 +487,21 @@ func (g *engine) monitor(t *tunnel) {
 
 // A route replenishes a slot as soon as the relay claims it. Failed attempts
 // keep their slot while backing off, preventing an unbounded redial loop.
-func (g *engine) pool(t *tunnel) {
-	slots := make(chan struct{}, g.Pool)
-	initial := g.Pool
+func (g *engine) pool(t *tunnel, kind byte, n int) {
+	slots := make(chan struct{}, n)
+	initial := n
 	for {
 		select {
 		case <-g.ctx.Done():
 			return
 		case slots <- struct{}{}:
+		}
+		for kind == 'B' && !t.expanded() {
+			select {
+			case <-g.ctx.Done():
+				return
+			case <-t.grow:
+			}
 		}
 		select {
 		case <-g.ctx.Done():
@@ -459,12 +529,16 @@ func (g *engine) pool(t *tunnel) {
 			}
 			for attempt := 0; g.ctx.Err() == nil; attempt++ {
 
-				c, e := g.connect(t, 'D')
+				if kind == 'B' && !t.expanded() {
+					return
+				}
+				c, e := g.connect(t, kind)
 				if e == nil {
 					stop := context.AfterFunc(g.ctx, func() { c.Close() })
 					e = g.worker(c, func() { attempt = 0 })
 					if e == nil && stop() {
 						occupied = false
+						t.claim(time.Now(), max(2, g.Pool), g.BurstHold)
 						release(slots)
 						g.openTarget(t, c)
 						c.Close()
@@ -474,6 +548,9 @@ func (g *engine) pool(t *tunnel) {
 					c.Close()
 				}
 
+				if errors.Is(e, errRetire) {
+					return
+				}
 				t.fail("设备通道断开，退避重试")
 				select {
 				case <-g.ctx.Done():
@@ -495,6 +572,8 @@ func (g *engine) worker(c net.Conn, healthy func()) error {
 			return e
 		}
 		switch v {
+		case 'R':
+			return errRetire
 		case 'O':
 			return nil
 		case 'P':

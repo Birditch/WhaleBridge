@@ -2,14 +2,16 @@
 
 用一个 Go 程序把受信任的国内电脑连到日本 Mac mini 上已经运行的 Orca。设备主动出站，家用路由器不需要做端口转发。文件、终端、账号和智能体会话留在日本。鲸桥只转发字节，不解析、签发或保存 Orca 配对信息。
 
-**当前交付为 0.1.0 私有接入版。** 通过了模拟 TCP、WebSocket、弱网、证书和容器测试。真实 Orca 配对、实际跨境线路、长周期稳定性还需在迁移窗口验证。先看[验收记录](docs/acceptance.md)与[运维和回退](docs/operations.md)。
+**[下载正式版](https://github.com/Birditch/WhaleBridge/releases/latest) · [把 SETUP.md 直接交给 AI 安装](SETUP.md)**
+
+鲸桥 0.2 增加接入预热、弹性连接池、TLS 会话恢复和端到端 doctor。 通过了模拟 TCP、WebSocket、弱网、证书和容器测试。真实 Orca 配对、实际跨境线路、长周期稳定性还需在迁移窗口验证。先看[性能对照](docs/performance.md)、[历史验收记录](docs/acceptance.md)与[运维和回退](docs/operations.md)。
 
 ## 在当前 Mac 验证，无需 Orca
 
-项目自带 `dist/whalebridge-darwin-arm64`，二进制未纳入 Git。源码检出后用 Go 1.26+ 构建，本次实测工具链为 Go 1.27.5。演示脚本需 Python 3.11+。
+完整 Release 包自带 `dist/whalebridge-darwin-arm64`，二进制未纳入 Git。源码检出后用 Go 1.26+ 构建，本次实测工具链为 Go 1.27.5。演示脚本需 Python 3.11+。
 
 ```sh
-cd whalebridge
+cd WhaleBridge
 # 源码检出后运行，生成 macOS、Linux、Windows 的 arm64 和 amd64 文件
 ./scripts/build.sh
 (cd dist && shasum -a 256 -c SHA256SUMS)
@@ -113,6 +115,7 @@ CFG="$HOME/.config/whalebridge/device/bridge.yaml"
 WB="$HOME/.local/bin/whalebridge"
 CFG="$HOME/.config/whalebridge/access/bridge.yaml"
 "$WB" check -config "$CFG"
+"$WB" doctor -config "$CFG"
 "$WB" run -config "$CFG"
 ```
 
@@ -123,3 +126,7 @@ CFG="$HOME/.config/whalebridge/access/bridge.yaml"
 - [配置、协议、状态与授权](docs/configuration.md)列出全部参数、证书轮换、热更新与多隧道配置。
 - [运维手册](docs/operations.md)包含 launchd、systemd、Windows、Docker 设备端、受限 WSS、迁移、备份和回滚。
 - [验收记录与原始数据](docs/acceptance.md)包括复现命令、同机旧版对照和未验证范围。
+
+## 自动发布
+
+合并到 main 或提交 PR 时，GitHub Actions 运行检查、竞态测试和隔离演练。维护者在核对目标提交、更新 RELEASE.md 并确认测试通过后推送新的稳定版标签，示例为 `git tag v0.2.1 && git push origin v0.2.1`。不要重用已发布标签。工作流从标签提取版本号，交叉构建六个程序，构建 Linux 两种架构 Docker 镜像，并上传离线包、SETUP.md 和 SHA256SUMS。使用 GitHub 自带令牌，只有标签发布任务具备写权限。发布内容不包含部署目录、凭证或旧版程序。

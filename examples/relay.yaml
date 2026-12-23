@@ -10,9 +10,11 @@ routes:
     device: japan
     access: [home]
 pool: 8
+burst_pool: 16
+burst_hold: 45s
 limit: 256
 queue: 32
-rate: 33554432
+rate: 536870912
 dial: 5s
 handshake: 8s
 wait: 12s

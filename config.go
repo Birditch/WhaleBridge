@@ -36,6 +36,8 @@ type Config struct {
 	Pins      map[string][]string `yaml:",omitempty"`
 	Routes    []Route
 	Pool      int
+	BurstPool int           `yaml:"burst_pool,omitempty"`
+	BurstHold time.Duration `yaml:"burst_hold"`
 	Limit     int
 	Queue     int
 	Rate      int64
@@ -59,7 +61,7 @@ type settings struct {
 }
 
 func defaults() Config {
-	return Config{Pool: 8, Limit: 256, Queue: 32, Rate: 32 << 20, Dial: 5 * time.Second, Handshake: 8 * time.Second, Wait: 12 * time.Second, Heartbeat: 15 * time.Second, Pong: 6 * time.Second, Idle: 12 * time.Hour, Drain: 20 * time.Second, RetryMin: 500 * time.Millisecond, RetryMax: 30 * time.Second}
+	return Config{Pool: 8, BurstHold: 45 * time.Second, Limit: 256, Queue: 32, Rate: 512 << 20, Dial: 5 * time.Second, Handshake: 8 * time.Second, Wait: 12 * time.Second, Heartbeat: 15 * time.Second, Pong: 6 * time.Second, Idle: 12 * time.Hour, Drain: 20 * time.Second, RetryMin: 500 * time.Millisecond, RetryMax: 30 * time.Second}
 }
 
 var validHost = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9.-]*$`)
@@ -103,6 +105,9 @@ func (c Config) validate() error {
 	}
 	if c.Pool < 1 || c.Pool > c.Limit {
 		return errors.New("pool 必须为正且不超过 limit")
+	}
+	if c.BurstPool < 0 || c.BurstPool > 128 || c.BurstHold < time.Second || c.BurstHold > 10*time.Minute {
+		return errors.New("burst_pool 需在 0..128，burst_hold 请设为 1s..10m")
 	}
 	if c.Queue < 1 || c.Queue > 4096 {
 		return errors.New("queue 请设为 1..4096")
@@ -226,7 +231,7 @@ func load(path string) (*settings, error) {
 	if e != nil {
 		return nil, errors.New("identity.crt 请重新签发")
 	}
-	s.tls = &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: roots, Certificates: []tls.Certificate{pair}, SessionTicketsDisabled: true}
+	s.tls = &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: roots, Certificates: []tls.Certificate{pair}, DynamicRecordSizingDisabled: true}
 	usage := x509.ExtKeyUsageClientAuth
 	if s.Role == "relay" {
 		usage = x509.ExtKeyUsageServerAuth
@@ -241,6 +246,7 @@ func load(path string) (*settings, error) {
 			return nil, errors.New("admin.token 请提供至少 32 个随机字符")
 		}
 	} else {
+		s.tls.ClientSessionCache = tls.NewLRUClientSessionCache(4)
 		s.tls.ServerName, _, _ = net.SplitHostPort(s.Server)
 		if !validID.MatchString(s.leaf.Subject.CommonName) {
 			return nil, errors.New("identity.crt 请使用有效设备 ID 签发")

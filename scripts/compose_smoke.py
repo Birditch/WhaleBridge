@@ -50,7 +50,7 @@ def run():
         subprocess.run([WB,"init","-dir",kit,"-listen","0.0.0.0:24443","-server",f"{HOST}:{relay}",
                         "-target", f"{HOST}:{target.server_address[1]}", "-local", f"{HOST}:{local}"],check=True)
         env = dict(os.environ, WB_RELAY_DIR=str(kit / "relay"), WB_BIND=HOST, WB_PORT=str(relay),
-                   WB_ADMIN_PORT=str(admin), WB_IMAGE="whalebridge:0.1.0-amd64" if os.environ.get("DOCKER_DEFAULT_PLATFORM")=="linux/amd64" else "whalebridge:0.1.0")
+                   WB_ADMIN_PORT=str(admin), WB_IMAGE="whalebridge:0.2.0-amd64" if os.environ.get("DOCKER_DEFAULT_PLATFORM")=="linux/amd64" else "whalebridge:0.2.0")
 
         def compose(*args):
             return subprocess.check_output([*cmd, *args],env=env,text=True)

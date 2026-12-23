@@ -6,7 +6,7 @@ docker compose config -q
 docker compose -f deploy/compose.device.yaml config -q
 WB_SUBNET=10.254.9.0/29 docker compose -f compose.yaml -f deploy/compose.subnet.yaml config -q
 echo 'Compose relay, device, override valid'
-for img in whalebridge:0.1.0 whalebridge:0.1.0-amd64; do
+for img in whalebridge:0.2.0 whalebridge:0.2.0-amd64; do
     docker image inspect "$img" --format '{{.Architecture}} {{.Config.User}} {{.Id}}'
 done
 python3 - <<'PY'

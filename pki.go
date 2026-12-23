@@ -135,6 +135,7 @@ func issue(o options, ca *authority) (string, error) {
 	c.Server = o.server
 	r := Route{Name: o.route}
 	if c.Role == "device" {
+		c.BurstPool = 16
 		r.Target = o.target
 	} else if c.Role == "access" {
 		r.Local = o.local
@@ -179,6 +180,7 @@ func initialize(o options) error {
 	}
 	c := defaults()
 	c.Role = "relay"
+	c.BurstPool = 16
 	c.Listen = o.listen
 	c.Admin = o.admin
 	c.Pins = map[string][]string{}

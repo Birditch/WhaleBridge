@@ -13,7 +13,7 @@ import (
 	"syscall"
 )
 
-const version = "0.1.0"
+var version = "0.2.0"
 
 func main() {
 	if e := execute(os.Args[1:]); e != nil {
@@ -23,7 +23,7 @@ func main() {
 }
 func execute(args []string) error {
 	if len(args) == 0 {
-		return errors.New("用法 whalebridge init|issue|check|probe|run|health|diagnose|version [-h]")
+		return errors.New("用法 whalebridge init|issue|check|probe|doctor|run|health|diagnose|version [-h]")
 	}
 	f := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	cmd := args[0]
@@ -81,6 +81,8 @@ func execute(args []string) error {
 		return e
 	}
 	switch cmd {
+	case "doctor":
+		return doctor(s)
 	case "probe":
 		if s.Role != "device" {
 			return errors.New("probe 仅使用 device 的固定目标")
