@@ -1035,6 +1035,57 @@ func TestHubAuditIsPruned(t *testing.T) {
 	}
 }
 
+// TestHubStoreOutage: what the hub cannot write down it must not pretend to
+// have done.
+func TestHubStoreOutage(t *testing.T) {
+	if os.Getenv("WHALEBRIDGE_TEST_POSTGRES") != "" {
+		t.Skip("写不进去的数据库是用 SQLite 的只读开关模拟的")
+	}
+	r := hubStage(t, nil)
+	b := browser()
+	r.signIn(b, 2001, "alice", "")
+	hubURL, e := url.Parse(r.base)
+	must(t, e)
+	signedIn := func() bool {
+		for _, c := range b.Jar.Cookies(hubURL) {
+			if c.Name == "wb_session" && c.Value != "" {
+				return true
+			}
+		}
+		return false
+	}
+	if !signedIn() {
+		t.Fatal("登录后应有会话 Cookie")
+	}
+	// The hub keeps one connection to SQLite, so this holds for all it does:
+	// reading goes on, writing fails.
+	must(t, r.hub.store.exec("PRAGMA query_only = ON"))
+
+	// Signing out ends the session at the hub. When that cannot be done the
+	// browser keeps its cookie and is told, instead of looking signed out while
+	// the session lives on.
+	if code := r.do(b, "POST", "/auth/logout", nil, nil); code != 503 || !signedIn() {
+		t.Fatalf("会话删不掉时退出登录应回答 503 并保留 Cookie，得到 %d，Cookie 还在=%v", code, signedIn())
+	}
+	if code := r.do(b, "GET", "/api/v1/me", nil, nil); code != 200 {
+		t.Fatalf("没能退出的会话应仍然有效，得到 %d", code)
+	}
+	// A record that could not be written is pointed out.
+	lost := r.relay.journal.count("audit_lost")
+	r.hub.audit(2001, "test.action", "", "192.0.2.1")
+	if n := r.relay.journal.count("audit_lost"); n != lost+1 {
+		t.Fatalf("没写进去的操作记录应有一条提醒，多了 %d 条", n-lost)
+	}
+
+	must(t, r.hub.store.exec("PRAGMA query_only = OFF"))
+	if code := r.do(b, "POST", "/auth/logout", nil, nil); code != 204 || signedIn() {
+		t.Fatalf("数据库恢复后应能退出，得到 %d，Cookie 还在=%v", code, signedIn())
+	}
+	if n := r.relay.journal.count("audit_lost"); n != lost+1 {
+		t.Fatalf("写得进去的操作记录不应有提醒，多了 %d 条", n-lost-1)
+	}
+}
+
 func TestHubCapacity(t *testing.T) {
 	r := hubStage(t, func(c *HubConfig) { c.Limits.Bridges = 10 })
 	r.restart(func(c *Config) { c.Limit, c.Pool = 24, 4 })

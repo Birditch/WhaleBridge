@@ -197,7 +197,11 @@ func serve(cfg *settings, container bool) (*service, error) {
 			return nil, errors.New("admin 监听失败，请检查端口")
 		}
 		s.http = &http.Server{Handler: s, ReadHeaderTimeout: 4 * time.Second, ReadTimeout: 8 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8192, ErrorLog: log.New(io.Discard, "", 0)}
-		go s.http.Serve(l)
+		go func() {
+			if e := s.http.Serve(l); e != nil && !errors.Is(e, http.ErrServerClosed) {
+				log.Print("管理端停止应答：", e)
+			}
+		}()
 		if s.hub != nil {
 			if e := s.hub.listen(container); e != nil {
 				s.close()

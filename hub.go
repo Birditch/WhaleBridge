@@ -301,10 +301,9 @@ func openHubStore(dsn, dir string) (*hubStore, error) {
 			return nil, errHubStore
 		}
 		f, e := os.OpenFile(file, os.O_CREATE|os.O_RDWR, 0600)
-		if e != nil {
+		if e != nil || f.Close() != nil {
 			return nil, errHubStore
 		}
-		f.Close()
 		if s.db, e = sql.Open("sqlite", file); e != nil {
 			return nil, errHubStore
 		}
@@ -939,8 +938,13 @@ func cleanName(s string, most int) (string, bool) {
 	return s, true
 }
 
+// audit records who did what. The action itself has already happened and is
+// not undone when the record cannot be written; that it is missing is said
+// where whoever runs the hub will see it.
 func (h *hub) audit(uid int64, action, subject, origin string) {
-	h.store.exec("INSERT INTO wb_audit (at, uid, action, subject, origin) VALUES (?, ?, ?, ?, ?)", time.Now().UnixMilli(), uid, action, subject, origin)
+	if h.store.exec("INSERT INTO wb_audit (at, uid, action, subject, origin) VALUES (?, ?, ?, ?, ?)", time.Now().UnixMilli(), uid, action, subject, origin) != nil && h.svc != nil {
+		h.svc.journal.add("warn", "", "", "audit_lost", "操作记录没有写进数据库："+action+"。请检查数据库是否可用")
+	}
 }
 
 // owned returns one of the account's bridges, by id or by its name.

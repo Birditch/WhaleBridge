@@ -705,8 +705,11 @@ func (h *hub) ask(req *http.Request, out any) error {
 }
 
 func (c *hubCall) logout() {
-	if ck, e := c.r.Cookie(c.cfg.cookie("wb_session")); e == nil {
-		c.h.store.exec("DELETE FROM wb_sessions WHERE hash = ?", digest(ck.Value))
+	// Signing out has to end the session at the hub, not only in this browser:
+	// when that fails the cookie is kept and the caller is told.
+	if ck, e := c.r.Cookie(c.cfg.cookie("wb_session")); e == nil && c.h.store.exec("DELETE FROM wb_sessions WHERE hash = ?", digest(ck.Value)) != nil {
+		c.fail(errUnavailable)
+		return
 	}
 	c.cfg.setCookie(c.w, "wb_session", "", 0)
 	c.h.audit(c.user.ID, "logout", c.user.Login, c.from)
@@ -1095,7 +1098,10 @@ func (c *hubCall) editUser() {
 	}
 	h := c.h
 	var keys int
-	h.store.row([]any{&keys}, "SELECT COUNT(*) FROM wb_keys WHERE uid = ?", uid)
+	if h.store.row([]any{&keys}, "SELECT COUNT(*) FROM wb_keys WHERE uid = ?", uid) != nil {
+		c.fail(errUnavailable)
+		return
+	}
 	h.mu.RLock()
 	view := userView(*u, h.count(uid), keys)
 	h.mu.RUnlock()
@@ -1311,6 +1317,10 @@ func (h *hub) listen(container bool) error {
 	}
 	h.web = &http.Server{Handler: h.handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 45 * time.Second,
 		IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 16 << 10, ErrorLog: log.New(io.Discard, "", 0)}
-	go h.web.Serve(l)
+	go func() {
+		if e := h.web.Serve(l); e != nil && !errors.Is(e, http.ErrServerClosed) {
+			log.Print("门户：网页服务停止应答：", e)
+		}
+	}()
 	return nil
 }
