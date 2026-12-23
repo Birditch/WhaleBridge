@@ -83,7 +83,7 @@ type tunnel struct {
 	pending   map[*claim]struct{}
 	monitor   *presence
 	live      map[*session]struct{} // every role: streams under way, see strand.go
-	reviews   atomic.Int64          // relay: counts the reviews of those streams, the latest one goes on
+	reviews   atomic.Int64          // relay and access: counts the reviews of those streams, the latest one goes on
 	suspect   int64                 // engine clock; slots verified earlier are not assignable
 	everSeen  bool
 	evictFrom int64

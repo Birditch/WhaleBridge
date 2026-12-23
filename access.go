@@ -86,12 +86,18 @@ func (g *engine) keepWarm(t *tunnel) {
 // carries no authority. It tells the operator that this access side is
 // connected, and it tells this side early that the path may have gone.
 func (g *engine) keepLink(t *tunnel) {
-	for {
+	for first := true; ; first = false {
 		c := g.register(t, rolePresence)
 		if c == nil {
 			return
 		}
 		t.update(func(s *Status) { s.Online, s.Since = true, time.Now().UTC() })
+		if !first {
+			// The relay has just been reached on a fresh connection, so the
+			// path works. A stream from before that still hears nothing a
+			// few seconds from now is on a path that is gone.
+			g.review(t)
+		}
 		why := g.attend(t, c, func() byte { return ctlReady })
 		c.Close()
 		t.gate.left()

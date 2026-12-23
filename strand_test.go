@@ -271,3 +271,55 @@ func TestRelayReviewsStreamsWhenTheDeviceRegistersAnew(t *testing.T) {
 		t.Fatalf("记下了 %d 次失联", n)
 	}
 }
+
+// An access side does the same with its own streams when it had to reach the
+// relay anew: the one that answers keeps running, the one whose data stays
+// unanswered is ended, and the application behind it can connect again.
+func TestAccessReviewsStreamsWhenItReachesTheRelayAnew(t *testing.T) {
+	const after = 300 * time.Millisecond
+	k := fakeKernel(t, after, 20*time.Millisecond)
+	l := setup(t, 8)
+	conns := []net.Conn{typist(t, l.local), typist(t, l.local)}
+	g := l.access.engine()
+	tn := g.routes["orca"]
+	eventually(t, func() bool { return len(tn.under()) == len(conns) })
+	// Which stream serves the first application connection.
+	var dead, well *session
+	for _, s := range tn.under() {
+		if s.b.RemoteAddr().String() == conns[0].LocalAddr().String() {
+			dead = s
+		} else {
+			well = s
+		}
+	}
+	if dead == nil || well == nil {
+		t.Fatal("没有找到两条连接各自的流")
+	}
+	if n := k.seen(k.hurried, dead.a) + k.seen(k.hurried, well.a); n != 0 {
+		t.Fatalf("在线连接没有重建，流却被加急了 %d 次", n)
+	}
+	begun := time.Now()
+	k.say(dead.a, func() (pulse, bool) {
+		return pulse{silent: time.Minute + time.Since(begun), owed: true, resent: reviewTries}, true
+	})
+	tn.relink()
+
+	if took := ended(t, dead).Sub(begun); took < after {
+		t.Fatalf("只过了 %v 就断开了，约定的是 %v", took, after)
+	}
+	eventually(t, func() bool { return k.seen(k.calmed, well.a) == 1 })
+	if a, b := k.seen(k.hurried, dead.a), k.seen(k.hurried, well.a); a != 1 || b != 1 {
+		t.Fatalf("每条流应当被加急一次，实际 %d 和 %d 次", a, b)
+	}
+	if well.over() || echoes(conns[1]) != nil {
+		t.Fatal("仍在应答的流被断开了")
+	}
+	if echoes(conns[0]) == nil {
+		t.Fatal("失联的流没有断开，本机的连接还开着")
+	}
+	eventually(t, func() bool { return l.access.journal.count("stream_stranded") == 1 })
+	// The application reconnects and is served on a fresh stream.
+	if e := echoes(typist(t, l.local)); e != nil {
+		t.Fatalf("断开之后重新连接失败：%v", e)
+	}
+}

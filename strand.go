@@ -22,7 +22,9 @@ import (
 //   - at once when a device registers anew. It has just reached the relay on a
 //     fresh connection, so the path works. A stream from before that has still
 //     heard nothing a few seconds later is on a path that is gone, and is
-//     ended then, which lets its visitor reconnect right away (review).
+//     ended then, which lets its visitor reconnect right away (review). An
+//     access side does the same with its own streams when its presence
+//     connection had to be made anew.
 //
 // A consumer that has merely stopped reading is not mistaken for a dead one:
 // what it was sent is acknowledged, the rest waits unsent, and it goes on
@@ -140,12 +142,14 @@ func (g *engine) sweep() {
 }
 
 // review looks again at the streams a tunnel was carrying when its device
-// registered anew. The far side of each, the device's, is hurried, so the
-// kernel probes the idle ones and ends those that do not answer. Whatever is
-// heard from a peer after that settles it: the stream is given back its usual
-// patience. One that has heard nothing by reviewAfter and has data out that
-// was resent in vain is ended here. A device that registers again in the
-// meantime starts the review over.
+// registered anew, or, on an access side, when this side reached the relay
+// anew. The end of each that crosses the path in question, the device's on a
+// relay and the relay's on an access side, is hurried, so the kernel probes
+// the idle ones and ends those that do not answer. Whatever is heard from a
+// peer after that settles it: the stream is given back its usual patience.
+// One that has heard nothing by reviewAfter and has data out that was resent
+// in vain is ended here. Another registration in the meantime starts the
+// review over.
 func (g *engine) review(t *tunnel) {
 	turn := t.reviews.Add(1)
 	if g.KeepAlive <= 0 {
