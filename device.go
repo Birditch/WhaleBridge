@@ -24,9 +24,20 @@ func (g *engine) startDevice() {
 // attend answers the relay's pings on a presence connection until it fails
 // and says why. The first ping was read during registration. state yields the
 // byte that follows each answer.
-func (g *engine) attend(c *tls.Conn, state func() byte) string {
+func (g *engine) attend(t *tunnel, c *tls.Conn, state func() byte) string {
 	stop := context.AfterFunc(g.ctx, func() { c.NetConn().Close() })
 	defer stop()
+	raw := c.NetConn()
+	t.mu.Lock()
+	t.link = raw
+	t.mu.Unlock()
+	defer func() {
+		t.mu.Lock()
+		if t.link == raw {
+			t.link = nil
+		}
+		t.mu.Unlock()
+	}()
 	for {
 		c.SetWriteDeadline(time.Now().Add(g.Pong))
 		if e := send(c, ctlPing); e != nil {
@@ -37,7 +48,7 @@ func (g *engine) attend(c *tls.Conn, state func() byte) string {
 		if e := send(c, b); e != nil {
 			return lapse(e)
 		}
-		c.SetReadDeadline(time.Now().Add(g.patience()))
+		c.SetReadDeadline(time.Now().Add(t.patience()))
 		if v, e := one(c); e != nil {
 			return lapse(e)
 		} else if v != ctlPing {
@@ -58,7 +69,7 @@ func (g *engine) keepMonitor(t *tunnel) {
 			t.note("info", "", "monitor_back", "监测连接已重新建立")
 			t.distrust()
 		}
-		why := g.attend(c, func() byte { return g.probeTarget(t) })
+		why := g.attend(t, c, func() byte { return g.probeTarget(t) })
 		c.Close()
 		t.gate.left()
 		t.update(func(s *Status) {
@@ -99,19 +110,22 @@ func (g *engine) probeTarget(t *tunnel) byte {
 
 // distrust is called when the presence connection had to be re-established.
 // A wb2 relay pings every idle slot at that moment, so a slot that stays
-// silent is dead and is replaced after one pong limit instead of a full
-// heartbeat. Slots pinged a moment ago may have their answer still in flight
-// and are left alone.
+// silent is dead and is replaced after one "late" interval instead of a full
+// heartbeat. A slot that answered a ping within the last second has usually
+// just answered that very round and is left alone. One that was never pinged
+// is included: replacing a healthy slot costs a handshake, keeping a dead one
+// costs a place in the pool for a whole heartbeat.
 func (t *tunnel) distrust() {
 	g := t.g
 	if !g.relayV2.Load() {
 		return
 	}
 	now := time.Now()
+	limit := now.Add(time.Duration(t.late.Load()))
 	t.mu.Lock()
 	for c, pinged := range t.holding {
-		if now.Sub(pinged) > time.Second {
-			c.SetReadDeadline(now.Add(g.Pong))
+		if pinged.IsZero() || now.Sub(pinged) > time.Second {
+			c.SetReadDeadline(limit)
 		}
 	}
 	t.mu.Unlock()
@@ -189,7 +203,7 @@ func (g *engine) slot(t *tunnel, kind byte, vacate func()) {
 func (g *engine) hold(t *tunnel, c *tls.Conn) (verdict byte, err error) {
 	stop := context.AfterFunc(g.ctx, func() { c.NetConn().Close() })
 	t.mu.Lock()
-	t.holding[c] = time.Now()
+	t.holding[c] = time.Time{} // not pinged yet
 	t.mu.Unlock()
 	defer func() {
 		t.mu.Lock()
@@ -201,7 +215,7 @@ func (g *engine) hold(t *tunnel, c *tls.Conn) (verdict byte, err error) {
 			verdict, err = 0, errStopping
 		}
 	}()
-	c.SetReadDeadline(time.Now().Add(g.patience()))
+	c.SetReadDeadline(time.Now().Add(t.patience()))
 	for {
 		v, e := one(c)
 		if e != nil {
@@ -214,7 +228,7 @@ func (g *engine) hold(t *tunnel, c *tls.Conn) (verdict byte, err error) {
 			now := time.Now()
 			t.mu.Lock()
 			t.holding[c] = now
-			c.SetReadDeadline(now.Add(g.patience()))
+			c.SetReadDeadline(now.Add(t.patience()))
 			t.mu.Unlock()
 			c.SetWriteDeadline(now.Add(g.Pong))
 			if e = send(c, ctlPing); e != nil {

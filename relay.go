@@ -709,7 +709,13 @@ func (g *engine) claimSlot(t *tunnel, probe bool, visitor net.Conn, told func() 
 		t.mu.Unlock()
 		switch {
 		case r == ctlReady:
-			t.update(func(s *Status) { s.Probe = Probe{State: "ok", At: time.Now().UTC(), Ms: s.Probe.Ms} })
+			// The device has just connected to its target: that is the freshest
+			// proof there is, for the probe result and for the target state.
+			now := time.Now().UTC()
+			t.update(func(s *Status) {
+				s.Probe = Probe{State: "ok", At: now}
+				s.Target, s.Checked = "可达", now
+			})
 			return w, cl, ctlReady
 		case r == ctlFailed:
 			t.update(func(s *Status) { s.Target, s.Checked = "不可达", time.Now().UTC() })

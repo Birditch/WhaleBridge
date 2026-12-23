@@ -92,7 +92,7 @@ func (g *engine) keepLink(t *tunnel) {
 			return
 		}
 		t.update(func(s *Status) { s.Online, s.Since = true, time.Now().UTC() })
-		why := g.attend(c, func() byte { return ctlReady })
+		why := g.attend(t, c, func() byte { return ctlReady })
 		c.Close()
 		t.gate.left()
 		t.update(func(s *Status) {

@@ -24,6 +24,7 @@ type service struct {
 	http       *http.Server
 	bad        bool
 	management *management
+	journal    *journal
 }
 type report struct {
 	Version      string
@@ -116,7 +117,8 @@ func endpoints(c Config) map[string]string {
 	return m
 }
 func serve(cfg *settings, container bool) (*service, error) {
-	s := &service{current: newEngine(cfg)}
+	s := &service{current: newEngine(cfg), journal: newJournal()}
+	s.current.log = s.journal
 	if cfg.Role == "relay" {
 		dir := filepath.Join(cfg.dir, "data")
 		if container {
@@ -186,6 +188,7 @@ func (s *service) reload(path string) error {
 		return e
 	}
 	s.current = newEngine(next)
+	s.current.log = s.journal
 	s.current.management = s.management
 	s.current.start()
 	s.mu.Unlock()

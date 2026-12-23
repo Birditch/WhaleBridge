@@ -95,6 +95,7 @@ type tunnel struct {
 	srtt, rttvar time.Duration          // smoothed round trip to the relay, as TCP estimates it
 	late, hedge  atomic.Int64           // derived from the estimate, see sample
 	holding      map[net.Conn]time.Time // device: idle slots and when the relay last pinged each
+	link         net.Conn               // device and access: the current presence connection
 	reached      atomic.Int64           // device: engine clock of the latest successful target dial
 }
 
@@ -230,13 +231,28 @@ func (g *engine) beat() time.Duration {
 }
 
 // patience is how long a passive side waits for the relay's next ping. A wb2
-// relay announces its own heartbeat, which removes the need to keep the three
-// configurations in step.
-func (g *engine) patience() time.Duration {
+// relay announces its own heartbeat and beats on a fixed period, so a ping
+// that is overdue by twice the "late" interval means the path is gone, and
+// the three configurations need not agree. An older relay gets the full pong
+// limit on top of this side's own heartbeat setting.
+func (t *tunnel) patience() time.Duration {
+	g := t.g
 	if d := time.Duration(g.relayBeat.Load()); d > 0 {
-		return d + g.Pong
+		return d + min(g.Pong, 2*time.Duration(t.late.Load()))
 	}
 	return g.Heartbeat + g.Pong
+}
+
+// relink drops the presence connection so that it is registered anew. A wb2
+// relay answers a new registration by pinging every idle slot, which is how
+// a device that cannot ping learns which of its connections survived.
+func (t *tunnel) relink() {
+	t.mu.Lock()
+	c := t.link
+	t.mu.Unlock()
+	if c != nil {
+		c.Close()
+	}
 }
 
 // cadence is how often the access side pings its own idle connections: its
@@ -397,8 +413,10 @@ func (g *engine) reverify() {
 			t.suspectAll(false)
 		case "access":
 			t.doubtWarm()
+			t.relink()
 			t.gate.kick()
 		default:
+			t.relink()
 			t.gate.kick()
 		}
 	}

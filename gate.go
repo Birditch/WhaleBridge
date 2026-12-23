@@ -215,8 +215,10 @@ func (g *engine) enroll(t *tunnel, role byte) (c *tls.Conn, refused byte, err er
 		switch {
 		case speaksV2(c):
 			var h hello
+			began := time.Now() // the local hello left with the preface a moment ago
 			if h, refused, err = readHello(c); err == nil && refused == 0 {
 				g.learn(h)
+				t.sample(time.Since(began))
 			}
 		case role == rolePresence:
 			err = errRefused // an older relay has no such role
@@ -313,8 +315,8 @@ func (g *engine) learn(h hello) {
 	if time.Duration(g.relayBeat.Swap(int64(beat))) == beat {
 		return
 	}
-	limit := time.Now().Add(g.patience())
 	for _, t := range g.routes {
+		limit := time.Now().Add(t.patience())
 		t.mu.Lock()
 		for c := range t.holding {
 			c.SetReadDeadline(limit)
