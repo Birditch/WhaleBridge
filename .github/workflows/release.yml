@@ -37,6 +37,7 @@ jobs:
         run: |
           mkdir -p dist
           go build -trimpath -o dist/whalebridge-linux-amd64 .
+          python3 scripts/test_setup.py
           python3 scripts/setup.py demo --seconds 1
 
   publish:

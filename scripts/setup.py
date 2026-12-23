@@ -42,7 +42,7 @@ def orca_check():
         env.pop(key, None)
     def help_text(*args):
         res = subprocess.run([cli, *args],env=env,stdout=subprocess.PIPE,
-                             stderr=subprocess.DEVNULL,timeout=20,text=True)
+                             stderr=subprocess.DEVNULL,timeout=20,encoding="utf-8",errors="replace")
         return res.stdout if res.returncode == 0 else ""
     help_text("skills","get","orca-cli")
     commands = [(["serve","--help"],"--pairing-address"),
@@ -98,7 +98,7 @@ def main():
         print("签发完成，按 SETUP.md 分发对应目录，offline 保持离线。")
         return
     cfg=args.config.resolve()
-    check=subprocess.run([BINARY,"check","-config",cfg],capture_output=True,text=True,check=True)
+    check=subprocess.run([BINARY,"check","-config",cfg],capture_output=True,encoding="utf-8",check=True)
     if ("角色 "+args.role+"，") not in check.stdout:
         raise SystemExit("配置与预期角色不匹配。")
     if args.action=="verify":

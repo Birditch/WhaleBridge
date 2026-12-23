@@ -15,7 +15,9 @@ import threading
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
-ARCH = {"x86_64": "amd64", "arm64": "arm64", "aarch64": "arm64"}[platform.machine()]
+ARCH = {"amd64": "amd64", "x86_64": "amd64", "arm64": "arm64", "aarch64": "arm64"}.get(platform.machine().lower())
+if not ARCH:
+    raise SystemExit("仅支持 amd64 或 arm64 处理器。")
 WB = ROOT / "dist" / ("whalebridge-" + platform.system().lower() + "-" + ARCH)
 HOST = "127.0.0.1"
 
