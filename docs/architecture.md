@@ -554,6 +554,6 @@ flowchart LR
 - 用真实 GitHub 账号从 `whale up` 到批准页的完整登录体验。
 - 真实的 Orca 配对，以及经公开地址的实际 Orca 连接。
 - Windows：没有后台服务和安装脚本，只能前台运行。
-- Homebrew：程序里有相应的提示，但公式和 tap 仓库还不存在。
+- Homebrew：程序里有相应的提示，发布时也会生成公式，但 tap 仓库还不存在，公式没有经过 `brew install` 的实际验证。
 - 0.2.0 与 0.3.0 混合部署的完整互通情况，见 [migration.md](migration.md)。
 - 长时间运行的稳定性。
