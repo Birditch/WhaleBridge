@@ -245,7 +245,13 @@ func (h *hub) enter(w http.ResponseWriter, r *http.Request) {
 		t = g.peek(route)
 	}
 	// State for a route exists once its device has connected. Without it the
-	// device has not been seen since the relay started.
+	// device has not been seen since the relay started. A relay that has only
+	// just started gives it the same moment to return that an access side
+	// gets, so a restart of the relay is over for the visitor as soon as the
+	// computer is back.
+	if t == nil && g != nil && time.Since(g.epoch) <= awayGrace {
+		t = g.adopt(route)
+	}
 	if t == nil {
 		deny(declined(whyOffline))
 		return

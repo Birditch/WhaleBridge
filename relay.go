@@ -348,7 +348,29 @@ func (t *tunnel) restore(w *worker) {
 	t.mu.Unlock()
 }
 
+// awayGrace is how long a device that dropped off is still waited for. A
+// restart, a change of network or an update is over within seconds. A device
+// gone for longer is switched off or cut off: whoever asks for it is told at
+// once, and takes no place in the queue from those whose device is on its way
+// back.
+const awayGrace = 30 * time.Second
+
+// awayLocked reports whether the device has been gone too long to wait for.
+// One that was never seen is counted from the relay's own start, when every
+// device needs a moment to return. The caller holds mu.
+func (t *tunnel) awayLocked(now time.Time) bool {
+	if t.status.Online {
+		return false
+	}
+	since := t.status.Since
+	if since.IsZero() {
+		since = t.g.epoch
+	}
+	return now.Sub(since) > awayGrace
+}
+
 // acquire hands out a usable slot, queueing in arrival order until deadline.
+// Nobody queues for a device that is away.
 func (t *tunnel) acquire(deadline time.Time) (*worker, byte) {
 	g := t.g
 	t.mu.Lock()
@@ -366,6 +388,10 @@ func (t *tunnel) acquire(deadline time.Time) (*worker, byte) {
 		if online {
 			return nil, whyWait
 		}
+		return nil, whyOffline
+	}
+	if t.awayLocked(time.Now()) {
+		t.mu.Unlock()
 		return nil, whyOffline
 	}
 	if !acquire(g.waiting) {
