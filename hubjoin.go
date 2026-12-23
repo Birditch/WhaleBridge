@@ -24,8 +24,8 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// join enrols this machine with a hub: it generates a key here, has the hub
-// sign it for one bridge, and writes a ready configuration directory. The
+// A machine is enrolled with a hub like this: it generates a key here, has the
+// hub sign it for one bridge, and writes a ready configuration directory. The
 // private key never leaves the machine, and the target address never leaves
 // the device's own file.
 
@@ -34,8 +34,7 @@ type joinOptions struct {
 	replace                                      bool
 }
 
-// joined is the note join leaves in the directory it wrote, so that running
-// it again is harmless.
+// joined is the note left in a directory enrolled with a hub.
 type joined struct {
 	Hub      string    `json:"hub"`
 	Bridge   string    `json:"bridge"`
@@ -43,6 +42,152 @@ type joined struct {
 	Identity string    `json:"identity"`
 	Role     string    `json:"role"`
 	At       time.Time `json:"at"`
+	Update   string    `json:"update,omitempty"` // "off" keeps the program from updating itself
+}
+
+// enrolled is what the hub answers an enrolment with.
+type enrolled struct {
+	Bridge                  struct{ ID, Name string }
+	Identity, Route, Server string
+	Certificate, CA, Issuer string
+	Expires                 time.Time
+	Pool                    int
+	Address, Account        string
+}
+
+// apiError is a refusal the hub explained.
+type apiError struct {
+	status        int
+	code, message string
+}
+
+func (e *apiError) Error() string { return e.message }
+
+// portal is a hub as the command line talks to it.
+type portal struct {
+	base   string
+	client *http.Client
+}
+
+func newPortal(address string) (*portal, error) {
+	u, e := url.Parse(strings.TrimRight(strings.TrimSpace(address), "/"))
+	if e != nil || u.Host == "" || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || u.User != nil {
+		return nil, errors.New("hub 请填写门户地址，例如 https://bridge.example.com")
+	}
+	if local := net.ParseIP(u.Hostname()).IsLoopback() || u.Hostname() == "localhost"; u.Scheme != "https" && (u.Scheme != "http" || !local) {
+		return nil, errors.New("hub 必须是 https 地址")
+	}
+	return &portal{base: u.Scheme + "://" + u.Host, client: &http.Client{Timeout: 30 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
+}
+
+// send posts one request and decodes the answer. A refusal comes back as an
+// *apiError carrying the hub's own words.
+func (p *portal) send(path string, head map[string]string, body []byte, out any) error {
+	req, e := http.NewRequest("POST", p.base+path, bytes.NewReader(body))
+	if e != nil {
+		return e
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("User-Agent", "whale/"+version)
+	for k, v := range head {
+		req.Header.Set(k, v)
+	}
+	res, e := p.client.Do(req)
+	if e != nil {
+		return errors.New("连不上门户 " + p.base + "，请检查网络")
+	}
+	defer res.Body.Close()
+	raw, e := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	if e != nil {
+		return errors.New("门户的回答没有读完，请重试")
+	}
+	if res.StatusCode < 200 || res.StatusCode > 299 {
+		var fail struct {
+			Error struct{ Code, Message string } `json:"error"`
+		}
+		if json.Unmarshal(raw, &fail) == nil && fail.Error.Message != "" {
+			return &apiError{res.StatusCode, fail.Error.Code, plain(fail.Error.Message)}
+		}
+		return fmt.Errorf("门户返回 HTTP %d，请确认 %s 是鲸桥门户", res.StatusCode, p.base)
+	}
+	if out != nil && len(raw) > 0 && json.Unmarshal(raw, out) != nil {
+		return errors.New("门户的回答格式不对，请确认两边版本一致")
+	}
+	return nil
+}
+
+// register makes a key on this machine and has the hub sign it. bearer is an
+// API key or the ticket a person approved in their browser.
+func (p *portal) register(bearer string, ask map[string]any) (*enrolled, ed25519.PrivateKey, error) {
+	_, priv, e := ed25519.GenerateKey(rand.Reader)
+	if e != nil {
+		return nil, nil, e
+	}
+	csr, e := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{Subject: pkix.Name{CommonName: "whalebridge"}}, priv)
+	if e != nil {
+		return nil, nil, e
+	}
+	ask["csr"] = string(encode("CERTIFICATE REQUEST", csr))
+	body, _ := json.Marshal(ask)
+	out := &enrolled{}
+	if e = p.send("/api/v1/enroll", map[string]string{"Authorization": "Bearer " + bearer}, body, out); e != nil {
+		if fail, ok := e.(*apiError); ok {
+			return nil, nil, &apiError{fail.status, fail.code, "门户拒绝了登记：" + fail.message}
+		}
+		return nil, nil, e
+	}
+	if !validID.MatchString(out.Route) || !validID.MatchString(out.Identity) || !addr(out.Server, false) {
+		return nil, nil, errors.New("门户的回答格式不对，请确认两边版本一致")
+	}
+	return out, priv, nil
+}
+
+// settle writes an enrolled machine's directory. Everything is written beside
+// the final place and moved in one step, so a failure never leaves half a
+// configuration behind.
+func settle(dir string, c Config, key ed25519.PrivateKey, out *enrolled, note joined) (*settings, error) {
+	pk, e := x509.MarshalPKCS8PrivateKey(key)
+	if e != nil {
+		return nil, e
+	}
+	if e = os.MkdirAll(filepath.Dir(dir), 0700); e != nil {
+		return nil, errors.New("不能创建配置目录的上级目录，请检查权限")
+	}
+	suffix := make([]byte, 4)
+	rand.Read(suffix)
+	tmp := dir + ".tmp-" + hex.EncodeToString(suffix)
+	if e = os.Mkdir(tmp, 0700); e != nil {
+		return nil, errors.New("不能创建配置目录，请检查权限")
+	}
+	done := false
+	defer func() {
+		if !done {
+			os.RemoveAll(tmp)
+		}
+	}()
+	text, _ := json.MarshalIndent(note, "", "  ")
+	for _, f := range []struct {
+		name string
+		data []byte
+	}{{"identity.key", encode("PRIVATE KEY", pk)}, {"identity.crt", []byte(out.Certificate)}, {"ca.crt", []byte(out.CA)}, {"issuer.crt", []byte(out.Issuer)}, {"join.json", append(text, '\n')}} {
+		if e = save(tmp, f.name, f.data); e != nil {
+			return nil, e
+		}
+	}
+	if e = saveConfig(tmp, c); e != nil {
+		return nil, e
+	}
+	s, e := load(filepath.Join(tmp, "bridge.yaml"))
+	if e != nil {
+		return nil, fmt.Errorf("门户签发的材料没有通过本机校验：%w", e)
+	}
+	if e = os.Rename(tmp, dir); e != nil {
+		return nil, fmt.Errorf("目录 %s 无法就位，请检查它是否已被占用", dir)
+	}
+	done = true
+	s.dir = dir
+	return s, nil
 }
 
 func homeFor(role string) (string, error) {
@@ -60,13 +205,13 @@ func homeFor(role string) (string, error) {
 	return filepath.Join(home, ".config", "whalebridge", role), nil
 }
 
+// join is the two-sided, private way of using a hub: both computers run this
+// program and hold a certificate, and no public address is involved. It suits
+// services that are not HTTP or WebSocket. Orca needs none of it; see up.
 func join(o joinOptions) error {
-	u, e := url.Parse(strings.TrimRight(o.hub, "/"))
-	if e != nil || u.Host == "" || u.Path != "" || u.RawQuery != "" || u.User != nil {
-		return errors.New("hub 请填写门户地址，例如 https://bridge.example.com")
-	}
-	if local := net.ParseIP(u.Hostname()).IsLoopback() || u.Hostname() == "localhost"; u.Scheme != "https" && (u.Scheme != "http" || !local) {
-		return errors.New("hub 必须是 https 地址")
+	p, e := newPortal(o.hub)
+	if e != nil {
+		return e
 	}
 	name, ok := cleanName(o.bridge, 48)
 	if !ok {
@@ -106,7 +251,7 @@ func join(o joinOptions) error {
 	}
 	if note, e := os.ReadFile(filepath.Join(o.dir, "join.json")); e == nil {
 		var was joined
-		if json.Unmarshal(note, &was) == nil && was.Hub == u.String() && was.Role == o.role && (was.Name == name || was.Bridge == name) {
+		if json.Unmarshal(note, &was) == nil && was.Hub == p.base && was.Role == o.role && (was.Name == name || was.Bridge == name) {
 			if s, e := load(filepath.Join(o.dir, "bridge.yaml")); e == nil {
 				if !o.replace {
 					fmt.Printf("这台电脑已经登记过隧道“%s”（%s），证书到期 %s，无需重复登记。\n配置目录：%s\n", was.Name, was.Role, s.leaf.NotAfter.Format("2006-01-02"), o.dir)
@@ -122,51 +267,10 @@ func join(o joinOptions) error {
 	if !validKey.MatchString(key) {
 		return errors.New("请先把 API 密钥放进环境变量 WHALE_KEY（形如 wbk_…），不要写在命令行里")
 	}
-	_, priv, e := ed25519.GenerateKey(rand.Reader)
+	defer p.client.CloseIdleConnections()
+	out, priv, e := p.register(key, map[string]any{"bridge": name, "role": o.role, "label": o.label, "create": true, "replace": o.replace})
 	if e != nil {
 		return e
-	}
-	csr, e := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{Subject: pkix.Name{CommonName: "whalebridge"}}, priv)
-	if e != nil {
-		return e
-	}
-	body, _ := json.Marshal(map[string]any{"bridge": name, "role": o.role, "csr": string(encode("CERTIFICATE REQUEST", csr)), "label": o.label, "create": true, "replace": o.replace})
-	req, e := http.NewRequest("POST", u.String()+"/api/v1/enroll", bytes.NewReader(body))
-	if e != nil {
-		return e
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+key)
-	req.Header.Set("User-Agent", "whale/"+version)
-	client := &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	defer client.CloseIdleConnections()
-	res, e := client.Do(req)
-	if e != nil {
-		return errors.New("连不上门户，请检查网络和 hub 地址")
-	}
-	defer res.Body.Close()
-	raw, e := io.ReadAll(io.LimitReader(res.Body, 1<<20))
-	if e != nil {
-		return errors.New("门户的回答没有读完，请重试")
-	}
-	if res.StatusCode != 201 {
-		var fail struct {
-			Error struct{ Message string } `json:"error"`
-		}
-		if json.Unmarshal(raw, &fail) == nil && fail.Error.Message != "" {
-			return errors.New("门户拒绝了登记：" + plain(fail.Error.Message))
-		}
-		return fmt.Errorf("门户返回 HTTP %d，请确认 hub 地址指向鲸桥门户", res.StatusCode)
-	}
-	var out struct {
-		Bridge                  struct{ ID, Name string }
-		Identity, Route, Server string
-		Certificate, CA, Issuer string
-		Expires                 time.Time
-		Pool                    int
-	}
-	if json.Unmarshal(raw, &out) != nil || !validID.MatchString(out.Route) || !validID.MatchString(out.Identity) || !addr(out.Server, false) {
-		return errors.New("门户的回答格式不对，请确认两边版本一致")
 	}
 	c.Server = out.Server
 	if out.Pool > 0 && out.Pool < c.Pool {
@@ -177,47 +281,10 @@ func join(o joinOptions) error {
 	if e = c.validate(); e != nil {
 		return e
 	}
-	pk, e := x509.MarshalPKCS8PrivateKey(priv)
+	s, e := settle(o.dir, c, priv, out, joined{Hub: p.base, Bridge: out.Bridge.ID, Name: out.Bridge.Name, Identity: out.Identity, Role: o.role, At: time.Now().UTC().Truncate(time.Second)})
 	if e != nil {
 		return e
 	}
-	// Everything is written beside the final place and moved in one step, so
-	// a failure never leaves half a configuration behind.
-	if e = os.MkdirAll(filepath.Dir(o.dir), 0700); e != nil {
-		return errors.New("不能创建配置目录的上级目录，请检查权限")
-	}
-	suffix := make([]byte, 4)
-	rand.Read(suffix)
-	tmp := o.dir + ".tmp-" + hex.EncodeToString(suffix)
-	if e = os.Mkdir(tmp, 0700); e != nil {
-		return errors.New("不能创建配置目录，请检查权限")
-	}
-	done := false
-	defer func() {
-		if !done {
-			os.RemoveAll(tmp)
-		}
-	}()
-	note, _ := json.MarshalIndent(joined{Hub: u.String(), Bridge: out.Bridge.ID, Name: out.Bridge.Name, Identity: out.Identity, Role: o.role, At: time.Now().UTC().Truncate(time.Second)}, "", "  ")
-	for _, f := range []struct {
-		name string
-		data []byte
-	}{{"identity.key", encode("PRIVATE KEY", pk)}, {"identity.crt", []byte(out.Certificate)}, {"ca.crt", []byte(out.CA)}, {"issuer.crt", []byte(out.Issuer)}, {"join.json", append(note, '\n')}} {
-		if e = save(tmp, f.name, f.data); e != nil {
-			return e
-		}
-	}
-	if e = saveConfig(tmp, c); e != nil {
-		return e
-	}
-	s, e := load(filepath.Join(tmp, "bridge.yaml"))
-	if e != nil {
-		return fmt.Errorf("门户签发的材料没有通过本机校验：%w", e)
-	}
-	if e = os.Rename(tmp, o.dir); e != nil {
-		return fmt.Errorf("目录 %s 无法就位，请检查它是否已被占用", o.dir)
-	}
-	done = true
 	config := filepath.Join(o.dir, "bridge.yaml")
 	fmt.Printf("已登记：隧道“%s”，角色 %s，身份 %s，证书到期 %s\n配置目录：%s\n", out.Bridge.Name, o.role, out.Identity, s.leaf.NotAfter.Format("2006-01-02"), o.dir)
 	if o.role == "device" {
