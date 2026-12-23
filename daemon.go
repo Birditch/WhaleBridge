@@ -145,7 +145,7 @@ func (k *keeper) tick(ctx context.Context, now time.Time) (stop bool) {
 		k.offline = now
 	case now.Sub(k.offline) >= time.Minute && !now.Before(k.ask):
 		k.ask = now.Add(5 * time.Minute)
-		if _, e := k.m.status(); !forgotten(e) {
+		if _, e := k.m.status(ctx); !forgotten(e) {
 			k.denied = 0
 		} else if k.denied++; k.denied < 2 {
 			k.ask = now.Add(time.Minute)
@@ -168,7 +168,7 @@ func (k *keeper) tick(ctx context.Context, now time.Time) (stop bool) {
 			}
 			if now.Sub(k.absent) >= absentLimit && k.installed() {
 				log.Print("本程序已被卸载：注销这台电脑并清理全部文件")
-				purge(true)
+				purge(ctx, true)
 				return true
 			}
 		case e == nil:
@@ -185,7 +185,7 @@ func (k *keeper) tick(ctx context.Context, now time.Time) (stop bool) {
 	}
 	if left := k.m.leaf.NotAfter.Sub(now); !now.Before(k.renewal) && left < renewBefore && (idle || left < renewForce) {
 		k.renewal = now.Add(updateEvery)
-		if e := k.m.renew(); e != nil {
+		if e := k.m.renew(ctx); e != nil {
 			log.Print("证书续期没有成功，稍后再试：", e)
 		} else {
 			log.Print("证书已续期，到期 ", k.m.leaf.NotAfter.UTC().Format("2006-01-02"))

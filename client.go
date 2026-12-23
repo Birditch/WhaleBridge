@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -14,6 +15,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -154,15 +156,67 @@ func openMachine(dir string) (*machine, error) {
 	return m, nil
 }
 
+// ask posts one request like send does, and gives up as soon as ctx ends: a
+// service that is told to stop does not sit out a slow answer.
+func (p *portal) ask(ctx context.Context, path string, head map[string]string, body []byte, out any) error {
+	req, e := http.NewRequestWithContext(ctx, "POST", p.base+path, bytes.NewReader(body))
+	if e != nil {
+		return e
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("User-Agent", "whale/"+version)
+	for k, v := range head {
+		req.Header.Set(k, v)
+	}
+	res, e := p.client.Do(req)
+	if e != nil {
+		if ctx.Err() != nil {
+			return errStopped
+		}
+		return &offlineError{"连不上门户 " + p.base + "，请检查网络"}
+	}
+	defer res.Body.Close()
+	raw, e := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	if e != nil {
+		if ctx.Err() != nil {
+			return errStopped
+		}
+		return &offlineError{"门户的回答没有读完，请重试"}
+	}
+	if res.StatusCode < 200 || res.StatusCode > 299 {
+		var fail struct {
+			Error struct{ Code, Message string } `json:"error"`
+		}
+		if json.Unmarshal(raw, &fail) == nil && fail.Error.Message != "" {
+			return &apiError{res.StatusCode, fail.Error.Code, plain(fail.Error.Message)}
+		}
+		return fmt.Errorf("门户返回 HTTP %d，请确认 %s 是鲸桥门户", res.StatusCode, p.base)
+	}
+	if out != nil && len(raw) > 0 && json.Unmarshal(raw, out) != nil {
+		return errors.New("门户的回答格式不对，请确认两边版本一致")
+	}
+	return nil
+}
+
+// errStopped is what a request reports that was given up because its caller
+// was told to stop.
+var errStopped = errors.New("已取消")
+
+// offlineError is a request that never got an answer: the network, not the
+// hub, is what failed.
+type offlineError struct{ text string }
+
+func (e *offlineError) Error() string { return e.text }
+
 // call sends a request this computer signs with its own key.
-func (m *machine) call(path string, in, out any) error {
+func (m *machine) call(ctx context.Context, path string, in, out any) error {
 	body := []byte("{}")
 	if in != nil {
 		body, _ = json.Marshal(in)
 	}
 	at, nonce := strconv.FormatInt(time.Now().Unix(), 10), token(16)
 	sig := ed25519.Sign(m.key, machineMessage(m.hub.base, "POST", path, at, nonce, body))
-	return m.hub.send(path, map[string]string{"X-Whale-Machine": m.note.Identity, "X-Whale-Time": at, "X-Whale-Nonce": nonce,
+	return m.hub.ask(ctx, path, map[string]string{"X-Whale-Machine": m.note.Identity, "X-Whale-Time": at, "X-Whale-Nonce": nonce,
 		"X-Whale-Certificate": base64.StdEncoding.EncodeToString(m.leaf.Raw), "X-Whale-Signature": base64.StdEncoding.EncodeToString(sig)}, body, out)
 }
 
@@ -178,9 +232,9 @@ type machineView struct {
 	Traffic struct{ Up, Down, Streams int64 }
 }
 
-func (m *machine) status() (*machineView, error) {
+func (m *machine) status(ctx context.Context) (*machineView, error) {
 	v := &machineView{}
-	if e := m.call("/api/v1/machine/status", nil, v); e != nil {
+	if e := m.call(ctx, "/api/v1/machine/status", nil, v); e != nil {
 		return nil, e
 	}
 	return v, nil
@@ -195,7 +249,7 @@ func forgotten(e error) bool {
 }
 
 // renew gets a fresh certificate for the same key and puts it in place.
-func (m *machine) renew() error {
+func (m *machine) renew(ctx context.Context) error {
 	csr, e := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{Subject: pkix.Name{CommonName: "whalebridge"}}, m.key)
 	if e != nil {
 		return e
@@ -203,7 +257,7 @@ func (m *machine) renew() error {
 	var out struct {
 		Certificate string
 	}
-	if e = m.call("/api/v1/machine/renew", map[string]string{"csr": string(encode("CERTIFICATE REQUEST", csr))}, &out); e != nil {
+	if e = m.call(ctx, "/api/v1/machine/renew", map[string]string{"csr": string(encode("CERTIFICATE REQUEST", csr))}, &out); e != nil {
 		return e
 	}
 	block, _ := pem.Decode([]byte(out.Certificate))
@@ -282,7 +336,7 @@ func signIn(ctx context.Context, p *portal, name, resume string, replace, named 
 		Interval          int
 		Expires           time.Time
 	}
-	if e := p.send("/api/v1/cli/start", nil, body, &start); e != nil {
+	if e := p.ask(ctx, "/api/v1/cli/start", nil, body, &start); e != nil {
 		return "", e
 	}
 	if !validPoll.MatchString(start.Secret) || !strings.HasPrefix(start.URL, p.base+"/") || start.Code == "" {
@@ -307,7 +361,10 @@ func signIn(ctx context.Context, p *portal, name, resume string, replace, named 
 		case <-time.After(wait):
 		}
 		var got struct{ State, Ticket, Login string }
-		if e := p.send("/api/v1/cli/poll", nil, ask, &got); e != nil {
+		if e := p.ask(ctx, "/api/v1/cli/poll", nil, ask, &got); e != nil {
+			if errors.Is(e, errStopped) {
+				return "", errStopped
+			}
 			var fail *apiError
 			if errors.As(e, &fail) && fail.status == 404 {
 				return "", errors.New("等待超时，这次登录已经过期。请重新运行 whale up")
@@ -412,7 +469,7 @@ func retarget(dir, target string) error {
 }
 
 // survey gathers what is known about this computer right now.
-func survey(dir string, m *machine) *standing {
+func survey(ctx context.Context, dir string, m *machine) *standing {
 	o := &standing{Version: version, Enrolled: m != nil}
 	_, brewed, _ := program()
 	if brewed {
@@ -426,7 +483,7 @@ func survey(dir string, m *machine) *standing {
 	}
 	o.Name, o.Hub, o.Target, o.AutoUpdate = m.note.Name, m.note.Hub, targetOf(dir), m.note.Update != "off" && !brewed
 	o.Certificate = m.leaf.NotAfter.UTC().Format("2006-01-02")
-	v, e := m.status()
+	v, e := m.status(ctx)
 	if e != nil {
 		o.Problem = e.Error()
 		return o
@@ -463,7 +520,7 @@ func up(ctx context.Context, o upOptions) (*standing, error) {
 				return nil, fmt.Errorf("这台电脑已经登记在 %s。要换一个门户，请先运行 whale uninstall", m.note.Hub)
 			}
 		}
-		if _, e := m.status(); forgotten(e) {
+		if _, e := m.status(ctx); forgotten(e) {
 			say("这台电脑的登记已经被移除或已过期，重新登记。")
 			if b, e := newBackground(); e == nil {
 				b.remove(false)
@@ -492,7 +549,7 @@ func up(ctx context.Context, o upOptions) (*standing, error) {
 		switch {
 		case errors.Is(e, errNoService):
 			say("%v。\n请让下面这条命令一直运行（例如放进你自己的服务管理器）：\n  %s daemon", e, quoted(b.exe))
-			return survey(dir, m), nil
+			return survey(ctx, dir, m), nil
 		case e != nil:
 			return nil, e
 		}
@@ -503,7 +560,7 @@ func up(ctx context.Context, o upOptions) (*standing, error) {
 	// The service needs a moment to reach the relay.
 	var now *standing
 	for i := 0; ; i++ {
-		now = survey(dir, m)
+		now = survey(ctx, dir, m)
 		now.manual = o.foreground
 		if o.foreground || now.Online || now.Problem != "" || i >= 40 {
 			break
@@ -753,7 +810,7 @@ func unprofile(path string) bool {
 // takes the computer off its owner's account. It reports what it did, line
 // by line, and what it could not do. With self set the caller is the
 // background service cleaning up after its program was deleted.
-func purge(self bool) (done, trouble []string) {
+func purge(ctx context.Context, self bool) (done, trouble []string) {
 	dir, e := stateDir()
 	if e != nil {
 		return nil, []string{e.Error()}
@@ -762,10 +819,13 @@ func purge(self bool) (done, trouble []string) {
 	if m != nil {
 		var last error
 		for attempt := 0; attempt < 3; attempt++ {
-			if last = m.call("/api/v1/machine/leave", nil, nil); last == nil || forgotten(last) {
+			if last = m.call(ctx, "/api/v1/machine/leave", nil, nil); last == nil || forgotten(last) {
 				break
 			}
-			time.Sleep(2 * time.Second)
+			select {
+			case <-ctx.Done():
+			case <-time.After(2 * time.Second):
+			}
 		}
 		if last == nil || forgotten(last) {
 			done = append(done, "已从账号里注销这台电脑“"+m.note.Name+"”，它的地址随之失效")
@@ -920,7 +980,7 @@ func command(args []string) error {
 		if e != nil && !errors.Is(e, errNotEnrolled) {
 			return e
 		}
-		now := survey(dir, m)
+		now := survey(ctx, dir, m)
 		if *asJSON {
 			return json.NewEncoder(os.Stdout).Encode(now)
 		}
@@ -954,7 +1014,7 @@ func command(args []string) error {
 				return errors.New("已取消，什么都没有改动")
 			}
 		}
-		done, trouble := purge(false)
+		done, trouble := purge(ctx, false)
 		for _, line := range done {
 			say("%s", line)
 		}

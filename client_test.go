@@ -220,7 +220,7 @@ func TestWhaleUp(t *testing.T) {
 	mini.serve(r)
 	eventually(t, func() bool {
 		m, _ := openMachine(dir)
-		s := survey(dir, m)
+		s := survey(context.Background(), dir, m)
 		return s.Online && s.Orca == "reachable" && s.State == "ready"
 	})
 	c, br, status := r.open(now.Address, "/socket?x=1")
@@ -315,7 +315,7 @@ func TestWhaleUp(t *testing.T) {
 	mini.use("书房的 Mac mini")
 	old, e := openMachine(dir)
 	must(t, e)
-	if _, e = old.status(); !forgotten(e) {
+	if _, e = old.status(context.Background()); !forgotten(e) {
 		t.Fatalf("被接管的那台应当失效：%v", e)
 	}
 
@@ -443,13 +443,13 @@ func TestMachineSpeaksForItself(t *testing.T) {
 	was, e := os.ReadFile(filepath.Join(dir, "identity.crt"))
 	must(t, e)
 	time.Sleep(1100 * time.Millisecond) // certificates carry whole seconds
-	must(t, m.renew())
+	must(t, m.renew(context.Background()))
 	after, e := openMachine(dir)
 	must(t, e)
 	if pin(after.leaf) == before || keyPin(after.leaf) != keyPin(m.leaf) || !after.leaf.NotAfter.After(time.Now().AddDate(0, 11, 0)) {
 		t.Fatal("续期应当为同一把密钥换成一张新证书")
 	}
-	if _, e = after.status(); e != nil {
+	if _, e = after.status(context.Background()); e != nil {
 		t.Fatalf("新证书应当能自证：%v", e)
 	}
 	lost := &machine{dir: m.dir, note: m.note, key: m.key, hub: m.hub}
@@ -458,7 +458,7 @@ func TestMachineSpeaksForItself(t *testing.T) {
 	if pin(lost.leaf) != before {
 		t.Fatal("测试用的旧证书不对")
 	}
-	if _, e = lost.status(); e != nil {
+	if _, e = lost.status(context.Background()); e != nil {
 		t.Fatalf("没收到续期回应的电脑，手里的证书到期前仍应有效：%v", e)
 	}
 	if !r.hub.admits(m.note.Bridge, m.note.Identity, before, keyPin(lost.leaf), true) || !r.hub.admits(m.note.Bridge, m.note.Identity, pin(after.leaf), keyPin(after.leaf), true) {
@@ -484,13 +484,13 @@ func TestMachineSpeaksForItself(t *testing.T) {
 	foreign, e := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{Subject: pkix.Name{CommonName: "whalebridge"}}, other)
 	must(t, e)
 	var fail *apiError
-	if e = after.call("/api/v1/machine/renew", map[string]string{"csr": string(encode("CERTIFICATE REQUEST", foreign))}, nil); !errors.As(e, &fail) || fail.status != 422 {
+	if e = after.call(context.Background(), "/api/v1/machine/renew", map[string]string{"csr": string(encode("CERTIFICATE REQUEST", foreign))}, nil); !errors.As(e, &fail) || fail.status != 422 {
 		t.Fatalf("续期不能换成别的密钥：%v", e)
 	}
 	// A certificate this hub never issued proves nothing, whatever it says.
 	forged := &machine{dir: m.dir, note: m.note, key: other, hub: m.hub}
 	forged.leaf = selfSigned(t, other, m.note.Identity)
-	if _, e = forged.status(); !errors.As(e, &fail) || fail.code != "unverified" || forgotten(e) {
+	if _, e = forged.status(context.Background()); !errors.As(e, &fail) || fail.code != "unverified" || forgotten(e) {
 		t.Fatalf("不是门户签发的证书不应被接受：%v", e)
 	}
 
@@ -501,14 +501,14 @@ func TestMachineSpeaksForItself(t *testing.T) {
 	if code := r.do(captain, "PATCH", "/api/v1/admin/users/2001", map[string]bool{"disabled": true}, nil); code != 200 {
 		t.Fatalf("停用账号返回 %d", code)
 	}
-	if _, e = after.status(); !errors.As(e, &fail) || fail.code != "account_disabled" || fail.status != 403 || forgotten(e) {
+	if _, e = after.status(context.Background()); !errors.As(e, &fail) || fail.code != "account_disabled" || fail.status != 403 || forgotten(e) {
 		t.Fatalf("账号被停用时，电脑应当被告知而不是被当作已移除：%v", e)
 	}
 	if code := r.do(captain, "PATCH", "/api/v1/admin/users/2001", map[string]bool{"disabled": false}, nil); code != 200 {
 		t.Fatalf("恢复账号返回 %d", code)
 	}
 	r.signIn(alice, 2001, "alice", "")
-	if _, e = after.status(); e != nil {
+	if _, e = after.status(context.Background()); e != nil {
 		t.Fatalf("账号恢复后电脑应当照常：%v", e)
 	}
 
@@ -520,7 +520,7 @@ func TestMachineSpeaksForItself(t *testing.T) {
 	must(t, os.MkdirAll(filepath.Dir((&background{home: d.home}).plist()), 0755))
 	must(t, os.WriteFile((&background{home: d.home}).plist(), []byte("x"), 0644))
 	d.live = true
-	done, trouble := purge(false)
+	done, trouble := purge(context.Background(), false)
 	if len(trouble) != 0 || len(done) < 5 {
 		t.Fatalf("卸载应当全部完成：%v / %v", done, trouble)
 	}
@@ -542,7 +542,7 @@ func TestMachineSpeaksForItself(t *testing.T) {
 	if r.status(strings.TrimPrefix(now.Address, "ws://"+strings.TrimPrefix(r.base, "http://"))) != 404 {
 		t.Fatal("卸载后地址应当失效")
 	}
-	if done, trouble = purge(false); len(done) != 0 || len(trouble) != 0 {
+	if done, trouble = purge(context.Background(), false); len(done) != 0 || len(trouble) != 0 {
 		t.Fatalf("再卸载一次应当无事可做：%v / %v", done, trouble)
 	}
 }
