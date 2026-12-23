@@ -13,13 +13,24 @@ import (
 	"syscall"
 )
 
-var version = "0.2.0"
+var version = "0.3.0"
+
+// revision names the source a release was built from. The build fills it in.
+var revision = ""
 
 func main() {
 	if e := execute(os.Args[1:]); e != nil {
 		log.Print(e)
 		os.Exit(1)
 	}
+}
+// banner is the line "version" prints. Scripts read the first two words.
+func banner() string {
+	s := "WhaleBridge " + version
+	if revision != "" {
+		s += " (" + revision + ")"
+	}
+	return s + " " + runtime.GOOS + " " + runtime.GOARCH + " " + runtime.Version()
 }
 func execute(args []string) error {
 	if len(args) == 0 {
@@ -29,7 +40,7 @@ func execute(args []string) error {
 	cmd := args[0]
 	var o options
 	if cmd == "version" {
-		fmt.Println("WhaleBridge", version, runtime.GOOS, runtime.GOARCH, runtime.Version())
+		fmt.Println(banner())
 		return nil
 	}
 	if cmd == "join" {

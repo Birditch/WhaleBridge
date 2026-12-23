@@ -15,12 +15,12 @@
 
 ## 1. 取得可信程序
 
-需要 Python 3.11+。使用已经校验过的解压目录时直接进入步骤 2。以下 macOS/Linux 示例需要已认证的 `gh`，公共仓库也可通过 Release 页面下载相同两个文件。全程使用新建空目录。以稳定版本 v0.2.0 为例，用户指定其他版本时使用对应的完整标签和该版本自带手册。
+需要 Python 3.11+。使用已经校验过的解压目录时直接进入步骤 2。以下 macOS/Linux 示例需要已认证的 `gh`，公共仓库也可通过 Release 页面下载相同两个文件。全程使用新建空目录。以稳定版本 v0.3.0 为例，用户指定其他版本时使用对应的完整标签和该版本自带手册。
 
 ```sh
 set -eu
 umask 077
-tag=v0.2.0
+tag=v0.3.0
 pkg="whalebridge-$tag.tar.gz"
 mkdir "whalebridge-install-$tag"
 cd "whalebridge-install-$tag"
@@ -79,7 +79,7 @@ docker compose exec -T relay /whalebridge health -config /etc/whalebridge/bridge
 docker compose exec -T relay /whalebridge diagnose -config /etc/whalebridge/bridge.yaml
 ```
 
-普通 Docker 在本机从包内静态程序构建，不需要 Go。若使用 Release 的离线镜像，先校验对应架构归档，执行 `docker load -i whalebridge-docker-linux-arm64.tar.gz` 或 amd64 文件。将 `WB_IMAGE` 设为导入的标签，例如 `whalebridge:0.2.0-arm64`，跳过 build，使用 `docker compose up -d --no-build --wait`。持久化非敏感部署参数时只新建专属 .env，不覆盖现有文件。管理端通过 SSH 本地转发访问。未接设备时 Online=false 是正常现象。
+普通 Docker 在本机从包内静态程序构建，不需要 Go。若使用 Release 的离线镜像，先校验对应架构归档，执行 `docker load -i whalebridge-docker-linux-arm64.tar.gz` 或 amd64 文件。将 `WB_IMAGE` 设为导入的标签，例如 `whalebridge:0.3.0-arm64`，跳过 build，使用 `docker compose up -d --no-build --wait`。持久化非敏感部署参数时只新建专属 .env，不覆盖现有文件。管理端通过 SSH 本地转发访问。未接设备时 Online=false 是正常现象。
 
 ## 5. 日本 Mac mini
 

@@ -3,6 +3,7 @@
 /kit/
 /lab/
 /whalebridge
+/whale
 *.db*
 *.sqlite*
 *.pem
@@ -19,6 +20,7 @@ __pycache__/
 # Local reference material and runtime data are never distributed.
 /revtcp-*/
 /.omc/
+/.claude/
 /Private/
 **/bridge.yaml
 /.release/

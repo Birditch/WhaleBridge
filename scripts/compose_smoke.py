@@ -52,7 +52,7 @@ def run():
         subprocess.run([WB,"init","-dir",kit,"-listen","0.0.0.0:24443","-server",f"{HOST}:{relay}",
                         "-target", f"{HOST}:{target.server_address[1]}", "-local", f"{HOST}:{local}"],check=True)
         env = dict(os.environ, WB_RELAY_DIR=str(kit / "relay"), WB_BIND=HOST, WB_PORT=str(relay),
-                   WB_ADMIN_PORT=str(admin), WB_IMAGE="whalebridge:0.2.0-amd64" if os.environ.get("DOCKER_DEFAULT_PLATFORM")=="linux/amd64" else "whalebridge:0.2.0")
+                   WB_ADMIN_PORT=str(admin), WB_IMAGE="whalebridge:0.3.0-amd64" if os.environ.get("DOCKER_DEFAULT_PLATFORM")=="linux/amd64" else "whalebridge:0.3.0")
 
         def compose(*args):
             return subprocess.check_output([*cmd, *args],env=env,text=True)
@@ -67,7 +67,7 @@ def run():
         except subprocess.CalledProcessError:
             print(compose("logs","--tail","4"))
             raise
-        print("Container healthy",compose("exec","-T","relay","/whalebridge","version").strip())
+        print("Container healthy",compose("exec","-T","relay","/whale","version").strip())
         for role in ("device","access"):
             file = kit / role / "bridge.yaml"
             subprocess.run([WB, "check", "-config", file],check=True)
@@ -80,7 +80,7 @@ def run():
                 p.wait(timeout=30)
             cleanup.callback(finish)
         for _ in range(20):
-            d = json.loads(compose("exec","-T","relay","/whalebridge","diagnose","-config","/etc/whalebridge/bridge.yaml"))
+            d = json.loads(compose("exec","-T","relay","/whale","diagnose","-config","/etc/whalebridge/bridge.yaml"))
             if d["Routes"][0]["Ready"]:
                 break
             time.sleep(.25)

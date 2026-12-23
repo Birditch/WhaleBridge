@@ -1,6 +1,6 @@
 services:
   relay:
-    image: ${WB_IMAGE:-whalebridge:0.2.0}
+    image: ${WB_IMAGE:-whalebridge:0.3.0}
     build: .
     user: "65532:65532"
     restart: unless-stopped
@@ -23,7 +23,7 @@ services:
           create_host_path: false
       - relay-data:/data
     healthcheck:
-      test: ["CMD", "/whalebridge", "health", "-config", "/etc/whalebridge/bridge.yaml"]
+      test: ["CMD", "/whale", "health", "-config", "/etc/whalebridge/bridge.yaml"]
       interval: 15s
       timeout: 5s
       retries: 3
