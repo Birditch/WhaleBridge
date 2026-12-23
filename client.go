@@ -492,6 +492,34 @@ func (m *machine) renew(ctx context.Context) error {
 	return nil
 }
 
+// usable reports whether the relay takes this computer's certificate at the
+// given moment: one that has run out is turned away, and so is one that, by a
+// clock far behind, has not begun yet. The hub is less strict: it still
+// answers the key, which is how a certificate that ran out is renewed.
+func (m *machine) usable(now time.Time) bool {
+	return !now.Before(m.leaf.NotBefore) && now.Before(m.leaf.NotAfter)
+}
+
+// reread takes up a later certificate that another process has put in place
+// for the same key: whale up renews one that has run out, as the service does.
+func (m *machine) reread() {
+	raw, e := os.ReadFile(filepath.Join(m.dir, "identity.crt"))
+	if e != nil {
+		return
+	}
+	block, _ := pem.Decode(raw)
+	if block == nil {
+		return
+	}
+	leaf, e := x509.ParseCertificate(block.Bytes)
+	if e != nil {
+		return
+	}
+	if pub, ok := leaf.PublicKey.(ed25519.PublicKey); ok && pub.Equal(m.key.Public()) && leaf.NotAfter.After(m.leaf.NotAfter) {
+		m.leaf = leaf
+	}
+}
+
 // --- signing in ------------------------------------------------------------------------
 
 // browse opens an address in the person's browser and reports whether it had

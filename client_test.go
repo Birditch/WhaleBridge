@@ -203,6 +203,13 @@ func (r *hubRig) approve(b *http.Client, allow bool, check func(code int, seen m
 // serve runs the background service of the current desk until the test ends.
 func (d *desk) serve(r *hubRig) {
 	d.t.Helper()
+	d.tune()
+	d.start()
+}
+
+// tune makes the service of the current desk as quick as a test needs it.
+func (d *desk) tune() {
+	d.t.Helper()
 	dir, e := stateDir()
 	must(d.t, e)
 	path := filepath.Join(dir, "bridge.yaml")
@@ -211,22 +218,54 @@ func (d *desk) serve(r *hubRig) {
 	c.Heartbeat, c.Pong, c.Handshake, c.Dial = 150*time.Millisecond, time.Second, 2*time.Second, time.Second
 	c.Wait, c.Drain, c.RetryMin, c.RetryMax = 600*time.Millisecond, 250*time.Millisecond, 100*time.Millisecond, 300*time.Millisecond
 	writeTest(d.t, path, c)
+}
+
+// serving is a background service a test has running.
+type serving struct {
+	t      *testing.T
+	cancel context.CancelFunc
+	ended  chan struct{}
+	result error
+}
+
+// start runs the background service of the current desk with what is on disk.
+// It is stopped when the test ends, unless the test stops it before.
+func (d *desk) start() *serving {
+	d.t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
+	s := &serving{t: d.t, cancel: cancel, ended: make(chan struct{})}
 	home, exe := d.home, d.exe
 	go func() {
 		// The service is told its place: the test moves on to other computers
 		// while this one keeps running.
-		done <- daemonIn(ctx, filepath.Join(home, "state"), exe, false)
+		s.result = daemonIn(ctx, filepath.Join(home, "state"), exe, false)
+		close(s.ended)
 	}()
-	d.t.Cleanup(func() {
-		cancel()
-		select {
-		case <-done:
-		case <-time.After(10 * time.Second):
-			d.t.Error("后台服务没有按时停下")
-		}
-	})
+	d.t.Cleanup(func() { s.stop() })
+	return s
+}
+
+// exited reports whether the service has ended by itself.
+func (s *serving) exited() bool {
+	select {
+	case <-s.ended:
+		return true
+	default:
+		return false
+	}
+}
+
+// stop ends the service and returns what it ended with.
+func (s *serving) stop() error {
+	s.t.Helper()
+	s.cancel()
+	select {
+	case <-s.ended:
+		return s.result
+	case <-time.After(10 * time.Second):
+		s.t.Error("后台服务没有按时停下")
+		return nil
+	}
 }
 
 func TestWhaleUp(t *testing.T) {

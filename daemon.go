@@ -46,6 +46,11 @@ var loopEvery = 3 * time.Second
 // caffeine holds one of the system's power assertions. Tests replace it.
 var caffeine = caffeinate
 
+// renewRetry is how soon a renewal that failed is tried again once the
+// certificate has run out, or is about to: the time doubles from here up to
+// renewRetryMax. Tests shorten it.
+var renewRetry, renewRetryMax = 5 * time.Second, 5 * time.Minute
+
 type keeper struct {
 	m      *machine
 	svc    *service
@@ -72,6 +77,9 @@ type keeper struct {
 	pending bool        // this process is a new version that has not reached the relay yet
 	fine    time.Time   // since when the hub has said, every time it was asked, that nothing is wrong with this computer
 	failed  string      // why this start of a new version is given up
+
+	retry   time.Duration // how long the last renewal that failed is waited out before the next
+	refused string        // what stood in the way of that renewal, as it was last written to the log
 }
 
 func newKeeper(m *machine, svc *service, sleep bool, exe string, brewed bool) *keeper {
@@ -103,6 +111,41 @@ func (k *keeper) power(allow bool) {
 		}
 	}
 	k.sleep = allow
+}
+
+// recertify asks the hub for a new certificate and decides when it is asked
+// again. While the certificate has weeks left, a failure waits for the next
+// round, hours away. Once it is about to run out, or has, a failure that may
+// pass by itself is tried again after seconds and then minutes, and one that
+// somebody has to do something about every few minutes. The log gets a line
+// when what stands in the way changes, not one for every try.
+func (k *keeper) recertify(ctx context.Context, now time.Time) (renewed bool) {
+	pressing := k.m.leaf.NotAfter.Sub(now) < renewForce
+	e := k.m.renew(ctx)
+	switch {
+	case e == nil:
+		k.renewal, k.retry, k.refused = now.Add(updateEvery), 0, ""
+		log.Print("证书已续期，到期 ", k.m.leaf.NotAfter.UTC().Format("2006-01-02"))
+		return true
+	case errors.Is(e, errStopped):
+		return false
+	}
+	pause := updateEvery
+	if pressing {
+		switch reasonOf(e) {
+		case "machine_removed", "account_disabled", "unverified", "clock":
+			pause, k.retry = askEvery, 0
+		default:
+			k.retry = min(max(2*k.retry, renewRetry), renewRetryMax)
+			pause = k.retry
+		}
+	}
+	k.renewal = now.Add(pause)
+	if said := e.Error(); said != k.refused {
+		k.refused = said
+		log.Print("证书续期没有成功，稍后再试：", e)
+	}
+	return false
 }
 
 // trimLog keeps the service's log file from growing without bound. The file
@@ -250,10 +293,12 @@ func (k *keeper) tick(ctx context.Context, now time.Time) (stop bool) {
 		// Does the hub explain why the relay does not have this computer? An
 		// account that is switched off, a computer that is paused or removed and
 		// a request the hub would not check all do, and a hub that cannot be
-		// asked settles nothing. Only when it knows the computer and has nothing
-		// against it is the relay's silence left for the program to answer for.
+		// asked settles nothing. Nor does anything need explaining while the
+		// certificate has run out. Only when the hub knows the computer and has
+		// nothing against it is the relay's silence left for the program to
+		// answer for.
 		switch {
-		case e != nil || v.Paused || v.State == "paused":
+		case e != nil || v.Paused || v.State == "paused" || !k.m.usable(now):
 			k.fine = time.Time{}
 		case k.fine.IsZero():
 			k.fine = now
@@ -312,11 +357,13 @@ func (k *keeper) tick(ctx context.Context, now time.Time) (stop bool) {
 		k.look = now.Add(20 * time.Second)
 		trimLog(logPathFor(k.m.dir))
 		// Someone ran whale up again while this process was running: it starts
-		// over with what is on disk now.
+		// over with what is on disk now. Where up only renewed the certificate,
+		// that one is taken up as it is.
 		if same, sure := k.current(); sure && !same {
 			log.Print("本机的登记有变化，重新启动以换用")
 			return true
 		}
+		k.m.reread()
 		switch st, e := os.Stat(k.exe); {
 		case errors.Is(e, os.ErrNotExist):
 			if k.absent.IsZero() {
@@ -350,12 +397,7 @@ func (k *keeper) tick(ctx context.Context, now time.Time) (stop bool) {
 		return true
 	}
 	if left := k.m.leaf.NotAfter.Sub(now); !now.Before(k.renewal) && left < renewBefore && (idle || left < renewForce) {
-		k.renewal = now.Add(updateEvery)
-		if e := k.m.renew(ctx); e != nil {
-			log.Print("证书续期没有成功，稍后再试：", e)
-		} else {
-			log.Print("证书已续期，到期 ", k.m.leaf.NotAfter.UTC().Format("2006-01-02"))
-		}
+		k.recertify(ctx, now)
 	}
 	// A new version is fetched and checked beside this loop: a download may
 	// take minutes, and the loop is what notices everything else.
@@ -488,36 +530,71 @@ func daemonIn(ctx context.Context, dir, exe string, brewed bool) error {
 		return e
 	}
 	path := filepath.Join(dir, "bridge.yaml")
-	cfg, e := load(path)
-	if e != nil {
-		return e
-	}
-	if cfg.Role != "device" {
-		return errors.New("本机的配置不是由 whale up 写的")
-	}
-	for _, path := range sweep(dir, exe, brewed, staleAfter) {
-		log.Print("清理了上次中断时留下的 ", path)
-	}
-	svc, e := serve(cfg, false)
-	if e != nil {
-		return e
-	}
-	defer svc.close()
-	log.Printf("%s 已启动：%s", banner(), m.note.Name)
-	k := newKeeper(m, svc, cfg.AllowSleep, exe, brewed)
+	// The keeper comes first and the tunnel second: a computer whose
+	// certificate has run out has things to see to before it can have one.
+	k := newKeeper(m, &service{}, true, exe, brewed)
 	k.pending = proving
-	k.power(cfg.AllowSleep)
+	var svc *service
+	defer func() {
+		if svc != nil {
+			svc.close()
+		}
+	}()
 	defer k.power(true)
 	// What the keeper starts beside the loop ends with the loop.
 	work, cancel := context.WithCancel(ctx)
+	broken := false // this start ends because the program cannot run this computer
 	defer func() {
 		cancel()
 		k.finish()
 		// A start that was ended from outside says nothing about a new version.
-		if k.pending && k.failed == "" {
+		if k.pending && k.failed == "" && !broken {
 			uncountStart(dir)
 		}
 	}()
+	// begin brings the tunnel up with what is on disk.
+	begin := func() error {
+		cfg, e := load(path)
+		if e == nil && cfg.Role != "device" {
+			e = errors.New("本机的配置不是由 whale up 写的")
+		}
+		if e == nil {
+			for _, path := range sweep(dir, exe, brewed, staleAfter) {
+				log.Print("清理了上次中断时留下的 ", path)
+			}
+			svc, e = serve(cfg, false)
+		}
+		if e != nil {
+			svc, broken = nil, true
+			return e
+		}
+		k.svc = svc
+		k.power(cfg.AllowSleep)
+		log.Printf("%s 已启动：%s", banner(), m.note.Name)
+		return nil
+	}
+	// A computer that was switched off, or cut off, for longer than its
+	// certificate lasts cannot start with it: the relay turns it away, and the
+	// configuration does not even load. The hub still knows the key and signs a
+	// new certificate for it. Until it has, the service stays here without a
+	// tunnel and keeps asking: ending would only have the system start it
+	// again every few seconds, with nothing changed. A certificate with time
+	// left is not looked at here, and costs a start nothing.
+	if now := time.Now(); m.leaf.NotAfter.Sub(now) < renewForce {
+		k.recertify(work, now)
+	}
+	switch now := time.Now(); {
+	case ctx.Err() != nil:
+		return nil
+	case m.usable(now):
+		if e = begin(); e != nil {
+			return e
+		}
+	case now.Before(m.leaf.NotBefore):
+		log.Printf("%s：这台电脑的证书从 %s 起才有效，系统时间多半不对。时间校准后自动接上，登记没有改动", banner(), m.leaf.NotBefore.Local().Format("2006-01-02"))
+	default:
+		log.Printf("%s：这台电脑的证书已于 %s 过期，中继不会接纳它。向门户续期成功后自动接上，登记没有改动", banner(), m.leaf.NotAfter.UTC().Format("2006-01-02"))
+	}
 	tick := time.NewTicker(loopEvery)
 	defer tick.Stop()
 	failed := false
@@ -526,19 +603,30 @@ func daemonIn(ctx context.Context, dir, exe string, brewed bool) error {
 		case <-ctx.Done():
 			return nil
 		case now := <-tick.C:
-			e := svc.reload(path)
-			if e != nil && !failed {
-				log.Print("配置没有通过校验，保留上一份：", e)
-			}
-			if e == nil && failed {
-				log.Print("配置校验已恢复")
-			}
-			failed = e != nil
-			if g := svc.engine(); e == nil && g != nil && g.AllowSleep != k.sleep {
-				if k.power(g.AllowSleep); g.AllowSleep {
-					log.Print("配置已改为允许闲置睡眠，不再让这台电脑保持唤醒")
-				} else {
-					log.Print("配置已改为不闲置睡眠：接着电源时让这台电脑保持唤醒")
+			if svc == nil {
+				// No tunnel yet. The certificate may have been renewed since the
+				// last look, by this process or by whale up, and a clock that
+				// was wrong may have been set.
+				if m.reread(); m.usable(now) {
+					if e := begin(); e != nil {
+						return e
+					}
+				}
+			} else {
+				e := svc.reload(path)
+				if e != nil && !failed {
+					log.Print("配置没有通过校验，保留上一份：", e)
+				}
+				if e == nil && failed {
+					log.Print("配置校验已恢复")
+				}
+				failed = e != nil
+				if g := svc.engine(); e == nil && g != nil && g.AllowSleep != k.sleep {
+					if k.power(g.AllowSleep); g.AllowSleep {
+						log.Print("配置已改为允许闲置睡眠，不再让这台电脑保持唤醒")
+					} else {
+						log.Print("配置已改为不闲置睡眠：接着电源时让这台电脑保持唤醒")
+					}
 				}
 			}
 			if k.tick(work, now) {

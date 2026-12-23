@@ -345,6 +345,19 @@ func TestNewVersionHasToProveItself(t *testing.T) {
 	must(t, os.WriteFile(d.exe, []byte(old), 0755))
 	must(t, os.WriteFile(previousOf(d.exe), []byte("the one before"), 0755))
 	must(t, updateState{Pending: &updatePending{From: "0.2.9", To: version}}.save(dir))
+	// One that ends because the program cannot run this computer stays
+	// counted: that is what the count is for.
+	settings := filepath.Join(dir, "bridge.yaml")
+	good := content(settings)
+	must(t, os.WriteFile(settings, []byte("role: device\nnosuchfield: 1\n"), 0600))
+	if e := daemonIn(ctx, dir, d.exe, false); e == nil {
+		t.Fatal("读不了配置的程序不应启动")
+	}
+	if st = readUpdate(dir); st.Pending == nil || st.Pending.Starts != 1 {
+		t.Fatalf("读不了配置的那次启动应当算数：%+v", st)
+	}
+	must(t, os.WriteFile(settings, []byte(good), 0600))
+	must(t, updateState{Pending: &updatePending{From: "0.2.9", To: version}}.save(dir))
 	stopped, cancel := context.WithCancel(ctx)
 	ended := make(chan error, 1)
 	go func() { ended <- daemonIn(stopped, dir, d.exe, false) }()
