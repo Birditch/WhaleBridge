@@ -49,9 +49,8 @@ type keeper struct {
 	awake   func()    // set while streams hold the computer awake
 }
 
-func newKeeper(m *machine, svc *service, sleep bool) *keeper {
-	k := &keeper{m: m, svc: svc, sleep: sleep}
-	k.exe, k.brewed, _ = program()
+func newKeeper(m *machine, svc *service, sleep bool, exe string, brewed bool) *keeper {
+	k := &keeper{m: m, svc: svc, sleep: sleep, exe: exe, brewed: brewed}
 	k.born, _ = os.Stat(k.exe)
 	now := time.Now()
 	k.update = now.Add(2*time.Minute + time.Duration(rand.Int64N(int64(3*time.Minute))))
@@ -213,11 +212,16 @@ func daemon(ctx context.Context) error {
 	if e != nil {
 		return e
 	}
-	return daemonIn(ctx, dir)
+	exe, brewed, e := program()
+	if e != nil {
+		return e
+	}
+	return daemonIn(ctx, dir, exe, brewed)
 }
 
-// daemonIn runs the service of the computer enrolled in dir.
-func daemonIn(ctx context.Context, dir string) error {
+// daemonIn runs the service of the computer enrolled in dir, for the program
+// at exe.
+func daemonIn(ctx context.Context, dir, exe string, brewed bool) error {
 	m, e := openMachine(dir)
 	if errors.Is(e, errNotEnrolled) {
 		// Started by the system with nothing to run. The registration goes, so
@@ -252,7 +256,7 @@ func daemonIn(ctx context.Context, dir string) error {
 			defer release()
 		}
 	}
-	k := newKeeper(m, svc, cfg.AllowSleep)
+	k := newKeeper(m, svc, cfg.AllowSleep, exe, brewed)
 	defer func() {
 		if k.awake != nil {
 			k.awake()

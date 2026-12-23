@@ -147,10 +147,11 @@ func (d *desk) serve(r *hubRig) {
 	writeTest(d.t, path, c)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	home := d.home
+	home, exe := d.home, d.exe
 	go func() {
-		// The service reads its place from the environment once, at its start.
-		done <- daemonIn(ctx, filepath.Join(home, "state"))
+		// The service is told its place: the test moves on to other computers
+		// while this one keeps running.
+		done <- daemonIn(ctx, filepath.Join(home, "state"), exe, false)
 	}()
 	d.t.Cleanup(func() {
 		cancel()
@@ -172,14 +173,16 @@ func TestWhaleUp(t *testing.T) {
 
 	// A computer signs in through its owner's browser.
 	mini := sit(t, "书房的 Mac mini")
-	var shown map[string]any
+	looked := make(chan map[string]any, 1)
 	mini.agree = r.approve(alice, true, func(code int, seen map[string]any) {
-		if shown = seen; code != 204 {
+		if code != 204 {
 			t.Errorf("批准返回 %d：%v", code, seen)
 		}
+		looked <- seen
 	})
 	now, e := up(ctx, upOptions{hub: r.base, target: orca, foreground: true, say: mini.say})
 	must(t, e)
+	shown := <-looked
 	if len(mini.seen) != 1 || !strings.HasPrefix(mini.seen[0], r.base+"/link?code=") {
 		t.Fatalf("应当恰好打开一次批准页：%v", mini.seen)
 	}
@@ -614,7 +617,7 @@ func TestKeeper(t *testing.T) {
 	m, e := openMachine(dir)
 	must(t, e)
 	ctx := context.Background()
-	k := newKeeper(m, &service{}, true)
+	k := newKeeper(m, &service{}, true, d.exe, false)
 	k.update = time.Now().Add(time.Hour)
 	start := time.Now()
 	if k.exe != d.exe || k.tick(ctx, start) {
@@ -630,7 +633,7 @@ func TestKeeper(t *testing.T) {
 		t.Fatal("空闲满一分钟后应当重启")
 	}
 	// Deleted: after a few minutes the computer signs itself off and cleans up.
-	k = newKeeper(m, &service{}, true)
+	k = newKeeper(m, &service{}, true, d.exe, false)
 	k.update = time.Now().Add(time.Hour)
 	must(t, os.Remove(d.exe))
 	if k.tick(ctx, start) || k.tick(ctx, start.Add(2*time.Minute)) {
@@ -659,7 +662,7 @@ func TestKeeper(t *testing.T) {
 	dir, _ = stateDir()
 	m, e = openMachine(dir)
 	must(t, e)
-	k = newKeeper(m, &service{}, true)
+	k = newKeeper(m, &service{}, true, gone.exe, false)
 	k.update = time.Now().Add(time.Hour)
 	if k.tick(ctx, start) || k.tick(ctx, start.Add(2*time.Minute)) || k.tick(ctx, start.Add(4*time.Minute)) || k.denied != 0 {
 		t.Fatal("门户还认识这台电脑时不应清理")
@@ -688,7 +691,7 @@ func TestKeeper(t *testing.T) {
 	dir, _ = stateDir()
 	m, e = openMachine(dir)
 	must(t, e)
-	k = newKeeper(m, &service{}, true)
+	k = newKeeper(m, &service{}, true, other.exe, false)
 	k.update = time.Now().Add(time.Hour)
 	must(t, os.RemoveAll(filepath.Dir(other.exe)))
 	if k.tick(ctx, start) || k.tick(ctx, start.Add(10*time.Minute)) {
