@@ -13,6 +13,8 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 
 	"go.yaml.in/yaml/v3"
@@ -54,7 +56,11 @@ func saveConfig(dir string, c Config) error {
 func encode(label string, b []byte) []byte {
 	return pem.EncodeToMemory(&pem.Block{Type: label, Bytes: b})
 }
-func createCert(dir, id, host string, ca *authority) (*authority, error) {
+
+// createCert writes a key and its certificate. Without an authority it makes
+// one. With hosts it makes a relay certificate valid for each of them, an IP
+// address or a DNS name; without, a client certificate.
+func createCert(dir, id string, hosts []string, ca *authority) (*authority, error) {
 	pub, priv, e := ed25519.GenerateKey(rand.Reader)
 	if e != nil {
 		return nil, e
@@ -77,14 +83,15 @@ func createCert(dir, id, host string, ca *authority) (*authority, error) {
 		if e = save(dir, "ca.crt", encode("CERTIFICATE", ca.cert.Raw)); e != nil {
 			return nil, e
 		}
-		if host == "" {
-			t.ExtKeyUsage = []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}
-		} else {
+		t.ExtKeyUsage = []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}
+		if len(hosts) > 0 {
 			t.ExtKeyUsage = []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}
+		}
+		for _, host := range hosts {
 			if ip := net.ParseIP(host); ip != nil {
-				t.IPAddresses = []net.IP{ip}
+				t.IPAddresses = append(t.IPAddresses, ip)
 			} else {
-				t.DNSNames = []string{host}
+				t.DNSNames = append(t.DNSNames, host)
 			}
 		}
 	}
@@ -127,7 +134,7 @@ func openCA(dir string) (*authority, error) {
 	return &authority{cert, priv}, nil
 }
 
-type options struct{ dir, server, listen, admin, target, local, role, id, route, ca string }
+type options struct{ dir, server, listen, admin, target, local, role, id, route, ca, alt, hub, web string }
 
 func fresh(dir string) error {
 	if os.Mkdir(dir, 0700) != nil {
@@ -152,16 +159,30 @@ func issue(o options, ca *authority) (string, error) {
 		return "", errors.New("role 请使用 device、access 或 relay")
 	}
 	c.Routes = []Route{r}
-	host := ""
+	var hosts []string
 	if c.Role == "relay" {
-		host, _, _ = net.SplitHostPort(o.server)
+		// The relay certificate names what peers dial, plus any other address
+		// or name the same relay is reached by.
+		host, _, _ := net.SplitHostPort(o.server)
+		hosts = []string{host}
+		for _, alt := range strings.Split(o.alt, ",") {
+			if alt = strings.TrimSpace(alt); alt == "" || slices.Contains(hosts, alt) {
+				continue
+			}
+			if net.ParseIP(alt) == nil && !validHost.MatchString(alt) {
+				return "", errors.New("alt 请填写中继的其他域名或 IP，多个用逗号分隔")
+			}
+			hosts = append(hosts, alt)
+		}
+	} else if o.alt != "" {
+		return "", errors.New("alt 只用于 relay 的证书")
 	} else if e := c.validate(); e != nil {
 		return "", e
 	}
 	if e := fresh(o.dir); e != nil {
 		return "", e
 	}
-	a, e := createCert(o.dir, o.id, host, ca)
+	a, e := createCert(o.dir, o.id, hosts, ca)
 	if e != nil {
 		return "", e
 	}
@@ -183,7 +204,7 @@ func initialize(o options) error {
 	if e := fresh(offline); e != nil {
 		return e
 	}
-	ca, e := createCert(offline, "WhaleBridge CA", "", nil)
+	ca, e := createCert(offline, "WhaleBridge CA", nil, nil)
 	if e != nil {
 		return e
 	}

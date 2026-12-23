@@ -23,7 +23,7 @@ func main() {
 }
 func execute(args []string) error {
 	if len(args) == 0 {
-		return errors.New("用法 whalebridge init|issue|check|probe|doctor|run|health|diagnose|version [-h]")
+		return errors.New("用法 whale init|issue|join|check|probe|doctor|run|health|diagnose|version [-h]")
 	}
 	f := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	cmd := args[0]
@@ -32,15 +32,36 @@ func execute(args []string) error {
 		fmt.Println("WhaleBridge", version, runtime.GOOS, runtime.GOARCH, runtime.Version())
 		return nil
 	}
+	if cmd == "join" {
+		var j joinOptions
+		f.StringVar(&j.hub, "hub", "", "门户地址，例如 https://bridge.example.com")
+		f.StringVar(&j.bridge, "bridge", "", "隧道名称，没有会自动创建")
+		f.StringVar(&j.role, "role", "", "device（被访问的电脑）或 access（发起访问的电脑）")
+		f.StringVar(&j.target, "target", "", "device：本机要接出去的固定服务 host:port")
+		f.StringVar(&j.local, "local", "127.0.0.1:17681", "access：本机监听地址")
+		f.StringVar(&j.dir, "dir", "", "配置目录，默认 ~/.config/whalebridge/<角色>")
+		f.StringVar(&j.label, "label", "", "这台电脑在面板里显示的名字，默认取主机名")
+		f.BoolVar(&j.replace, "replace", false, "替换隧道上已有的设备端，或同名的接入端；旧的立即失效")
+		if e := f.Parse(args[1:]); e != nil {
+			return e
+		}
+		if f.NArg() != 0 {
+			return errors.New("多余参数，请查看 -h")
+		}
+		return join(j)
+	}
 	if cmd == "init" || cmd == "issue" {
 		f.StringVar(&o.dir, "dir", "kit", "新目录")
 		f.StringVar(&o.server, "server", "127.0.0.1:24443", "中继域名或 IP 加端口")
 		f.StringVar(&o.local, "local", "127.0.0.1:17681", "国内接入地址")
 		f.StringVar(&o.target, "target", "", "日本设备批准的固定服务 host:port")
 		f.StringVar(&o.route, "route", "orca", "隧道 ID")
+		f.StringVar(&o.alt, "alt", "", "relay 证书额外包含的域名或 IP，逗号分隔")
 		if cmd == "init" {
 			f.StringVar(&o.listen, "listen", "127.0.0.1:24443", "中继监听地址")
 			f.StringVar(&o.admin, "admin", "127.0.0.1:19441", "管理回环地址")
+			f.StringVar(&o.hub, "hub", "", "带门户的中继：门户的访问地址，例如 https://bridge.example.com")
+			f.StringVar(&o.web, "web", "127.0.0.1:19480", "带门户的中继：门户监听的回环地址")
 		} else {
 			f.StringVar(&o.id, "id", "", "新身份 ID")
 			f.StringVar(&o.ca, "ca", "", "离线 CA 目录")
@@ -51,6 +72,9 @@ func execute(args []string) error {
 		}
 		if f.NArg() != 0 {
 			return errors.New("多余参数，请查看 -h")
+		}
+		if cmd == "init" && o.hub != "" {
+			return initializeHub(o)
 		}
 		if cmd == "init" {
 			return initialize(o)
@@ -98,6 +122,16 @@ func execute(args []string) error {
 		return nil
 	case "check":
 		fmt.Printf("配置有效，角色 %s，隧道 %d，证书到期 %s\n", s.Role, len(s.Routes), s.leaf.NotAfter.Format("2006-01-02"))
+		if p := s.portal; p != nil {
+			sign, store := "未配置（填好 github.client_id 和 github.secret 后才能登录）", "自带 SQLite"
+			if p.secret != "" {
+				sign = "已配置"
+			}
+			if p.dsn != "" {
+				store = "PostgreSQL"
+			}
+			fmt.Printf("门户 %s，监听 %s，GitHub 登录%s，数据库 %s\n", p.origin, p.Listen, sign, store)
+		}
 		return nil
 	case "health", "diagnose":
 		return inspect(s, cmd)
@@ -106,5 +140,5 @@ func execute(args []string) error {
 		defer stop()
 		return run(ctx, s, *path, *container)
 	}
-	return errors.New("未知命令，请运行 whalebridge 查看用法")
+	return errors.New("未知命令，请运行 whale 查看用法")
 }
