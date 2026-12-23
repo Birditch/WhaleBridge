@@ -602,7 +602,7 @@ func doctor(s *settings) error {
 		c.Close()
 		switch {
 		case e != nil:
-			return fmt.Errorf("routes[%d] 第 3 步失败：中继没有受理请求。检查本机身份指纹是否已在中继 pins 登记、隧道名称是否一致、是否在该隧道的 access 名单内，以及三端版本", i)
+			return fmt.Errorf("routes[%d] 第 3 步失败：中继没有受理请求。检查本机身份指纹是否已在中继 pins 登记、隧道名称是否一致、是否在该隧道的 access 名单内，以及各端的版本", i)
 		case b != ctlReady:
 			return fmt.Errorf("routes[%d] 第 4 步失败：%s", i, reason(b))
 		}

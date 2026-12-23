@@ -53,7 +53,7 @@ const (
 func reason(b byte) string {
 	switch b {
 	case ctlFailed:
-		return "日本设备无法连接固定目标服务"
+		return "被连接的电脑连不上它要转发到的本机服务"
 	case whyPaused:
 		return "隧道或身份已在管理页暂停"
 	case whyCap:
@@ -63,11 +63,11 @@ func reason(b byte) string {
 	case whyWait:
 		return "等待设备空闲通道超时"
 	case whyOffline:
-		return "日本设备未连接中继"
+		return "被连接的电脑没有连上中继"
 	case whyClosing:
 		return "中继正在重启或更新配置"
 	}
-	return "中继未接受请求，请检查授权、隧道名称和三端版本"
+	return "中继未接受请求，请检查授权、隧道名称和各端的版本"
 }
 
 func preface(role byte, name string) []byte {
