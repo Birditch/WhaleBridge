@@ -11,7 +11,18 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
+
+// typed is one command typed at the current desk: its exit status, what it
+// printed and what it complained about.
+func typed(t *testing.T, args ...string) (code int, out, said string) {
+	t.Helper()
+	var complaint bytes.Buffer
+	code = -1
+	out = printed(t, func() { code = finish(execute(args), &complaint) })
+	return code, out, complaint.String()
+}
 
 // bootouts lists, in order, where the service was taken out of launchd.
 func (d *desk) bootouts() (where []string) {
@@ -132,6 +143,64 @@ func TestServiceIsLoadedWhereItBelongs(t *testing.T) {
 		if e != nil || len(gone) != 1 || exists(b.plist()) || !slices.Equal(d.bootouts(), want) {
 			t.Fatalf("自己所在的域（%s）应当最后退出：%v %v", own, d.bootouts(), e)
 		}
+	}
+}
+
+// Stopping says what really happened: a service that would not go is not
+// reported as stopped, and the command fails.
+func TestDownIsTruthful(t *testing.T) {
+	uid := strconv.Itoa(os.Getuid())
+	d := sit(t, "mini")
+	b, e := newBackground()
+	must(t, e)
+
+	// Nothing there.
+	if code, out, said := typed(t, "down"); code != 0 || said != "" || !strings.Contains(out, "本来就没有安装") || strings.Contains(out, "已停止") {
+		t.Fatalf("没有后台服务时应当照实说：%d %q %q", code, out, said)
+	}
+	// It stops, and the system is asked again before that is said.
+	must(t, b.ensure())
+	if code, out, said := typed(t, "down"); code != 0 || said != "" || !strings.Contains(out, "已停止后台服务") || d.live || exists(b.plist()) {
+		t.Fatalf("停止后台服务：%d %q %q", code, out, said)
+	}
+	// It does not stop. The wait is longer than the service is given to end.
+	if unloadWait = 20 * time.Second; unloadWait <= 15*time.Second || !strings.Contains(b.launchAgent(), "<key>ExitTimeOut</key><integer>15</integer>") {
+		t.Fatal("等待服务退出的时间应当比系统给它的时间长")
+	}
+	unloadWait = 300 * time.Millisecond
+	must(t, b.ensure())
+	d.stuck = true
+	began := time.Now()
+	gone, e := b.remove(false)
+	if e == nil || !strings.Contains(e.Error(), "没有停下来") || !strings.Contains(e.Error(), "gui/"+uid) || time.Since(began) < unloadWait {
+		t.Fatalf("停不下来的服务应当等够时间后报告：%v", e)
+	}
+	if len(gone) != 1 || exists(b.plist()) {
+		t.Fatalf("登录时自动启动仍应取消：%v", gone)
+	}
+	d.stuck = false
+	must(t, b.ensure())
+	d.stuck = true
+	code, out, said := typed(t, "down")
+	if code != 1 || !strings.Contains(said, "没有完全停止") || !strings.Contains(said, "没有停下来") || strings.Contains(out, "已停止") || !strings.Contains(out, "已删除 "+b.plist()) {
+		t.Fatalf("没停下来时命令应当失败并说明：%d %q %q", code, out, said)
+	}
+	// Uninstalling with a service that does not stop fails as well, after
+	// doing everything else.
+	code, out, said = typed(t, "uninstall", "--yes")
+	if code != 1 || said != "" || !strings.Contains(out, "没有完成：") || !strings.Contains(out, "没有停下来") || !strings.Contains(out, "已删除程序 "+d.exe) || exists(d.exe) {
+		t.Fatalf("卸载没有全部完成时应当失败并说明：%d %q %q", code, out, said)
+	}
+	d.stuck = false
+
+	// What is left for the person to do is not a failure.
+	brew := sit(t, "用 Homebrew 装的")
+	brew.exe = filepath.Join(brew.home, "brew", "Cellar", "whalebridge", version, "bin", "whale")
+	must(t, os.MkdirAll(filepath.Dir(brew.exe), 0755))
+	must(t, os.WriteFile(brew.exe, []byte("#!/bin/sh\n"), 0755))
+	code, out, said = typed(t, "uninstall", "--yes")
+	if code != 0 || said != "" || !strings.Contains(out, "下一步：") || !strings.Contains(out, "brew uninstall whalebridge") || strings.Contains(out, "没有完成") || !exists(brew.exe) {
+		t.Fatalf("交给 Homebrew 的那一步不算失败：%d %q %q", code, out, said)
 	}
 }
 

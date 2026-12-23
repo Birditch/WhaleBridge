@@ -68,7 +68,7 @@ func TestOnlyOwnFilesAreTouched(t *testing.T) {
 	must(t, os.WriteFile(filepath.Join(dir, "logs", "whale.log"), []byte("ours"), 0600))
 	must(t, os.WriteFile(filepath.Join(dir, "logs", "whale.log.1"), []byte("ours"), 0600))
 	must(t, os.WriteFile(filepath.Join(dir, ".DS_Store"), []byte("finder"), 0644))
-	done, trouble := purge(ctx, false)
+	done, trouble, _ := purge(ctx, false)
 	if got := names(t, dir); !slices.Equal(got, []string{".DS_Store", "logs", "notes.txt"}) {
 		t.Fatalf("卸载后应当只剩别人的文件：%v", got)
 	}

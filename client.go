@@ -1051,12 +1051,13 @@ func unprofile(path string) bool {
 
 // purge takes everything this program put on the computer away again, and
 // takes the computer off its owner's account. It reports what it did, line
-// by line, and what it could not do. With self set the caller is the
-// background service cleaning up after its program was deleted.
-func purge(ctx context.Context, self bool) (done, trouble []string) {
+// by line, what it could not do, and what is left for the person to do. With
+// self set the caller is the background service cleaning up after its
+// program was uninstalled.
+func purge(ctx context.Context, self bool) (done, trouble, next []string) {
 	dir, e := stateDir()
 	if e != nil {
-		return nil, []string{e.Error()}
+		return nil, []string{e.Error()}, nil
 	}
 	m, e := openMachine(dir)
 	if m != nil {
@@ -1082,7 +1083,11 @@ func purge(ctx context.Context, self bool) (done, trouble []string) {
 	if e == nil && !self {
 		gone, e := b.remove(false)
 		for _, f := range gone {
-			done = append(done, "已停止后台服务并删除 "+f)
+			if e != nil {
+				done = append(done, "已删除 "+f)
+			} else {
+				done = append(done, "已停止后台服务并删除 "+f)
+			}
 		}
 		if e != nil {
 			trouble = append(trouble, e.Error())
@@ -1116,7 +1121,7 @@ func purge(ctx context.Context, self bool) (done, trouble []string) {
 	switch {
 	case self:
 	case brewed:
-		trouble = append(trouble, "程序本身由 Homebrew 管理，请再运行：brew uninstall whalebridge")
+		next = append(next, "程序本身由 Homebrew 管理，请再运行：brew uninstall whalebridge")
 	case exe != "":
 		if e := os.Remove(exe); e == nil {
 			done = append(done, "已删除程序 "+exe)
@@ -1128,7 +1133,7 @@ func purge(ctx context.Context, self bool) (done, trouble []string) {
 		// Last, because launchd ends this process when the service goes.
 		b.remove(true)
 	}
-	return done, trouble
+	return done, trouble, next
 }
 
 // --- the command line ----------------------------------------------------------------------------
@@ -1248,8 +1253,21 @@ func command(args []string) error {
 		if e != nil {
 			return e
 		}
-		if _, e = b.remove(false); e != nil {
-			return e
+		installed, running, _ := b.state()
+		gone, e := b.remove(false)
+		// Said only once it is true: the service manager is asked again.
+		if still, alive, _ := b.state(); e == nil && (still || alive) {
+			e = errors.New("后台服务还在，没有停掉。请再运行一次 whale down")
+		}
+		if e != nil {
+			for _, f := range gone {
+				say("已删除 %s", f)
+			}
+			return fmt.Errorf("后台服务没有完全停止：\n%w", e)
+		}
+		if !installed && !running {
+			say("后台服务本来就没有安装，没有需要停止的。登记还在，whale up 随时恢复。")
+			return nil
 		}
 		say("已停止后台服务，并取消登录时自动启动。登记还在，whale up 随时恢复。")
 		return nil
@@ -1268,7 +1286,7 @@ func command(args []string) error {
 				return errors.New("已取消，什么都没有改动")
 			}
 		}
-		done, trouble := purge(ctx, false)
+		done, trouble, next := purge(ctx, false)
 		for _, line := range done {
 			say("%s", line)
 		}
@@ -1276,7 +1294,15 @@ func command(args []string) error {
 			say("这台电脑上没有需要清理的东西。")
 		}
 		for _, line := range trouble {
-			say("注意：%s", line)
+			say("没有完成：%s", line)
+		}
+		for _, line := range next {
+			say("下一步：%s", line)
+		}
+		if len(trouble) > 0 {
+			// Each line has said what is left. The command still did not do all
+			// it was asked to.
+			return errSaid
 		}
 		return nil
 	case "update":

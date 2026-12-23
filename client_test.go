@@ -585,9 +585,9 @@ func TestMachineSpeaksForItself(t *testing.T) {
 	must(t, os.MkdirAll(filepath.Dir((&background{home: d.home}).plist()), 0755))
 	must(t, os.WriteFile((&background{home: d.home}).plist(), []byte("x"), 0644))
 	d.live = true
-	done, trouble := purge(context.Background(), false)
-	if len(trouble) != 0 || len(done) < 5 {
-		t.Fatalf("卸载应当全部完成：%v / %v", done, trouble)
+	done, trouble, next := purge(context.Background(), false)
+	if len(trouble) != 0 || len(next) != 0 || len(done) < 5 {
+		t.Fatalf("卸载应当全部完成：%v / %v / %v", done, trouble, next)
 	}
 	for _, gone := range []string{dir, filepath.Dir(logPath()), d.exe, (&background{home: d.home}).plist()} {
 		if _, e := os.Lstat(gone); !errors.Is(e, os.ErrNotExist) {
@@ -607,8 +607,8 @@ func TestMachineSpeaksForItself(t *testing.T) {
 	if r.status(strings.TrimPrefix(now.Address, "ws://"+strings.TrimPrefix(r.base, "http://"))) != 404 {
 		t.Fatal("卸载后地址应当失效")
 	}
-	if done, trouble = purge(context.Background(), false); len(done) != 0 || len(trouble) != 0 {
-		t.Fatalf("再卸载一次应当无事可做：%v / %v", done, trouble)
+	if done, trouble, next = purge(context.Background(), false); len(done) != 0 || len(trouble) != 0 || len(next) != 0 {
+		t.Fatalf("再卸载一次应当无事可做：%v / %v / %v", done, trouble, next)
 	}
 }
 
