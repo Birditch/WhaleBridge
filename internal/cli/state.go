@@ -28,6 +28,8 @@ import (
 	"whalebridge/internal/hubapi"
 
 	"whalebridge/internal/tunnel"
+
+	"whalebridge/internal/templates"
 )
 
 // What a computer that is signed in to a hub keeps on its own disk.
@@ -547,7 +549,7 @@ func (m *machine) secure() (*tls.Config, error) {
 func (m *machine) poolFor(v localService) int {
 	n := v.Pool
 	if n == 0 {
-		n = templateOf(v.Template).pool
+		n = templates.Of(v.Template).Pool
 	}
 	if limit := m.state.Pool; limit > 0 && n > limit {
 		n = limit

@@ -20,6 +20,8 @@ import (
 	"whalebridge/internal/version"
 
 	"whalebridge/internal/exit"
+
+	"whalebridge/internal/templates"
 )
 
 // The command line of a signed-in computer. Every command here does what its
@@ -359,8 +361,8 @@ func cmdUp(ctx context.Context, args []string) error {
 	if len(rest) > 2 {
 		return exit.Misuse("多余参数，请查看 whale up -h")
 	}
-	if len(rest) > 0 && !knownTemplate(rest[0]) {
-		if why, ok := planned[rest[0]]; ok {
+	if len(rest) > 0 && !templates.Known(rest[0]) {
+		if why, ok := templates.Planned[rest[0]]; ok {
 			return exit.Misuse("%s", why)
 		}
 		return exit.Misuse("没有 %s 这个模板。可用的模板见 whale service templates", plain(rest[0]))
@@ -371,10 +373,10 @@ func cmdUp(ctx context.Context, args []string) error {
 	}
 	var added *addition
 	if len(rest) > 0 {
-		t := templateOf(rest[0])
+		t := templates.Of(rest[0])
 		have := false
 		for _, v := range now.Services {
-			have = have || v.Template == t.name
+			have = have || v.Template == t.Name
 		}
 		if !have {
 			written := ""
@@ -385,7 +387,7 @@ func cmdUp(ctx context.Context, args []string) error {
 			if e != nil {
 				return e
 			}
-			if added, e = addService(ctx, m, addOptions{template: t.name, target: written}); e != nil {
+			if added, e = addService(ctx, m, addOptions{template: t.Name, target: written}); e != nil {
 				return e
 			}
 			dir, _ := stateDir()
@@ -400,8 +402,8 @@ func cmdUp(ctx context.Context, args []string) error {
 		fmt.Println()
 		added.print(os.Stdout)
 	} else if len(rest) > 0 {
-		if t := templateOf(rest[0]); t.next != "" {
-			fmt.Printf("\n下一步：%s\n", t.hint(t.name, now.Name))
+		if t := templates.Of(rest[0]); t.Next != "" {
+			fmt.Printf("\n下一步：%s\n", t.Hint(t.Name, now.Name))
 		}
 	} else if len(now.Services) == 0 {
 		fmt.Printf("\n下一步：把这台电脑上的一个服务接出去，例如\n  %s service add ssh\n", invocation())
@@ -555,28 +557,28 @@ func cmdSetup(ctx context.Context, args []string) error {
 		fmt.Println("  已经登录，跳过。")
 	}
 	fmt.Println("\n第 2 步：把这台电脑上的一个服务接出去。可用的模板：")
-	for _, t := range templates {
-		fmt.Printf("  %-6s %s\n", t.name, t.about)
+	for _, t := range templates.All {
+		fmt.Printf("  %-6s %s\n", t.Name, t.About)
 	}
 	name := ask("\n要接出哪一种？直接回车跳过：", "")
 	if name == "" {
 		fmt.Println("没有添加服务。之后随时可以运行 whale service add <模板>。")
 		return nil
 	}
-	if !knownTemplate(name) {
+	if !templates.Known(name) {
 		return exit.Misuse("没有 %s 这个模板", plain(name))
 	}
-	t := templateOf(name)
+	t := templates.Of(name)
 	hint := ""
-	if t.port != 0 {
-		hint = fmt.Sprint(t.port)
+	if t.Port != 0 {
+		hint = fmt.Sprint(t.Port)
 	}
 	target := ask("它在这台电脑上的端口：", hint)
 	m, e := signedIn()
 	if e != nil {
 		return e
 	}
-	added, e := addService(ctx, m, addOptions{template: t.name, target: target})
+	added, e := addService(ctx, m, addOptions{template: t.Name, target: target})
 	if e != nil {
 		return e
 	}

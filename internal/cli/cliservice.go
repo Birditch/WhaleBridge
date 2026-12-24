@@ -16,6 +16,8 @@ import (
 	"whalebridge/internal/hubapi"
 
 	"whalebridge/internal/tunnel"
+
+	"whalebridge/internal/templates"
 )
 
 // The commands about services and devices. Each change is made at the hub
@@ -36,7 +38,7 @@ type addition struct {
 	seen   serviceSeen
 	target string
 	lan    bool
-	tmpl   template
+	tmpl   templates.Template
 	device string
 	note   string // what was done differently from what was asked, and why
 }
@@ -61,18 +63,18 @@ func consent(yes bool) error {
 // addService offers one more service of this computer. The hub is asked
 // first; what it made is taken back when it cannot be written down here.
 func addService(ctx context.Context, m *machine, o addOptions) (*addition, error) {
-	if why, ok := planned[o.template]; ok {
+	if why, ok := templates.Planned[o.template]; ok {
 		return nil, exit.Misuse("%s", why)
 	}
-	if !knownTemplate(o.template) {
+	if !templates.Known(o.template) {
 		return nil, exit.Misuse("没有 %s 这个模板。可用的模板见 whale service templates", plain(o.template))
 	}
-	t := templateOf(o.template)
-	target, e := targetFrom(o.target, t)
+	t := templates.Of(o.template)
+	target, e := templates.TargetFrom(o.target, t)
 	if e != nil {
 		return nil, e
 	}
-	v := localService{Target: target, Template: t.name, Pool: o.pool, LAN: o.lan, Proto: t.proto}
+	v := localService{Target: target, Template: t.Name, Pool: o.pool, LAN: o.lan, Proto: t.Proto}
 	if e = tunnel.Permitted(target, v.scope()); e != nil {
 		return nil, exit.Misuse("%s", e.Error())
 	}
@@ -81,10 +83,10 @@ func addService(ctx context.Context, m *machine, o addOptions) (*addition, error
 	}
 	name, mode := o.name, o.mode
 	if name == "" {
-		name = t.name
+		name = t.Name
 	}
 	if mode == "" {
-		mode = t.mode
+		mode = t.Mode
 	}
 	if mode == "public" {
 		if e = consent(o.yes); e != nil {
@@ -92,7 +94,7 @@ func addService(ctx context.Context, m *machine, o addOptions) (*addition, error
 		}
 	}
 	out := &addition{target: target, lan: o.lan, tmpl: t, device: m.state.Device.Name}
-	ask := map[string]string{"name": name, "proto": t.proto, "mode": mode}
+	ask := map[string]string{"name": name, "proto": t.Proto, "mode": mode}
 	e = m.call(ctx, "/api/v1/device/service/add", ask, &out.seen)
 	if fail := (*apiError)(nil); errors.As(e, &fail) && fail.code == "unsupported" && o.mode == "" && mode != "private" {
 		// The template would have given it an address, and this relay has
@@ -125,14 +127,14 @@ func addService(ctx context.Context, m *machine, o addOptions) (*addition, error
 
 // reaching says how a service is reached, for whoever has just made or
 // changed it.
-func reaching(w io.Writer, s serviceSeen, t template, device string) {
+func reaching(w io.Writer, s serviceSeen, t templates.Template, device string) {
 	if s.Address != "" {
 		_, _ = fmt.Fprintf(w, "  地址  %s\n", plain(s.Address))
 	}
 	switch s.Mode {
 	case "private":
-		if t.next != "" && t.mode == "private" {
-			_, _ = fmt.Fprintln(w, t.hint(s.Name, device))
+		if t.Next != "" && t.Mode == "private" {
+			_, _ = fmt.Fprintln(w, t.Hint(s.Name, device))
 			return
 		}
 		_, _ = fmt.Fprintf(w, "在另一台登录了同一账号的设备上：\n  whale connect %s/%s --listen 127.0.0.1:<端口>\n", device, s.Name)
@@ -140,8 +142,8 @@ func reaching(w io.Writer, s serviceSeen, t template, device string) {
 		_, _ = fmt.Fprintln(w, "用登录了你账号的浏览器打开这个地址。没有登录的访问者会被带去登录，不是你的账号进不来。")
 	case "link":
 		_, _ = fmt.Fprintln(w, "地址等同于密码：拿到它的人就能连上这个服务，请只交给你自己的设备。泄露了就换一个：whale service address "+s.Name+" --renew")
-		if t.next != "" && t.mode == "link" {
-			_, _ = fmt.Fprintln(w, t.hint(s.Name, device))
+		if t.Next != "" && t.Mode == "link" {
+			_, _ = fmt.Fprintln(w, t.Hint(s.Name, device))
 		}
 	case "public":
 		_, _ = fmt.Fprintln(w, "任何人都能打开这个地址。随时可以收回：whale service update "+s.Name+" --mode private")
@@ -190,7 +192,7 @@ func cmdServiceAdd(ctx context.Context, args []string) error {
 	}
 	if *asJSON {
 		return emit(map[string]any{"id": added.seen.ID, "name": added.seen.Name, "proto": added.seen.Proto, "mode": added.seen.Mode,
-			"address": added.seen.Address, "target": added.target, "allowLan": added.lan, "template": added.tmpl.name, "note": added.note})
+			"address": added.seen.Address, "target": added.target, "allowLan": added.lan, "template": added.tmpl.Name, "note": added.note})
 	}
 	added.print(os.Stdout)
 	if _, running, _ := agentState(); !running && !working(m.dir) {
@@ -453,19 +455,19 @@ func cmdServiceTemplates(_ context.Context, args []string) error {
 	}
 	if *asJSON {
 		var out []map[string]any
-		for _, t := range templates {
-			out = append(out, map[string]any{"name": t.name, "about": t.about, "proto": t.proto, "mode": t.mode, "port": t.port, "pool": t.pool})
+		for _, t := range templates.All {
+			out = append(out, map[string]any{"name": t.Name, "about": t.About, "proto": t.Proto, "mode": t.Mode, "port": t.Port, "pool": t.Pool})
 		}
 		return emit(map[string]any{"templates": out})
 	}
 	fmt.Println("模板只是一组默认值：协议、常用端口、默认的访问方式。用法：whale service add <模板> [端口|主机:端口]")
 	fmt.Println()
-	for _, t := range templates {
+	for _, t := range templates.All {
 		port := "需要写明端口"
-		if t.port != 0 {
-			port = fmt.Sprintf("默认 127.0.0.1:%d", t.port)
+		if t.Port != 0 {
+			port = fmt.Sprintf("默认 127.0.0.1:%d", t.Port)
 		}
-		fmt.Printf("  %-6s %s\n         %s，%s，%s\n", t.name, t.about, t.proto, modeWord(t.mode), port)
+		fmt.Printf("  %-6s %s\n         %s，%s，%s\n", t.Name, t.About, t.Proto, modeWord(t.Mode), port)
 	}
 	fmt.Println("\n还没有实现：UDP。")
 	return nil
@@ -537,7 +539,7 @@ func cmdServiceUpdate(ctx context.Context, args []string) error {
 		next.Pool = *pool
 	}
 	if given["target"] {
-		if next.Target, e = targetFrom(*target, templateOf(next.Template)); e != nil {
+		if next.Target, e = templates.TargetFrom(*target, templates.Of(next.Template)); e != nil {
 			return e
 		}
 	}
@@ -606,7 +608,7 @@ func cmdServiceUpdate(ctx context.Context, args []string) error {
 		}
 	}
 	if given["mode"] || given["name"] {
-		reaching(os.Stdout, seen, templateOf(next.Template), m.state.Device.Name)
+		reaching(os.Stdout, seen, templates.Of(next.Template), m.state.Device.Name)
 	}
 	if given["target"] || given["allow-lan"] || given["pool"] {
 		fmt.Println("后台服务几秒内自己换用新的设置，这个服务上进行中的连接会断开一次。")
