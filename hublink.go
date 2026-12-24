@@ -243,7 +243,7 @@ func (h *hub) enter(w http.ResponseWriter, r *http.Request) {
 	// gets, so a restart of the relay is over for the visitor as soon as the
 	// computer is back.
 	if t == nil && g != nil && time.Since(g.epoch) <= awayGrace {
-		t = g.adopt(route)
+		t = g.adopt(route, false)
 	}
 	if t == nil {
 		deny(declined(whyOffline))
@@ -273,7 +273,7 @@ func (h *hub) enter(w http.ResponseWriter, r *http.Request) {
 		defer h.mu.RUnlock()
 		return h.links[link] == route
 	}
-	if why := g.carry(t, c, cfg.Limits.Streams, current); why != 0 {
+	if why := g.carry(t, c, cfg.Limits.Streams, current, nil); why != 0 {
 		// Nothing has gone either way yet, so the answer is still plain HTTP.
 		status, text := declined(why)
 		if !current() {

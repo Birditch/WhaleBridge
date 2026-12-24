@@ -167,6 +167,9 @@ func (s *session) pump(dst, src net.Conn, bytes *atomic.Int64) {
 	block := copyBlocks.Get().(*[32 << 10]byte)
 	defer copyBlocks.Put(block)
 	rate := s.g.Rate
+	if r := s.t.rate.Load(); r > 0 && r < rate {
+		rate = r
+	}
 	buf := block[:min(int64(len(block)), max(1, rate/10))]
 	// Allow up to 100 ms of credit, capped at 256 KiB. Carry scheduler
 	// overshoot forward rather than sleeping for every TLS record.

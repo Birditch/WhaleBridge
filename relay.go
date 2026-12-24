@@ -137,11 +137,17 @@ func (g *engine) incoming(raw net.Conn, from string) {
 		if !g.dir.admits(route, name, fingerprint, keyPin(cert), device) {
 			return
 		}
+		// The route a device says it is there on takes that and nothing else.
+		beacon := g.dir.presence(route)
+		if beacon && kind != roleMonitor {
+			return
+		}
 		// State for a hub route exists only once an admitted peer shows up.
-		if t = g.adopt(route); t == nil {
+		if t = g.adopt(route, beacon); t == nil {
 			return
 		}
 		limit = g.dir.streams(route)
+		t.rate.Store(g.dir.rate(route))
 	}
 	v2 := state.NegotiatedProtocol == alpn
 	if kind == rolePresence && !v2 {
@@ -149,9 +155,11 @@ func (g *engine) incoming(raw net.Conn, from string) {
 	}
 	// The peer is authenticated and authorised for this route. From here on a
 	// refusal carries a reason; everything above stays silent.
-	if t.dynamic && g.dir.paused(route) {
-		refuse(c, whyPaused)
-		return
+	if t.dynamic {
+		if why := g.dir.refusal(route); why != 0 {
+			refuse(c, why)
+			return
+		}
 	}
 	if why := g.management.enter(raw, peer{t.Name, name, kind == roleVisitor || kind == roleProbe, limit}); why != 0 {
 		refuse(c, why)
@@ -859,7 +867,7 @@ func (g *engine) serveVisitor(t *tunnel, c *tls.Conn, probe bool) {
 	}
 }
 
-// linkPeer is the name streams from a bridge's public address are registered
+// linkPeer is the name streams from a service's address are registered
 // under. It is no identity: it is not a valid one and can hold no certificate.
 const linkPeer = "@link"
 
@@ -870,8 +878,9 @@ const linkPeer = "@link"
 // streams, so one that was let in a moment too early is caught by one or the
 // other. Until a device slot is confirmed nothing is written to c, so the
 // caller can still decline in its own protocol: the reason is returned, zero
-// once the stream has run.
-func (g *engine) carry(t *tunnel, c net.Conn, limit int, still func() bool) byte {
+// once the stream has run. ready, when given, is called at the moment a slot
+// is confirmed and the stream begins.
+func (g *engine) carry(t *tunnel, c net.Conn, limit int, still func() bool, ready func()) byte {
 	if !acquire(g.visitors) {
 		t.fail("visitor_limit", "接入达到上限")
 		return whyFull
@@ -882,14 +891,23 @@ func (g *engine) carry(t *tunnel, c net.Conn, limit int, still func() bool) byte
 	}
 	defer g.management.leave(c)
 	// Asked again after registering, as for a peer: a stream is either
-	// registered before its bridge is paused or removed and closed by that, or
-	// sees it here.
-	if t.dropped.Load() || g.dir != nil && g.dir.paused(t.Name) || still != nil && !still() {
+	// registered before its service is paused or removed and closed by that,
+	// or sees it here.
+	if t.dropped.Load() || t.beacon || still != nil && !still() {
 		return whyPaused
+	}
+	if g.dir != nil {
+		if why := g.dir.refusal(t.Name); why != 0 {
+			return why
+		}
+		t.rate.Store(g.dir.rate(t.Name))
 	}
 	w, cl, why := g.claimSlot(t, false, c, nil)
 	if w == nil {
 		return why
+	}
+	if ready != nil {
+		ready()
 	}
 	t.streams.Add(1)
 	t.update(func(s *Status) { s.Active++ })

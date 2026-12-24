@@ -752,6 +752,19 @@ func (h *hub) paused(route string) bool {
 
 func (h *hub) streams(string) int { return h.cfg.Load().Limits.Streams }
 
+// presence, refusal and rate are what the relay asks of a directory that has
+// devices of its own, quotas and limits of speed. This one has none of them.
+func (h *hub) presence(string) bool { return false }
+
+func (h *hub) refusal(route string) byte {
+	if h.paused(route) {
+		return whyPaused
+	}
+	return 0
+}
+
+func (h *hub) rate(string) int64 { return 0 }
+
 // cut closes the relay connections of the selected routes or identities.
 func (h *hub) cut(match func(route, identity string) bool) {
 	if g := h.svc.engine(); g != nil && g.management != nil {

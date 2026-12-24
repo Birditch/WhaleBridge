@@ -66,8 +66,10 @@ type Probe struct {
 type tunnel struct {
 	Route
 	g       *engine
-	dynamic bool        // registered with the hub at run time: who may use it is asked there
-	dropped atomic.Bool // the hub removed the route; nothing can reach this state any more
+	dynamic bool         // registered with the hub at run time: who may use it is asked there
+	beacon  bool         // the route a hub device says it is there on: it carries no stream
+	rate    atomic.Int64 // bytes per second one stream may move, 0 for the engine's own rate
+	dropped atomic.Bool  // the hub removed the route; nothing can reach this state any more
 	mu      sync.Mutex
 	status  Status
 
@@ -215,10 +217,16 @@ type directory interface {
 	// for the route, as its device or as one of its access identities. It is
 	// given the pin of the certificate and the pin of its key.
 	admits(route, identity, fingerprint, key string, device bool) bool
-	// paused reports whether the route is switched off for the time being.
-	paused(route string) bool
+	// presence reports whether the route is the one a device says it is there
+	// on. Such a route takes a presence connection and nothing else.
+	presence(route string) bool
+	// refusal says why the route carries nothing for the time being: whyPaused
+	// or whyQuota, 0 when it does.
+	refusal(route string) byte
 	// streams caps the simultaneous requests of one route, 0 for no cap.
 	streams(route string) int
+	// rate caps the bytes per second of one stream, 0 for the relay's own rate.
+	rate(route string) int64
 }
 
 // tracked is a relay-bound TCP connection that removes itself from the
@@ -298,16 +306,17 @@ func (g *engine) newTunnel(r Route) *tunnel {
 }
 
 // adopt returns the state of a hub route, creating it for the first peer the
-// hub has admitted. It is nil once the engine is stopping.
-func (g *engine) adopt(name string) *tunnel {
+// hub has admitted. It is nil once the engine is stopping. A beacon is the
+// route of a device's presence: nothing is carried on it, so nothing is tested.
+func (g *engine) adopt(name string, beacon bool) *tunnel {
 	g.rmu.Lock()
 	defer g.rmu.Unlock()
 	t := g.extra[name]
 	if t == nil && g.ctx.Err() == nil {
 		t = g.newTunnel(Route{Name: name})
-		t.dynamic = true
+		t.dynamic, t.beacon = true, beacon
 		g.extra[name] = t
-		if g.SelfTest > 0 {
+		if g.SelfTest > 0 && !beacon {
 			g.wg.Go(func() { g.selfTestLoop(t) })
 		}
 	}
@@ -355,7 +364,7 @@ func (g *engine) tunnels() []*tunnel {
 // console for a configured route, by the hub for one of its own.
 func (g *engine) halted(t *tunnel) bool {
 	if t.dynamic {
-		return g.dir.paused(t.Name)
+		return g.dir.refusal(t.Name) != 0
 	}
 	return g.management != nil && g.management.paused(t.Name, t.Device)
 }

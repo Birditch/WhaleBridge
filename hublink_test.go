@@ -460,7 +460,7 @@ func TestLinkGateHoldsAfterRegistering(t *testing.T) {
 		defer near.Close()
 		// One that is let through would wait for its visitor: do not wait with it.
 		defer time.AfterFunc(3*time.Second, func() { near.Close() }).Stop()
-		return g.carry(route, far, 8, still)
+		return g.carry(route, far, 8, still, nil)
 	}
 	served := func() int {
 		target.mu.Lock()

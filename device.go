@@ -14,6 +14,9 @@ import (
 func (g *engine) startDevice() {
 	for _, t := range g.routes {
 		g.wg.Go(func() { g.keepMonitor(t) })
+		if t.Target == "" {
+			continue // the route this device says it is there on: nothing is carried
+		}
 		g.wg.Go(func() { g.pool(t, roleWorker, g.Pool) })
 		if n := g.extraSlots(); n > 0 {
 			g.wg.Go(func() { g.pool(t, roleBurst, n) })
@@ -88,6 +91,9 @@ func (g *engine) keepMonitor(t *tunnel) {
 // probeTarget reports whether the fixed target accepts a TCP connection. A
 // stream opened within the last heartbeat already answers that.
 func (g *engine) probeTarget(t *tunnel) byte {
+	if t.Target == "" {
+		return ctlReady // a presence route leads nowhere
+	}
 	if at := t.reached.Load(); at != 0 && g.now()-at < int64(g.Heartbeat) {
 		return ctlReady
 	}

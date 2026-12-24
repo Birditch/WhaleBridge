@@ -48,6 +48,7 @@ const (
 	whyWait    = 'w' // no device slot became available in time
 	whyOffline = 'o' // the device is not connected
 	whyClosing = 'x' // relay is shutting down or reloading
+	whyQuota   = 'q' // the account has used up what it may move this month
 )
 
 func reason(b byte) string {
@@ -66,6 +67,8 @@ func reason(b byte) string {
 		return "被连接的电脑没有连上中继"
 	case whyClosing:
 		return "中继正在重启或更新配置"
+	case whyQuota:
+		return "这个账号本月的流量额度已经用完，下个月恢复"
 	}
 	return "中继未接受请求，请检查授权、隧道名称和各端的版本"
 }
