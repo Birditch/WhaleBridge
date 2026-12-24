@@ -4,6 +4,67 @@
 
 每一节只写相对上一个发布版本的差别。开发期间引入又修掉的问题不单列。
 
+## [0.4.0] - 未发布
+
+鲸桥不再只为一个应用接线。一个账号有多台设备，一台设备可以接出多个服务，每个服务有自己的协议和访问方式。从 0.3 或 0.2 升级见 `docs/migration.md`。
+
+下面的差别相对 0.3 开发版。0.3.0 没有发布过，从 0.2.0 升级的请同时看 0.3.0 一节。
+
+### 不兼容的变化
+
+- **不带模板的 `whale up` 只登录，不再接出 Orca。** 要接出它，用 `whale up orca`。
+- `whale join` 去掉了。两台电脑都用 `whale login` 登录，一台 `whale service add`，另一台 `whale connect`。
+- `whale up --target` 去掉了，改用 `whale service update <服务> --target`。
+- `whale status --json` 的结构变了：`address`、`state`、`orca`、`target` 移到 `services[]` 的每一项，`service` 改名 `agent`。
+- 服务的目标只能是本机，或者用 `--allow-lan` 明确放开的私有网段。公网、链路本地和广播地址不再允许，已有的这类目标升级后失效。
+- 命令的退出码有了固定含义，用法不对是 2，没有登录是 3，其余见 `docs/cli.md`。
+- 门户要先于客户端升级。门户升级后，0.3 的程序不能再新登录，已经登记的照常工作。
+
+### 新增
+
+- **服务**：`whale service add/list/info/update/enable/disable/remove/address/templates`。协议有 TCP、HTTP 和 WebSocket；模板有 `ssh`、`web`、`api`、`ws`、`nas`、`rdp`、`vnc`、`tcp` 和 `orca`。
+- **四种访问方式**：`private`（同账号的设备）、`login`（登录了主人账号的浏览器）、`link`（凭地址）、`public`（所有人，需要明确确认）。`login` 和 `public` 需要门户配置网页域名 `tunnel.domain`。
+- **`whale connect`**：在本机回环地址上打开一个端口，或用 `--stdio` 给 `ssh` 的 `ProxyCommand` 使用。
+- **允许名单**：`whale service update <服务> --allow 设备,设备` 限定哪些设备能连。
+- **登录与设备**：`whale login`、`logout`、`setup`、`device list/info/rename/revoke`。退出登录后，设备、服务和地址都保留，再次登录就恢复。
+- **诊断**：`whale ping` 端到端探测一个服务；`whale doctor` 逐层检查并给出建议；`whale netcheck` 不登录也能检查网络；`whale relay list/status` 测量到中继的连接。
+- **后台服务**：`whale start`、`stop`、`restart`、`logs`。Linux 上可以作为整台机器的系统服务，开机就运行，由 deb、rpm 包提供。Windows 服务已经实现，但没有在 Windows 上运行过，属于实验性。
+- **日志**：`WHALE_LOG_LEVEL` 控制级别，`WHALE_LOG_FORMAT=json` 输出 JSON。
+- 中继的管理端增加 `/metrics` 和 `/vitals`。
+- 门户可以限制每条连接的速率（`limits.rate`）、每个账号每月的流量（`limits.quota`）和每台设备的服务数。
+- 由包管理器安装的程序不再自我更新，而是提示对应的更新命令。
+
+### 变更
+
+- 本机的登录和设置改存 `whale.yaml`。0.3 的文件自动读入，原文件不改动，可以退回。
+- 门户的数据库自动转换，地址不变，旧的数据表保留。
+- `whale down` 改名 `whale stop`，旧名仍然可用。
+- `whale status` 逐个列出服务，并说明后台服务是用户的还是整台机器的。
+
+### 修复
+
+- 正在建立的私有连接，如果恰好碰上服务被暂停或额度用完，会漏过检查，继续连着。
+- 删除服务或设备时，上次结算之后的流量没有计入，可以借此绕过每月额度。
+- 中继重新加载配置后，额度用完时没有断开新一代连接。
+- 标准输入是 `/dev/null` 时被误当成有人在终端前。
+
+### 安全
+
+- 设备在真正拨号时再次核对目标的 IP，改过状态文件也绕不过去。
+- 新增服务、放宽访问方式和扩大允许名单，只接受设备自己签名的请求。控制台和 API 密钥只能收紧，设备之间不能互相吊销。
+- 吊销设备、暂停服务和收紧名单会立即断开进行中的连接。
+- 从 0.3 转换数据时，不会让任何设备多出访问权：原来没有访问端的隧道，名单里只有设备自己。
+- `login` 的网页拒绝由别的网站借浏览器发出的请求，通行证只对一个域名有效，不转给服务。
+- 太旧的客户端在登录时得到明确的拒绝（HTTP 426），不再以不确定的方式工作。
+
+### 已知限制
+
+- 不是端到端加密：中继在技术上能读到经过的、应用自己没有加密的内容。
+- 没有 UDP、点对点直连和多中继。TCP 服务只能私有访问。
+- 没有在 Windows 上验证后台服务和 MSI；没有代码签名；Homebrew、APT、YUM、WinGet 和 Scoop 都还没有上线。
+- 数据库转换没有在 PostgreSQL 上跑过。
+- 测试用的是模拟的服务，没有对真实的 SSH、NAS、远程桌面等应用逐个验证，也没有完整走通真实的 Orca 配对。
+
 ## [0.3.0] - 未发布
 
 这一版换了用法：只在被连接的电脑上安装并登录，连接的设备不装任何程序，凭公开地址直连。0.2 的做法（两端都装程序）保留为高级用法。从 0.2 升级请看 `docs/migration.md`。
