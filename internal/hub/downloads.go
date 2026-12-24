@@ -23,7 +23,7 @@ import (
 var hubInstaller = whalebridge.InstallScript
 
 var (
-	validDownload = regexp.MustCompile(`^(?:whalebridge-(?:darwin|linux|windows)-(?:amd64|arm64)(?:\.exe)?|SHA256SUMS|RELEASE\.json|RELEASE\.json\.sig)$`)
+	validDownload = regexp.MustCompile(`^(?:whalebridge-(?:darwin|linux|windows)-(?:amd64|arm64)(?:\.exe)?|SHA256SUMS|SHA256SUMS\.sig|RELEASE\.json|RELEASE\.json\.sig)$`)
 )
 
 // shelf is the directory of downloads beside the configuration.

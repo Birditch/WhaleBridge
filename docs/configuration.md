@@ -289,6 +289,7 @@ OAuth App 的回调地址填 `<url>/auth/github/callback`。数据库驱动是 `
 |---|---|
 | `whalebridge-<系统>-<架构>` | 六个程序文件：`darwin`、`linux`、`windows` 与 `amd64`、`arm64` 的组合，Windows 的带 `.exe` |
 | `SHA256SUMS` | 门户提供的安装脚本用它核对下载 |
+| `SHA256SUMS.sig` | 可选。`SHA256SUMS` 的发布签名，给手工核对的人用，办法见 [releasing.md](releasing.md#一个-release-里有什么)。门户提供的安装脚本不核对它 |
 | `RELEASE.json` | 版本清单：版本号与每个程序文件的 SHA-256、大小 |
 | `RELEASE.json.sig` | 清单的 Ed25519 签名，须出自程序内置的发布公钥。**目录里的清单没有配套的签名时，已安装的程序不会自动更新** |
 

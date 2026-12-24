@@ -6,7 +6,8 @@
 #
 #   deploy-hub.sh <directory>   the output of scripts/build.sh and scripts/sign-release.go, or
 #                               the assets of a release: the six programs, SHA256SUMS,
-#                               RELEASE.json and RELEASE.json.sig. Anything else in it is left alone.
+#                               RELEASE.json and RELEASE.json.sig, and SHA256SUMS.sig when
+#                               it is there. Anything else in it is left alone.
 #   deploy-hub.sh --rollback    back to the image and programs from before the last deployment
 #
 #   WB_HOME   the deployment directory, /opt/whalebridge unless set. It holds compose.yaml,
@@ -135,6 +136,11 @@ mkdir -m 0755 "$shelf.new"
 for file in $programs SHA256SUMS RELEASE.json RELEASE.json.sig; do
     install -m 0644 "$stage/$file" "$shelf.new/"
 done
+# The signature of SHA256SUMS is for whoever checks a download by hand. A set
+# of files made without one is complete all the same.
+if [ -f "$stage/SHA256SUMS.sig" ]; then
+    install -m 0644 "$stage/SHA256SUMS.sig" "$shelf.new/"
+fi
 chown -R 65532:65532 "$shelf.new"
 # There is nothing to keep the first time.
 if [ -d "$shelf" ]; then

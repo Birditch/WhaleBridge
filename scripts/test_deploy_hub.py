@@ -61,7 +61,7 @@ class DeployTests(unittest.TestCase):
             (tools / name).chmod(0o755)
         self.env = os.environ | {"WB_HOME": str(self.home), "FAKE": str(self.fake), "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}"}
 
-    def stage(self, version, pages=True):
+    def stage(self, version, pages=True, signed=True):
         folder = self.root / f"stage-{version}"
         folder.mkdir()
         lines = []
@@ -71,6 +71,8 @@ class DeployTests(unittest.TestCase):
         (folder / "SHA256SUMS").write_text("".join(lines), encoding="utf-8")
         (folder / "RELEASE.json").write_text(f'{{\n  "version": "{version}"\n}}\n', encoding="utf-8")
         (folder / "RELEASE.json.sig").write_text("signature\n", encoding="utf-8")
+        if signed:
+            (folder / "SHA256SUMS.sig").write_text(f"signature of {version}\n", encoding="utf-8")
         return folder
 
     def deploy(self, *args):
@@ -90,6 +92,11 @@ class DeployTests(unittest.TestCase):
         """The version of the programs the hub hands out right now."""
         return (self.home / "relay" / "downloads" / "RELEASE.json").read_text(encoding="utf-8").split('"')[3]
 
+    def checkable(self):
+        """The signature of SHA256SUMS the hub hands out, None when it has none."""
+        file = self.home / "relay" / "downloads" / "SHA256SUMS.sig"
+        return file.read_text(encoding="utf-8").strip() if file.exists() else None
+
     def asked(self, what):
         log = self.fake / "asked"
         return [line for line in (log.read_text(encoding="utf-8").splitlines() if log.exists() else []) if line.startswith("docker " + what)]
@@ -97,18 +104,20 @@ class DeployTests(unittest.TestCase):
     def test_a_build_goes_into_service_and_can_be_taken_back(self):
         one, two = "whalebridge:1.0.0-abcdef123456", "whalebridge:1.1.0-abcdef123456"
         self.healthy(one, two)
-        code, said = self.deploy(self.stage("1.0.0"))
-        self.assertEqual((code, self.image(), self.offered()), (0, one, "1.0.0"), said)
+        # A set of files made without the signature of SHA256SUMS is whole too.
+        code, said = self.deploy(self.stage("1.0.0", signed=False))
+        self.assertEqual((code, self.image(), self.offered(), self.checkable()), (0, one, "1.0.0", None), said)
         self.assertFalse((self.home / ".previous-image").exists(), "第一次部署没有可以回到的版本")
         self.assertEqual(self.deploy("--rollback")[0], 1)
         code, said = self.deploy(self.stage("1.1.0"))
-        self.assertEqual((code, self.image(), self.offered()), (0, two, "1.1.0"), said)
+        self.assertEqual((code, self.image(), self.offered(), self.checkable()), (0, two, "1.1.0", "signature of 1.1.0"), said)
         self.assertEqual((self.home / ".previous-image").read_text().strip(), one)
-        # Back, and back again: the image and the programs on offer go together.
+        # Back, and back again: the image and the programs on offer go together,
+        # and so does the signature, which is never left over from another set.
         code, said = self.deploy("--rollback")
-        self.assertEqual((code, self.image(), self.offered()), (0, one, "1.0.0"), said)
+        self.assertEqual((code, self.image(), self.offered(), self.checkable()), (0, one, "1.0.0", None), said)
         code, said = self.deploy("--rollback")
-        self.assertEqual((code, self.image(), self.offered()), (0, two, "1.1.0"), said)
+        self.assertEqual((code, self.image(), self.offered(), self.checkable()), (0, two, "1.1.0", "signature of 1.1.0"), said)
 
     def test_what_is_not_a_whole_build_is_turned_down_before_anything_changes(self):
         self.healthy("whalebridge:1.0.0-abcdef123456")

@@ -86,6 +86,16 @@ func TestHubDownloads(t *testing.T) {
 	if res, body := r.fetch("/dl/"+file, "Range", "bytes=4-"); res.StatusCode != 206 || body != "456789" {
 		t.Fatalf("续传失败：%d %q", res.StatusCode, body)
 	}
+	// The signature of SHA256SUMS is handed out like the rest: from the shelf
+	// when it is there, and from the release page when this hub has none.
+	res, _ = r.fetch("/dl/SHA256SUMS.sig")
+	if to := res.Header.Get("Location"); res.StatusCode != 302 || to != hub.Repo+"/releases/latest/download/SHA256SUMS.sig" {
+		t.Fatalf("没有签名文件时应指向发布页：%d %q", res.StatusCode, to)
+	}
+	r.stock(map[string]string{"SHA256SUMS.sig": "-----BEGIN SSH SIGNATURE-----\n"})
+	if res, body := r.fetch("/dl/SHA256SUMS.sig"); res.StatusCode != 200 || body != "-----BEGIN SSH SIGNATURE-----\n" {
+		t.Fatalf("签名文件应原样提供：%d %q", res.StatusCode, body)
+	}
 	// Another version than the one on the shelf comes from the release page.
 	res, _ = r.fetch("/dl/" + file + "?v=9.9.8")
 	if to := res.Header.Get("Location"); res.StatusCode != 302 || !strings.HasSuffix(to, "/releases/download/v9.9.8/"+file) {
