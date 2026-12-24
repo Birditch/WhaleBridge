@@ -31,6 +31,9 @@ FILES = {
     "docs/results/ok.json": '{"relay": "127.0.0.1", "subnet": "10.254.9.0/29", "go": "1.27.5"}\n',
     "docs/results/SHA256SUMS": "", "bench/load/main.go": "package main\n", "bench/load/go.mod": "module y\n",
     "bench/load/Dockerfile": "FROM scratch\n", "bench/load/compose.yaml": "", "bench/load/.gitignore": "/raw/\n",
+    "packaging/README.md": "", "packaging/nfpm.yaml": "", "packaging/tools.Dockerfile": "", "packaging/copyright": "",
+    "packaging/systemd/whalebridge.service": "", "packaging/scripts/postinstall.sh": "", "packaging/windows/whalebridge.wxs": "",
+    "packaging/winget/Birditch.WhaleBridge.locale.zh-CN.yaml": "", "packaging/scoop/whalebridge.json": "",
     "scripts/setup.py": "", "scripts/demo.py": "", "scripts/compose_smoke.py": "", "scripts/build.sh": "#!/bin/sh\n",
 }
 
@@ -77,6 +80,41 @@ def write_image(path, arch, tag="whalebridge:1.2.3-{}", files=(), padding=b"", *
             info = tarfile.TarInfo(name)
             info.size = len(data)
             archive.addfile(info, io.BytesIO(data))
+
+
+def write_packages(directory, programs, marker=None):
+    """The packages of a release, reduced to what the check reads."""
+    for name, program in package.linux_packages("1.2.3").items():
+        kind = name.rsplit(".", 1)[1]
+        files = {"usr/bin/whale": programs[program], "usr/lib/whalebridge/managed": (marker or kind).encode() + b"\n",
+                 "usr/lib/systemd/system/whalebridge.service": b"[Unit]\n"}
+        if kind == "deb":
+            data = io.BytesIO()
+            with tarfile.open(fileobj=data, mode="w:gz") as archive:
+                for path, body in files.items():
+                    info = tarfile.TarInfo("./" + path)
+                    info.size = len(body)
+                    archive.addfile(info, io.BytesIO(body))
+            built = b"!<arch>\n"
+            for member, body in (("debian-binary", b"2.0\n"), ("control.tar.gz", b"odd"), ("data.tar.gz", data.getvalue())):
+                built += f"{member:<16}{0:<12}{0:<6}{0:<6}{'100644':<8}{len(body):<10}`\n".encode() + body + b"\n" * (len(body) % 2)
+        else:
+            payload = b""
+            for path, body in {**files, "TRAILER!!!": b""}.items():
+                named = ("./" + path if body else path).encode() + b"\0"
+                fields = (1, 0o100755, 0, 0, 1, 0, len(body), 0, 0, 0, 0, len(named), 0)
+                payload += b"070701" + "".join(f"{value:08x}" for value in fields).encode() + named
+                payload += bytes(-len(payload) % 4) + body
+                payload += bytes(-len(payload) % 4)
+            header = b"\x8e\xad\xe8\x01" + bytes(4)
+            built = b"\xed\xab\xee\xdb" + bytes(92)
+            built += header + (1).to_bytes(4, "big") + (5).to_bytes(4, "big") + bytes(16 + 5)
+            built += bytes(-len(built) % 8) + header + (2).to_bytes(4, "big") + (3).to_bytes(4, "big") + bytes(32 + 3)
+            built += package.gzip.compress(payload)
+        (directory / name).write_bytes(built)
+    for name in package.windows_packages("1.2.3"):
+        (directory / name).write_bytes(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + bytes(504))
+    (directory / package.bill_of_materials("1.2.3")).write_text('{"bomFormat": "CycloneDX", "components": [{}]}')
 
 
 class PackageTests(unittest.TestCase):
@@ -137,9 +175,11 @@ class PackageTests(unittest.TestCase):
                   "deploy/relay.local.yaml", "docs/identity.key", "docs/ca.crt", "docs/ca.PEM", "deploy/admin.token",
                   "docs/id_ed25519", "state.db", "docs/management.db-wal", "docs/a.sqlite3", "cover.out", "x.test",
                   "bench/load/cpu.prof", "bench/load/raw/report.md", "bench/.work/a/main.go", "bench/load/bridge.yaml",
-                  "docs/results/run.log", "scripts/__pycache__/x.pyc", "tool.exe", "backup.tar.gz"]
+                  "docs/results/run.log", "scripts/__pycache__/x.pyc", "tool.exe", "backup.tar.gz",
+                  "packaging/repo.key", "packaging/windows/whale.exe", "packaging/windows/whalebridge.msi"]
         unlisted = ["bench/load/load", "bench/load/result.json", "docs/results/chart.svg", "docs/results/run.csv",
-                    "notes.txt", "scripts/deep/x.py"]
+                    "notes.txt", "scripts/deep/x.py", "packaging/notes.txt", "packaging/scripts/x.py", "packaging/deep/er/x.yaml",
+                    "packaging/whalebridge.deb", "other.ps1"]
         bad = [*denied, *unlisted, "docs/with space.md", "docs/说明.md"]
         # DENY must name its reason by itself: it is the safety net for a wider ALLOW.
         self.assertEqual([name for name in denied if "白名单" in (package.path_problem(name) or "白名单")], [])
@@ -226,11 +266,14 @@ class PackageTests(unittest.TestCase):
         self.assertIn("六个平台", self.run_script("bundle", TAG, ok=False))
 
     def test_versions_must_agree(self):
-        for tag in ("1.2.3", "v1.2", "v01.2.3", "v1.2.3-rc1", "v1.2.3\n", "latest"):
+        for tag in ("1.2.3", "v1.2", "v01.2.3", "v1.2.3-rc1", "v1.2.3-rc.0", "v1.2.3-rc.01", "v1.2.3-beta.1", "v1.2.3-rc.1\n",
+                    "v1.2.3\n", "latest"):
             with self.subTest(tag=tag):
                 self.assertIn("标签必须是", self.run_script("audit", tag, ok=False))
         self.assertIn("标签为 v1.2.4", self.run_script("audit", "v1.2.4", ok=False))
+        self.assertIn("标签为 v1.2.4-rc.1", self.run_script("audit", "v1.2.4-rc.1", ok=False))
         self.run_script("audit", TAG)
+        self.run_script("audit", TAG + "-rc.1")  # a candidate for the version in the source
         self.write({"compose.yaml": "image: whalebridge:1.2.2\n", "SECURITY.md": "1.2.x，当前为 v1.2.0\n",
                     "SETUP.md": "以稳定版本 v1.1.0 为例\n  tag=v1.2.1\nwhalebridge:1.2.0-arm64\n"})
         output = self.run_script("audit", ok=False)
@@ -297,17 +340,33 @@ class PackageTests(unittest.TestCase):
         for arch in package.ARCHES:
             write_image(release / f"whalebridge-docker-linux-{arch}.tar.gz", arch)
         programs = {name: (release / name).read_bytes() for name in package.BINARIES}
+        write_packages(release, programs)
         (release / package.MANIFEST).write_bytes(package.manifest(TAG[1:], programs))
         (release / package.FORMULA).write_text(self.run_script("formula", TAG))
         assets = [path.name for path in release.iterdir()]
         self.sums(".release", assets, "./")
-        self.assertIn("13 个发布资产核对通过，清单尚未签名", self.run_script("verify", TAG))
+        self.assertIn("20 个发布资产核对通过，清单尚未签名", self.run_script("verify", TAG))
         # The signature arrives last and is not listed: it is checked against the key, not a digest.
         (release / package.SIGNATURE).write_text("A" * 86 + "==\n")
-        self.assertIn("13 个发布资产核对通过，清单已签名", self.run_script("verify", TAG))
+        self.assertIn("20 个发布资产核对通过，清单已签名", self.run_script("verify", TAG))
         (release / package.SIGNATURE).write_text("not a signature\n")
         self.assertIn("不是 Ed25519 签名", self.run_script("verify", TAG, ok=False))
         (release / package.SIGNATURE).unlink()
+        (release / package.SUMS_SIGNATURE).write_text("not a signature\n")
+        self.assertIn("不是 OpenSSH 签名", self.run_script("verify", TAG, ok=False))
+        (release / package.SUMS_SIGNATURE).write_text("-----BEGIN SSH SIGNATURE-----\nU1NIU0lH\n-----END SSH SIGNATURE-----\n")
+        self.run_script("verify", TAG)
+        # A package that installs anything but the released program is not published.
+        for change, expected in (({"whalebridge-linux-amd64": b"x"}, "whalebridge_1.2.3_amd64.deb: 里面的程序"),
+                                 ({"whalebridge-linux-arm64": b"x"}, "whalebridge-1.2.3-1.aarch64.rpm: 里面的程序")):
+            write_packages(release, programs | change)
+            self.sums(".release", assets, "./")
+            self.assertIn(expected, self.run_script("verify", TAG, ok=False))
+        write_packages(release, programs, marker="msi")
+        self.sums(".release", assets, "./")
+        self.assertIn("缺少包管理器标记", self.run_script("verify", TAG, ok=False))
+        write_packages(release, programs)
+        self.sums(".release", assets, "./")
         # A manifest for other programs, or another version, would be refused by every updater.
         for wrong in (package.manifest("1.2.4", programs), package.manifest(TAG[1:], programs | {"whalebridge-linux-amd64": b"x"})):
             (release / package.MANIFEST).write_bytes(wrong)
@@ -345,12 +404,29 @@ class PackageTests(unittest.TestCase):
         self.assertIn('bin.install Dir["whalebridge-*"].first => "whale"', text)
         self.assertIn('shell_output("#{bin}/whale version")', text)
         self.assertNotIn("windows", text)
+        self.assertNotIn("Orca", text)
+        self.assertIn('run [opt_bin/"whale", "daemon"]\n    keep_alive true\n', text)
+        for command in ("whale login", "whale service add", "brew services start whalebridge", "whale uninstall"):
+            self.assertIn(command, text)
 
     def test_signers_are_read_from_the_source(self):
         self.write({"update.go": "package main\n"})
         self.assertIn("update.go 中没有找到", self.run_script("signers", ok=False))
         self.write({"update.go": 'package main\n\nvar releaseKeys = []string{"' + "A" * 43 + '=", "' + "B" * 43 + '="}\n'})
         self.assertEqual(self.run_script("signers"), "A" * 43 + "=\n" + "B" * 43 + "=\n")
+
+    def test_the_key_people_check_with_is_the_one_of_the_program(self):
+        line = 'whalebridge-release namespaces="whalebridge-release" ssh-ed25519 {}\n'
+        key = "A" * 43 + "="
+        self.write({"update.go": f'package main\n\nvar releaseKeys = []string{{"{key}"}}\n',
+                    "packaging/allowed_signers": line.format(package.ssh_key(key)), "install.sh": line.format(package.ssh_key(key))})
+        self.run_script("audit")
+        self.write({"install.sh": line.format(package.ssh_key("B" * 42 + "A="))})
+        self.assertIn("install.sh: 发布公钥与 update.go", self.run_script("audit", ok=False))
+        self.write({"install.sh": "no key\n"})
+        self.assertIn("install.sh: 发布公钥与 update.go", self.run_script("audit", ok=False))
+        self.assertEqual(package.ssh_key("W0pNnr7t/dPO/ZMRtpBn9revPPmwTM17Zl053u7vzjU="),
+                         "AAAAC3NzaC1lZDI1NTE5AAAAIFtKTZ6+7f3Tzv2TEbaQZ/a3rzz5sEzNe2ZdOd7u7841")
 
     def test_notes_prefer_the_matching_changelog_section(self):
         self.assertEqual(self.run_script("notes", TAG), FILES["RELEASE.md"])

@@ -7,6 +7,7 @@ deliberate edit of these rules. The finished archives are audited a second time,
 independently of the working tree that produced them.
 """
 import argparse
+import base64
 import gzip
 import hashlib
 import io
@@ -20,6 +21,9 @@ import sys
 import tarfile
 
 SEMVER = r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
+# A tag may also name a release candidate of the version in the source. It becomes a GitHub
+# pre-release and goes to no other channel.
+RELEASE = rf"{SEMVER}(?:-rc\.[1-9][0-9]{{0,3}})?"
 ARCHES = ("amd64", "arm64")
 BINARIES = {f"whalebridge-{goos}-{arch}" + (".exe" if goos == "windows" else ""): f"{goos}-{arch}"
             for goos in ("darwin", "linux", "windows") for arch in ARCHES}
@@ -27,6 +31,8 @@ DIST = {f"dist/{name}" for name in (*BINARIES, "SHA256SUMS")}
 MAX_SIZE = 1 << 20
 # What a running program reads to learn of a newer version, and the signature it insists on.
 MANIFEST, SIGNATURE = "RELEASE.json", "RELEASE.json.sig"
+# The signature of SHA256SUMS, for people: ssh-keygen -Y verify reads it.
+SUMS_SIGNATURE = "SHA256SUMS.sig"
 FORMULA = "whalebridge.rb"
 REPOSITORY = "https://github.com/Birditch/WhaleBridge"
 
@@ -36,6 +42,7 @@ ALLOW = re.compile("|".join(f"(?:{rule})" for rule in (
     r"go\.(?:mod|sum)",
     r"[\w-]+\.html",
     r"hub\.md|install\.sh",  # embedded in the hub: the guide it serves and its installer
+    r"install\.ps1",
     r"(?:README|SETUP|RELEASE|CHANGELOG|SECURITY|SUPPORT|CONTRIBUTING|CODE_OF_CONDUCT)\.md|LICENSE|NOTICE",
     r"Dockerfile|compose\.yaml|\.dockerignore|\.gitignore|\.gitattributes|\.golangci\.yml",
     r"\.github/(?:(?:workflows/[\w-]+|ISSUE_TEMPLATE/[\w-]+|dependabot)\.yml|PULL_REQUEST_TEMPLATE\.md|CODEOWNERS)",
@@ -44,6 +51,8 @@ ALLOW = re.compile("|".join(f"(?:{rule})" for rule in (
     rf"docs/results/{DIRS}[\w.-]+\.(?:json|txt|md)|docs/results/(?:SHA256SUMS|source\.sha256)",
     r"examples/[\w.-]+\.yaml",
     r"scripts/[\w.-]+\.(?:py|sh|yaml|go)",
+    r"packaging/(?:README\.md|nfpm\.yaml|tools\.Dockerfile|copyright|allowed_signers)",
+    r"packaging/(?:systemd/[\w@-]+\.service|scripts/[\w-]+\.sh|windows/[\w-]+\.wxs|winget/[\w.-]+\.yaml|scoop/[\w-]+\.json)",
     rf"bench/{DIRS}(?:[\w-]+\.(?:go|py|sh|md|yaml)|go\.(?:mod|sum)|Dockerfile|\.dockerignore|\.gitignore)",
 )), re.ASCII)
 
@@ -179,7 +188,7 @@ def source_version():
 def check_versions(tag):
     """The bundled manual and manifests must install the version they ship with."""
     version = source_version()
-    problems = [] if tag in (None, "v" + version) else [f"源码版本为 {version}，标签为 {tag}"]
+    problems = [] if tag is None or tag.split("-")[0] == "v" + version else [f"源码版本为 {version}，标签为 {tag}"]
     for name, rule in REFERENCES.items():
         if Path(name).is_file():
             found = set(rule.findall(Path(name).read_text(encoding="utf-8")))
@@ -190,6 +199,19 @@ def check_versions(tag):
     if problems:
         fail(f"版本号不一致，应统一为 {version}", problems)
     return version
+
+
+def check_signers():
+    """The key that people check a download with is one the program itself accepts."""
+    places = [Path(name) for name in ("packaging/allowed_signers", "install.sh", "install.ps1")]
+    problems = []
+    for place in places:
+        if place.is_file():
+            found = re.findall(r"ssh-ed25519 ([A-Za-z0-9+/]{68})(?![A-Za-z0-9+/=])", place.read_text(encoding="utf-8"))
+            if not found or set(found) - {ssh_key(key) for key in signers()}:
+                problems.append(f"{place}: 发布公钥与 update.go 的 releaseKeys 不一致")
+    if problems:
+        fail("发布签名的公钥不一致", problems)
 
 
 def platform_of(data):
@@ -229,6 +251,7 @@ def check_binaries(read):
 def releasable(tag, allow_dirty):
     """Return the tracked files if this commit may be released as tag."""
     check_versions(tag)
+    check_signers()
     files = audit()
     if not allow_dirty and git("status", "--porcelain"):
         raise SystemExit("工作区有未提交的改动，发布包必须与提交一致。仅演练时使用 --allow-dirty。")
@@ -356,6 +379,12 @@ def signers():
     return keys
 
 
+def ssh_key(key):
+    """A raw Ed25519 public key in base64, as OpenSSH writes the same key."""
+    kind, raw = b"ssh-ed25519", base64.b64decode(key)
+    return base64.b64encode(len(kind).to_bytes(4, "big") + kind + len(raw).to_bytes(4, "big") + raw).decode()
+
+
 def formula(tag, programs):
     """A Homebrew formula that installs the released program as `whale`."""
     def source(goos, arch):
@@ -368,7 +397,7 @@ def formula(tag, programs):
         for system, goos in (("macos", "darwin"), ("linux", "linux")))
     return f"""# 由 scripts/package.py formula 按 {tag} 的发布文件生成，不要手工修改。
 class Whalebridge < Formula
-  desc "Reach the Orca running on your own computer from anywhere"
+  desc "Relay and tunnel to the services on your own computers"
   homepage "{REPOSITORY}"
   version "{tag[1:]}"
   license "Apache-2.0"
@@ -377,12 +406,23 @@ class Whalebridge < Formula
     bin.install Dir["whalebridge-*"].first => "whale"
   end
 
+  service do
+    run [opt_bin/"whale", "daemon"]
+    keep_alive true
+    log_path var/"log/whalebridge.log"
+    error_log_path var/"log/whalebridge.log"
+  end
+
   def caveats
     <<~EOS
-      第一次使用，在装着 Orca 的这台电脑上运行：
-        whale up
-      它会打开浏览器，用 GitHub 登录一次，然后在后台常驻。
-      之后用 whale pair 让 Orca 生成访问链接，交给要连过来的设备。
+      第一次使用，先登录这台电脑，它会在后台保持连接：
+        whale login
+      然后把一个服务接出去，例如本机的 SSH 或 3000 端口上的网页：
+        whale service add ssh
+        whale service add web 3000
+
+      whale login 会自己装好后台服务。想改由 Homebrew 管理，
+      先运行 whale stop，再运行 brew services start whalebridge，两者只用一个。
 
       卸载前请先运行 whale uninstall，它会停掉后台服务、
       在门户注销这台电脑并删除本机的登记；然后再 brew uninstall whalebridge。
@@ -396,13 +436,87 @@ end
 """
 
 
+def linux_packages(version):
+    """{package file: the program it installs}"""
+    return {f"whalebridge_{version}_{arch}.deb": f"whalebridge-linux-{arch}" for arch in ARCHES} | {
+        f"whalebridge-{version}-1.{name}.rpm": f"whalebridge-linux-{arch}"
+        for arch, name in (("amd64", "x86_64"), ("arm64", "aarch64"))}
+
+
+def windows_packages(version):
+    return [f"whalebridge-{version}-{arch}.msi" for arch in ("x64", "arm64")]
+
+
+def bill_of_materials(version):
+    return f"whalebridge-{version}.cdx.json"
+
+
+def deb_files(data):
+    """The regular files a deb installs."""
+    if not data.startswith(b"!<arch>\n"):
+        raise SystemExit("不是 deb 包")
+    at = 8
+    while at + 60 <= len(data):
+        name, size = data[at:at + 16].decode("ascii").strip().rstrip("/"), int(data[at + 48:at + 58])
+        if name.startswith("data.tar"):
+            with tarfile.open(fileobj=io.BytesIO(data[at + 60:at + 60 + size])) as archive:
+                return {info.name.removeprefix("."): archive.extractfile(info).read() for info in archive if info.isreg()}
+        at += 60 + size + size % 2
+    raise SystemExit("deb 包里没有数据")
+
+
+def rpm_files(data):
+    """The regular files an rpm with a gzip payload installs."""
+    if not data.startswith(b"\xed\xab\xee\xdb"):
+        raise SystemExit("不是 rpm 包")
+    at = 96
+    for padded in (True, False):  # the signature header, then the header
+        entries, size = (int.from_bytes(data[at + start:at + start + 4], "big") for start in (8, 12))
+        at += 16 + 16 * entries + size
+        if padded:
+            at = (at + 7) & ~7
+    payload, files, at = gzip.decompress(data[at:]), {}, 0
+    while True:  # cpio, "newc" format
+        field = [int(payload[at + 6 + 8 * index:at + 14 + 8 * index], 16) for index in range(13)]
+        name = payload[at + 110:at + 110 + field[11] - 1].decode()
+        body = (at + 110 + field[11] + 3) & ~3
+        if name == "TRAILER!!!":
+            return files
+        if field[1] & 0o170000 == 0o100000:
+            files[name.removeprefix(".")] = payload[body:body + field[6]]
+        at = (body + field[6] + 3) & ~3
+
+
+def check_packages(version, read):
+    """The packages install the released program and say who updates it. scripts/msi.sh checks its own."""
+    problems = []
+    for name, program in linux_packages(version).items():
+        kind = name.rsplit(".", 1)[1]
+        files = (deb_files if kind == "deb" else rpm_files)(read(name))
+        if files.get("/usr/bin/whale") != read(program):
+            problems.append(f"{name}: 里面的程序与 {program} 不一致")
+        if files.get("/usr/lib/whalebridge/managed") != f"{kind}\n".encode():
+            problems.append(f"{name}: 缺少包管理器标记")
+        if "/usr/lib/systemd/system/whalebridge.service" not in files:
+            problems.append(f"{name}: 缺少 systemd 服务")
+    for name in windows_packages(version):
+        if not read(name).startswith(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"):
+            problems.append(f"{name}: 不是 Windows Installer 包")
+    materials = json.loads(read(bill_of_materials(version)))
+    if materials.get("bomFormat") != "CycloneDX" or not materials.get("components"):
+        problems.append(f"{bill_of_materials(version)}: 不是 CycloneDX 物料清单")
+    if problems:
+        fail("安装包未通过核对", problems)
+
+
 def verify(tag, directory):
     """Check the complete set of release assets, exactly as they will be uploaded."""
     package = f"whalebridge-{tag}.tar.gz"
     images = {arch: f"whalebridge-docker-linux-{arch}.tar.gz" for arch in ARCHES}
-    expected = {"SETUP.md", MANIFEST, FORMULA, package, *BINARIES, *images.values()}
-    # The signature is added where the key is, after everything else has been checked.
-    present = {path.name for path in directory.iterdir()} - {SIGNATURE}
+    expected = {"SETUP.md", MANIFEST, FORMULA, package, *BINARIES, *images.values(),
+                *linux_packages(tag[1:]), *windows_packages(tag[1:]), bill_of_materials(tag[1:])}
+    # The signatures are added where the key is, after everything else has been checked.
+    present = {path.name for path in directory.iterdir()} - {SIGNATURE, SUMS_SIGNATURE}
     if present != expected | {"SHA256SUMS"}:
         fail("发布资产清单不符", [f"多余 {name}" for name in sorted(present - expected - {"SHA256SUMS"})]
              + [f"缺少 {name}" for name in sorted((expected | {"SHA256SUMS"}) - present)])
@@ -425,9 +539,14 @@ def verify(tag, directory):
     signature = directory / SIGNATURE
     if signature.exists() and not re.fullmatch(r"[A-Za-z0-9+/]{86}==\n", signature.read_text()):
         raise SystemExit(f"{SIGNATURE}: 不是 Ed25519 签名的 base64 文本")
+    signature = directory / SUMS_SIGNATURE
+    if signature.exists() and not re.fullmatch(
+            r"-----BEGIN SSH SIGNATURE-----\n(?:[A-Za-z0-9+/=]{1,70}\n)+-----END SSH SIGNATURE-----\n", signature.read_text()):
+        raise SystemExit(f"{SUMS_SIGNATURE}: 不是 OpenSSH 签名")
+    check_packages(tag[1:], data.__getitem__)
     for arch, name in images.items():
         check_image(directory / name, tag[1:], {arch: sums[f"whalebridge-linux-{arch}"]}, f"whalebridge:{tag[1:]}-{arch}")
-    signed = "，清单已签名" if signature.exists() else "，清单尚未签名"
+    signed = "，清单已签名" if (directory / SIGNATURE).exists() else "，清单尚未签名"
     print(f"{directory}: {len(present)} 个发布资产核对通过{signed}")
 
 
@@ -467,8 +586,8 @@ def main():
     for name in ("verify", "formula"):
         commands[name].add_argument("directory", type=Path, nargs="?", default=Path(".release"))
     args = parser.parse_args()
-    if getattr(args, "tag", None) is not None and not re.fullmatch("v" + SEMVER, args.tag):
-        raise SystemExit(f"标签必须是 v主.次.修订，收到 {args.tag!r}")
+    if getattr(args, "tag", None) is not None and not re.fullmatch("v" + RELEASE, args.tag):
+        raise SystemExit(f"标签必须是 v主.次.修订 或 v主.次.修订-rc.N，收到 {args.tag!r}")
     if args.action == "version":
         print(source_version())
     elif args.action == "audit":

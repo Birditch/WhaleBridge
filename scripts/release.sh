@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Assemble and verify every release asset in .release/. This script never publishes.
-# Usage: scripts/release.sh vMAJOR.MINOR.PATCH [--allow-dirty]
+# Usage: scripts/release.sh vMAJOR.MINOR.PATCH[-rc.N] [--allow-dirty]
 set -euo pipefail
 cd "$(dirname "$0")/.."
-tag=${1:?用法 scripts/release.sh v主.次.修订 [--allow-dirty]}
+# The Go checksum database pins the content of this version.
+CYCLONEDX=v1.12.0
+tag=${1:?用法 scripts/release.sh v主.次.修订[-rc.N] [--allow-dirty]}
 python3 scripts/package.py audit "$@"
 docker buildx version >/dev/null || { echo "需要 Docker 和 buildx 插件。" >&2; exit 1; }
 if ! mkdir .release; then
@@ -39,6 +41,25 @@ while read -r _ file; do cp "dist/$file" .release/; done < dist/SHA256SUMS
 go run scripts/sign-release.go -unsigned -dir .release -version "$version"
 python3 scripts/package.py formula "$tag" > "$tmp/whalebridge.rb"
 mv "$tmp/whalebridge.rb" .release/
+
+./scripts/packages.sh "$version" .release
+./scripts/msi.sh "$version" .release
+
+# What the programs are built from. The generator reads the modules, the version is added here:
+# it would take it from the tags of the repository, which a checkout need not have.
+GOBIN=$tmp/bin go install "github.com/CycloneDX/cyclonedx-gomod/cmd/cyclonedx-gomod@$CYCLONEDX"
+"$tmp/bin/cyclonedx-gomod" mod -type application -json -licenses -std -short-purls -noserial -notimestamp \
+    -output "$tmp/materials.json" .
+python3 -c '
+import json, sys
+source, version, target = sys.argv[1:]
+with open(source, encoding="utf-8") as file:
+    materials = json.load(file)
+materials["metadata"]["component"]["version"] = version
+with open(target, "w", encoding="utf-8") as file:
+    json.dump(materials, file, ensure_ascii=False, indent=2)
+    file.write("\n")
+' "$tmp/materials.json" "$version" ".release/whalebridge-$version.cdx.json"
 
 # 64 is the full length of a SHA-256 commit name, shorter ones are left as they are.
 revision=$(git describe --always --dirty --abbrev=64 --exclude='*')

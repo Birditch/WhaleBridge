@@ -1,6 +1,6 @@
 #!/bin/sh
 # Cross-compile the six release targets, or only the os/arch pairs given as arguments.
-#   VERSION=x.y.z  override main.version    DIST=dir  write there instead of dist
+#   VERSION=x.y.z[-rc.n]  override main.version    DIST=dir  write there instead of dist
 #   REVISION=id    override the source revision shown by "whale version"
 set -eu
 cd "$(dirname "$0")/.."
@@ -20,9 +20,9 @@ case $revision in *[!0-9A-Za-z._-]*)
 esac
 [ -z "$revision" ] || flags="$flags -X main.revision=$revision"
 if [ -n "${VERSION:-}" ]; then
-    case $VERSION in *[!0-9.]*) valid=no ;; *) valid=yes ;; esac
-    if [ "$valid" = no ] || ! echo "$VERSION" | grep -Eqx '(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}'; then
-        echo "VERSION 必须是 主.次.修订" >&2
+    case $VERSION in *[!0-9.rc-]*) valid=no ;; *) valid=yes ;; esac
+    if [ "$valid" = no ] || ! echo "$VERSION" | grep -Eqx '(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}(-rc\.[1-9][0-9]*)?'; then
+        echo "VERSION 必须是 主.次.修订 或 主.次.修订-rc.N" >&2
         exit 2
     fi
     flags="$flags -X main.version=$VERSION"
