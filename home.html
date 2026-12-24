@@ -3,257 +3,280 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>鲸桥 WhaleBridge · 在其他设备上连接你电脑里的 Orca</title>
-<meta name="description" content="鲸桥把你自己电脑上的 Orca 安全地开放给你的其他设备。连接的设备不用装任何东西，也不需要账号。">
+<title>鲸桥 WhaleBridge · 访问自己设备上的服务</title>
+<meta name="description" content="鲸桥是一条安全隧道：把你自己设备上的 SSH、网页、API、WebSocket、NAS 或任意 TCP 服务，接给你允许的人。设备只向外连接，不开端口，不需要公网 IP。">
 <link rel="icon" href="data:,">
 <script>try{const t=localStorage.getItem('wb-theme');if(t)document.documentElement.dataset.theme=t}catch{}</script>
 <style>
+/* Shared by the hub's pages; each file carries its own copy. */
 :root{color-scheme:light dark;
---bg:light-dark(#f3f6f8,#0c1318);--card:light-dark(#fff,#141d24);--sunk:light-dark(#f6f8fa,#1a252d);
---ink:light-dark(#13242f,#e7eef2);--ink2:light-dark(#4a5d69,#a9b9c2);--ink3:light-dark(#5f717c,#8b9ca6);
---line:light-dark(#dde5ea,#26343d);--line2:light-dark(#b9c6ce,#40525d);
---link:light-dark(#0b6285,#6cc3e6);--linkw:light-dark(#e3f1f7,#12303d);
---ok:light-dark(#0f7a55,#4fc99b);--okw:light-dark(#e2f3eb,#12342a);
---warn:light-dark(#935400,#f0b454);--warnw:light-dark(#fcefd9,#38290f);
---err:light-dark(#bf2f28,#ff8d83);--errw:light-dark(#fce9e7,#421e1c);
---off:light-dark(#5f717c,#8b9ca6);--offw:light-dark(#ebeff2,#222e36);
---c1:light-dark(#257de0,#338ced);--c2:light-dark(#c2569b,#d05fa6)}
+--bg:light-dark(#f5f7f7,#0f1415);--card:light-dark(#fff,#161d1f);--sunk:light-dark(#eef2f2,#0c1112);
+--ink:light-dark(#152024,#e5ebec);--ink2:light-dark(#4d5b61,#a5b3b8);
+--line:light-dark(#d9e0e2,#2a3437);--line2:light-dark(#7d8b91,#6f7f85);
+--acc:light-dark(#0a5a6e,#7ccbdc);--accw:light-dark(#e2eff2,#14313a);--onacc:light-dark(#fff,#062028);
+--ok:light-dark(#14663c,#6fca97);--warn:light-dark(#855000,#e6b25f);--warnw:light-dark(#fbf0dc,#322710);
+--err:light-dark(#ad231c,#ff9b91);--errw:light-dark(#fbe9e7,#3b1b19)}
 :root[data-theme=light]{color-scheme:light}
 :root[data-theme=dark]{color-scheme:dark}
-[data-s]{--tone:var(--off);--wash:var(--offw)}
-[data-s=ok]{--tone:var(--ok);--wash:var(--okw)}
-[data-s=warn]{--tone:var(--warn);--wash:var(--warnw)}
-[data-s=err]{--tone:var(--err);--wash:var(--errw)}
-[data-s=info],[data-s=busy]{--tone:var(--link);--wash:var(--linkw)}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
-html{scroll-padding:72px 0 16px}
-body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.55 system-ui,-apple-system,"PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif;-webkit-text-size-adjust:100%;text-wrap:pretty}
-h1,h2,h3,h4,p,ol,ul,dl,dd,figure{margin:0;padding:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 system-ui,-apple-system,"PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif;-webkit-text-size-adjust:100%;min-height:100vh;display:flex;flex-direction:column}
+h1,h2,h3,p,ol,ul,dl,dd,table,pre{margin:0;padding:0}
 ol,ul{list-style:none}
-small{font-size:12.5px;color:var(--ink2)}
-code{font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
-h2{font-size:18px;font-weight:650}
-h3,h4{font-size:17px;font-weight:650;overflow-wrap:anywhere}
-a{color:var(--link)}
-button,.btn,select,input{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line2);border-radius:8px;padding:5px 12px;min-height:34px}
-button,.btn{font-size:13px;font-weight:550;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}
-select{max-width:240px}
-button:hover,.btn:hover{border-color:var(--link);color:var(--link)}
+h1{font-size:24px;line-height:1.3;font-weight:650;overflow-wrap:anywhere}
+h2{font-size:17px;line-height:1.4;font-weight:650;overflow-wrap:anywhere}
+h3{font-size:15px;font-weight:650;overflow-wrap:anywhere}
+small,.dim{color:var(--ink2);font-size:13px}
+a{color:var(--acc);text-underline-offset:3px}
+code,pre,.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px}
+code{overflow-wrap:anywhere}
+button,.btn,select,input:not([type=checkbox]){font:inherit;color:inherit;background:var(--card);border:1px solid var(--line2);border-radius:6px;padding:5px 12px;min-height:36px}
+button,.btn{font-size:14px;font-weight:550;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:8px}
+button:hover,.btn:hover{border-color:var(--acc);color:var(--acc)}
 button:disabled{opacity:.55;cursor:default;border-color:var(--line2);color:inherit}
-.primary,.primary:hover{background:light-dark(#0d4a66,#7ccbea);border-color:transparent;color:light-dark(#fff,#08202c)}
-.danger,.danger:hover{background:var(--err);border-color:transparent;color:light-dark(#fff,#2a0a08)}
-:focus-visible{outline:2px solid var(--link);outline-offset:2px}
-.ic{width:20px;height:20px;flex:none;color:var(--tone)}
+.primary,.primary:hover,.primary:disabled{background:var(--acc);border-color:var(--acc);color:var(--onacc)}
+.primary:hover{filter:brightness(1.12)}
+.danger,.danger:hover,.danger:disabled{background:var(--err);border-color:var(--err);color:light-dark(#fff,#2b0805)}
+.risky{color:var(--err)}
+.risky:hover{color:var(--err);border-color:var(--err)}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-.skip{position:absolute;left:12px;top:-60px;z-index:9;background:var(--card);padding:8px 14px;border-radius:8px}
+.skip{position:absolute;left:12px;top:-60px;z-index:9;background:var(--card);padding:8px 14px;border-radius:6px}
 .skip:focus{top:8px}
-
-header{position:sticky;top:0;z-index:5;background:#0d3041;color:#fff;color-scheme:dark}
-.bar{max-width:1200px;margin:auto;padding:0 24px;min-height:54px;display:flex;align-items:center;gap:8px 18px}
-.brand{display:flex;align-items:center;gap:10px;font-size:18px;font-weight:650;color:#fff;text-decoration:none}
-.brand small{color:#a7c6d4;font-weight:500}
-nav{display:flex;gap:2px;margin-right:auto}
-nav a{color:#c9dbe4;text-decoration:none;padding:6px 11px;border-radius:7px}
-nav a:hover{background:#ffffff1a;color:#fff}
-header button{background:none;border-color:#ffffff3d;color:#e5eff4;font-weight:500}
-header button:hover{border-color:#fff;color:#fff}
-header .ic{width:15px;height:15px}
-#theme .ic{color:inherit}
-main{max-width:1200px;margin:auto;padding:22px 24px 40px}
-main:focus{outline:0}
-.card{background:var(--card);border:1px solid var(--line);border-radius:12px}
-.head{display:flex;align-items:center;gap:6px 16px;flex-wrap:wrap;margin-bottom:12px}
-.head p{color:var(--ink2);font-size:13px;flex:1 1 320px}
-.banner{display:flex;align-items:center;gap:12px;padding:12px 16px;margin-bottom:16px;border-radius:10px;background:var(--wash);border:1px solid var(--tone)}
-.banner p{flex:1}
-.banner b{display:block}
-h1{font-size:25px;line-height:1.3;font-weight:680;letter-spacing:-.2px;overflow-wrap:anywhere}
-dt{color:var(--ink2);font-size:12.5px}
-dd b{font-weight:620;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;white-space:pre-line}
-dd small{display:block;overflow-wrap:anywhere}
-.badge{display:inline-flex;align-items:center;gap:5px;font-size:12.5px;font-weight:600;line-height:1.4;padding:3px 10px 3px 6px;border-radius:20px;background:var(--wash);color:var(--tone)}
-.badge[data-s=off],.badge[data-s=pause]{color:var(--ink2)}
-.badge .ic{width:15px;height:15px}
-.wrap{max-width:1200px;margin:auto;padding:0 24px}
-header{position:static}
-.hero{background:#0d3041;color:#fff;color-scheme:dark;padding:44px 0 98px}
-.hero h1{font-size:clamp(28px,4.4vw,46px);line-height:1.22;letter-spacing:-.6px;max-width:19em;text-wrap:balance}
-.hero h1 span{display:inline-block}
-.hero .lead{font-size:17px;line-height:1.75;color:#c9dbe4;max-width:44em;margin-top:18px}
-.cta{display:flex;flex-wrap:wrap;gap:12px;margin-top:28px}
-.cta .btn{min-height:46px;padding:8px 22px;font-size:15px;border-radius:10px}
-.cta .btn:not(.primary){background:none;border-color:#ffffff55;color:#fff}
-.cta .btn:not(.primary):hover{border-color:#fff}
-.cta svg{width:19px;height:19px}
-#invite{margin-top:14px;color:#a7c6d4;font-size:13.5px}
-#login{max-width:46em;margin:0 0 26px;color:var(--ink)}
-#login a{color:inherit}
-main{padding:0 0 20px;max-width:none}
-.use{margin-top:-60px;padding:24px 26px 22px}
-.use ol{display:grid;grid-template-columns:1.45fr 1fr 1.2fr;gap:22px 34px;counter-reset:s}
-.use li{counter-increment:s;min-width:0}
-.use h3{font-size:16px;display:flex;gap:10px;align-items:center}
-.use h3::before{content:counter(s);flex:none;width:26px;height:26px;border-radius:50%;display:grid;place-content:center;font-size:13px;background:var(--linkw);color:var(--link)}
-.use li p{color:var(--ink2);margin-top:8px}
-pre{margin:0;padding:10px 74px 10px 13px;background:var(--sunk);border:1px solid var(--line);border-radius:8px;font:13px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
-.cmd{position:relative;margin-top:10px}
-.cmd button{position:absolute;right:6px;top:6px;min-height:30px;padding:2px 10px}
-.soon{font-size:12px;font-weight:600;color:var(--warn);background:var(--warnw);border-radius:20px;padding:1px 8px;white-space:nowrap}
-.use li .alt{font-size:13px}
-.alt code{overflow-wrap:anywhere}
-.use .scope{margin-top:18px;padding-top:14px;border-top:1px solid var(--line);color:var(--ink2)}
-.sum{margin-top:22px;padding:18px 24px}
-.sum h2{font-size:14px;margin-bottom:12px}
-.sum dl{display:grid;grid-template-columns:repeat(8,auto);justify-content:space-between;gap:14px 20px}
-.sum dd b{font-size:20px;line-height:1.35}
-.sum p{color:var(--ink2);display:flex;gap:8px;align-items:center}
-.part{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2.6fr);gap:20px 48px;margin-top:64px}
-.part>div:first-child h2{font-size:24px;line-height:1.35;letter-spacing:-.2px}
-.part>div:first-child p{color:var(--ink2);margin-top:8px;max-width:44em}
-.pts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 36px}
-.pts li{padding:15px 0;border-top:1px solid var(--line)}
-.pts h3{font-size:15.5px}
-.pts p{color:var(--ink2);margin-top:3px}
-footer{margin-top:44px;border-top:1px solid var(--line);color:var(--ink2);font-size:13px}
-footer .wrap{display:flex;flex-wrap:wrap;gap:6px 22px;padding-top:18px;padding-bottom:34px}
-footer span:first-child{margin-right:auto}
-@media(max-width:1000px){
-.use ol{grid-template-columns:minmax(0,1fr)}
-.sum dl{grid-template-columns:repeat(4,1fr)}
-.part{grid-template-columns:minmax(0,1fr);margin-top:48px}
+.wrap{width:100%;max-width:1120px;margin:0 auto;padding:0 24px}
+body>header{background:var(--card);border-bottom:1px solid var(--line)}
+.bar{display:flex;align-items:center;gap:6px 20px;min-height:56px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:10px;font-size:17px;font-weight:650;color:var(--ink);text-decoration:none;margin-right:auto}
+.brand small{font-weight:450}
+.brand svg{width:34px;height:27px;flex:none}
+body>footer{margin-top:auto;border-top:1px solid var(--line);color:var(--ink2);font-size:13px}
+body>footer .wrap{display:flex;flex-wrap:wrap;align-items:center;gap:8px 22px;padding-top:16px;padding-bottom:20px}
+body>footer a{color:inherit}
+body>footer label{margin-left:auto;display:flex;align-items:center;gap:8px}
+body>footer select{font-size:13px;min-height:32px;padding:2px 8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px}
+.note{padding:12px 16px;border-radius:6px;background:var(--accw);overflow-wrap:anywhere}
+.note.warn{background:var(--warnw)}
+.note.err{background:var(--errw)}
+.note b{display:block}
+.note.warn b{color:var(--warn)}
+.note.err b{color:var(--err)}
+.acts{display:flex;gap:8px;flex-wrap:wrap}
+.cmd{display:flex;align-items:stretch;border:1px solid var(--line);border-radius:6px;background:var(--sunk);margin-top:8px}
+.cmd pre{flex:1;min-width:0;padding:9px 12px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere;border-radius:6px}
+.cmd button{border:0;border-left:1px solid var(--line);border-radius:0 6px 6px 0;background:none;font-size:13px;flex:none}
+.wrong{color:var(--err)}
+.wrong:empty{display:none}
+@media(max-width:720px){
+.wrap{padding:0 16px}
+button,.btn,select,input:not([type=checkbox]){min-height:42px}
+input,select{font-size:16px}
 }
-@media(max-width:760px){
-.wrap,.bar{padding:0 14px}
-nav{display:none}
-.brand{margin-right:auto}
-button,.btn{min-height:40px}
-.hero{padding:30px 0 88px}
-.hero .lead{font-size:15.5px}
-.cta .btn{flex:1 1 220px}
-.cmd button{min-height:34px}
-pre{padding-top:12px;padding-bottom:12px}
-.sum{padding:16px}
-.sum dl{grid-template-columns:repeat(2,1fr)}
-.pts{grid-template-columns:minmax(0,1fr)}
-.use{padding:20px 16px}
+.bar nav{display:flex;gap:4px 18px;font-size:14px}
+.bar nav a{color:var(--ink2);text-decoration:none;padding:6px 0}
+.bar nav a:hover{color:var(--acc);text-decoration:underline}
+.hero{padding:56px 0 48px;background:var(--card);border-bottom:1px solid var(--line)}
+.hero h1{font-size:clamp(28px,4.6vw,44px);line-height:1.25;letter-spacing:-.01em;text-wrap:balance}
+.hero h1 span{display:inline-block}
+.lead{font-size:17px;line-height:1.8;color:var(--ink2);max-width:42em;margin-top:16px}
+.hero .acts{margin-top:26px;gap:12px}
+.hero .btn{min-height:46px;padding:8px 22px;font-size:16px}
+.hero .btn svg{width:18px;height:18px}
+#invite{margin-top:12px}
+#login{margin-bottom:24px}
+.path{display:grid;grid-template-columns:1fr auto 1fr auto 1fr;align-items:center;margin-top:44px}
+.path>li{min-width:0}
+.node{border:1px solid var(--line2);border-radius:8px;padding:12px 16px;background:var(--bg)}
+.node b{display:block}
+.node.mid{border-color:var(--acc);background:var(--accw)}
+.hop{padding:0 14px;text-align:center;font-size:13px;color:var(--ink2);line-height:1.5}
+.hop::after{content:"";display:block;height:0;border-top:2px dashed var(--acc);margin-top:4px}
+section{margin-top:60px;scroll-margin-top:16px}
+section>h2{font-size:23px}
+section>.lead{font-size:15px;line-height:1.7;margin:6px 0 20px}
+table{width:100%;border-collapse:collapse;text-align:left}
+caption{text-align:left}
+th,td{padding:13px 16px;border-top:1px solid var(--line);vertical-align:top}
+thead th{border-top:0;font-size:13px;font-weight:550;color:var(--ink2)}
+tbody th{font-weight:650;white-space:nowrap}
+tbody th code{display:block;font-weight:450;color:var(--ink2)}
+.steps{counter-reset:s;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px}
+.steps li{counter-increment:s;border-top:2px solid var(--acc);padding-top:14px}
+.steps h3::before{content:counter(s) ". "}
+.steps p{color:var(--ink2);margin-top:6px}
+.kinds{margin-top:26px;padding:18px 20px}
+.kinds dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 32px;margin-top:8px}
+.kinds dl>div{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr);gap:12px;padding:7px 0;border-top:1px solid var(--line)}
+.kinds dd code{color:var(--ink)}
+.kinds>p{margin-top:12px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+.two>.card{padding:20px 22px}
+.two ul{list-style:disc;padding-left:1.2em;margin-top:8px}
+.two li{margin-top:7px}
+.nums{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));overflow:hidden}
+.nums>div{padding:14px 18px;margin:-1px 0 0 -1px;border:solid var(--line);border-width:1px 0 0 1px}
+.nums dt{font-size:13px;color:var(--ink2)}
+.nums dd{font-size:20px;font-weight:600;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+main{padding-bottom:56px}
+@media(max-width:860px){.steps{grid-template-columns:minmax(0,1fr)}.kinds dl{grid-template-columns:minmax(0,1fr)}.nums{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:720px){
+.bar nav{display:none}
+.hero{padding:32px 0}
+.hero .btn{flex:1 1 220px}
+.path{grid-template-columns:minmax(0,1fr);margin-top:30px}
+.hop{padding:4px 0 4px 18px;text-align:left;border-left:2px dashed var(--acc);margin-left:22px}
+.hop::after{content:none}
+section{margin-top:44px}
+.two{grid-template-columns:minmax(0,1fr)}
+thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+table,tbody,tr,th,td{display:block}
+tr{border-top:1px solid var(--line);padding:14px 16px}
+tbody tr:first-child{border-top:0}
+th,td{border:0;padding:0}
+tbody th code{display:inline;margin-left:8px}
+td{margin-top:6px}
+td::before{content:attr(data-l);display:block;font-size:13px;color:var(--ink2)}
 }
 </style>
 </head>
 <body>
-<svg style="display:none">
-<symbol id="i-warn" viewBox="0 0 20 20"><path d="M10 2.4 18.6 17H1.4z" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M10 7.4v4.2M10 14.2v.1" stroke="var(--card)" stroke-width="1.9" stroke-linecap="round"/></symbol>
-<symbol id="i-auto" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M10 2.5a7.5 7.5 0 0 1 0 15z" fill="currentColor"/></symbol>
-<symbol id="i-light" viewBox="0 0 20 20"><circle cx="10" cy="10" r="3.6" fill="currentColor"/><path d="M10 1.8v2.4m0 11.6v2.4M1.8 10h2.4m11.6 0h2.4M4.2 4.2l1.7 1.7m8.2 8.2 1.7 1.7m0-11.6-1.7 1.7m-8.2 8.2-1.7 1.7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
-<symbol id="i-dark" viewBox="0 0 20 20"><path d="M16.6 12.6A7.2 7.2 0 0 1 7.4 3.4a7.2 7.2 0 1 0 9.2 9.2z" fill="currentColor"/></symbol>
-</svg>
 <a class="skip" href="#main">跳到主要内容</a>
-<header><div class="bar">
-<a class="brand" href="/"><svg aria-hidden="true" width="36" height="29" viewBox="0 0 48 38"><path fill="#67decc" d="M3 23Q19 4 33 21Q35 15 31 10Q38 9 40 15Q43 10 48 11Q47 19 40 21Q36 34 18 33Q7 32 3 23"/><path d="M3 25Q12 33 26 27M21 9Q21 4 16 4M24 9Q24 3 29 2" fill="none" stroke="#f6ffff" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="21" r="1.8" fill="#102f42"/></svg>鲸桥 <small>WhaleBridge</small></a>
-<nav aria-label="页面分区"><a href="#use">三步开始</a><a href="#safe">安全</a></nav>
-<button id="theme"><svg class="ic" aria-hidden="true"><use href="#i-auto"/></svg></button>
+<header><div class="wrap bar">
+<a class="brand" href="/"><svg aria-hidden="true" viewBox="0 0 48 38"><path fill="var(--acc)" d="M3 23Q19 4 33 21Q35 15 31 10Q38 9 40 15Q43 10 48 11Q47 19 40 21Q36 34 18 33Q7 32 3 23"/><g fill="none" stroke-width="2.4" stroke-linecap="round"><path stroke="var(--card)" d="M4 25Q12 33 26 27"/><path stroke="var(--acc)" d="M21 9Q21 4 16 4M24 9Q24 3 29 2"/></g><circle cx="12" cy="21" r="1.8" fill="var(--card)"/></svg>鲸桥 <small>WhaleBridge</small></a>
+<nav aria-label="页面分区"><a href="#modes">访问方式</a><a href="#start">开始使用</a><a href="#trust">安全边界</a><a href="#platforms">支持的平台</a></nav>
 </div></header>
 <main id="main" tabindex="-1">
 <div class="hero"><div class="wrap">
-<div class="banner" id="login" role="alert" data-s="warn" hidden><svg class="ic" aria-hidden="true"><use href="#i-warn"/></svg><p><b></b><span></span></p></div>
-<h1><span>在其他设备上，</span><span>连接你电脑里的 Orca</span></h1>
-<p class="lead">鲸桥把你自己电脑上的 Orca 安全地开放给你的其他设备。只在装着 Orca 的那台电脑上安装一次；连接的手机或电脑什么都不用装，也不需要账号。</p>
-<div class="cta"><a class="btn primary" id="go" href="/auth/github?next=/app"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8"/></svg><span>使用 GitHub 登录</span></a>
-<a class="btn" href="https://github.com/Birditch/WhaleBridge" target="_blank" rel="noopener noreferrer">查看 GitHub 仓库 ↗</a></div>
-<p id="invite" hidden>目前仅向受邀的 GitHub 账号开放。</p>
+<div class="note warn" id="login" role="alert" hidden><b></b><span></span></div>
+<h1><span>不开端口，</span><span>访问自己设备上的服务</span></h1>
+<p class="lead">鲸桥是一条安全隧道。在电脑或服务器上运行 <code>whale</code>，写明要接出哪个服务：SSH、网页、API、WebSocket、NAS，或任意 TCP 端口，再决定谁能访问它。设备只向外连接中继，不需要公网 IP，也不用改路由器。</p>
+<div class="acts"><a class="btn primary" id="go" href="/auth/github?next=/app"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8"/></svg><span>使用 GitHub 登录</span></a><a class="btn" href="#start">查看安装步骤</a></div>
+<p id="invite" class="dim" hidden>这个门户目前只对受邀的 GitHub 账号开放。</p>
+<ol class="path" aria-label="一次访问经过的路径">
+<li class="node"><b>访问者</b><small>你的另一台设备，或浏览器</small></li>
+<li class="hop">TLS</li>
+<li class="node mid"><b>中继</b><small>核对访问权限，转发数据</small></li>
+<li class="hop">TLS 1.3 双向认证，<br>由设备向外连接</li>
+<li class="node"><b>你的设备</b><small>whale 接到你写明的那个端口</small></li>
+</ol>
 </div></div>
 <div class="wrap">
-<section class="card use" id="use"><h2 class="sr">三步开始使用</h2>
-<ol><li><h3>安装并运行</h3><p>在装着 Orca 的电脑上打开终端，执行这一条命令：</p>
-<div class="cmd"><pre tabindex="0" id="inst">curl -fsSL …/install.sh | sh -s -- up</pre><button type="button" aria-label="复制安装命令">复制</button></div>
-<p>它装好 <code>whale</code> 命令，然后打开浏览器让你登录。已经装过的话，直接运行 <code>whale up</code>。</p>
-<p class="alt"><span class="soon">即将提供</span> 用 Homebrew 安装：<code>brew install birditch/tap/whalebridge</code></p></li>
-<li><h3>登录并批准</h3><p>浏览器会自动打开。用 GitHub 登录，确认验证码和终端里显示的一致，然后批准这台电脑。</p><p>只需要做一次，以后它会自动运行并保持连接。</p></li>
-<li><h3>在另一台设备上连接</h3><p>在这台电脑上生成 Orca 的访问链接（刚装完请新开一个终端）：</p>
-<div class="cmd"><pre tabindex="0">whale pair</pre><button type="button" aria-label="复制 whale pair">复制</button></div>
-<p>在另一台设备的 Orca 里粘贴链接即可。给手机用时运行 <code>whale pair --mobile</code>，然后扫描二维码。</p></li></ol>
-<p class="scope">想让 AI 助手代劳？登录后在面板的“API 密钥”页创建一把密钥，连同<a href="/setup.md">安装说明</a>一起交给它。</p></section>
-<section class="card sum" aria-labelledby="sumT"><h2 id="sumT">全站汇总</h2><dl id="nums" hidden></dl><p id="nosum" role="status">正在读取…</p></section>
-<section class="part" id="safe"><div><h2>安全是怎么保证的</h2><p>连接要经过鲸桥的服务器，所以这里说清楚谁能连、服务器能看到什么。</p></div>
-<ul class="pts">
-<li><h3>只有登录过的人能开隧道</h3><p>每台电脑都要由你登录后亲自批准，才能使用你的账号。</p></li>
-<li><h3>地址就是密钥</h3><p>每台电脑的地址里有一段 130 位的随机密钥，只展示给主人，可以随时更换。不要把它发到公开场合。</p></li>
-<li><h3>服务器看不到内容</h3><p>Orca 自己的配对令牌和端到端加密仍然生效，服务器只转发加密后的数据。它能看到连接时间、来源和流量大小。</p></li>
-<li><h3>电脑到服务器双向认证</h3><p>被连接的电脑到服务器这一段使用 TLS 1.3，双方互相验证证书。电脑只向外连接，不需要公网 IP，也不用开放端口。</p></li>
-</ul></section>
+<section id="modes"><h2>每个服务单独决定谁能访问</h2>
+<p class="lead">放宽访问范围只能在提供服务的那台设备上操作，网页控制台和 API 密钥只能收紧。</p>
+<div class="card"><table><thead><tr><th scope="col">访问方式</th><th scope="col">谁能访问</th><th scope="col">适用的服务</th><th scope="col">访问者需要什么</th></tr></thead><tbody>
+<tr><th scope="row">私有 <code>private</code></th><td data-l="谁能访问">你账号里的设备，可以再限定到其中几台</td><td data-l="适用的服务">全部：TCP、HTTP、WebSocket</td><td data-l="访问者需要什么">装有 whale 并登录同一账号，运行 <code>whale connect</code></td></tr>
+<tr><th scope="row">登录后访问 <code>login</code></th><td data-l="谁能访问">只有登录了你账号的浏览器</td><td data-l="适用的服务">HTTP</td><td data-l="访问者需要什么">浏览器，打开服务自己的网址</td></tr>
+<tr><th scope="row">凭地址访问 <code>link</code></th><td data-l="谁能访问">拿到地址的任何人，地址里带有随机密钥</td><td data-l="适用的服务">WebSocket</td><td data-l="访问者需要什么">能填写 WebSocket 地址的应用</td></tr>
+<tr><th scope="row">公开 <code>public</code></th><td data-l="谁能访问">任何人</td><td data-l="适用的服务">HTTP</td><td data-l="访问者需要什么">浏览器或任何 HTTP 客户端</td></tr>
+</tbody></table></div>
+<p class="note" id="noweb" style="margin-top:14px" hidden>这个中继没有配置网页服务的域名，所以这里暂时不能使用“登录后访问”和“公开”。</p>
+</section>
+<section id="start"><h2>开始使用</h2>
+<p class="lead">在提供服务的那台设备上操作。安装不需要管理员权限。</p>
+<ol class="steps">
+<li><h3>安装 whale</h3><div class="cmd"><pre tabindex="0" id="inst"></pre><button type="button" aria-label="复制安装命令">复制</button></div><p>适用于 macOS 和 Linux。装完后新开一个终端，让 <code>whale</code> 命令生效。</p></li>
+<li><h3>登录这台设备</h3><div class="cmd"><pre tabindex="0" id="signin"></pre><button type="button" aria-label="复制登录命令">复制</button></div><p>用 GitHub 登录，核对验证码后批准。没有浏览器的服务器会显示一个地址，用别的设备打开即可。</p></li>
+<li><h3>接出一个服务</h3><div class="cmd"><pre tabindex="0">whale service add web 3000</pre><button type="button" aria-label="复制 whale service add web 3000">复制</button></div><p>把本机 3000 端口的网页接出来，默认只有登录了你账号的浏览器能打开。</p></li>
+</ol>
+<div class="card kinds"><h3>其他服务的写法</h3><dl>
+<div><dt>SSH</dt><dd><code>whale service add ssh</code></dd></div>
+<div><dt>HTTP 接口</dt><dd><code>whale service add api 8080</code></dd></div>
+<div><dt>WebSocket</dt><dd><code>whale service add ws 9000</code></dd></div>
+<div><dt>数据库等任意 TCP</dt><dd><code>whale service add tcp 5432 --name db</code></dd></div>
+<div><dt>Windows 远程桌面</dt><dd><code>whale service add rdp</code></dd></div>
+<div><dt>局域网里的 NAS</dt><dd><code>whale service add nas 192.168.1.20:80 --allow-lan</code></dd></div>
+</dl><p class="dim">运行 <code>whale service templates</code> 可列出全部模板。脚本和 AI 助手请看<a href="/setup.md">命令与 API 说明</a>。</p></div>
+</section>
+<section id="trust"><h2>安全边界</h2>
+<p class="lead">数据要经过中继。中继是路径上的一站，鲸桥本身不提供端到端加密。</p>
+<div class="two">
+<div class="card"><h3>由鲸桥保证</h3><ul>
+<li>设备只向外连接，不监听公网端口。</li>
+<li>设备与中继之间使用 TLS 1.3，双方互相验证证书。设备的私钥在本机生成，不会离开设备。</li>
+<li>一个服务只通向你写明的一个目标。默认只能是本机，局域网目标需要加 <code>--allow-lan</code>，公网地址一律拒绝。</li>
+<li>中继不知道服务接到哪个地址和端口，这只记在设备上。</li>
+<li>随时可以暂停服务、更换地址或吊销一台设备的密钥，相关连接会立即断开。</li>
+</ul></div>
+<div class="card"><h3>中继能看到什么</h3><ul>
+<li><b>所有服务：</b>设备和服务的名字、连接时间、来源 IP 和流量大小。</li>
+<li><b>私有服务：</b>中继原样转发字节，不解析内容。但 TLS 在中继这一站解开再加密，服务自己不加密时，中继在技术上能读到内容。SSH 这类自带加密的协议不受影响。</li>
+<li><b>登录后访问、公开：</b>HTTPS 到中继为止，中继会处理明文的网页请求，和普通反向代理一样。</li>
+<li><b>凭地址访问：</b>同样在中继处解开 TLS，应用需要自己验证连接者。</li>
+<li>不能让中继读到的内容，请使用私有方式，并让服务自己加密。</li>
+</ul></div>
+</div></section>
+<section id="platforms"><h2>支持的平台</h2>
+<p class="lead">每个系统都提供 amd64 和 arm64 两种程序。</p>
+<div class="card"><table><thead><tr><th scope="col">系统</th><th scope="col">安装</th><th scope="col">后台运行</th></tr></thead><tbody>
+<tr><th scope="row">macOS</th><td data-l="安装">安装脚本</td><td data-l="后台运行">登录系统后自动运行（launchd）</td></tr>
+<tr><th scope="row">Linux</th><td data-l="安装">安装脚本</td><td data-l="后台运行">systemd 用户服务。没有 systemd 时，自行保持 <code>whale daemon</code> 运行</td></tr>
+<tr><th scope="row">Windows</th><td data-l="安装">手动下载：<a href="/dl/whalebridge-windows-amd64.exe">amd64</a>、<a href="/dl/whalebridge-windows-arm64.exe">arm64</a></td><td data-l="后台运行">没有自动的后台服务，需自行保持 <code>whale daemon</code> 运行。尚未在真机上验证</td></tr>
+</tbody></table></div>
+<p class="dim" style="margin-top:14px"><b>计划中，现在还不能用：</b>UDP 服务。</p>
+</section>
+<section aria-labelledby="sumT"><h2 id="sumT">这个中继现在的情况</h2>
+<p class="lead" id="nosum" role="status">正在读取…</p>
+<dl class="card nums" id="nums" hidden></dl></section>
 </div>
 </main>
 <p class="sr" role="status" id="say"></p>
-<footer><div class="wrap"><span>鲸桥 WhaleBridge <span id="ver"></span></span><a href="https://github.com/Birditch/WhaleBridge/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">Apache-2.0 许可证</a><a href="https://github.com/Birditch/WhaleBridge" target="_blank" rel="noopener noreferrer">GitHub</a><a href="/setup.md">安装说明</a></div></footer>
+<footer><div class="wrap"><span>鲸桥 WhaleBridge <span id="ver"></span></span><a href="/setup.md">命令与 API 说明</a><a id="repo" href="https://github.com/Birditch/WhaleBridge" target="_blank" rel="noopener noreferrer">源代码</a>
+<label>外观 <select id="theme"><option value="">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></label>
+</div></footer>
 <script>
 'use strict'
 const $=id=>document.getElementById(id),doc=document.documentElement
-const get=p=>fetch(location.origin+p,{cache:'no-store',signal:AbortSignal.timeout(8000)}).then(r=>r.ok?r.json():Promise.reject(r.status))
 const size=v=>{let i=0;while(v>=1024&&i<5){v/=1024;i++}return(i&&v<100?v.toFixed(1):Math.round(v))+' '+['B','KiB','MiB','GiB','TiB','PiB'][i]}
 const num=v=>Number(v).toLocaleString('zh-CN')
-const span=s=>{s=Math.max(0,s|0);const d=s/86400|0,H=s%86400/3600|0,m=s%3600/60|0;return d?`${d} 天`+(H?` ${H} 小时`:''):H?`${H} 小时`+(m?` ${m} 分`:''):m?`${m} 分钟`:`${s} 秒`}
+let read=false
 async function summary(){
  try{
-  const j=await get('/api/v1/public/summary'),t=Date.parse(j.since)
-  const rows=[['已添加电脑',num(j.bridges)],['在线电脑',num(j.devicesOnline)],['当前可用',num(j.ready)],['正在连接',num(j.streamsActive)],['累计连接',num(j.streamsTotal)],['累计转发',size(j.bytesTotal)],['运行时长',t?span((Date.now()-t)/1000):'暂无'],['版本',j.version||'暂无']]
-  $('nums').replaceChildren(...rows.map(([k,v])=>{const d=document.createElement('div'),a=document.createElement('dt'),b=document.createElement('dd'),c=document.createElement('b');a.textContent=k;c.textContent=v;b.append(c);d.append(a,b);return d}))
-  $('nums').hidden=false;$('nosum').hidden=true
-  $('ver').textContent=j.version||''
-  if(j.signedIn)enter()
-  $('invite').hidden=j.signup!=='invite'||signed
- }catch{
-  $('nums').hidden=true;$('nosum').hidden=false
-  $('nosum').textContent='暂时无法获取汇总数据，稍后会自动重试。'
- }
+  const r=await fetch('/api/v1/public/summary',{cache:'no-store',signal:AbortSignal.timeout(8000)})
+  if(!r.ok)throw 0
+  const j=await r.json(),born=Date.parse(j.since)
+  const rows=[['在线设备',`${num(j.devicesOnline)} / ${num(j.devices)}`],['可以访问的服务',`${num(j.servicesReady)} / ${num(j.services)}`],['进行中的连接',num(j.streamsActive)],['累计连接',num(j.streamsTotal)],['累计转发',size(j.bytesTotal)],['启用日期',born?new Date(born).toLocaleDateString('zh-CN'):'未知'],['版本',j.version]]
+  if(j.region)rows.push(['所在地区',j.region])
+  $('nums').replaceChildren(...rows.map(([k,v])=>{const d=document.createElement('div'),a=document.createElement('dt'),b=document.createElement('dd');a.textContent=k;b.textContent=v;d.append(a,b);return d}))
+  $('nums').hidden=false
+  $('nosum').textContent='只有合计数字，不包含任何账号、设备或服务的信息。每 30 秒更新。'
+  $('ver').textContent=j.version
+  $('noweb').hidden=j.web
+  if(/^https:\/\//.test(j.repo))$('repo').href=j.repo
+  $('invite').hidden=j.signup!=='invite'||j.signedIn
+  const go=$('go'),text=go.querySelector('span')
+  if(j.signedIn){go.href='/app';text.textContent='打开控制台';go.querySelector('svg')?.remove();$('login').hidden=true}
+  else if(!j.login)notice('unavailable')
+  read=true
+ }catch{$('nosum').textContent=read?'刚才没有读到最新数据，下面是上一次的数字，稍后自动重试。':'暂时读取不到，稍后自动重试。'}
 }
-let signed=false
-function enter(){
- if(signed)return
- signed=true
- $('go').href='/app';$('go').querySelector('svg').remove();$('go').firstElementChild.textContent='进入面板'
- $('invite').hidden=true;$('login').hidden=true
+function notice(why){
+ const said={denied:['这个 GitHub 账号不能登录这里','它不在这个门户允许的名单里，或者已被停用。请联系门户的管理员。'],
+  failed:['登录没有完成','和 GitHub 之间的登录中断或超时了，请重新登录。'],
+  unavailable:['这个门户还没有开通登录','管理员还没有配置 GitHub 登录。']}[why]
+ if(!said)return
+ const box=$('login')
+ box.querySelector('b').textContent=said[0];box.querySelector('span').textContent=said[1];box.hidden=false
+ if(why==='unavailable')$('go').hidden=true
 }
-summary()
-setInterval(()=>{if(!document.hidden)summary()},30000)
-
-const why=new URLSearchParams(location.search).get('login'),box=$('login')
-if(why==='denied'||why==='failed'||why==='unavailable'){
- const [b,s]=box.querySelectorAll('b,span')
- box.hidden=false
- if(why==='denied'){
-  b.textContent='这个 GitHub 账号暂时不能登录'
-  const a=document.createElement('a')
-  a.href='https://github.com/Birditch/WhaleBridge/issues';a.target='_blank';a.rel='noopener noreferrer';a.textContent='在 GitHub 仓库提交 issue'
-  s.append('如需使用，请',a,'联系管理员。')
- }else if(why==='unavailable'){
-  b.textContent='登录功能尚未开通'
-  s.textContent='管理员还没有配置 GitHub 登录，请稍后再来。'
- }else{
-  b.textContent='登录没有完成'
-  s.textContent='与 GitHub 通信时出了问题，请稍后重试。'
- }
-}
-$('inst').textContent=`curl -fsSL ${location.origin}/install.sh | sh -s -- up`
+notice(new URLSearchParams(location.search).get('login'))
+$('inst').textContent=`curl -fsSL ${location.origin}/install.sh | sh`
+// The program signs in to this address unless it is told another one.
+$('signin').textContent='whale login'+(location.origin==='https://bridge.birditch.net'?'':' --hub '+location.origin)
 for(const b of document.querySelectorAll('.cmd button'))b.onclick=async()=>{
  const pre=b.previousElementSibling
  try{await navigator.clipboard.writeText(pre.textContent);b.textContent='已复制';$('say').textContent='命令已复制'}
  catch{getSelection().selectAllChildren(pre);b.textContent='已选中';$('say').textContent='浏览器不允许自动复制，命令已选中，请手动复制'}
  clearTimeout(b.t);b.t=setTimeout(()=>{b.textContent='复制';$('say').textContent=''},3000)
 }
-// icons: i-auto i-light i-dark
-const THEME={auto:'跟随系统',light:'浅色',dark:'深色'}
-function theme(t){
- if(t==='auto')delete doc.dataset.theme;else doc.dataset.theme=t
- $('theme').querySelector('use').setAttribute('href','#i-'+t)
- $('theme').title=`外观：${THEME[t]}，点击切换`
- $('theme').setAttribute('aria-label',$('theme').title)
+$('theme').value=doc.dataset.theme||''
+$('theme').onchange=e=>{
+ const t=e.target.value
+ if(t)doc.dataset.theme=t;else delete doc.dataset.theme
+ try{localStorage.setItem('wb-theme',t)}catch{}
 }
-theme(THEME[doc.dataset.theme]?doc.dataset.theme:'auto')
-$('theme').onclick=()=>{
- const o=Object.keys(THEME),t=o[(o.indexOf(doc.dataset.theme||'auto')+1)%3]
- try{localStorage.setItem('wb-theme',t==='auto'?'':t)}catch{}
- theme(t)
-}
+summary()
+setInterval(()=>{if(!document.hidden)summary()},30000)
+document.onvisibilitychange=()=>{if(!document.hidden)summary()}
 </script>
 </body>
 </html>
