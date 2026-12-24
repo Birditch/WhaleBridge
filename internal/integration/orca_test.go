@@ -1,6 +1,7 @@
 package integration
 
 import (
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -8,6 +9,7 @@ import (
 
 	"whalebridge/internal/agent"
 	"whalebridge/internal/exit"
+	"whalebridge/internal/hub"
 	"whalebridge/internal/orca"
 	"whalebridge/internal/platform"
 )
@@ -16,15 +18,32 @@ import (
 // pretend one in its place: a path with nothing at it.
 const noOrca = "/nonexistent/whalebridge-test/orca"
 
+// nowhere is the proxy every request that would leave this computer is sent
+// to while the tests run: an address on it that nothing answers at.
+const nowhere = "http://127.0.0.1:1"
+
 // TestMain keeps the tests away from the Orca of the computer they run on.
 // whale pair hands an address to whatever orca.Command finds, and on a
 // developer's computer that is the real thing: asking it makes a real access
 // link and may change which interfaces Orca listens on. A test that means to
 // see Orca asked uses orcaStub; one that forgets gets a command that does not
 // exist, and is told that Orca made no link.
+//
+// It also keeps them on this computer. A hub that lacks a file points at the
+// project's release page, and a program that follows would fetch from there:
+// with these settings such a request, the program's own or one by curl in the
+// installation script, ends at once instead.
 func TestMain(m *testing.M) {
 	if os.Getenv("WHALE_ORCA") == "" {
 		if e := os.Setenv("WHALE_ORCA", noOrca); e != nil {
+			panic(e)
+		}
+	}
+	for name, value := range map[string]string{
+		"HTTP_PROXY": nowhere, "http_proxy": nowhere, "HTTPS_PROXY": nowhere, "https_proxy": nowhere, "ALL_PROXY": nowhere, "all_proxy": nowhere,
+		"NO_PROXY": "127.0.0.1,localhost,::1", "no_proxy": "127.0.0.1,localhost,::1",
+	} {
+		if e := os.Setenv(name, value); e != nil {
 			panic(e)
 		}
 	}
@@ -41,6 +60,26 @@ func TestNoTestFindsTheRealOrca(t *testing.T) {
 	}
 	if _, e := os.Stat(found); e == nil {
 		t.Fatalf("测试找到了一个真实存在的 Orca 命令行：%s", found)
+	}
+}
+
+// Nor does a test fetch from beyond this computer: a request to the release
+// page, or to anywhere else that is not here, is one for the proxy that is
+// not there. Addresses on this computer are reached as before.
+func TestNoTestLeavesThisComputer(t *testing.T) {
+	for _, to := range []string{hub.Repo + "/releases/latest/download/RELEASE.json", "http://example.com/", "https://203.0.113.7:8443/"} {
+		req, e := http.NewRequest("GET", to, nil)
+		must(t, e)
+		if via, e := http.ProxyFromEnvironment(req); e != nil || via == nil || via.String() != nowhere {
+			t.Fatalf("测试里发往 %s 的请求应当交给一个不存在的代理，现在是 %v %v", to, via, e)
+		}
+	}
+	for _, to := range []string{"http://127.0.0.1:8080/", "http://localhost:8080/", "http://[::1]:8080/"} {
+		req, e := http.NewRequest("GET", to, nil)
+		must(t, e)
+		if via, e := http.ProxyFromEnvironment(req); e != nil || via != nil {
+			t.Fatalf("发往本机 %s 的请求不应经过代理：%v %v", to, via, e)
+		}
 	}
 }
 
