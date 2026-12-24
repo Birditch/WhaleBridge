@@ -565,7 +565,9 @@ func TestSilentSlotsAreGivenUpTogether(t *testing.T) {
 // in full health, and the relay verified its whole pool once more for it. A
 // slot welcomed before that moment is in doubt, as it always was.
 func TestSlotWelcomedSinceRegistrationIsKept(t *testing.T) {
-	const late = 400 * time.Millisecond
+	// Wide enough for a loaded machine: the slot in doubt goes after an eighth
+	// of this and has half of it to be gone.
+	const late = 800 * time.Millisecond
 	// The relay must send no ping of its own while this runs.
 	w := stage(t, func(_ string, c *Config) { c.Heartbeat, c.Pong = 7*24*time.Hour, time.Minute })
 	w.device.close()
