@@ -172,6 +172,13 @@ func (g *engine) incoming(raw net.Conn, from string) {
 	if t.dynamic && (!g.dir.admits(route, name, fingerprint, keyPin(cert), device) || t.dropped.Load()) {
 		return
 	}
+	// So does closing a service: a pause, or a month that is used up.
+	if t.dynamic {
+		if why := g.dir.refusal(route); why != 0 {
+			refuse(c, why)
+			return
+		}
+	}
 	g.peer(name, func(p *PeerState) { p.Conns++; p.LastSeen, p.Expires = time.Now().UTC(), cert.NotAfter })
 	defer g.peer(name, func(p *PeerState) { p.Conns--; p.LastSeen = time.Now().UTC() })
 	t.update(func(s *Status) {

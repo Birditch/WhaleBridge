@@ -1044,7 +1044,9 @@ func (h *hub) settle(g *engine, final bool) {
 		// is made up for by the next.
 		_ = h.store.exec("UPDATE wb_devices SET seen = ?, platform = ?, version = ? WHERE id = ?", now.Unix(), d.platform, d.version, d.id)
 	}
-	if len(shut) > 0 && !final {
+	// Also after a reload, when the engine that is gone was the one to reach the
+	// limit: the one in its place already has streams.
+	if len(shut) > 0 {
 		h.cut(func(route, _ string) bool { return shut[route] })
 		if h.svc != nil {
 			h.svc.journal.add("warn", "", "", "quota_reached", fmt.Sprintf("有 %d 个账号用完了本月的流量额度：它们的服务到下个月之前不再转发，设备的登记保留", len(closing)))
@@ -1064,10 +1066,15 @@ func (h *hub) traffic(route string, t *tunnel) hubCount {
 }
 
 // retire folds the totals of a removed route into the site-wide remainder, so
-// the public sums never go down.
-func (h *hub) retire(route string, t *tunnel) {
+// the public sums never go down. What it moved since the last round of settle
+// is still its account's: removing a service is no way around the quota.
+func (h *hub) retire(uid int64, route string, t *tunnel) {
 	h.mu.Lock()
-	c := h.traffic(route, t)
+	c, counted := h.traffic(route, t), h.totals[route]
+	if gain := c.up + c.down - counted.up - counted.down; gain > 0 {
+		h.usage[uid] += gain
+		h.owed[uid] = true
+	}
 	delete(h.totals, route)
 	delete(h.dirty, route)
 	if t != nil {
@@ -1392,7 +1399,7 @@ func (h *hub) deleteDevice(u *hubUser, id, origin string) *hubError {
 		if g := h.svc.engine(); g != nil {
 			t = g.forget(route)
 		}
-		h.retire(route, t)
+		h.retire(u.ID, route, t)
 	}
 	h.audit(u.ID, "device.delete", id, origin)
 	return nil

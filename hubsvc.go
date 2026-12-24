@@ -309,7 +309,7 @@ func (h *hub) deleteService(u *hubUser, id, device, origin string) *hubError {
 	if g := h.svc.engine(); g != nil {
 		t = g.forget(id)
 	}
-	h.retire(id, t)
+	h.retire(u.ID, id, t)
 	h.audit(u.ID, "service.delete", id, origin)
 	return nil
 }
