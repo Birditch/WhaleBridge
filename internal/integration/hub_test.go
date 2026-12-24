@@ -845,6 +845,20 @@ func TestHubAdminsByNumber(t *testing.T) {
 	if text := events[at].Text; !strings.Contains(text, "captain") || strings.Contains(text, "1001") || !strings.Contains(text, "数字 ID") {
 		t.Fatalf("提醒没有说清是谁、该怎么改：%s", text)
 	}
+
+	// The file init writes says the same, so that following it leads nobody
+	// into what the hub then warns about.
+	fresh := filepath.Join(t.TempDir(), "kit")
+	must(t, hub.Initialize(tunnel.Options{Dir: fresh, Server: "bridge.example.com:30643", Listen: "0.0.0.0:30643", Admin: "127.0.0.1:29441",
+		Hub: "https://bridge.example.com", Web: "127.0.0.1:29480"}))
+	hint, e := os.ReadFile(filepath.Join(fresh, "relay", "hub.yaml"))
+	must(t, e)
+	if text := string(hint); !strings.Contains(text, "admins 填你的 GitHub 数字 ID") || strings.Contains(text, "admins 填你的 GitHub 用户名") || !strings.Contains(text, "quota") {
+		t.Fatalf("生成的 hub.yaml 没有说管理员要写数字 ID、对所有人开放时要设额度：\n%s", text)
+	}
+	if _, e := hub.Load(filepath.Join(fresh, "relay")); e != nil {
+		t.Fatalf("生成的 hub.yaml 原样读不进来：%v", e)
+	}
 }
 
 // TestHubWebSignInsPerOrigin: one address holds a few unfinished sign-ins and

@@ -36,8 +36,8 @@ func Initialize(o tunnel.Options) error {
 	}
 	c := tunnel.Defaults()
 	c.Role, c.BurstPool, c.Listen, c.Admin, c.Hub = "relay", 16, o.Listen, o.Admin, true
-	// Room for about a thousand computers: each keeps its idle pool and, in
-	// use, as many connections again. See (*hub).room.
+	// Room for about a thousand services: each keeps its idle pool and, in
+	// use, as many connections again. See (*Hub).room.
 	c.Limit, c.Queue = 16384, 2048
 	c.Routes = []tunnel.Route{}
 	if e = c.Validate(); e != nil {
@@ -63,6 +63,10 @@ func Initialize(o tunnel.Options) error {
 	if e != nil {
 		return e
 	}
-	head := "# 鲸桥门户配置。此文件存在即启用门户。\n# 填好 github.client_id，并把 Client secret 单独写进同目录的 github.secret（权限 600）。\n# admins 填你的 GitHub 用户名；allow 留空表示任何 GitHub 账号都可以登录使用。\n"
+	head := "# 鲸桥门户配置。此文件存在即启用门户。\n" +
+		"# 填好 github.client_id，并把 Client secret 单独写进同目录的 github.secret（权限 600）。\n" +
+		"# admins 填你的 GitHub 数字 ID（https://api.github.com/users/<用户名> 返回的 id），不要填用户名：用户名可以更改，让出来的名字谁都能注册。\n" +
+		"# allow 留空表示任何 GitHub 账号都可以登录使用。那样的话请在 limits 里加一行 quota（每个账号每月可以经过的字节数），否则流量没有上限。\n" +
+		"# 要提供网页服务（login、public 两种访问方式）时再加 tunnel.domain。各项的说明见 docs/configuration.md 和 docs/operations.md。\n"
 	return tunnel.Save(o.Dir, "hub.yaml", append([]byte(head), text...))
 }
