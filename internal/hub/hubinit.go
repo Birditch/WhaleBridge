@@ -1,4 +1,4 @@
-package cli
+package hub
 
 import (
 	"crypto/rand"
@@ -12,10 +12,10 @@ import (
 	"whalebridge/internal/tunnel"
 )
 
-// initializeHub writes what a relay with a hub needs: an offline authority
+// Initialize writes what a relay with a hub needs: an offline authority
 // that vouches for the relay only, the relay's own files, and a hub.yaml to
 // fill in. Devices and what they offer are then registered through the hub.
-func initializeHub(o tunnel.Options) error {
+func Initialize(o tunnel.Options) error {
 	u, e := url.Parse(o.Hub)
 	if e != nil || u.Scheme != "https" && u.Scheme != "http" || u.Host == "" {
 		return errors.New("hub 请填写门户的访问地址，例如 https://bridge.example.com")
@@ -57,8 +57,8 @@ func initializeHub(o tunnel.Options) error {
 	if e = tunnel.SaveConfig(o.Dir, c); e != nil {
 		return e
 	}
-	h := HubConfig{URL: u.Scheme + "://" + u.Host, Listen: o.Web, Relay: o.Server, Proxies: []string{"127.0.0.1"}, ProxyHeader: "X-Real-IP",
-		Limits: HubLimits{Devices: 5, Services: 8, Keys: 10, Streams: 32}}
+	h := Config{URL: u.Scheme + "://" + u.Host, Listen: o.Web, Relay: o.Server, Proxies: []string{"127.0.0.1"}, ProxyHeader: "X-Real-IP",
+		Limits: Limits{Devices: 5, Services: 8, Keys: 10, Streams: 32}}
 	text, e := yaml.Marshal(h)
 	if e != nil {
 		return e

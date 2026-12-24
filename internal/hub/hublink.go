@@ -1,4 +1,4 @@
-package cli
+package hub
 
 import (
 	"bytes"
@@ -37,17 +37,17 @@ import (
 // not passed on, and the answer cannot set any. A service that serves pages
 // gets a host name of its own instead, see hubhost.go.
 
-const linkLength = 26 // 130 bits from a 32-letter alphabet
+const LinkLength = 26 // 130 bits from a 32-letter alphabet
 
-// address is where a service that is reached by link is dialled.
-func (s *hubSettings) address(link string) string {
+// Address is where a service that is reached by link is dialled.
+func (s *hubSettings) Address(link string) string {
 	if link == "" {
 		return ""
 	}
-	if host, ok := strings.CutPrefix(s.origin, "https://"); ok {
+	if host, ok := strings.CutPrefix(s.Origin, "https://"); ok {
 		return "wss://" + host + "/t/" + link
 	}
-	return "ws://" + strings.TrimPrefix(s.origin, "http://") + "/t/" + link
+	return "ws://" + strings.TrimPrefix(s.Origin, "http://") + "/t/" + link
 }
 
 // linkConn is the client's connection as the relay uses it. Reading yields
@@ -82,7 +82,7 @@ func (c *linkConn) Write(p []byte) (int, error) {
 		}
 		return len(p), nil
 	}
-	out := append(cleaned(c.answer[:end]), c.answer[end+skip:]...)
+	out := append(Cleaned(c.answer[:end]), c.answer[end+skip:]...)
 	c.passed, c.answer = true, nil
 	if _, e := c.TCPConn.Write(out); e != nil {
 		return 0, e
@@ -107,9 +107,9 @@ func kept(name string) bool {
 	return true
 }
 
-// cleaned renders the head of the service's answer without the headers that
+// Cleaned renders the head of the service's answer without the headers that
 // are not kept. Lines that are no header at all go with them.
-func cleaned(head []byte) []byte {
+func Cleaned(head []byte) []byte {
 	var b bytes.Buffer
 	keep := false
 	for i, line := range strings.Split(string(head), "\n") {
@@ -204,9 +204,9 @@ func declined(why byte) (int, string) {
 }
 
 // enter serves the address of a service that is reached by link.
-func (h *hub) enter(w http.ResponseWriter, r *http.Request) {
-	cfg := h.cfg.Load()
-	from := cfg.caller(r)
+func (h *Hub) enter(w http.ResponseWriter, r *http.Request) {
+	cfg := h.Cfg.Load()
+	from := cfg.Caller(r)
 	deny := func(status int, text string) {
 		secure(w, cfg)
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -214,7 +214,7 @@ func (h *hub) enter(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(status)
 		w.Write([]byte(text + "\n"))
 	}
-	if !h.meter.allow("ip/"+from, 900, time.Minute) {
+	if !h.Meter.Allow("ip/"+from, 900, time.Minute) {
 		deny(429, "请求过于频繁，请稍后再试。")
 		return
 	}
@@ -224,10 +224,10 @@ func (h *hub) enter(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	link := r.PathValue("link")
-	route, why := h.behind(link)
+	route, why := h.Behind(link)
 	if route == "" {
 		// Guessing an address is hopeless, and is slowed down all the same.
-		if !h.meter.allow("try/"+from, 60, time.Minute) {
+		if !h.Meter.Allow("try/"+from, 60, time.Minute) {
 			deny(429, "请求过于频繁，请稍后再试。")
 			return
 		}
@@ -275,8 +275,8 @@ func (h *hub) enter(w http.ResponseWriter, r *http.Request) {
 	c := &linkConn{TCPConn: tcp, head: io.MultiReader(bytes.NewReader(head), bytes.NewReader(bytes.Clone(early)), tcp)}
 	// The address may be replaced while this request is on its way in.
 	current := func() bool {
-		h.mu.RLock()
-		defer h.mu.RUnlock()
+		h.Mu.RLock()
+		defer h.Mu.RUnlock()
 		return h.links[link] == route
 	}
 	if why := g.Carry(t, c, cfg.Limits.Streams, current, nil); why != 0 {
@@ -292,23 +292,23 @@ func (h *hub) enter(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// behind finds the service an address leads to, and says why it carries
+// Behind finds the service an address leads to, and says why it carries
 // nothing for the time being: paused itself, its account switched off or shut
 // out, or out of what it may move this month. That is answered here and not
 // left to the relay, which knows nothing of a device that has not connected
 // since it started and would call it offline.
-func (h *hub) behind(link string) (route string, why byte) {
+func (h *Hub) Behind(link string) (route string, why byte) {
 	if !hubapi.ValidLink.MatchString(link) {
 		return "", 0
 	}
-	h.mu.RLock()
-	s := h.services[h.links[link]]
+	h.Mu.RLock()
+	s := h.Services[h.links[link]]
 	// The secret opens the service only in the way it was given out for.
 	if s == nil || s.Mode != "link" || s.Proto != "ws" {
-		h.mu.RUnlock()
+		h.Mu.RUnlock()
 		return "", 0
 	}
 	id := s.ID
-	h.mu.RUnlock()
+	h.Mu.RUnlock()
 	return id, h.Refusal(id)
 }

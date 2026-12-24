@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"whalebridge/internal/platform"
+
+	"whalebridge/internal/hub"
 )
 
 // fetch requests a path of the hub without following redirects.
@@ -36,14 +38,14 @@ func (r *hubRig) fetch(path string, header ...string) (*http.Response, string) {
 // stock puts files on the hub's shelf and makes it look again.
 func (r *hubRig) stock(files map[string]string) {
 	r.t.Helper()
-	dir := r.hub.shelf.dir
+	dir := r.hub.Shelf.Dir
 	must(r.t, os.MkdirAll(dir, 0755))
 	for name, body := range files {
 		must(r.t, os.WriteFile(filepath.Join(dir, name), []byte(body), 0644))
 	}
-	r.hub.shelf.mu.Lock()
-	r.hub.shelf.checked = time.Time{}
-	r.hub.shelf.mu.Unlock()
+	r.hub.Shelf.Mu.Lock()
+	r.hub.Shelf.Checked = time.Time{}
+	r.hub.Shelf.Mu.Unlock()
 }
 
 func TestHubDownloads(t *testing.T) {
@@ -52,17 +54,17 @@ func TestHubDownloads(t *testing.T) {
 
 	// An empty shelf points at the release page.
 	res, _ := r.fetch("/dl/" + file)
-	if to := res.Header.Get("Location"); res.StatusCode != 302 || to != hubRepo+"/releases/latest/download/"+file {
+	if to := res.Header.Get("Location"); res.StatusCode != 302 || to != hub.Repo+"/releases/latest/download/"+file {
 		t.Fatalf("没有文件时应指向发布页：%d %q", res.StatusCode, to)
 	}
 	res, _ = r.fetch("/dl/" + file + "?v=1.2.3")
-	if to := res.Header.Get("Location"); res.StatusCode != 302 || to != hubRepo+"/releases/download/v1.2.3/"+file {
+	if to := res.Header.Get("Location"); res.StatusCode != 302 || to != hub.Repo+"/releases/download/v1.2.3/"+file {
 		t.Fatalf("指定版本时应指向那个版本：%d %q", res.StatusCode, to)
 	}
 
 	// Nothing but the listed names is ever looked up, whatever lies beside them.
-	must(t, os.MkdirAll(r.hub.shelf.dir, 0755))
-	must(t, os.WriteFile(filepath.Join(r.hub.shelf.dir, "notes.txt"), []byte("x"), 0644))
+	must(t, os.MkdirAll(r.hub.Shelf.Dir, 0755))
+	must(t, os.WriteFile(filepath.Join(r.hub.Shelf.Dir, "notes.txt"), []byte("x"), 0644))
 	for _, bad := range []string{"notes.txt", "hub.yaml", "..%2fhub.yaml", "%2e%2e%2fgithub.secret", "whalebridge-plan9-amd64", "SHA256SUMS.bak", "whalebridge-darwin-arm64%00", file + "?v=1.2", file + "?v=..%2f.."} {
 		if res, _ := r.fetch("/dl/" + bad); res.StatusCode != 404 {
 			t.Fatalf("%q 应为 404，得到 %d", bad, res.StatusCode)
@@ -71,7 +73,7 @@ func TestHubDownloads(t *testing.T) {
 
 	r.stock(map[string]string{file: "0123456789", "SHA256SUMS": "sums\n", "RELEASE.json": `{"version":"9.9.9","files":{}}`})
 	// A directory with a listed name is not a file to serve.
-	must(t, os.Mkdir(filepath.Join(r.hub.shelf.dir, "whalebridge-linux-arm64"), 0755))
+	must(t, os.Mkdir(filepath.Join(r.hub.Shelf.Dir, "whalebridge-linux-arm64"), 0755))
 	if res, _ := r.fetch("/dl/whalebridge-linux-arm64"); res.StatusCode != 302 {
 		t.Fatalf("目录不应被当作文件：%d", res.StatusCode)
 	}

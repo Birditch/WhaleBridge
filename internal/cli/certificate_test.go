@@ -33,7 +33,7 @@ const day = 24 * time.Hour
 // that was away for long, or whose clock is wrong.
 func (r *hubRig) reissue(dir string, from, until time.Time) {
 	r.t.Helper()
-	r.reissueAs(dir, from, until, r.hub.ca)
+	r.reissueAs(dir, from, until, r.hub.CA)
 }
 
 // reissueAs is reissue by the given authority, or with none by the computer's

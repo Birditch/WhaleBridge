@@ -1,4 +1,4 @@
-package cli
+package hub
 
 import (
 	"fmt"
@@ -65,58 +65,58 @@ func (s *hubSettings) offers(proto, mode string) *hubError {
 
 // address is where a service is reached from outside, empty for a private
 // one.
-func (s *hubSettings) addressOf(v *hubService) string {
+func (s *hubSettings) addressOf(v *Service) string {
 	switch {
 	case v.Mode == "link" && v.Proto == "ws" && v.Link != "":
-		return s.address(v.Link)
+		return s.Address(v.Link)
 	case (v.Mode == "login" || v.Mode == "public") && v.Proto == "http" && v.Host != "" && s.Tunnel.Domain != "":
 		return s.hostOrigin(v.Host)
 	}
 	return ""
 }
 
-// serviceAsk is what a device asks for when it registers a service.
-type serviceAsk struct {
-	name, proto, mode string
+// ServiceAsk is what a device asks for when it registers a service.
+type ServiceAsk struct {
+	Name, Proto, Mode string
 }
 
-// addService registers a service for a device. Only the device itself asks
+// AddService registers a service for a device. Only the device itself asks
 // for this: see (*machineCall).serviceAdd.
-func (h *hub) addService(u *hubUser, device string, ask serviceAsk, origin string) (*hubService, *hubError) {
-	if !validService.MatchString(ask.name) {
+func (h *Hub) AddService(u *hubUser, device string, ask ServiceAsk, origin string) (*Service, *hubError) {
+	if !validService.MatchString(ask.Name) {
 		return nil, refusal(422, "invalid", badServiceName)
 	}
-	cfg := h.cfg.Load()
-	if e := cfg.offers(ask.proto, ask.mode); e != nil {
+	cfg := h.Cfg.Load()
+	if e := cfg.offers(ask.Proto, ask.Mode); e != nil {
 		return nil, e
 	}
-	h.wmu.Lock()
-	defer h.wmu.Unlock()
+	h.Wmu.Lock()
+	defer h.Wmu.Unlock()
 	d, e := h.mine(u, device)
 	if e != nil {
 		return nil, e
 	}
-	h.mu.RLock()
-	taken := slices.ContainsFunc(d.services, func(s *hubService) bool { return s.Name == ask.name })
+	h.Mu.RLock()
+	taken := slices.ContainsFunc(d.services, func(s *Service) bool { return s.Name == ask.Name })
 	n := len(d.services)
-	h.mu.RUnlock()
+	h.Mu.RUnlock()
 	switch {
 	case taken:
-		return nil, refusal(409, "conflict", "这台设备已经有一个叫 "+ask.name+" 的服务。")
+		return nil, refusal(409, "conflict", "这台设备已经有一个叫 "+ask.Name+" 的服务。")
 	case n >= cfg.Limits.Services:
 		return nil, refusal(409, "quota", fmt.Sprintf("每台设备最多 %d 个服务，请先移除不用的。", cfg.Limits.Services))
 	case h.room() <= 0:
 		return nil, refusal(409, "quota", "服务器的容量已满，暂时不能增加新的服务。")
 	}
-	s := &hubService{ID: randomID("s-", 12), User: u.ID, Device: d.ID, Name: ask.name, Proto: ask.proto, Mode: ask.mode,
+	s := &Service{ID: randomID("s-", 12), User: u.ID, Device: d.ID, Name: ask.Name, Proto: ask.Proto, Mode: ask.Mode,
 		Created: time.Now().UTC().Truncate(time.Second)}
 	h.readdressed(s)
-	if h.store.exec("INSERT INTO wb_services (id, uid, device, name, proto, mode, paused, link, host, allow, created) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, '', ?)",
+	if h.Store.Exec("INSERT INTO wb_services (id, uid, device, name, proto, mode, paused, link, host, allow, created) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, '', ?)",
 		s.ID, s.User, s.Device, s.Name, s.Proto, s.Mode, s.Link, s.Host, s.Created.Unix()) != nil {
 		return nil, errUnavailable
 	}
-	h.mu.Lock()
-	h.services[s.ID] = s
+	h.Mu.Lock()
+	h.Services[s.ID] = s
 	d.services = append(d.services, s)
 	if s.Link != "" {
 		h.links[s.Link] = s.ID
@@ -124,21 +124,21 @@ func (h *hub) addService(u *hubUser, device string, ask serviceAsk, origin strin
 	if s.Host != "" {
 		h.hosts[s.Host] = s.ID
 	}
-	h.mu.Unlock()
-	h.audit(u.ID, "service.add", s.ID, origin)
+	h.Mu.Unlock()
+	h.Audit(u.ID, "service.add", s.ID, origin)
 	if s.Mode == "public" {
-		h.audit(u.ID, "service.public", s.ID, origin)
+		h.Audit(u.ID, "service.public", s.ID, origin)
 	}
 	return s, nil
 }
 
 // readdressed gives a service the secret or the name its mode calls for, and
 // takes away the one it does not. A secret or name it has is kept.
-func (h *hub) readdressed(s *hubService) {
+func (h *Hub) readdressed(s *Service) {
 	switch s.Mode {
 	case "link":
 		if s.Host = ""; s.Link == "" {
-			s.Link = randomID("", linkLength)
+			s.Link = randomID("", LinkLength)
 		}
 	case "login", "public":
 		if s.Link = ""; s.Host == "" {
@@ -160,21 +160,21 @@ type serviceEdit struct {
 // editService changes a service of the account. device names the device that
 // signed the request, empty when the request came from the web console or an
 // API key: those can close a service further but never open it.
-func (h *hub) editService(u *hubUser, id, device string, edit serviceEdit, origin string) *hubError {
-	h.wmu.Lock()
-	defer h.wmu.Unlock()
-	h.mu.RLock()
-	s := h.services[id]
-	var d *hubDevice
+func (h *Hub) editService(u *hubUser, id, device string, edit serviceEdit, origin string) *hubError {
+	h.Wmu.Lock()
+	defer h.Wmu.Unlock()
+	h.Mu.RLock()
+	s := h.Services[id]
+	var d *Device
 	if s != nil {
-		d = h.devices[s.Device]
+		d = h.Devices[s.Device]
 	}
 	mine := s != nil && d != nil && s.User == u.ID && (device == "" || s.Device == device)
-	h.mu.RUnlock()
+	h.Mu.RUnlock()
 	if !mine {
 		return refusal(404, "not_found", "找不到这个服务。")
 	}
-	cfg := h.cfg.Load()
+	cfg := h.Cfg.Load()
 	next := *s
 	next.Allow = slices.Clone(s.Allow)
 	const onDevice = "只有提供这个服务的设备自己能放宽它的访问范围。请在那台设备上运行 whale service update。"
@@ -182,9 +182,9 @@ func (h *hub) editService(u *hubUser, id, device string, edit serviceEdit, origi
 		if !validService.MatchString(*edit.name) {
 			return refusal(422, "invalid", badServiceName)
 		}
-		h.mu.RLock()
-		taken := slices.ContainsFunc(d.services, func(o *hubService) bool { return o != s && o.Name == *edit.name })
-		h.mu.RUnlock()
+		h.Mu.RLock()
+		taken := slices.ContainsFunc(d.services, func(o *Service) bool { return o != s && o.Name == *edit.name })
+		h.Mu.RUnlock()
 		if taken {
 			return refusal(409, "conflict", "这台设备已经有一个叫 "+*edit.name+" 的服务。")
 		}
@@ -202,18 +202,18 @@ func (h *hub) editService(u *hubUser, id, device string, edit serviceEdit, origi
 	}
 	if edit.allow != nil {
 		var list []string
-		h.mu.RLock()
+		h.Mu.RLock()
 		for _, ref := range *edit.allow {
 			o := h.owned(u.ID, strings.TrimSpace(ref))
 			if o == nil {
-				h.mu.RUnlock()
+				h.Mu.RUnlock()
 				return refusal(422, "invalid", "名单里的“"+ref+"”不是你账号里的设备。")
 			}
 			if o.ID != s.Device && !slices.Contains(list, o.ID) {
 				list = append(list, o.ID)
 			}
 		}
-		h.mu.RUnlock()
+		h.Mu.RUnlock()
 		slices.Sort(list)
 		if len(list) > 64 {
 			return refusal(422, "invalid", "名单最多 64 台设备。")
@@ -238,12 +238,12 @@ func (h *hub) editService(u *hubUser, id, device string, edit serviceEdit, origi
 	if next.Paused {
 		flag = 1
 	}
-	if h.store.exec("UPDATE wb_services SET name = ?, mode = ?, paused = ?, link = ?, host = ?, allow = ? WHERE id = ?",
+	if h.Store.Exec("UPDATE wb_services SET name = ?, mode = ?, paused = ?, link = ?, host = ?, allow = ? WHERE id = ?",
 		next.Name, next.Mode, flag, next.Link, next.Host, strings.Join(next.Allow, ","), id) != nil {
 		return errUnavailable
 	}
 	old := *s
-	h.mu.Lock()
+	h.Mu.Lock()
 	if old.Link != next.Link {
 		delete(h.links, old.Link)
 	}
@@ -257,7 +257,7 @@ func (h *hub) editService(u *hubUser, id, device string, edit serviceEdit, origi
 	if s.Host != "" {
 		h.hosts[s.Host] = s.ID
 	}
-	h.mu.Unlock()
+	h.Mu.Unlock()
 	// Whatever a change shut out is closed now, not when it next connects.
 	switch {
 	case next.Paused && !old.Paused:
@@ -278,32 +278,32 @@ func (h *hub) editService(u *hubUser, id, device string, edit serviceEdit, origi
 	}{{old.Name != next.Name, "service.rename"}, {old.Mode != next.Mode, "service.mode." + next.Mode}, {edit.allow != nil, "service.allow"},
 		{next.Paused && !old.Paused, "service.pause"}, {!next.Paused && old.Paused, "service.resume"}} {
 		if change.did {
-			h.audit(u.ID, change.action, id, origin)
+			h.Audit(u.ID, change.action, id, origin)
 		}
 	}
 	return nil
 }
 
 // deleteService removes a service. device is as for editService.
-func (h *hub) deleteService(u *hubUser, id, device, origin string) *hubError {
-	h.wmu.Lock()
-	defer h.wmu.Unlock()
-	h.mu.RLock()
-	s := h.services[id]
+func (h *Hub) deleteService(u *hubUser, id, device, origin string) *hubError {
+	h.Wmu.Lock()
+	defer h.Wmu.Unlock()
+	h.Mu.RLock()
+	s := h.Services[id]
 	mine := s != nil && s.User == u.ID && (device == "" || s.Device == device)
-	h.mu.RUnlock()
+	h.Mu.RUnlock()
 	if !mine {
 		return refusal(404, "not_found", "找不到这个服务。")
 	}
-	if h.store.exec("DELETE FROM wb_services WHERE id = ?", id) != nil {
+	if h.Store.Exec("DELETE FROM wb_services WHERE id = ?", id) != nil {
 		return errUnavailable
 	}
-	h.mu.Lock()
+	h.Mu.Lock()
 	h.unlist(s)
-	if d := h.devices[s.Device]; d != nil {
-		d.services = slices.DeleteFunc(d.services, func(o *hubService) bool { return o == s })
+	if d := h.Devices[s.Device]; d != nil {
+		d.services = slices.DeleteFunc(d.services, func(o *Service) bool { return o == s })
 	}
-	h.mu.Unlock()
+	h.Mu.Unlock()
 	// The register no longer knows the route, so nothing new gets in. What is
 	// connected is closed now.
 	h.cut(func(route, _ string) bool { return route == id })
@@ -312,19 +312,19 @@ func (h *hub) deleteService(u *hubUser, id, device, origin string) *hubError {
 		t = g.Forget(id)
 	}
 	h.retire(u.ID, id, t)
-	h.audit(u.ID, "service.delete", id, origin)
+	h.Audit(u.ID, "service.delete", id, origin)
 	return nil
 }
 
 // readdress gives a service a new address. The old one stops working at once,
 // and every stream that came in through it is closed.
-func (h *hub) readdress(u *hubUser, id, device, origin string) *hubError {
-	h.wmu.Lock()
-	defer h.wmu.Unlock()
-	h.mu.RLock()
-	s := h.services[id]
+func (h *Hub) readdress(u *hubUser, id, device, origin string) *hubError {
+	h.Wmu.Lock()
+	defer h.Wmu.Unlock()
+	h.Mu.RLock()
+	s := h.Services[id]
 	mine := s != nil && s.User == u.ID && (device == "" || s.Device == device)
-	h.mu.RUnlock()
+	h.Mu.RUnlock()
 	switch {
 	case !mine:
 		return refusal(404, "not_found", "找不到这个服务。")
@@ -334,10 +334,10 @@ func (h *hub) readdress(u *hubUser, id, device, origin string) *hubError {
 	next := *s
 	next.Link, next.Host = "", ""
 	h.readdressed(&next)
-	if h.store.exec("UPDATE wb_services SET link = ?, host = ? WHERE id = ?", next.Link, next.Host, id) != nil {
+	if h.Store.Exec("UPDATE wb_services SET link = ?, host = ? WHERE id = ?", next.Link, next.Host, id) != nil {
 		return errUnavailable
 	}
-	h.mu.Lock()
+	h.Mu.Lock()
 	delete(h.links, s.Link)
 	delete(h.hosts, s.Host)
 	s.Link, s.Host = next.Link, next.Host
@@ -347,9 +347,9 @@ func (h *hub) readdress(u *hubUser, id, device, origin string) *hubError {
 	if s.Host != "" {
 		h.hosts[s.Host] = id
 	}
-	h.mu.Unlock()
+	h.Mu.Unlock()
 	h.cut(func(route, identity string) bool { return route == id && identity == tunnel.LinkPeer })
-	h.audit(u.ID, "service.readdress", id, origin)
+	h.Audit(u.ID, "service.readdress", id, origin)
 	return nil
 }
 
@@ -357,9 +357,9 @@ func (h *hub) readdress(u *hubUser, id, device, origin string) *hubError {
 // the name where that is enough. A name alone means the caller's own service
 // of that name first, and otherwise the one service of the account that has
 // it. The caller holds mu.
-func (h *hub) find(uid int64, self, ref string) (*hubService, *hubError) {
+func (h *Hub) find(uid int64, self, ref string) (*Service, *hubError) {
 	ref = strings.TrimSpace(ref)
-	if s := h.services[ref]; s != nil && s.User == uid {
+	if s := h.Services[ref]; s != nil && s.User == uid {
 		return s, nil
 	}
 	missing := refusal(404, "not_found", "找不到服务“"+ref+"”。")
@@ -375,8 +375,8 @@ func (h *hub) find(uid int64, self, ref string) (*hubService, *hubError) {
 		}
 		return nil, missing
 	}
-	var found []*hubService
-	for _, s := range h.services {
+	var found []*Service
+	for _, s := range h.Services {
 		switch {
 		case s.User != uid || s.Name != ref:
 		case s.Device == self:
@@ -393,7 +393,7 @@ func (h *hub) find(uid int64, self, ref string) (*hubService, *hubError) {
 	}
 	var where []string
 	for _, s := range found {
-		if d := h.devices[s.Device]; d != nil {
+		if d := h.Devices[s.Device]; d != nil {
 			where = append(where, d.Name+"/"+s.Name)
 		}
 	}
@@ -406,7 +406,7 @@ func (h *hub) find(uid int64, self, ref string) (*hubService, *hubError) {
 // serviceCopy is a service as it stood under the lock, safe to render
 // afterwards.
 type serviceCopy struct {
-	hubService
+	Service
 	device  string // the name of its device
 	vacant  bool   // no machine holds its device
 	off     bool   // its account is switched off or shut out
@@ -419,7 +419,7 @@ type serviceCopy struct {
 
 // deviceCopy is a device as it stood under the lock.
 type deviceCopy struct {
-	hubDevice
+	Device
 	owner    hubUser
 	tunnel   *tunnel.Tunnel
 	reached  bool // connected to the relay, on its own route or on one of its services
@@ -427,10 +427,10 @@ type deviceCopy struct {
 }
 
 // copyDevice is called with mu held.
-func (h *hub) copyDevice(g *tunnel.Engine, d *hubDevice) deviceCopy {
-	c := deviceCopy{hubDevice: *d}
-	c.hubDevice.services = nil
-	if u := h.users[d.User]; u != nil {
+func (h *Hub) copyDevice(g *tunnel.Engine, d *Device) deviceCopy {
+	c := deviceCopy{Device: *d}
+	c.Device.services = nil
+	if u := h.Users[d.User]; u != nil {
 		c.owner = *u
 	}
 	if g != nil {
@@ -444,10 +444,10 @@ func (h *hub) copyDevice(g *tunnel.Engine, d *hubDevice) deviceCopy {
 }
 
 // copyService is called with mu held.
-func (h *hub) copyService(g *tunnel.Engine, s *hubService) serviceCopy {
-	c := serviceCopy{hubService: *s, off: h.barred(h.users[s.User]), spent: h.over(s.User)}
+func (h *Hub) copyService(g *tunnel.Engine, s *Service) serviceCopy {
+	c := serviceCopy{Service: *s, off: h.barred(h.Users[s.User]), spent: h.over(s.User)}
 	c.Allow = slices.Clone(s.Allow)
-	if d := h.devices[s.Device]; d != nil {
+	if d := h.Devices[s.Device]; d != nil {
 		c.device, c.vacant = d.Name, d.Fingerprint == ""
 	}
 	if g != nil {
@@ -457,7 +457,7 @@ func (h *hub) copyService(g *tunnel.Engine, s *hubService) serviceCopy {
 		}
 	}
 	c.traffic = h.traffic(s.ID, c.tunnel)
-	c.address = h.cfg.Load().addressOf(s)
+	c.address = h.Cfg.Load().addressOf(s)
 	return c
 }
 

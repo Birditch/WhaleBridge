@@ -1,4 +1,4 @@
-package cli
+package hub
 
 import (
 	"context"
@@ -88,7 +88,7 @@ func (s *hubSettings) hosted(host string) (label string, ok bool) {
 // hostOrigin is where a name under the tunnel domain is opened. The names of
 // services share the scheme and the port people reach the hub on.
 func (s *hubSettings) hostOrigin(label string) string {
-	scheme, rest, _ := strings.Cut(s.origin, "://")
+	scheme, rest, _ := strings.Cut(s.Origin, "://")
 	port := ""
 	if _, p, e := net.SplitHostPort(rest); e == nil {
 		port = ":" + p
@@ -117,14 +117,14 @@ func local(next string) string {
 }
 
 // served finds the service a host name leads to.
-func (h *hub) served(label string) (id, mode string, owner int64) {
+func (h *Hub) served(label string) (id, mode string, owner int64) {
 	if !validLabel.MatchString(label) {
 		return "", "", 0
 	}
-	h.mu.RLock()
-	defer h.mu.RUnlock()
+	h.Mu.RLock()
+	defer h.Mu.RUnlock()
 	// The name opens the service only in the ways a name is given out for.
-	s := h.services[h.hosts[label]]
+	s := h.Services[h.hosts[label]]
 	if s == nil || s.Proto != "http" || s.Mode != "login" && s.Mode != "public" {
 		return "", "", 0
 	}
@@ -134,17 +134,17 @@ func (h *hub) served(label string) (id, mode string, owner int64) {
 type routeKey struct{}
 
 // host serves a name under the tunnel domain.
-func (h *hub) host(w http.ResponseWriter, r *http.Request, label string) {
-	cfg := h.cfg.Load()
-	from := cfg.caller(r)
-	if !h.meter.allow("web/"+from, 2400, time.Minute) {
+func (h *Hub) host(w http.ResponseWriter, r *http.Request, label string) {
+	cfg := h.Cfg.Load()
+	from := cfg.Caller(r)
+	if !h.Meter.Allow("web/"+from, 2400, time.Minute) {
 		plainly(w, cfg, 429, "请求过于频繁，请稍后再试。")
 		return
 	}
 	id, mode, owner := h.served(label)
 	if id == "" {
 		// Guessing a name is slowed down like guessing an address.
-		if !h.meter.allow("try/"+from, 60, time.Minute) {
+		if !h.Meter.Allow("try/"+from, 60, time.Minute) {
 			plainly(w, cfg, 429, "请求过于频繁，请稍后再试。")
 			return
 		}
@@ -166,7 +166,7 @@ func (h *hub) host(w http.ResponseWriter, r *http.Request, label string) {
 		// Anything else is told, since it could not follow.
 		if (r.Method == http.MethodGet || r.Method == http.MethodHead) && !upgrading(r) && r.Header.Get("Sec-Fetch-Dest") != "empty" {
 			secure(w, cfg)
-			http.Redirect(w, r, cfg.origin+"/auth/pass?host="+label+"&next="+url.QueryEscape(local(r.URL.RequestURI())), http.StatusFound) //nolint:gosec // G710: to the hub's own configured address; the label matched validLabel and the path is escaped
+			http.Redirect(w, r, cfg.Origin+"/auth/pass?host="+label+"&next="+url.QueryEscape(local(r.URL.RequestURI())), http.StatusFound) //nolint:gosec // G710: to the hub's own configured address; the label matched validLabel and the path is escaped
 			return
 		}
 		plainly(w, cfg, 401, "这个服务只对登录了它主人账号的浏览器开放。请先在浏览器里打开 "+cfg.hostOrigin(label)+" 完成登录。")
@@ -250,10 +250,10 @@ func (p *pacedBody) Read(b []byte) (int, error) {
 // pass is asked on the hub's own host by a browser that a service's host sent
 // here. Signed in as the owner of that service, the browser is sent back with
 // an answer that is good once, within a minute, on that one host.
-func (h *hub) pass(w http.ResponseWriter, r *http.Request) {
-	cfg := h.cfg.Load()
-	from := cfg.caller(r)
-	if !h.meter.allow("ip/"+from, 900, time.Minute) {
+func (h *Hub) pass(w http.ResponseWriter, r *http.Request) {
+	cfg := h.Cfg.Load()
+	from := cfg.Caller(r)
+	if !h.Meter.Allow("ip/"+from, 900, time.Minute) {
 		plainly(w, cfg, 429, "请求过于频繁，请稍后再试。")
 		return
 	}
@@ -265,7 +265,7 @@ func (h *hub) pass(w http.ResponseWriter, r *http.Request) {
 	}
 	u, fail := h.sessionUser(r, cfg)
 	if fail == errUnavailable {
-		plainly(w, cfg, 503, fail.text)
+		plainly(w, cfg, 503, fail.Text)
 		return
 	}
 	if fail != nil {
@@ -273,7 +273,7 @@ func (h *hub) pass(w http.ResponseWriter, r *http.Request) {
 		// Signing in remembers a short way back only. A longer one is given
 		// up for the service's first page, not for the hub's.
 		back := "/auth/pass?host=" + label + "&next=" + url.QueryEscape(next)
-		if safeNext(back) != back {
+		if SafeNext(back) != back {
 			back = "/auth/pass?host=" + label
 		}
 		http.Redirect(w, r, "/auth/github?next="+url.QueryEscape(back), http.StatusFound)
@@ -287,16 +287,16 @@ func (h *hub) pass(w http.ResponseWriter, r *http.Request) {
 	}
 	session := ""
 	if ck, e := r.Cookie(cfg.cookie("wb_session")); e == nil {
-		session = digest(ck.Value)
+		session = Digest(ck.Value)
 	}
 	code := hubapi.Token(32)
 	now := time.Now()
-	h.fmu.Lock()
+	h.Fmu.Lock()
 	full := len(h.passes) >= passLimit
 	if !full {
-		h.passes[digest(code)] = &hubPass{user: u.ID, label: label, session: session, expires: now.Add(codeLife), code: true}
+		h.passes[Digest(code)] = &hubPass{user: u.ID, label: label, session: session, expires: now.Add(codeLife), code: true}
 	}
-	h.fmu.Unlock()
+	h.Fmu.Unlock()
 	if full {
 		plainly(w, cfg, 503, "门户暂时繁忙，请稍后再试。")
 		return
@@ -307,20 +307,20 @@ func (h *hub) pass(w http.ResponseWriter, r *http.Request) {
 
 // admit takes the hub's answer on the service's host and turns it into the
 // cookie that lets this browser in. The answer is used up by that.
-func (h *hub) admit(w http.ResponseWriter, r *http.Request, cfg *hubSettings, label string) {
+func (h *Hub) admit(w http.ResponseWriter, r *http.Request, cfg *hubSettings, label string) {
 	code, next := r.URL.Query().Get("code"), local(r.URL.Query().Get("next"))
 	now := time.Now()
 	secret := hubapi.Token(32)
-	h.fmu.Lock()
-	p := h.passes[digest(code)]
+	h.Fmu.Lock()
+	p := h.passes[Digest(code)]
 	ok := p != nil && p.code && p.label == label && now.Before(p.expires)
 	if p != nil && p.code {
-		delete(h.passes, digest(code))
+		delete(h.passes, Digest(code))
 	}
 	if ok {
-		h.passes[digest(secret)] = &hubPass{user: p.user, label: label, session: p.session, expires: now.Add(passLife)}
+		h.passes[Digest(secret)] = &hubPass{user: p.user, label: label, session: p.session, expires: now.Add(passLife)}
 	}
-	h.fmu.Unlock()
+	h.Fmu.Unlock()
 	if !ok {
 		plainly(w, cfg, 403, "登录没有完成，或者已经过期。请重新打开这个地址。")
 		return
@@ -332,33 +332,33 @@ func (h *hub) admit(w http.ResponseWriter, r *http.Request, cfg *hubSettings, la
 
 // passed reports whether a request comes from a browser that was let in to
 // this service, by an account that still may be.
-func (h *hub) passed(r *http.Request, cfg *hubSettings, label string, owner int64) bool {
+func (h *Hub) passed(r *http.Request, cfg *hubSettings, label string, owner int64) bool {
 	ck, e := r.Cookie(cfg.cookie("wb_pass"))
 	if e != nil || len(ck.Value) < 40 || len(ck.Value) > 64 {
 		return false
 	}
-	h.fmu.Lock()
-	p := h.passes[digest(ck.Value)]
+	h.Fmu.Lock()
+	p := h.passes[Digest(ck.Value)]
 	ok := p != nil && !p.code && p.label == label && p.user == owner && time.Now().Before(p.expires)
-	h.fmu.Unlock()
+	h.Fmu.Unlock()
 	if !ok {
 		return false
 	}
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-	return !h.barred(h.users[owner])
+	h.Mu.RLock()
+	defer h.Mu.RUnlock()
+	return !h.barred(h.Users[owner])
 }
 
 // unpass ends what a hub session let in. Signing out of the hub signs out of
 // the services too.
-func (h *hub) unpass(session string) {
-	h.fmu.Lock()
+func (h *Hub) unpass(session string) {
+	h.Fmu.Lock()
 	for k, p := range h.passes {
 		if p.session == session {
 			delete(h.passes, k)
 		}
 	}
-	h.fmu.Unlock()
+	h.Fmu.Unlock()
 }
 
 // --- passing requests on -----------------------------------------------------------
@@ -371,7 +371,7 @@ func (e *declinedError) Error() string { return tunnel.Reason(e.why) }
 // newProxy builds what carries the requests of web services. A request is
 // rewritten and sent over a relay stream to the device; nothing in it names a
 // destination, which the device alone knows.
-func (h *hub) newProxy() *httputil.ReverseProxy {
+func (h *Hub) newProxy() *httputil.ReverseProxy {
 	carrier := &http.Transport{
 		DialContext:        h.dialService,
 		DisableCompression: true, // what the service encodes is passed on as it is
@@ -385,7 +385,7 @@ func (h *hub) newProxy() *httputil.ReverseProxy {
 		Transport:     carrier,
 		FlushInterval: -1, // an answer that trickles is passed on as it comes
 		Rewrite: func(pr *httputil.ProxyRequest) {
-			cfg := h.cfg.Load()
+			cfg := h.Cfg.Load()
 			route, _ := pr.In.Context().Value(routeKey{}).(string)
 			pr.Out.URL.Scheme, pr.Out.URL.Host = "http", route+".whale"
 			pr.Out.Host = pr.In.Host // the name the browser used: applications build their links from it
@@ -396,8 +396,8 @@ func (h *hub) newProxy() *httputil.ReverseProxy {
 					pr.Out.Header.Del(name)
 				}
 			}
-			scheme, _, _ := strings.Cut(cfg.origin, "://")
-			pr.Out.Header.Set("X-Forwarded-For", cfg.caller(pr.In))
+			scheme, _, _ := strings.Cut(cfg.Origin, "://")
+			pr.Out.Header.Set("X-Forwarded-For", cfg.Caller(pr.In))
 			pr.Out.Header.Set("X-Forwarded-Proto", scheme)
 			pr.Out.Header.Set("X-Forwarded-Host", pr.In.Host)
 			// The cookie that lets the browser in is the hub's business. The
@@ -424,7 +424,7 @@ func (h *hub) newProxy() *httputil.ReverseProxy {
 			return nil
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, e error) {
-			cfg := h.cfg.Load()
+			cfg := h.Cfg.Load()
 			var declinedBy *declinedError
 			switch {
 			case errors.As(e, &declinedBy):
@@ -441,7 +441,7 @@ func (h *hub) newProxy() *httputil.ReverseProxy {
 }
 
 // dialService opens a relay stream to a service and returns this end of it.
-func (h *hub) dialService(ctx context.Context, _, address string) (net.Conn, error) {
+func (h *Hub) dialService(ctx context.Context, _, address string) (net.Conn, error) {
 	host, _, _ := net.SplitHostPort(address)
 	route := strings.TrimSuffix(host, ".whale")
 	g := h.svc.Engine()
@@ -459,16 +459,16 @@ func (h *hub) dialService(ctx context.Context, _, address string) (net.Conn, err
 	}
 	// The service may be closed to the web while this stream is on its way.
 	still := func() bool {
-		h.mu.RLock()
-		defer h.mu.RUnlock()
-		s := h.services[route]
+		h.Mu.RLock()
+		defer h.Mu.RUnlock()
+		s := h.Services[route]
 		return s != nil && s.Host != "" && (s.Mode == "login" || s.Mode == "public")
 	}
 	near, far := tunnel.Duplex()
 	outcome := make(chan byte, 1)
 	go func() {
 		defer far.Close()
-		if why := g.Carry(t, far, h.cfg.Load().Limits.Streams, still, func() { outcome <- 0 }); why != 0 {
+		if why := g.Carry(t, far, h.Cfg.Load().Limits.Streams, still, func() { outcome <- 0 }); why != 0 {
 			outcome <- why // nothing was carried: ready was never called
 		}
 	}()

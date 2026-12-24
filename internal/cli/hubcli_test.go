@@ -21,6 +21,8 @@ import (
 	"whalebridge/internal/hubapi"
 
 	"whalebridge/internal/tunnel"
+
+	"whalebridge/internal/hub"
 )
 
 type pendingSignIn struct{ Secret, Code, URL string }
@@ -90,18 +92,18 @@ func TestHubSignInBookkeeping(t *testing.T) {
 	alice := browser()
 	r.signIn(alice, 2001, "alice", "")
 	waiting := func() (grants, polls, tickets, replays int) {
-		h.fmu.Lock()
-		defer h.fmu.Unlock()
-		return len(h.grants), len(h.polls), len(h.tickets), len(h.replays)
+		h.Fmu.Lock()
+		defer h.Fmu.Unlock()
+		return len(h.Grants), len(h.Polls), len(h.Tickets), len(h.Replays)
 	}
 
 	// One address keeps a few sign-ins waiting. A newer one takes the place
 	// of the oldest, so whoever tries again is served.
 	var all []pendingSignIn
-	for i := range grantsPerOrigin + 1 {
+	for i := range hub.GrantsPerOrigin + 1 {
 		all = append(all, r.begin(fmt.Sprintf("电脑 %d", i)))
 	}
-	if g, p, _, _ := waiting(); g != grantsPerOrigin || p != grantsPerOrigin {
+	if g, p, _, _ := waiting(); g != hub.GrantsPerOrigin || p != hub.GrantsPerOrigin {
 		t.Fatalf("同一来源等待确认的登录应当有上限：%d / %d", g, p)
 	}
 	if code, _, _ := r.ask(all[0]); code != 404 {
@@ -120,21 +122,21 @@ func TestHubSignInBookkeeping(t *testing.T) {
 
 	// What ran out is forgotten by the housekeeping, and only that.
 	grants, _, _, _ := waiting()
-	h.fmu.Lock()
-	h.grants[spoken(more.Code)].expires = time.Now().Add(-time.Second)
-	h.tickets["过期的"] = &hubTicket{expires: time.Now().Add(-time.Second)}
-	h.tickets["还有效的"] = &hubTicket{expires: time.Now().Add(time.Minute)}
-	h.replays["过期的"] = time.Now().Add(-time.Second)
-	h.replays["还有效的"] = time.Now().Add(time.Minute)
-	h.fmu.Unlock()
-	h.sweep(time.Now())
-	h.fmu.Lock()
-	_, stale := h.tickets["过期的"]
-	_, fresh := h.tickets["还有效的"]
-	_, staleMark := h.replays["过期的"]
-	_, freshMark := h.replays["还有效的"]
-	left, leftPolls := len(h.grants), len(h.polls)
-	h.fmu.Unlock()
+	h.Fmu.Lock()
+	h.Grants[hub.Spoken(more.Code)].Expires = time.Now().Add(-time.Second)
+	h.Tickets["过期的"] = &hub.Ticket{Expires: time.Now().Add(-time.Second)}
+	h.Tickets["还有效的"] = &hub.Ticket{Expires: time.Now().Add(time.Minute)}
+	h.Replays["过期的"] = time.Now().Add(-time.Second)
+	h.Replays["还有效的"] = time.Now().Add(time.Minute)
+	h.Fmu.Unlock()
+	h.Sweep(time.Now())
+	h.Fmu.Lock()
+	_, stale := h.Tickets["过期的"]
+	_, fresh := h.Tickets["还有效的"]
+	_, staleMark := h.Replays["过期的"]
+	_, freshMark := h.Replays["还有效的"]
+	left, leftPolls := len(h.Grants), len(h.Polls)
+	h.Fmu.Unlock()
 	if left != grants-1 || leftPolls != left || stale || !fresh || staleMark || !freshMark {
 		t.Fatalf("过期的应当清掉，没过期的应当留着：%d→%d %v %v %v %v", grants, left, stale, fresh, staleMark, freshMark)
 	}
@@ -143,31 +145,31 @@ func TestHubSignInBookkeeping(t *testing.T) {
 	}
 
 	// The windows of the rate limits are given back as soon as they are over.
-	h.meter.allow("测试/短", 1, time.Millisecond)
-	h.meter.allow("测试/长", 1, time.Hour)
+	h.Meter.Allow("测试/短", 1, time.Millisecond)
+	h.Meter.Allow("测试/长", 1, time.Hour)
 	time.Sleep(5 * time.Millisecond)
-	h.meter.sweep(time.Now())
-	h.meter.mu.Lock()
-	_, short := h.meter.hits["测试/短"]
-	_, long := h.meter.hits["测试/长"]
-	h.meter.mu.Unlock()
+	h.Meter.Sweep(time.Now())
+	h.Meter.Mu.Lock()
+	_, short := h.Meter.Hits["测试/短"]
+	_, long := h.Meter.Hits["测试/长"]
+	h.Meter.Mu.Unlock()
 	if short || !long {
 		t.Fatalf("限流窗口到期就应当释放：%v %v", short, long)
 	}
 
 	// Asking too often is told apart from having run out: the command line
 	// keeps waiting instead of giving up.
-	h.fmu.Lock()
-	from := h.grants[spoken(all[2].Code)].from
-	h.fmu.Unlock()
-	for h.meter.allow("poll/"+from, 600, time.Minute) {
+	h.Fmu.Lock()
+	from := h.Grants[hub.Spoken(all[2].Code)].From
+	h.Fmu.Unlock()
+	for h.Meter.Allow("poll/"+from, 600, time.Minute) {
 	}
 	if code, _, _ := r.ask(all[2]); code != 429 {
 		t.Fatalf("轮询过快应当返回 429：%d", code)
 	}
-	h.fmu.Lock()
-	still := h.grants[spoken(all[2].Code)] != nil
-	h.fmu.Unlock()
+	h.Fmu.Lock()
+	still := h.Grants[hub.Spoken(all[2].Code)] != nil
+	h.Fmu.Unlock()
 	if !still {
 		t.Fatal("被限流的那次登录应当还在")
 	}
@@ -195,14 +197,14 @@ func TestHubTicketEnrolsOnce(t *testing.T) {
 	}
 	// While one request holds it, no other does; a request that came to
 	// nothing gives it back.
-	_, held, fail := h.ticketOwner(ticket)
+	_, held, fail := h.TicketOwner(ticket)
 	if fail != nil {
 		t.Fatalf("凭据应当有效：%v", fail)
 	}
-	if _, _, fail = h.ticketOwner(ticket); fail == nil {
+	if _, _, fail = h.TicketOwner(ticket); fail == nil {
 		t.Fatal("同一张凭据不能同时用于两个请求")
 	}
-	h.spend(held, false)
+	h.Spend(held, false)
 	if code := r.do(ticket, "POST", "/api/v1/enroll", map[string]any{"csr": "不是证书请求"}, nil); code != 422 {
 		t.Fatalf("格式不对的登记返回 %d", code)
 	}
@@ -233,9 +235,9 @@ func TestHubTicketEnrolsOnce(t *testing.T) {
 	if code := r.do(ticket, "POST", "/api/v1/enroll", map[string]any{"csr": requestFor(t)}, nil); code != 401 {
 		t.Fatalf("用过的凭据应当失效：%d", code)
 	}
-	h.fmu.Lock()
-	tickets := len(h.tickets)
-	h.fmu.Unlock()
+	h.Fmu.Lock()
+	tickets := len(h.Tickets)
+	h.Fmu.Unlock()
 	if tickets != 0 {
 		t.Fatalf("用过的凭据不应留在内存里：%d", tickets)
 	}
@@ -245,7 +247,7 @@ func TestHubTicketEnrolsOnce(t *testing.T) {
 // a place that already exists hands over what it offers and the addresses, so that needs their
 // word for exactly that, and what they agreed to is what happens.
 func TestApprovalNamesThePlace(t *testing.T) {
-	r := hubStage(t, func(c *HubConfig) { c.Limits.Devices = 20 })
+	r := hubStage(t, func(c *hub.Config) { c.Limits.Devices = 20 })
 	alice := browser()
 	r.signIn(alice, 2001, "alice", "")
 	type shown struct {
@@ -286,20 +288,20 @@ func TestApprovalNamesThePlace(t *testing.T) {
 	count := func() int { return len(r.devicesOf(alice)) }
 	// offering gives a device a service with an address people can hold, and
 	// returns the service.
-	offering := func(device string) *hubService {
+	offering := func(device string) *hub.Service {
 		t.Helper()
-		r.hub.mu.RLock()
-		u := r.hub.users[2001]
-		r.hub.mu.RUnlock()
-		v, e := r.hub.addService(u, device, serviceAsk{name: "orca", proto: "ws", mode: "link"}, "")
+		r.hub.Mu.RLock()
+		u := r.hub.Users[2001]
+		r.hub.Mu.RUnlock()
+		v, e := r.hub.AddService(u, device, hub.ServiceAsk{Name: "orca", Proto: "ws", Mode: "link"}, "")
 		if e != nil {
 			t.Fatal(e)
 		}
 		return v
 	}
 	// keeps reports whether an enrolment got the service with its address.
-	keeps := func(l landed, v *hubService) bool {
-		return len(l.Device.Services) == 1 && l.Device.Services[0].ID == v.ID && v.Link != "" && l.Device.Services[0].Address == r.hub.cfg.Load().address(v.Link)
+	keeps := func(l landed, v *hub.Service) bool {
+		return len(l.Device.Services) == 1 && l.Device.Services[0].ID == v.ID && v.Link != "" && l.Device.Services[0].Address == r.hub.Cfg.Load().Address(v.Link)
 	}
 	// vacate takes the key of a device away, which leaves its place empty.
 	vacate := func(device string) {

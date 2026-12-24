@@ -14,6 +14,8 @@ import (
 	"testing"
 
 	"whalebridge/internal/tunnel"
+
+	"whalebridge/internal/hub"
 )
 
 // schema03 is the layout as the hub of 0.3 created it, copied from that
@@ -116,7 +118,7 @@ func (r *hubRig) rewind(fill func(records)) {
 	fill(d)
 }
 
-func stage03(t *testing.T, tune func(*HubConfig)) *hubRig {
+func stage03(t *testing.T, tune func(*hub.Config)) *hubRig {
 	t.Helper()
 	if os.Getenv("WHALEBRIDGE_TEST_POSTGRES") != "" {
 		t.Skip("旧库的样子在这里是一个 SQLite 文件")
@@ -130,17 +132,17 @@ func (r *hubRig) enrolled03(id string) *machine {
 	r.t.Helper()
 	pub, key, e := ed25519.GenerateKey(rand.Reader)
 	must(r.t, e)
-	cert, _, _, e := r.hub.certify(pub, id)
+	cert, _, _, e := r.hub.Certify(pub, id)
 	must(r.t, e)
 	block, _ := pem.Decode(cert)
 	leaf, e := x509.ParseCertificate(block.Bytes)
 	must(r.t, e)
-	m := &machine{dir: filepath.Join(r.root, "old-"+id), key: key, leaf: leaf, state: &localState{Schema: stateSchema, Hub: r.base, Relay: r.hub.cfg.Load().Relay}}
+	m := &machine{dir: filepath.Join(r.root, "old-"+id), key: key, leaf: leaf, state: &localState{Schema: stateSchema, Hub: r.base, Relay: r.hub.Cfg.Load().Relay}}
 	m.state.Device.ID = id
 	m.hub, e = newPortal(r.base)
 	must(r.t, e)
 	must(r.t, os.MkdirAll(m.dir, 0700))
-	for name, data := range map[string][]byte{"ca.crt": r.hub.root, "issuer.crt": r.hub.issuer, "identity.crt": cert} {
+	for name, data := range map[string][]byte{"ca.crt": r.hub.Root, "issuer.crt": r.hub.Issuer, "identity.crt": cert} {
 		must(r.t, os.WriteFile(filepath.Join(m.dir, name), data, 0600))
 	}
 	return m
@@ -185,7 +187,7 @@ func TestMigrationKeepsMachinesConnected(t *testing.T) {
 	secret := "wbk_oldkey00_" + strings.Repeat("k", 43)
 	var before []string
 	r.from03(func(d records) {
-		d.exec("INSERT INTO wb_keys VALUES ('oldkey00', 2001, '旧密钥', ?, 'enroll,read', 1750000003, 0, 0, 7)", digest(secret))
+		d.exec("INSERT INTO wb_keys VALUES ('oldkey00', 2001, '旧密钥', ?, 'enroll,read', 1750000003, 0, 0, 7)", hub.Digest(secret))
 		d.bridge03("b-desk", 2001, "书房", 1750000010, 0, linkA)
 		d.identity03(desk, "b-desk", "device", "书房", tunnel.KeyPin(desk.leaf), 1750000011)
 		d.identity03(laptop, "b-desk", "access", "笔记本", tunnel.KeyPin(laptop.leaf), 1750000012)
@@ -246,15 +248,15 @@ func TestMigrationKeepsMachinesConnected(t *testing.T) {
 			!slices.Equal(s.Allow, c.allow) || s.Traffic.Up != c.up || s.Traffic.Down != c.down || s.Traffic.Streams != c.streams {
 			t.Fatalf("%s 迁移后不对：%d %+v", c.id, code, s)
 		}
-		if r.hub.services[c.id].Created.Unix() != c.made {
+		if r.hub.Services[c.id].Created.Unix() != c.made {
 			t.Fatalf("%s 的创建时间没有保留", c.id)
 		}
 	}
-	if got := r.hub.summarize(r.hub.cfg.Load()); got.Bytes != 3110 || got.Streams != 10 || got.Services != 4 || got.Devices != 6 {
+	if got := r.hub.Summarize(r.hub.Cfg.Load()); got.Bytes != 3110 || got.Streams != 10 || got.Services != 4 || got.Devices != 6 {
 		t.Fatalf("全站累计没有保留：%+v", got)
 	}
-	if r.hub.born.Unix() != 1750000000 {
-		t.Fatalf("门户的建立时间变了：%v", r.hub.born)
+	if r.hub.Born.Unix() != 1750000000 {
+		t.Fatalf("门户的建立时间变了：%v", r.hub.Born)
 	}
 
 	// The computer comes back on its old route with its old certificate, and
@@ -326,7 +328,7 @@ func TestMigrationKeepsMachinesConnected(t *testing.T) {
 	}
 	d.db.Close()
 	r.relay = launch(t, filepath.Join(r.root, "kit", "relay", "bridge.yaml"))
-	r.hub = hubOf(r.relay)
+	r.hub = hub.Of(r.relay)
 	if got, _ := r.deviceOf(alice, "h-desk"); got.Name != "改过的" {
 		t.Fatalf("再次启动后改过的名字丢了：%+v", got)
 	}
@@ -349,7 +351,7 @@ func TestMigrationIsOneChange(t *testing.T) {
 		d.identity03(two, "b-two", "device", "二", tunnel.KeyPin(two.leaf), 1750000021)
 		before = d.dump(oldLayout)
 		// The first bridge goes through and the second does not.
-		for _, stmt := range strings.Split(hubSchema, ";\n") {
+		for _, stmt := range strings.Split(hub.Schema, ";\n") {
 			if strings.Contains(stmt, "EXISTS wb_services (") {
 				d.exec(stmt)
 			}
@@ -382,9 +384,9 @@ func TestMigrationIsOneChange(t *testing.T) {
 	d.exec("DROP TRIGGER halfway")
 	d.db.Close()
 	r.relay = launch(t, path)
-	r.hub = hubOf(r.relay)
-	if len(r.hub.devices) != 2 || len(r.hub.services) != 2 || !r.admitted(one, "b-one", true) || !r.admitted(two, "b-two", true) {
-		t.Fatalf("障碍排除后应当完整迁移：%d 台设备，%d 个服务", len(r.hub.devices), len(r.hub.services))
+	r.hub = hub.Of(r.relay)
+	if len(r.hub.Devices) != 2 || len(r.hub.Services) != 2 || !r.admitted(one, "b-one", true) || !r.admitted(two, "b-two", true) {
+		t.Fatalf("障碍排除后应当完整迁移：%d 台设备，%d 个服务", len(r.hub.Devices), len(r.hub.Services))
 	}
 }
 
@@ -408,8 +410,8 @@ func TestMigrationNames(t *testing.T) {
 		d.identity03(e1, "b-four", "device", "work/mac", tunnel.KeyPin(e1.leaf), 1750000040)
 	})
 	names := map[string]bool{}
-	for _, d := range r.hub.devices {
-		if clean, ok := deviceName(d.Name); !ok || clean != d.Name {
+	for _, d := range r.hub.Devices {
+		if clean, ok := hub.DeviceName(d.Name); !ok || clean != d.Name {
 			t.Errorf("迁移得出的名字 %q 不是设备能用的名字", d.Name)
 		}
 		if names[d.Name] {
@@ -418,11 +420,11 @@ func TestMigrationNames(t *testing.T) {
 		names[d.Name] = true
 	}
 	for route, want := range map[string]string{"b-one": "mini", "b-two": "laptop", "b-three": long, "b-four": "work-mac"} {
-		if got := r.hub.devices[r.hub.services[route].Device].Name; got != want {
+		if got := r.hub.Devices[r.hub.Services[route].Device].Name; got != want {
 			t.Errorf("%s 的电脑应当叫 %q，得到 %q", route, want, got)
 		}
 	}
-	if got := r.hub.devices["h-b"].Name; got != "laptop-2" {
+	if got := r.hub.Devices["h-b"].Name; got != "laptop-2" {
 		t.Errorf("让出名字的应当是接入端：%q", got)
 	}
 }
@@ -493,8 +495,8 @@ func TestUpgradeAfterGoingBack(t *testing.T) {
 	if e != nil {
 		t.Fatalf("退回 0.3 之后再升级，门户起不来：%v", e)
 	}
-	r.relay, r.hub = s, hubOf(s)
-	if s := r.hub.services["b-desk"]; s == nil || !strings.HasPrefix(r.hub.devices[s.Device].Name, "回退期间") {
+	r.relay, r.hub = s, hub.Of(s)
+	if s := r.hub.Services["b-desk"]; s == nil || !strings.HasPrefix(r.hub.Devices[s.Device].Name, "回退期间") {
 		t.Fatalf("再次升级应当以 0.3 期间的记录为准：%+v", s)
 	}
 }

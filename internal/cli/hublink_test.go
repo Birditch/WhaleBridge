@@ -20,6 +20,8 @@ import (
 	"whalebridge/internal/hubapi"
 
 	"whalebridge/internal/tunnel"
+
+	"whalebridge/internal/hub"
 )
 
 // webTarget stands in for the service a device offers: an HTTP server that
@@ -164,7 +166,7 @@ func expectClosed(t *testing.T, c net.Conn, br *bufio.Reader) {
 }
 
 func TestHubLink(t *testing.T) {
-	r := hubStage(t, func(c *HubConfig) { c.Limits.Streams = 3 })
+	r := hubStage(t, func(c *hub.Config) { c.Limits.Streams = 3 })
 	target := newWebTarget(t)
 	r.target = target.l.Addr().String()
 	owner, admin := browser(), browser()
@@ -231,7 +233,7 @@ func TestHubLink(t *testing.T) {
 	seen := len(target.heads)
 	target.mu.Unlock()
 	for _, plain := range [][]string{nil, {"Upgrade", "websocket"}, {"Connection", "Upgrade"}, {"Connection", "Upgrade", "Upgrade", "h2c"}} {
-		for _, path := range []string{"/t/" + link + "/health", "/t/" + link, "/t/" + strings.Repeat("0", linkLength)} {
+		for _, path := range []string{"/t/" + link + "/health", "/t/" + link, "/t/" + strings.Repeat("0", hub.LinkLength)} {
 			if res, body := r.fetch(path, plain...); res.StatusCode != 426 || !strings.Contains(body, "WebSocket") || res.Header.Get("Set-Cookie") != "" {
 				t.Fatalf("%s 带 %v 应为 426，得到 %d %q", path, plain, res.StatusCode, body)
 			}
@@ -255,7 +257,7 @@ func TestHubLink(t *testing.T) {
 	}
 
 	// Addresses that do not exist say nothing about those that do.
-	for _, bad := range []string{strings.Repeat("0", linkLength), link[:25], link + "0", strings.ToUpper(link), "..%2f" + link} {
+	for _, bad := range []string{strings.Repeat("0", hub.LinkLength), link[:25], link + "0", strings.ToUpper(link), "..%2f" + link} {
 		if code := r.status("/t/" + bad); code != 404 {
 			t.Fatalf("%q 应为 404，得到 %d", bad, code)
 		}
@@ -378,22 +380,22 @@ func TestListsShutOutEnrolledComputers(t *testing.T) {
 
 	// lists rewrites hub.yaml the way its operator would, and has it read again.
 	dir := filepath.Join(r.root, "kit", "relay")
-	lists := func(edit func(*HubConfig)) {
+	lists := func(edit func(*hub.Config)) {
 		t.Helper()
 		raw, e := os.ReadFile(filepath.Join(dir, "hub.yaml"))
 		must(t, e)
-		var c HubConfig
+		var c hub.Config
 		must(t, yaml.Unmarshal(raw, &c))
 		edit(&c)
 		raw, e = yaml.Marshal(c)
 		must(t, e)
 		must(t, os.WriteFile(filepath.Join(dir, "hub.yaml"), raw, 0600))
-		next, e := loadHub(dir)
+		next, e := hub.Load(dir)
 		must(t, e)
 		must(t, r.hub.Apply(next))
 	}
 
-	lists(func(c *HubConfig) { c.Block = []string{"2001"} })
+	lists(func(c *hub.Config) { c.Block = []string{"2001"} })
 	// What was connected through the address is closed, and the computer is
 	// not let back in while the list names its account.
 	expectClosed(t, c, br)
@@ -407,7 +409,7 @@ func TestListsShutOutEnrolledComputers(t *testing.T) {
 	// The hub says so itself. A relay that has restarted since knows nothing
 	// of this computer and would answer that it is offline.
 	key := path[strings.LastIndex(path, "/")+1:]
-	if route, off := r.hub.behind(key); route != b.ID || off != tunnel.WhyPaused {
+	if route, off := r.hub.Behind(key); route != b.ID || off != tunnel.WhyPaused {
 		t.Fatalf("门户应当自己认出被名单拒绝的账号的地址：%q %v", route, off)
 	}
 	if admitted() || online(b.ID) || online(home.state.Device.ID) {
@@ -424,11 +426,11 @@ func TestListsShutOutEnrolledComputers(t *testing.T) {
 
 	// Taken off the list, the computer comes back by itself and the address
 	// works as before: nothing was removed.
-	lists(func(c *HubConfig) { c.Block = nil })
+	lists(func(c *hub.Config) { c.Block = nil })
 	if !admitted() {
 		t.Fatal("放回名单后，这台电脑应重新被接纳")
 	}
-	if route, off := r.hub.behind(key); route != b.ID || off != 0 {
+	if route, off := r.hub.Behind(key); route != b.ID || off != 0 {
 		t.Fatalf("放回名单后，地址不应再算作停用：%q %v", route, off)
 	}
 	eventually(t, func() bool { return online(b.ID) })
@@ -444,7 +446,7 @@ func TestListsShutOutEnrolledComputers(t *testing.T) {
 	}
 
 	// A list of who is let in works the same way for whoever is left off it.
-	lists(func(c *HubConfig) { c.Allow = []string{"2002"} })
+	lists(func(c *hub.Config) { c.Allow = []string{"2002"} })
 	eventually(t, func() bool { return !online(b.ID) })
 	if admitted() {
 		t.Fatal("不在准入名单里的账号的电脑不应被接纳")
@@ -454,7 +456,7 @@ func TestListsShutOutEnrolledComputers(t *testing.T) {
 	}
 	expectEcho(t, near, nbr, "still here", "still here")
 	near.Close()
-	lists(func(c *HubConfig) { c.Allow = nil })
+	lists(func(c *hub.Config) { c.Allow = nil })
 	eventually(t, func() bool { return online(b.ID) })
 }
 
@@ -613,7 +615,7 @@ func TestLinkAnswerHead(t *testing.T) {
 		"HTTP/1.1 200 OK\r\nSet-Cookie\t: a=1\r\nX-A: 1\r\n continued\r\nSet-Cookie2: b\r\n\tfolded too\r\nService-Worker-Allowed: /\r\nX-B: 2": "HTTP/1.1 200 OK\r\nX-A: 1\r\n continued\r\nX-B: 2\r\n\r\n",
 		"HTTP/1.1 200 OK\r\nno colon here\r\n: empty name\r\nX-Ü: 1\r\nStrict-Transport-Security: max-age=0\r\nX-C: 3":                          "HTTP/1.1 200 OK\r\nX-C: 3\r\n\r\n",
 	} {
-		if got := string(cleaned([]byte(in))); got != want {
+		if got := string(hub.Cleaned([]byte(in))); got != want {
 			t.Errorf("应答头清理不对：\n输入 %q\n得到 %q\n应为 %q", in, got, want)
 		}
 	}
@@ -621,7 +623,7 @@ func TestLinkAnswerHead(t *testing.T) {
 		"/app": "/app", "/app?tab=keys": "/app?tab=keys", "/link?code=ABCD-EFGH": "/link?code=ABCD-EFGH", "/auth/pass?host=a-12345678&next=%2F": "/auth/pass?host=a-12345678&next=%2F", "": "/app", "/t/abc": "/app", "/t/abc/": "/app",
 		"//evil.example/app": "/app", "/app/../t/x": "/app", "https://evil.example/app": "/app", "/link\\..": "/app", "/api/v1/me": "/app", "/": "/app",
 	} {
-		if got := safeNext(in); got != want {
+		if got := hub.SafeNext(in); got != want {
 			t.Errorf("登录后去向 %q 应为 %q，得到 %q", in, want, got)
 		}
 	}

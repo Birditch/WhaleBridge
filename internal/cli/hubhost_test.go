@@ -18,6 +18,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"whalebridge/internal/hub"
 )
 
 // webRig is a hub that gives web services names of their own, with one device
@@ -46,12 +48,12 @@ type siteSaw struct {
 	Sum    string
 }
 
-func webStage(t *testing.T, tune func(*HubConfig)) *webRig {
+func webStage(t *testing.T, tune func(*hub.Config)) *webRig {
 	t.Helper()
 	w := &webRig{release: make(chan struct{})}
 	w.site = httptest.NewServer(http.HandlerFunc(w.answer))
 	t.Cleanup(w.site.Close)
-	w.hubRig = hubStage(t, func(c *HubConfig) {
+	w.hubRig = hubStage(t, func(c *hub.Config) {
 		c.Tunnel.Domain = "tunnel.test"
 		if tune != nil {
 			tune(c)

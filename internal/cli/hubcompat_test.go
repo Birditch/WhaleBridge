@@ -24,6 +24,8 @@ import (
 	"whalebridge/internal/tunnel"
 
 	"whalebridge/internal/platform"
+
+	"whalebridge/internal/hub"
 )
 
 // view03 is what whale 0.3 reads the hub's answer into, copied from there.
@@ -102,7 +104,7 @@ func (r *hubRig) expiring(m *machine, at time.Time) {
 	r.t.Helper()
 	cert := &x509.Certificate{SerialNumber: big.NewInt(time.Now().UnixNano()), Subject: pkix.Name{CommonName: m.state.Device.ID}, NotBefore: time.Now().Add(-4 * time.Minute), NotAfter: at,
 		BasicConstraintsValid: true, KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}
-	der, e := x509.CreateCertificate(rand.Reader, cert, r.hub.ca.Cert, m.key.Public(), r.hub.ca.Key)
+	der, e := x509.CreateCertificate(rand.Reader, cert, r.hub.CA.Cert, m.key.Public(), r.hub.CA.Key)
 	must(r.t, e)
 	m.leaf, e = x509.ParseCertificate(der)
 	must(r.t, e)
@@ -231,9 +233,9 @@ func TestMachineOf03IsToldWhy(t *testing.T) {
 	}
 	// A certificate of its own making is none.
 	forged := *desk
-	other := &hubRig{t: t, hub: &hub{ca: &tunnel.Authority{}}}
+	other := &hubRig{t: t, hub: &hub.Hub{CA: &tunnel.Authority{}}}
 	var e error
-	other.hub.ca, _, e = openHubCA(t.TempDir())
+	other.hub.CA, _, e = hub.OpenCA(t.TempDir())
 	must(t, e)
 	forged.dir = t.TempDir()
 	other.expiring(&forged, time.Now().Add(time.Hour))

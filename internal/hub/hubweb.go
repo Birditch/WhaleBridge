@@ -1,4 +1,4 @@
-package cli
+package hub
 
 import (
 	"crypto/sha256"
@@ -40,13 +40,13 @@ var hubLink []byte
 //go:embed hub.md
 var hubGuide string
 
-const hubCSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: https://avatars.githubusercontent.com; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+const CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: https://avatars.githubusercontent.com; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
 
 const (
 	sessionLife = 30 * 24 * time.Hour
 	flowLife    = 10 * time.Minute
 
-	flowsPerOrigin = 20    // sign-ins one address may have under way
+	FlowsPerOrigin = 20    // sign-ins one address may have under way
 	flowLimit      = 20000 // sign-ins under way altogether
 )
 
@@ -59,8 +59,8 @@ type hubFlow struct {
 
 // meter counts events per key in fixed windows.
 type meter struct {
-	mu   sync.Mutex
-	hits map[string]*meterWindow
+	Mu   sync.Mutex
+	Hits map[string]*meterWindow
 }
 
 type meterWindow struct {
@@ -73,20 +73,20 @@ type meterWindow struct {
 // being counted yet is refused: what cannot be counted is not let through.
 const meterKeys = 100000
 
-func (m *meter) allow(key string, limit int, per time.Duration) bool {
+func (m *meter) Allow(key string, limit int, per time.Duration) bool {
 	now := time.Now()
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.hits == nil {
-		m.hits = map[string]*meterWindow{}
+	m.Mu.Lock()
+	defer m.Mu.Unlock()
+	if m.Hits == nil {
+		m.Hits = map[string]*meterWindow{}
 	}
-	w := m.hits[key]
+	w := m.Hits[key]
 	switch {
-	case w == nil && len(m.hits) >= meterKeys:
+	case w == nil && len(m.Hits) >= meterKeys:
 		return false
 	case w == nil:
 		w = &meterWindow{from: now, per: per}
-		m.hits[key] = w
+		m.Hits[key] = w
 	case now.Sub(w.from) >= per:
 		*w = meterWindow{from: now, per: per}
 	}
@@ -94,19 +94,19 @@ func (m *meter) allow(key string, limit int, per time.Duration) bool {
 	return w.n <= limit
 }
 
-// sweep drops the windows that are over, so that the room they took goes to
+// Sweep drops the windows that are over, so that the room they took goes to
 // whoever comes next.
-func (m *meter) sweep(now time.Time) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	for k, w := range m.hits {
+func (m *meter) Sweep(now time.Time) {
+	m.Mu.Lock()
+	defer m.Mu.Unlock()
+	for k, w := range m.Hits {
 		if now.Sub(w.from) >= w.per {
-			delete(m.hits, k)
+			delete(m.Hits, k)
 		}
 	}
 }
 
-func digest(s string) string {
+func Digest(s string) string {
 	sum := sha256.Sum256([]byte(s))
 	return hex.EncodeToString(sum[:])
 }
@@ -114,7 +114,7 @@ func digest(s string) string {
 // --- one request ---------------------------------------------------------------
 
 type hubCall struct {
-	h    *hub
+	h    *Hub
 	w    http.ResponseWriter
 	r    *http.Request
 	cfg  *hubSettings
@@ -122,7 +122,7 @@ type hubCall struct {
 	key  *hubKey // set when an API key authenticated the call
 	from string  // the caller's address
 	// ticket is set when a person approved this enrolment in their browser.
-	ticket *hubTicket
+	ticket *Ticket
 	// enrolled is set once the enrolment this call asked for went through.
 	enrolled bool
 }
@@ -150,7 +150,7 @@ func (c *hubCall) json(status int, v any) {
 }
 
 func (c *hubCall) fail(e *hubError) {
-	c.json(e.status, map[string]any{"error": map[string]string{"code": e.code, "message": e.text}})
+	c.json(e.Status, map[string]any{"error": map[string]string{"code": e.Code, "message": e.Text}})
 }
 
 // body decodes a JSON request of modest size.
@@ -167,9 +167,9 @@ func (c *hubCall) body(v any) bool {
 	return true
 }
 
-// caller is the address a request came from. A forwarding header is believed
+// Caller is the address a request came from. A forwarding header is believed
 // only when the connection itself comes from a configured proxy.
-func (s *hubSettings) caller(r *http.Request) string {
+func (s *hubSettings) Caller(r *http.Request) string {
 	host, _, _ := net.SplitHostPort(r.RemoteAddr)
 	ip := net.ParseIP(host)
 	if s.ProxyHeader == "" || ip == nil || !slices.ContainsFunc(s.proxies, func(n *net.IPNet) bool { return n.Contains(ip) }) {
@@ -186,7 +186,7 @@ func (s *hubSettings) caller(r *http.Request) string {
 }
 
 func (s *hubSettings) cookie(name string) string {
-	if s.secure {
+	if s.Secure {
 		return "__Host-" + name
 	}
 	return name
@@ -194,7 +194,7 @@ func (s *hubSettings) cookie(name string) string {
 
 func (s *hubSettings) setCookie(w http.ResponseWriter, name, value string, life time.Duration) {
 	//nolint:gosec // G124: Secure follows the hub's own address, which has to be https unless it is this machine
-	c := &http.Cookie{Name: s.cookie(name), Value: value, Path: "/", HttpOnly: true, Secure: s.secure, SameSite: http.SameSiteLaxMode, MaxAge: int(life / time.Second)}
+	c := &http.Cookie{Name: s.cookie(name), Value: value, Path: "/", HttpOnly: true, Secure: s.Secure, SameSite: http.SameSiteLaxMode, MaxAge: int(life / time.Second)}
 	if life <= 0 {
 		c.MaxAge = -1
 	}
@@ -210,18 +210,18 @@ func secure(w http.ResponseWriter, cfg *hubSettings) {
 	head.Set("Cross-Origin-Opener-Policy", "same-origin")
 	head.Set("Cross-Origin-Resource-Policy", "same-origin")
 	head.Set("Permissions-Policy", "camera=(), geolocation=(), microphone=(), payment=()")
-	if cfg.secure {
+	if cfg.Secure {
 		head.Set("Strict-Transport-Security", "max-age=31536000")
 	}
 }
 
 // wrap authenticates a request, applies the limits and hands it on.
-func (h *hub) wrap(need int, f func(*hubCall)) http.HandlerFunc {
+func (h *Hub) wrap(need int, f func(*hubCall)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		cfg := h.cfg.Load()
+		cfg := h.Cfg.Load()
 		secure(w, cfg)
-		c := &hubCall{h: h, w: w, r: r, cfg: cfg, from: cfg.caller(r)}
-		if !h.meter.allow("ip/"+c.from, 900, time.Minute) {
+		c := &hubCall{h: h, w: w, r: r, cfg: cfg, from: cfg.Caller(r)}
+		if !h.Meter.Allow("ip/"+c.from, 900, time.Minute) {
 			c.fail(refusal(429, "rate_limited", "请求过于频繁，请稍后再试。"))
 			return
 		}
@@ -235,12 +235,12 @@ func (h *hub) wrap(need int, f func(*hubCall)) http.HandlerFunc {
 				}
 				break
 			}
-			if !h.meter.allow("try/"+c.from, 60, time.Minute) {
+			if !h.Meter.Allow("try/"+c.from, 60, time.Minute) {
 				c.fail(refusal(429, "rate_limited", "请求过于频繁，请稍后再试。"))
 				return
 			}
 			if bearer = strings.TrimSpace(bearer); need == needKey && strings.HasPrefix(bearer, "wbt_") {
-				u, t, e := h.ticketOwner(bearer)
+				u, t, e := h.TicketOwner(bearer)
 				if e != nil {
 					c.fail(e)
 					return
@@ -248,7 +248,7 @@ func (h *hub) wrap(need int, f func(*hubCall)) http.HandlerFunc {
 				c.user, c.ticket = u, t
 				// Held for this request alone, however it ends. Only an
 				// enrolment that went through uses it up.
-				defer func() { h.spend(t, c.enrolled) }()
+				defer func() { h.Spend(t, c.enrolled) }()
 				break
 			}
 			u, k, e := h.keyOwner(bearer)
@@ -280,13 +280,13 @@ func (h *hub) wrap(need int, f func(*hubCall)) http.HandlerFunc {
 			c.user = u
 			if u != nil && r.Method != http.MethodGet && r.Method != http.MethodHead {
 				// A cross-site page can neither set this header nor read our answer.
-				if r.Header.Get("X-Whale-Hub") != "1" || r.Header.Get("Sec-Fetch-Site") == "cross-site" || r.Header.Get("Origin") != "" && r.Header.Get("Origin") != cfg.origin {
+				if r.Header.Get("X-Whale-Hub") != "1" || r.Header.Get("Sec-Fetch-Site") == "cross-site" || r.Header.Get("Origin") != "" && r.Header.Get("Origin") != cfg.Origin {
 					c.fail(refusal(403, "csrf", "请求缺少 X-Whale-Hub 请求头，或来自别的站点。"))
 					return
 				}
 			}
 		}
-		if c.user != nil && r.Method != http.MethodGet && !h.meter.allow("write/"+strconv.FormatInt(c.user.ID, 10), 240, time.Minute) {
+		if c.user != nil && r.Method != http.MethodGet && !h.Meter.Allow("write/"+strconv.FormatInt(c.user.ID, 10), 240, time.Minute) {
 			c.fail(refusal(429, "rate_limited", "操作过于频繁，请稍后再试。"))
 			return
 		}
@@ -298,15 +298,15 @@ func (h *hub) wrap(need int, f func(*hubCall)) http.HandlerFunc {
 
 var errSignedOut = refusal(401, "unauthenticated", "尚未登录，或登录已过期。")
 
-func (h *hub) sessionUser(r *http.Request, cfg *hubSettings) (*hubUser, *hubError) {
+func (h *Hub) sessionUser(r *http.Request, cfg *hubSettings) (*hubUser, *hubError) {
 	ck, e := r.Cookie(cfg.cookie("wb_session"))
 	if e != nil || len(ck.Value) < 40 || len(ck.Value) > 64 {
 		return nil, errSignedOut
 	}
 	var uid, expires, seen int64
-	hash := digest(ck.Value)
+	hash := Digest(ck.Value)
 	now := time.Now()
-	switch e := h.store.row([]any{&uid, &expires, &seen}, "SELECT uid, expires, seen FROM wb_sessions WHERE hash = ?", hash); {
+	switch e := h.Store.Row([]any{&uid, &expires, &seen}, "SELECT uid, expires, seen FROM wb_sessions WHERE hash = ?", hash); {
 	case errors.Is(e, sql.ErrNoRows):
 		return nil, errSignedOut
 	case e != nil:
@@ -314,21 +314,21 @@ func (h *hub) sessionUser(r *http.Request, cfg *hubSettings) (*hubUser, *hubErro
 	case now.Unix() >= expires:
 		return nil, errSignedOut
 	}
-	h.mu.RLock()
-	u := h.users[uid]
+	h.Mu.RLock()
+	u := h.Users[uid]
 	gone := u == nil || u.Disabled
-	h.mu.RUnlock()
-	if gone || !cfg.welcome(u.Login, u.ID) {
+	h.Mu.RUnlock()
+	if gone || !cfg.Welcome(u.Login, u.ID) {
 		return nil, errSignedOut
 	}
 	if now.Unix()-seen > 300 {
 		// When somebody was last seen is for display. Missing a round of it
 		// is no reason to turn the request away.
-		_ = h.store.exec("UPDATE wb_sessions SET seen = ? WHERE hash = ?", now.Unix(), hash)
-		_ = h.store.exec("UPDATE wb_users SET seen = ? WHERE id = ?", now.Unix(), uid)
-		h.mu.Lock()
+		_ = h.Store.Exec("UPDATE wb_sessions SET seen = ? WHERE hash = ?", now.Unix(), hash)
+		_ = h.Store.Exec("UPDATE wb_users SET seen = ? WHERE id = ?", now.Unix(), uid)
+		h.Mu.Lock()
 		u.Seen = now.UTC()
-		h.mu.Unlock()
+		h.Mu.Unlock()
 	}
 	return u, nil
 }
@@ -360,7 +360,7 @@ func scanKey(scan func(...any) error) (*hubKey, string, error) {
 
 const keyColumns = "id, uid, name, hash, scopes, created, expires, used, used_count"
 
-func (h *hub) keyOwner(secret string) (*hubUser, *hubKey, *hubError) {
+func (h *Hub) keyOwner(secret string) (*hubUser, *hubKey, *hubError) {
 	bad := refusal(401, "unauthenticated", "API 密钥无效、已过期或已被吊销。")
 	m := hubapi.ValidKey.FindStringSubmatch(secret)
 	if m == nil {
@@ -370,26 +370,26 @@ func (h *hub) keyOwner(secret string) (*hubUser, *hubKey, *hubError) {
 	var hash string
 	ctx, cancel := hubDeadline()
 	defer cancel()
-	row := h.store.db.QueryRowContext(ctx, h.store.q("SELECT "+keyColumns+" FROM wb_keys WHERE id = ?"), m[1])
+	row := h.Store.DB.QueryRowContext(ctx, h.Store.q("SELECT "+keyColumns+" FROM wb_keys WHERE id = ?"), m[1])
 	k, hash, e := scanKey(row.Scan)
 	switch {
 	case errors.Is(e, sql.ErrNoRows):
 		return nil, nil, bad
 	case e != nil:
 		return nil, nil, errUnavailable
-	case subtle.ConstantTimeCompare([]byte(hash), []byte(digest(secret))) != 1:
+	case subtle.ConstantTimeCompare([]byte(hash), []byte(Digest(secret))) != 1:
 		return nil, nil, bad
 	case !k.Expires.IsZero() && time.Now().After(k.Expires):
 		return nil, nil, bad
 	}
-	h.mu.RLock()
-	u := h.users[k.User]
+	h.Mu.RLock()
+	u := h.Users[k.User]
 	gone := u == nil || u.Disabled
-	h.mu.RUnlock()
-	if gone || !h.cfg.Load().welcome(u.Login, u.ID) {
+	h.Mu.RUnlock()
+	if gone || !h.Cfg.Load().Welcome(u.Login, u.ID) {
 		return nil, nil, bad
 	}
-	_ = h.store.exec("UPDATE wb_keys SET used = ?, used_count = used_count + 1 WHERE id = ?", time.Now().Unix(), k.ID) // for display, as above
+	_ = h.Store.Exec("UPDATE wb_keys SET used = ?, used_count = used_count + 1 WHERE id = ?", time.Now().Unix(), k.ID) // for display, as above
 	return u, k, nil
 }
 
@@ -398,9 +398,9 @@ func keyView(k *hubKey) map[string]any {
 		"created": tunnel.Stamp(k.Created), "expires": tunnel.Stamp(k.Expires), "used": tunnel.Stamp(k.Used), "usedCount": k.UsedCount}
 }
 
-func (h *hub) keysOf(uid int64) ([]*hubKey, error) {
+func (h *Hub) keysOf(uid int64) ([]*hubKey, error) {
 	var out []*hubKey
-	e := h.store.rows(func(r *sql.Rows) error {
+	e := h.Store.rows(func(r *sql.Rows) error {
 		k, _, e := scanKey(r.Scan)
 		if e == nil {
 			out = append(out, k)
@@ -453,10 +453,10 @@ func (c *hubCall) createKey() {
 		}
 	}
 	h := c.h
-	h.wmu.Lock()
-	defer h.wmu.Unlock()
+	h.Wmu.Lock()
+	defer h.Wmu.Unlock()
 	var n int
-	if h.store.row([]any{&n}, "SELECT COUNT(*) FROM wb_keys WHERE uid = ?", c.user.ID) != nil {
+	if h.Store.Row([]any{&n}, "SELECT COUNT(*) FROM wb_keys WHERE uid = ?", c.user.ID) != nil {
 		c.fail(errUnavailable)
 		return
 	}
@@ -472,18 +472,18 @@ func (c *hubCall) createKey() {
 		expires = k.Expires.Unix()
 	}
 	secret := "wbk_" + k.ID + "_" + hubapi.Token(32)
-	if h.store.exec("INSERT INTO wb_keys ("+keyColumns+") VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0)", k.ID, k.User, k.Name, digest(secret), strings.Join(k.Scopes, ","), now.Unix(), expires) != nil {
+	if h.Store.Exec("INSERT INTO wb_keys ("+keyColumns+") VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0)", k.ID, k.User, k.Name, Digest(secret), strings.Join(k.Scopes, ","), now.Unix(), expires) != nil {
 		c.fail(errUnavailable)
 		return
 	}
-	h.audit(c.user.ID, "key.create", k.ID, c.from)
+	h.Audit(c.user.ID, "key.create", k.ID, c.from)
 	c.json(201, map[string]any{"key": keyView(k), "secret": secret})
 }
 
 func (c *hubCall) deleteKey() {
 	ctx, cancel := hubDeadline()
 	defer cancel()
-	res, e := c.h.store.db.ExecContext(ctx, c.h.store.q("DELETE FROM wb_keys WHERE id = ? AND uid = ?"), c.r.PathValue("id"), c.user.ID)
+	res, e := c.h.Store.DB.ExecContext(ctx, c.h.Store.q("DELETE FROM wb_keys WHERE id = ? AND uid = ?"), c.r.PathValue("id"), c.user.ID)
 	if e != nil {
 		c.fail(errUnavailable)
 		return
@@ -492,15 +492,15 @@ func (c *hubCall) deleteKey() {
 		c.fail(refusal(404, "not_found", "找不到这把密钥。"))
 		return
 	}
-	c.h.audit(c.user.ID, "key.delete", c.r.PathValue("id"), c.from)
+	c.h.Audit(c.user.ID, "key.delete", c.r.PathValue("id"), c.from)
 	c.w.WriteHeader(204)
 }
 
 // --- signing in with GitHub ---------------------------------------------------------
 
-// safeNext keeps a post-login destination on the hub's own pages. Other paths
+// SafeNext keeps a post-login destination on the hub's own pages. Other paths
 // of this host are not the hub's to vouch for.
-func safeNext(s string) string {
+func SafeNext(s string) string {
 	if len(s) > 200 || !strings.HasPrefix(s, "/") || strings.HasPrefix(s, "//") || strings.ContainsAny(s, "\\\r\n\t") {
 		return "/app"
 	}
@@ -510,59 +510,59 @@ func safeNext(s string) string {
 	return s
 }
 
-func (h *hub) login(w http.ResponseWriter, r *http.Request) {
-	cfg := h.cfg.Load()
+func (h *Hub) login(w http.ResponseWriter, r *http.Request) {
+	cfg := h.Cfg.Load()
 	secure(w, cfg)
-	if cfg.secret == "" {
+	if cfg.Secret == "" {
 		http.Redirect(w, r, "/?login=unavailable", http.StatusFound)
 		return
 	}
-	from := cfg.caller(r)
-	if !h.meter.allow("login/"+from, 30, time.Minute) {
+	from := cfg.Caller(r)
+	if !h.Meter.Allow("login/"+from, 30, time.Minute) {
 		http.Error(w, "请求过于频繁，请稍后再试。", http.StatusTooManyRequests)
 		return
 	}
 	state, verifier := hubapi.Token(32), hubapi.Token(32)
-	h.fmu.Lock()
+	h.Fmu.Lock()
 	// As with the sign-ins of the command line: one address has a few under
 	// way, a newer one takes the place of its oldest, and nobody fills the
 	// table for everybody else.
 	held, oldest := 0, ""
-	for k, f := range h.flows {
+	for k, f := range h.Flows {
 		if f.from == from {
-			if held++; oldest == "" || f.expires.Before(h.flows[oldest].expires) {
+			if held++; oldest == "" || f.expires.Before(h.Flows[oldest].expires) {
 				oldest = k
 			}
 		}
 	}
-	if held >= flowsPerOrigin {
-		delete(h.flows, oldest)
+	if held >= FlowsPerOrigin {
+		delete(h.Flows, oldest)
 	}
-	if len(h.flows) >= flowLimit {
-		h.fmu.Unlock()
+	if len(h.Flows) >= flowLimit {
+		h.Fmu.Unlock()
 		http.Error(w, "登录请求过多，请稍后再试。", http.StatusServiceUnavailable)
 		return
 	}
-	h.flows[state] = hubFlow{verifier: verifier, next: safeNext(r.URL.Query().Get("next")), from: from, expires: time.Now().Add(flowLife)}
-	h.fmu.Unlock()
+	h.Flows[state] = hubFlow{verifier: verifier, next: SafeNext(r.URL.Query().Get("next")), from: from, expires: time.Now().Add(flowLife)}
+	h.Fmu.Unlock()
 	// The state also travels in a cookie: only the browser that started a
 	// sign-in can finish it.
 	cfg.setCookie(w, "wb_oauth", state, flowLife)
 	challenge := sha256.Sum256([]byte(verifier))
-	q := url.Values{"client_id": {cfg.GitHub.ClientID}, "redirect_uri": {cfg.origin + "/auth/github/callback"}, "state": {state},
+	q := url.Values{"client_id": {cfg.GitHub.ClientID}, "redirect_uri": {cfg.Origin + "/auth/github/callback"}, "state": {state},
 		"code_challenge": {base64.RawURLEncoding.EncodeToString(challenge[:])}, "code_challenge_method": {"S256"}, "allow_signup": {"true"}}
-	http.Redirect(w, r, h.endpoint.authorize+"?"+q.Encode(), http.StatusFound)
+	http.Redirect(w, r, h.Endpoint.Authorize+"?"+q.Encode(), http.StatusFound)
 }
 
-func (h *hub) callback(w http.ResponseWriter, r *http.Request) {
-	cfg := h.cfg.Load()
+func (h *Hub) callback(w http.ResponseWriter, r *http.Request) {
+	cfg := h.Cfg.Load()
 	secure(w, cfg)
 	back := func(why string) {
 		cfg.setCookie(w, "wb_oauth", "", 0)
 		http.Redirect(w, r, "/?login="+why, http.StatusFound)
 	}
-	from := cfg.caller(r)
-	if !h.meter.allow("login/"+from, 30, time.Minute) {
+	from := cfg.Caller(r)
+	if !h.Meter.Allow("login/"+from, 30, time.Minute) {
 		back("failed")
 		return
 	}
@@ -572,11 +572,11 @@ func (h *hub) callback(w http.ResponseWriter, r *http.Request) {
 		back("failed")
 		return
 	}
-	h.fmu.Lock()
-	flow, ok := h.flows[state]
-	delete(h.flows, state)
-	h.fmu.Unlock()
-	if !ok || time.Now().After(flow.expires) || code == "" || len(code) > 256 || cfg.secret == "" {
+	h.Fmu.Lock()
+	flow, ok := h.Flows[state]
+	delete(h.Flows, state)
+	h.Fmu.Unlock()
+	if !ok || time.Now().After(flow.expires) || code == "" || len(code) > 256 || cfg.Secret == "" {
 		back("failed")
 		return
 	}
@@ -586,20 +586,20 @@ func (h *hub) callback(w http.ResponseWriter, r *http.Request) {
 		back("failed")
 		return
 	}
-	if !cfg.welcome(account.Login, account.ID) {
-		h.audit(account.ID, "login.denied", account.Login, from)
+	if !cfg.Welcome(account.Login, account.ID) {
+		h.Audit(account.ID, "login.denied", account.Login, from)
 		back("denied")
 		return
 	}
 	now := time.Now().UTC().Truncate(time.Second)
-	h.wmu.Lock()
-	h.mu.RLock()
-	known := h.users[account.ID]
+	h.Wmu.Lock()
+	h.Mu.RLock()
+	known := h.Users[account.ID]
 	off := known != nil && known.Disabled
-	h.mu.RUnlock()
+	h.Mu.RUnlock()
 	if off {
-		h.wmu.Unlock()
-		h.audit(account.ID, "login.denied", account.Login, from)
+		h.Wmu.Unlock()
+		h.Audit(account.ID, "login.denied", account.Login, from)
 		back("denied")
 		return
 	}
@@ -608,30 +608,30 @@ func (h *hub) callback(w http.ResponseWriter, r *http.Request) {
 		created = known.Created
 	}
 	secret := hubapi.Token(32)
-	e = h.store.tx(func(run func(string, ...any) error) error {
+	e = h.Store.tx(func(run func(string, ...any) error) error {
 		if e := run(`INSERT INTO wb_users (id, login, name, avatar, created, seen, disabled) VALUES (?, ?, ?, ?, ?, ?, 0)
  ON CONFLICT (id) DO UPDATE SET login = excluded.login, name = excluded.name, avatar = excluded.avatar, seen = excluded.seen`,
 			account.ID, account.Login, account.Name, account.Avatar, created.Unix(), now.Unix()); e != nil {
 			return e
 		}
-		return run("INSERT INTO wb_sessions (hash, uid, created, expires, seen) VALUES (?, ?, ?, ?, ?)", digest(secret), account.ID, now.Unix(), now.Add(sessionLife).Unix(), now.Unix())
+		return run("INSERT INTO wb_sessions (hash, uid, created, expires, seen) VALUES (?, ?, ?, ?, ?)", Digest(secret), account.ID, now.Unix(), now.Add(sessionLife).Unix(), now.Unix())
 	})
 	if e == nil {
-		h.mu.Lock()
+		h.Mu.Lock()
 		if known == nil {
 			known = &hubUser{ID: account.ID, Created: created}
-			h.users[account.ID] = known
+			h.Users[account.ID] = known
 		}
 		known.Login, known.Name, known.Avatar, known.Seen = account.Login, account.Name, account.Avatar, now
-		h.mu.Unlock()
+		h.Mu.Unlock()
 	}
-	h.wmu.Unlock()
+	h.Wmu.Unlock()
 	if e != nil {
 		back("failed")
 		return
 	}
-	h.brief.Store(nil)
-	h.audit(account.ID, "login", account.Login, from)
+	h.Brief.Store(nil)
+	h.Audit(account.ID, "login", account.Login, from)
 	cfg.setCookie(w, "wb_oauth", "", 0)
 	cfg.setCookie(w, "wb_session", secret, sessionLife)
 	http.Redirect(w, r, flow.next, http.StatusFound)
@@ -641,10 +641,10 @@ var validLogin = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$`)
 
 // identify trades the code GitHub sent back for the account it belongs to.
 // The access token is used for that one question and then forgotten.
-func (h *hub) identify(cfg *hubSettings, code, verifier string) (*hubUser, error) {
-	form := url.Values{"client_id": {cfg.GitHub.ClientID}, "client_secret": {cfg.secret}, "code": {code},
-		"redirect_uri": {cfg.origin + "/auth/github/callback"}, "code_verifier": {verifier}}
-	req, e := http.NewRequest("POST", h.endpoint.token, strings.NewReader(form.Encode()))
+func (h *Hub) identify(cfg *hubSettings, code, verifier string) (*hubUser, error) {
+	form := url.Values{"client_id": {cfg.GitHub.ClientID}, "client_secret": {cfg.Secret}, "code": {code},
+		"redirect_uri": {cfg.Origin + "/auth/github/callback"}, "code_verifier": {verifier}}
+	req, e := http.NewRequest("POST", h.Endpoint.Token, strings.NewReader(form.Encode()))
 	if e != nil {
 		return nil, e
 	}
@@ -661,7 +661,7 @@ func (h *hub) identify(cfg *hubSettings, code, verifier string) (*hubUser, error
 	if grant.Token == "" {
 		return nil, errors.New("GitHub 没有签发令牌：" + tunnel.Printable(grant.Error))
 	}
-	if req, e = http.NewRequest("GET", h.endpoint.user, nil); e != nil {
+	if req, e = http.NewRequest("GET", h.Endpoint.User, nil); e != nil {
 		return nil, e
 	}
 	req.Header.Set("Authorization", "Bearer "+grant.Token)
@@ -690,7 +690,7 @@ func (h *hub) identify(cfg *hubSettings, code, verifier string) (*hubUser, error
 	return &hubUser{ID: who.ID, Login: who.Login, Name: name, Avatar: who.Avatar}, nil
 }
 
-func (h *hub) ask(req *http.Request, out any) error {
+func (h *Hub) ask(req *http.Request, out any) error {
 	res, e := h.github.Do(req)
 	if e != nil {
 		return errors.New("连不上 GitHub")
@@ -709,34 +709,34 @@ func (c *hubCall) logout() {
 	// Signing out has to end the session at the hub, not only in this browser:
 	// when that fails the cookie is kept and the caller is told.
 	if ck, e := c.r.Cookie(c.cfg.cookie("wb_session")); e == nil {
-		if c.h.store.exec("DELETE FROM wb_sessions WHERE hash = ?", digest(ck.Value)) != nil {
+		if c.h.Store.Exec("DELETE FROM wb_sessions WHERE hash = ?", Digest(ck.Value)) != nil {
 			c.fail(errUnavailable)
 			return
 		}
 		// What the session let into the services that ask for a sign-in ends
 		// with it.
-		c.h.unpass(digest(ck.Value))
+		c.h.unpass(Digest(ck.Value))
 	}
 	c.cfg.setCookie(c.w, "wb_session", "", 0)
-	c.h.audit(c.user.ID, "logout", c.user.Login, c.from)
+	c.h.Audit(c.user.ID, "logout", c.user.Login, c.from)
 	c.w.WriteHeader(204)
 }
 
 func (c *hubCall) me() {
 	h := c.h
-	h.mu.RLock()
+	h.Mu.RLock()
 	u := *c.user
 	devices, services := 0, 0
-	for _, d := range h.devices {
+	for _, d := range h.Devices {
 		if d.User == u.ID {
 			devices++
 			services += len(d.services)
 		}
 	}
-	used, period := h.usage[u.ID], h.period
-	h.mu.RUnlock()
+	used, period := h.Usage[u.ID], h.Period
+	h.Mu.RUnlock()
 	var keys int
-	if h.store.row([]any{&keys}, "SELECT COUNT(*) FROM wb_keys WHERE uid = ?", u.ID) != nil {
+	if h.Store.Row([]any{&keys}, "SELECT COUNT(*) FROM wb_keys WHERE uid = ?", u.ID) != nil {
 		c.fail(errUnavailable)
 		return
 	}
@@ -744,7 +744,7 @@ func (c *hubCall) me() {
 	c.json(200, map[string]any{"id": u.ID, "login": u.Login, "name": u.Name, "avatar": u.Avatar, "admin": c.cfg.admin(&u),
 		"limits": map[string]any{"devices": l.Devices, "services": l.Services, "keys": l.Keys, "streams": l.Streams, "quota": l.Quota, "rate": l.Rate},
 		"usage":  map[string]any{"devices": devices, "services": services, "keys": keys, "bytes": used, "period": period},
-		"hub":    c.cfg.origin, "relay": c.cfg.Relay, "tunnel": c.cfg.Tunnel.Domain})
+		"hub":    c.cfg.Origin, "relay": c.cfg.Relay, "tunnel": c.cfg.Tunnel.Domain})
 }
 
 // --- devices and services -------------------------------------------------------
@@ -761,14 +761,14 @@ func (c *hubCall) listDevices() {
 		return
 	}
 	g := h.svc.Engine()
-	h.mu.RLock()
+	h.Mu.RLock()
 	var list []deviceCopy
-	for _, d := range h.devices {
+	for _, d := range h.Devices {
 		if all || d.User == c.user.ID {
 			list = append(list, h.copyDevice(g, d))
 		}
 	}
-	h.mu.RUnlock()
+	h.Mu.RUnlock()
 	sortDevices(list)
 	views := []any{}
 	for i := range list {
@@ -782,15 +782,15 @@ func (c *hubCall) listDevices() {
 // device renders one device of the caller.
 func (c *hubCall) device(id string, status int) {
 	h, g := c.h, c.h.svc.Engine()
-	h.mu.RLock()
-	d := h.devices[id]
+	h.Mu.RLock()
+	d := h.Devices[id]
 	var cp deviceCopy
 	if d != nil && d.User == c.user.ID {
 		cp = h.copyDevice(g, d)
 	} else {
 		d = nil
 	}
-	h.mu.RUnlock()
+	h.Mu.RUnlock()
 	if d == nil {
 		c.fail(refusal(404, "not_found", "找不到这台设备。"))
 		return
@@ -823,7 +823,7 @@ func (c *hubCall) deleteDevice() {
 		c.fail(e)
 		return
 	}
-	c.h.brief.Store(nil)
+	c.h.Brief.Store(nil)
 	c.w.WriteHeader(204)
 }
 
@@ -833,20 +833,20 @@ func (c *hubCall) revokeDevice() {
 		c.fail(e)
 		return
 	}
-	c.h.brief.Store(nil)
+	c.h.Brief.Store(nil)
 	c.w.WriteHeader(204)
 }
 
 func (c *hubCall) listServices() {
 	h, g := c.h, c.h.svc.Engine()
-	h.mu.RLock()
+	h.Mu.RLock()
 	var list []serviceCopy
-	for _, s := range h.services {
+	for _, s := range h.Services {
 		if s.User == c.user.ID {
 			list = append(list, h.copyService(g, s))
 		}
 	}
-	h.mu.RUnlock()
+	h.Mu.RUnlock()
 	slices.SortFunc(list, func(a, b serviceCopy) int {
 		if d := a.Created.Compare(b.Created); d != 0 {
 			return d
@@ -863,15 +863,15 @@ func (c *hubCall) listServices() {
 // service renders one service of the caller.
 func (c *hubCall) service(id string, status int) {
 	h, g := c.h, c.h.svc.Engine()
-	h.mu.RLock()
-	s := h.services[id]
+	h.Mu.RLock()
+	s := h.Services[id]
 	var cp serviceCopy
 	if s != nil && s.User == c.user.ID {
 		cp = h.copyService(g, s)
 	} else {
 		s = nil
 	}
-	h.mu.RUnlock()
+	h.Mu.RUnlock()
 	if s == nil {
 		c.fail(refusal(404, "not_found", "找不到这个服务。"))
 		return
@@ -901,7 +901,7 @@ func (c *hubCall) editService() {
 		c.fail(e)
 		return
 	}
-	c.h.brief.Store(nil)
+	c.h.Brief.Store(nil)
 	c.service(c.r.PathValue("id"), 200)
 }
 
@@ -910,7 +910,7 @@ func (c *hubCall) deleteService() {
 		c.fail(e)
 		return
 	}
-	c.h.brief.Store(nil)
+	c.h.Brief.Store(nil)
 	c.w.WriteHeader(204)
 }
 
@@ -925,16 +925,16 @@ func (c *hubCall) readdress() {
 // probe runs one end-to-end check of a service: the relay asks the device,
 // over a real slot, to connect to where the service leads. No business data
 // is sent.
-func (h *hub) probe(uid int64, id string) (tunnel.Probe, *hubError) {
-	h.mu.Lock()
-	s := h.services[id]
+func (h *Hub) probe(uid int64, id string) (tunnel.Probe, *hubError) {
+	h.Mu.Lock()
+	s := h.Services[id]
 	mine := s != nil && s.User == uid
 	busy := h.probing[id]
 	var why byte
 	if mine && !busy {
 		h.probing[id] = true
 	}
-	h.mu.Unlock()
+	h.Mu.Unlock()
 	switch {
 	case !mine:
 		return tunnel.Probe{}, refusal(404, "not_found", "找不到这个服务。")
@@ -942,9 +942,9 @@ func (h *hub) probe(uid int64, id string) (tunnel.Probe, *hubError) {
 		return tunnel.Probe{}, refusal(409, "conflict", "正在检查，请稍候。")
 	}
 	defer func() {
-		h.mu.Lock()
+		h.Mu.Lock()
 		delete(h.probing, id)
-		h.mu.Unlock()
+		h.Mu.Unlock()
 	}()
 	why = h.Refusal(id)
 	p := tunnel.Probe{State: "fail", At: time.Now().UTC()}
@@ -994,15 +994,15 @@ type tally struct {
 }
 
 // tallies counts for every account. The caller holds mu.
-func (h *hub) tallies() map[int64]tally {
+func (h *Hub) tallies() map[int64]tally {
 	out := map[int64]tally{}
-	for _, d := range h.devices {
+	for _, d := range h.Devices {
 		t := out[d.User]
 		t.devices++
 		t.services += len(d.services)
 		out[d.User] = t
 	}
-	for uid, n := range h.usage {
+	for uid, n := range h.Usage {
 		t := out[uid]
 		t.bytes = n
 		out[uid] = t
@@ -1020,7 +1020,7 @@ func (c *hubCall) listUsers() {
 		return
 	}
 	h, keys := c.h, map[int64]int{}
-	if h.store.rows(func(r *sql.Rows) error {
+	if h.Store.rows(func(r *sql.Rows) error {
 		var uid int64
 		var n int
 		e := r.Scan(&uid, &n)
@@ -1030,13 +1030,13 @@ func (c *hubCall) listUsers() {
 		c.fail(errUnavailable)
 		return
 	}
-	h.mu.RLock()
-	users := make([]hubUser, 0, len(h.users))
-	for _, u := range h.users {
+	h.Mu.RLock()
+	users := make([]hubUser, 0, len(h.Users))
+	for _, u := range h.Users {
 		users = append(users, *u)
 	}
-	owns, period := h.tallies(), h.period
-	h.mu.RUnlock()
+	owns, period := h.tallies(), h.Period
+	h.Mu.RUnlock()
 	slices.SortFunc(users, func(a, b hubUser) int { return a.Created.Compare(b.Created) })
 	views := []any{}
 	for _, u := range users {
@@ -1067,13 +1067,13 @@ func (c *hubCall) editUser() {
 	}
 	h := c.h
 	var keys int
-	if h.store.row([]any{&keys}, "SELECT COUNT(*) FROM wb_keys WHERE uid = ?", uid) != nil {
+	if h.Store.Row([]any{&keys}, "SELECT COUNT(*) FROM wb_keys WHERE uid = ?", uid) != nil {
 		c.fail(errUnavailable)
 		return
 	}
-	h.mu.RLock()
+	h.Mu.RLock()
 	view := userView(*u, h.tallies()[uid], keys)
-	h.mu.RUnlock()
+	h.Mu.RUnlock()
 	c.json(200, view)
 }
 
@@ -1086,7 +1086,7 @@ func (c *hubCall) listAudit() {
 		limit = 100
 	}
 	entries := []any{}
-	if c.h.store.rows(func(r *sql.Rows) error {
+	if c.h.Store.rows(func(r *sql.Rows) error {
 		var at, uid int64
 		var action, subject, origin string
 		e := r.Scan(&at, &uid, &action, &subject, &origin)
@@ -1130,11 +1130,11 @@ type hubBrief struct {
 	Web      bool   `json:"web"` // web services can be given an address of their own here
 }
 
-func (h *hub) summarize(cfg *hubSettings) *hubBrief {
-	if b := h.brief.Load(); b != nil && time.Since(b.at) < 2*time.Second {
+func (h *Hub) Summarize(cfg *hubSettings) *hubBrief {
+	if b := h.Brief.Load(); b != nil && time.Since(b.at) < 2*time.Second {
 		return b
 	}
-	b := &hubBrief{at: time.Now(), Version: version.Current, Since: tunnel.Stamp(h.born), Signup: "open", Login: cfg.secret != "", Repo: cfg.Repo, Web: cfg.Tunnel.Domain != ""}
+	b := &hubBrief{at: time.Now(), Version: version.Current, Since: tunnel.Stamp(h.Born), Signup: "open", Login: cfg.Secret != "", Repo: cfg.Repo, Web: cfg.Tunnel.Domain != ""}
 	if len(cfg.Allow) > 0 {
 		b.Signup = "invite"
 	}
@@ -1142,9 +1142,9 @@ func (h *hub) summarize(cfg *hubSettings) *hubBrief {
 		b.Region = cfg.Region
 	}
 	g := h.svc.Engine()
-	h.mu.RLock()
-	list := make([]deviceCopy, 0, len(h.devices))
-	for _, d := range h.devices {
+	h.Mu.RLock()
+	list := make([]deviceCopy, 0, len(h.Devices))
+	for _, d := range h.Devices {
 		list = append(list, h.copyDevice(g, d))
 	}
 	total := hubCount{}
@@ -1157,7 +1157,7 @@ func (h *hub) summarize(cfg *hubSettings) *hubBrief {
 			total = total.plus(hubCount{now.up - mark.up, now.down - mark.down, now.streams - mark.streams})
 		}
 	}
-	h.mu.RUnlock()
+	h.Mu.RUnlock()
 	b.Streams, b.Bytes = total.streams, total.up+total.down
 	for i := range list {
 		d := &list[i]
@@ -1196,23 +1196,23 @@ func (h *hub) summarize(cfg *hubSettings) *hubBrief {
 			}
 		}
 	}
-	h.brief.Store(b)
+	h.Brief.Store(b)
 	return b
 }
 
 func (c *hubCall) summary() {
-	b := *c.h.summarize(c.cfg)
+	b := *c.h.Summarize(c.cfg)
 	b.Signed = c.user != nil
 	c.json(200, b)
 }
 
-func (h *hub) handler() http.Handler {
+func (h *Hub) handler() http.Handler {
 	mux := http.NewServeMux()
 	page := func(body []byte, kind string) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
-			cfg := h.cfg.Load()
+			cfg := h.Cfg.Load()
 			secure(w, cfg)
-			w.Header().Set("Content-Security-Policy", hubCSP)
+			w.Header().Set("Content-Security-Policy", CSP)
 			w.Header().Set("Content-Type", kind)
 			w.Write(body)
 		}
@@ -1221,18 +1221,18 @@ func (h *hub) handler() http.Handler {
 	mux.HandleFunc("GET /app", page(hubPanel, "text/html; charset=utf-8"))
 	mux.HandleFunc("GET /link", page(hubLink, "text/html; charset=utf-8"))
 	mux.HandleFunc("GET /setup.md", func(w http.ResponseWriter, r *http.Request) {
-		cfg := h.cfg.Load()
-		text := strings.NewReplacer("{{HUB}}", cfg.origin, "{{RELAY}}", cfg.Relay, "{{REPO}}", cfg.Repo, "{{VERSION}}", version.Current).Replace(hubGuide)
+		cfg := h.Cfg.Load()
+		text := strings.NewReplacer("{{HUB}}", cfg.Origin, "{{RELAY}}", cfg.Relay, "{{REPO}}", cfg.Repo, "{{VERSION}}", version.Current).Replace(hubGuide)
 		page([]byte(text), "text/markdown; charset=utf-8")(w, r)
 	})
 	mux.HandleFunc("GET /install.sh", h.installer)
 	mux.HandleFunc("GET /dl/{name}", h.download)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
-		secure(w, h.cfg.Load())
+		secure(w, h.Cfg.Load())
 		w.Write([]byte("ok\n"))
 	})
 	mux.HandleFunc("GET /robots.txt", func(w http.ResponseWriter, r *http.Request) {
-		secure(w, h.cfg.Load())
+		secure(w, h.Cfg.Load())
 		w.Write([]byte("User-agent: *\nDisallow: /app\nDisallow: /api/\nDisallow: /auth/\n"))
 	})
 	mux.HandleFunc("GET /auth/github", h.login)
@@ -1284,12 +1284,12 @@ func (h *hub) handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// A name under the tunnel domain is a service's, and none of what
 		// follows is served there.
-		if label, ok := h.cfg.Load().hosted(r.Host); ok {
+		if label, ok := h.Cfg.Load().hosted(r.Host); ok {
 			h.host(w, r, label)
 			return
 		}
 		if _, pattern := mux.Handler(r); pattern == "" {
-			cfg := h.cfg.Load()
+			cfg := h.Cfg.Load()
 			secure(w, cfg)
 			c := &hubCall{h: h, w: w, r: r, cfg: cfg}
 			c.fail(refusal(404, "not_found", "没有这个地址。"))
@@ -1300,8 +1300,8 @@ func (h *hub) handler() http.Handler {
 }
 
 // Listen starts the hub's web server on its loopback address.
-func (h *hub) Listen(container bool) error {
-	address := h.cfg.Load().Listen
+func (h *Hub) Listen(container bool) error {
+	address := h.Cfg.Load().Listen
 	if container {
 		_, port, _ := net.SplitHostPort(address)
 		address = net.JoinHostPort("0.0.0.0", port)

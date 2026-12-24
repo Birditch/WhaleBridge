@@ -29,6 +29,8 @@ import (
 	"whalebridge/internal/tunnel"
 
 	"whalebridge/internal/platform"
+
+	"whalebridge/internal/hub"
 )
 
 // ownedDevice is a device as the console and API keys see it.
@@ -177,7 +179,7 @@ func TestHubEndToEnd(t *testing.T) {
 	// The pool is still filling right after start, so readiness may lag the
 	// first requests by a moment.
 	eventually(t, func() bool {
-		r.hub.brief.Store(nil)
+		r.hub.Brief.Store(nil)
 		return r.do(b, "GET", "/api/v1/public/summary", nil, &sum) == 200 && sum.ServicesReady == 1
 	})
 	if !sum.SignedIn || sum.Devices != 2 || sum.DevicesOnline != 2 || sum.Services != 1 || sum.BytesTotal < int64(2*len(payload)) {
@@ -240,7 +242,7 @@ func TestHubEndToEnd(t *testing.T) {
 
 	// Deleting the device disconnects it and forgets its routes, while the site
 	// totals keep what they carried.
-	before := r.hub.summarize(r.hub.cfg.Load()).Bytes
+	before := r.hub.Summarize(r.hub.Cfg.Load()).Bytes
 	if code := r.do(b, "DELETE", "/api/v1/devices/"+home.state.Device.ID, nil, nil); code != 204 {
 		t.Fatalf("删除返回 %d", code)
 	}
@@ -256,8 +258,8 @@ func TestHubEndToEnd(t *testing.T) {
 	if !forgotten() {
 		t.Fatal("删除后中继仍保留这台设备的状态")
 	}
-	r.hub.brief.Store(nil)
-	if after := r.hub.summarize(r.hub.cfg.Load()); after.Bytes < before || after.Services != 0 || after.Devices != 1 {
+	r.hub.Brief.Store(nil)
+	if after := r.hub.Summarize(r.hub.Cfg.Load()); after.Bytes < before || after.Services != 0 || after.Devices != 1 {
 		t.Fatalf("删除设备后全站累计不对：%d → %+v", before, after)
 	}
 	time.Sleep(500 * time.Millisecond)
@@ -421,7 +423,7 @@ func TestHubIsolation(t *testing.T) {
 }
 
 func TestHubSessionRules(t *testing.T) {
-	r := hubStage(t, func(c *HubConfig) { c.Block = []string{"mallory"} })
+	r := hubStage(t, func(c *hub.Config) { c.Block = []string{"mallory"} })
 	b := browser()
 	// The destination after sign-in never leaves the site.
 	for next, want := range map[string]string{"https://evil.example/": "/app", "//evil.example": "/app", "/app#/keys": "/app#/keys", "/\\evil": "/app"} {
@@ -514,7 +516,7 @@ func TestHubSessionRules(t *testing.T) {
 		}
 	}
 	// An expired key stops working.
-	must(t, r.hub.store.exec("UPDATE wb_keys SET expires = ? WHERE id = ?", time.Now().Add(-time.Minute).Unix(), readOnly[4:12]))
+	must(t, r.hub.Store.Exec("UPDATE wb_keys SET expires = ? WHERE id = ?", time.Now().Add(-time.Minute).Unix(), readOnly[4:12]))
 	if code := r.do(readOnly, "GET", "/api/v1/devices", nil, nil); code != 401 {
 		t.Fatalf("过期密钥应为 401，得到 %d", code)
 	}
@@ -568,7 +570,7 @@ func TestHubSessionRules(t *testing.T) {
 	res, e = http.Get(r.base + "/")
 	must(t, e)
 	res.Body.Close()
-	if res.StatusCode != 200 || res.Header.Get("Content-Security-Policy") != hubCSP || res.Header.Get("X-Frame-Options") != "DENY" || res.Header.Get("Cache-Control") != "no-store" {
+	if res.StatusCode != 200 || res.Header.Get("Content-Security-Policy") != hub.CSP || res.Header.Get("X-Frame-Options") != "DENY" || res.Header.Get("Cache-Control") != "no-store" {
 		t.Fatalf("首页响应头不对：%d %v", res.StatusCode, res.Header)
 	}
 	var fail struct{ Error struct{ Code string } }
@@ -578,7 +580,7 @@ func TestHubSessionRules(t *testing.T) {
 }
 
 func TestHubQuotaAndReplace(t *testing.T) {
-	r := hubStage(t, func(c *HubConfig) { c.Limits = HubLimits{Devices: 2, Services: 2, Keys: 2, Streams: 1} })
+	r := hubStage(t, func(c *hub.Config) { c.Limits = hub.Limits{Devices: 2, Services: 2, Keys: 2, Streams: 1} })
 	b := browser()
 	r.signIn(b, 4001, "erin", "")
 	key := r.newKey(b)
@@ -680,7 +682,7 @@ func TestHubQuotaAndReplace(t *testing.T) {
 // vouching for clients, and a relay certificate signed by it is rejected even
 // by a peer that was wrongly made to trust it.
 func TestHubAuthorityCannotVouchForRelay(t *testing.T) {
-	ca, _, e := openHubCA(t.TempDir())
+	ca, _, e := hub.OpenCA(t.TempDir())
 	must(t, e)
 	pub, _, _ := ed25519.GenerateKey(rand.Reader)
 	fake := &x509.Certificate{SerialNumber: big.NewInt(7), Subject: pkix.Name{CommonName: "relay"}, NotBefore: time.Now().Add(-time.Minute), NotAfter: time.Now().Add(time.Hour),
@@ -699,9 +701,9 @@ func TestHubAuthorityCannotVouchForRelay(t *testing.T) {
 	}
 	// The same directory yields the same authority again.
 	dir := t.TempDir()
-	first, pem1, e := openHubCA(dir)
+	first, pem1, e := hub.OpenCA(dir)
 	must(t, e)
-	second, pem2, e := openHubCA(dir)
+	second, pem2, e := hub.OpenCA(dir)
 	must(t, e)
 	if !first.Cert.Equal(second.Cert) || !bytes.Equal(pem1, pem2) {
 		t.Fatal("重新打开得到了不同的登记 CA")
@@ -713,7 +715,7 @@ func TestHubAuthorityCannotVouchForRelay(t *testing.T) {
 
 func TestHubConfig(t *testing.T) {
 	dir := t.TempDir()
-	if s, e := loadHub(dir); s != nil || e != nil {
+	if s, e := hub.Load(dir); s != nil || e != nil {
 		t.Fatalf("没有 hub.yaml 时应返回空：%v %v", s, e)
 	}
 	write := func(text string) {
@@ -721,9 +723,9 @@ func TestHubConfig(t *testing.T) {
 	}
 	good := "url: https://bridge.example.com\nlisten: 127.0.0.1:19480\nrelay: relay.example.com:24443\n"
 	write(good)
-	s, e := loadHub(dir)
+	s, e := hub.Load(dir)
 	must(t, e)
-	if s.origin != "https://bridge.example.com" || !s.secure || s.secret != "" || s.Limits.Devices != 5 || s.Limits.Services != 8 || s.dsn != "" || !s.welcome("anyone", 1) {
+	if s.Origin != "https://bridge.example.com" || !s.Secure || s.Secret != "" || s.Limits.Devices != 5 || s.Limits.Services != 8 || s.DSN != "" || !s.Welcome("anyone", 1) {
 		t.Fatalf("默认值不对：%+v", s)
 	}
 	for name, text := range map[string]string{
@@ -746,38 +748,38 @@ func TestHubConfig(t *testing.T) {
 		"代理网段无效":      good + "proxies: [not-an-ip]\n",
 	} {
 		write(text)
-		if _, e := loadHub(dir); e == nil {
+		if _, e := hub.Load(dir); e == nil {
 			t.Fatalf("%s 应被拒绝", name)
 		}
 	}
 	// A file from before 0.4 says bridges where this one says devices.
 	write(good + "limits:\n  bridges: 3\n  access: 8\n  keys: 10\n  streams: 32\n")
-	s, e = loadHub(dir)
+	s, e = hub.Load(dir)
 	must(t, e)
 	if s.Limits.Devices != 3 || s.Limits.Services != 8 {
 		t.Fatalf("旧的 limits.bridges 应当读作设备数：%+v", s.Limits)
 	}
 	write(good + "database: postgres://bridge@127.0.0.1:5432/bridge?sslmode=disable\nallow: [Alice, \"42\"]\nadmins: [root]\nproxies: [127.0.0.1, 10.0.0.0/8]\nproxy_header: X-Real-IP\n")
 	must(t, os.WriteFile(filepath.Join(dir, "database.secret"), []byte("p@ss/word\n"), 0600))
-	s, e = loadHub(dir)
+	s, e = hub.Load(dir)
 	must(t, e)
-	u, e := url.Parse(s.dsn)
+	u, e := url.Parse(s.DSN)
 	must(t, e)
 	if pass, _ := u.User.Password(); pass != "p@ss/word" || u.Query().Get("sslmode") != "disable" || u.Query().Get("connect_timeout") == "" {
 		t.Fatalf("数据库地址拼装不对：%s", u.Redacted())
 	}
-	if !s.welcome("alice", 7) || !s.welcome("renamed", 42) || !s.welcome("root", 9) || s.welcome("stranger", 8) {
+	if !s.Welcome("alice", 7) || !s.Welcome("renamed", 42) || !s.Welcome("root", 9) || s.Welcome("stranger", 8) {
 		t.Fatal("准入名单判断不对")
 	}
 	// Only a configured proxy is believed about who the caller is.
 	req := httptest.NewRequest("GET", "/", nil)
 	req.Header.Set("X-Real-IP", "203.0.113.9")
 	req.RemoteAddr = "127.0.0.1:5000"
-	if got := s.caller(req); got != "203.0.113.9" {
+	if got := s.Caller(req); got != "203.0.113.9" {
 		t.Fatalf("代理转发的来访地址没有被采用：%s", got)
 	}
 	req.RemoteAddr = "198.51.100.7:5000"
-	if got := s.caller(req); got != "198.51.100.7" {
+	if got := s.Caller(req); got != "198.51.100.7" {
 		t.Fatalf("非代理来源伪造的请求头被采用了：%s", got)
 	}
 }
@@ -801,12 +803,12 @@ func TestHubAdminsByNumber(t *testing.T) {
 		{[]string{""}, "", 0, false},
 		{nil, "captain", 1001, false},
 	} {
-		if got := listed(c.list, c.login, c.id); got != c.want {
+		if got := hub.Listed(c.list, c.login, c.id); got != c.want {
 			t.Fatalf("listed(%q, %q, %d) = %v", c.list, c.login, c.id, got)
 		}
 	}
 
-	r := hubStage(t, func(c *HubConfig) { c.Admins = []string{"1001"} })
+	r := hubStage(t, func(c *hub.Config) { c.Admins = []string{"1001"} })
 	if n := r.relay.Journal.Count("admin_by_name"); n != 0 {
 		t.Fatalf("按数字 ID 写的管理员不该有提醒，记了 %d 条", n)
 	}
@@ -825,13 +827,13 @@ func TestHubAdminsByNumber(t *testing.T) {
 	dir := filepath.Join(r.root, "kit", "relay")
 	raw, e := os.ReadFile(filepath.Join(dir, "hub.yaml"))
 	must(t, e)
-	var c HubConfig
+	var c hub.Config
 	must(t, yaml.Unmarshal(raw, &c))
 	c.Admins = []string{"1001", "captain"}
 	raw, e = yaml.Marshal(c)
 	must(t, e)
 	must(t, os.WriteFile(filepath.Join(dir, "hub.yaml"), raw, 0600))
-	next, e := loadHub(dir)
+	next, e := hub.Load(dir)
 	must(t, e)
 	must(t, r.hub.Apply(next))
 	if n := r.relay.Journal.Count("admin_by_name"); n != 1 {
@@ -878,20 +880,20 @@ func TestHubWebSignInsPerOrigin(t *testing.T) {
 	first, other, last := browser(), browser(), browser()
 	oldest := begin(first, here)
 	theirs := begin(other, elsewhere)
-	for range flowsPerOrigin - 1 {
+	for range hub.FlowsPerOrigin - 1 {
 		begin(browser(), here)
 	}
 	held := func() (n int, has bool) {
-		r.hub.fmu.Lock()
-		defer r.hub.fmu.Unlock()
-		_, has = r.hub.flows[oldest]
-		return len(r.hub.flows), has
+		r.hub.Fmu.Lock()
+		defer r.hub.Fmu.Unlock()
+		_, has = r.hub.Flows[oldest]
+		return len(r.hub.Flows), has
 	}
-	if n, has := held(); n != flowsPerOrigin+1 || !has {
+	if n, has := held(); n != hub.FlowsPerOrigin+1 || !has {
 		t.Fatalf("上限以内的登录不该被顶掉：%d 个，最早的还在=%v", n, has)
 	}
 	newest := begin(last, here)
-	if n, has := held(); n != flowsPerOrigin+1 || has {
+	if n, has := held(); n != hub.FlowsPerOrigin+1 || has {
 		t.Fatalf("同一来源超过上限应顶掉自己最早的一个：%d 个，最早的还在=%v", n, has)
 	}
 	if to := finish(first, here, oldest); to != "/?login=failed" {
@@ -911,26 +913,26 @@ func TestHubAuditIsPruned(t *testing.T) {
 	r := hubStage(t, nil)
 	h, now := r.hub, time.Now()
 	put := func(action string, age time.Duration) {
-		must(t, h.store.exec("INSERT INTO wb_audit (at, uid, action, subject, origin) VALUES (?, ?, ?, ?, ?)", now.Add(-age).UnixMilli(), 1, action, "", "192.0.2.1"))
+		must(t, h.Store.Exec("INSERT INTO wb_audit (at, uid, action, subject, origin) VALUES (?, ?, ?, ?, ?)", now.Add(-age).UnixMilli(), 1, action, "", "192.0.2.1"))
 	}
 	has := func(action string) bool {
 		var n int
-		must(t, h.store.row([]any{&n}, "SELECT COUNT(*) FROM wb_audit WHERE action = ?", action))
+		must(t, h.Store.Row([]any{&n}, "SELECT COUNT(*) FROM wb_audit WHERE action = ?", action))
 		return n > 0
 	}
-	put("test.old", auditKeep+time.Hour)
-	put("test.kept", auditKeep-2*time.Hour)
-	h.sweep(now)
+	put("test.old", hub.AuditKeep+time.Hour)
+	put("test.kept", hub.AuditKeep-2*time.Hour)
+	h.Sweep(now)
 	if has("test.old") || !has("test.kept") {
 		t.Fatalf("应只清掉超过保留期的记录：旧的还在=%v 新的还在=%v", has("test.old"), has("test.kept"))
 	}
 	// Not on every round: the table is large and the answer rarely changes.
-	put("test.late", auditKeep+time.Hour)
-	h.sweep(now.Add(59 * time.Minute))
+	put("test.late", hub.AuditKeep+time.Hour)
+	h.Sweep(now.Add(59 * time.Minute))
 	if !has("test.late") {
 		t.Fatal("一小时内不应再清理一次")
 	}
-	h.sweep(now.Add(time.Hour))
+	h.Sweep(now.Add(time.Hour))
 	if has("test.late") || !has("test.kept") {
 		t.Fatalf("满一小时应再清理一次：旧的还在=%v 新的还在=%v", has("test.late"), has("test.kept"))
 	}
@@ -960,7 +962,7 @@ func TestHubStoreOutage(t *testing.T) {
 	}
 	// The hub keeps one connection to SQLite, so this holds for all it does:
 	// reading goes on, writing fails.
-	must(t, r.hub.store.exec("PRAGMA query_only = ON"))
+	must(t, r.hub.Store.Exec("PRAGMA query_only = ON"))
 
 	// Signing out ends the session at the hub. When that cannot be done the
 	// browser keeps its cookie and is told, instead of looking signed out while
@@ -973,12 +975,12 @@ func TestHubStoreOutage(t *testing.T) {
 	}
 	// A record that could not be written is pointed out.
 	lost := r.relay.Journal.Count("audit_lost")
-	r.hub.audit(2001, "test.action", "", "192.0.2.1")
+	r.hub.Audit(2001, "test.action", "", "192.0.2.1")
 	if n := r.relay.Journal.Count("audit_lost"); n != lost+1 {
 		t.Fatalf("没写进去的操作记录应有一条提醒，多了 %d 条", n-lost)
 	}
 
-	must(t, r.hub.store.exec("PRAGMA query_only = OFF"))
+	must(t, r.hub.Store.Exec("PRAGMA query_only = OFF"))
 	if code := r.do(b, "POST", "/auth/logout", nil, nil); code != 204 || signedIn() {
 		t.Fatalf("数据库恢复后应能退出，得到 %d，Cookie 还在=%v", code, signedIn())
 	}
@@ -991,7 +993,7 @@ func TestHubStoreOutage(t *testing.T) {
 // the ones it took: each needs its idle pool, and as much again while it is
 // in use.
 func TestHubCapacity(t *testing.T) {
-	r := hubStage(t, func(c *HubConfig) { c.Limits.Services = 10 })
+	r := hubStage(t, func(c *hub.Config) { c.Limits.Services = 10 })
 	r.restart(func(c *tunnel.Config) { c.Limit, c.Pool = 24, 4 })
 	alice := browser()
 	r.signIn(alice, 2001, "alice", "")

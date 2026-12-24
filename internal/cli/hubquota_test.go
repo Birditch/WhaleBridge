@@ -21,6 +21,8 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"whalebridge/internal/tunnel"
+
+	"whalebridge/internal/hub"
 )
 
 // knocked goes to the relay with a machine's certificate and asks for a route
@@ -67,28 +69,28 @@ func (r *hubRig) used(uid, n int64) {
 	for last := int64(-1); last != moved(); time.Sleep(50 * time.Millisecond) {
 		last = moved()
 	}
-	r.hub.mu.Lock()
-	r.hub.usage[uid] = 0 // so that counting what is outstanding does not reach the limit
-	r.hub.mu.Unlock()
+	r.hub.Mu.Lock()
+	r.hub.Usage[uid] = 0 // so that counting what is outstanding does not reach the limit
+	r.hub.Mu.Unlock()
 	r.hub.Settle(r.relay.Engine(), false)
-	r.hub.mu.Lock()
-	defer r.hub.mu.Unlock()
-	r.hub.usage[uid], r.hub.owed[uid] = n, true
+	r.hub.Mu.Lock()
+	defer r.hub.Mu.Unlock()
+	r.hub.Usage[uid], r.hub.Owed[uid] = n, true
 }
 
 func (r *hubRig) usage(uid int64) int64 {
-	r.hub.mu.RLock()
-	defer r.hub.mu.RUnlock()
-	return r.hub.usage[uid]
+	r.hub.Mu.RLock()
+	defer r.hub.Mu.RUnlock()
+	return r.hub.Usage[uid]
 }
 
 // reconfigure changes hub.yaml and has the running relay read it again.
-func (r *hubRig) reconfigure(change func(*HubConfig)) {
+func (r *hubRig) reconfigure(change func(*hub.Config)) {
 	r.t.Helper()
 	path := filepath.Join(r.root, "kit", "relay", "hub.yaml")
 	raw, e := os.ReadFile(path)
 	must(r.t, e)
-	var c HubConfig
+	var c hub.Config
 	must(r.t, yaml.Unmarshal(raw, &c))
 	change(&c)
 	raw, e = yaml.Marshal(c)
@@ -113,7 +115,7 @@ func held(t *testing.T, address string) (net.Conn, *bufio.Reader) {
 // on every path at once, on all its devices, and nobody else is.
 func TestQuotaShutsEveryWayIn(t *testing.T) {
 	const quota = 1 << 20
-	w := webStage(t, func(c *HubConfig) { c.Limits.Quota = quota })
+	w := webStage(t, func(c *hub.Config) { c.Limits.Quota = quota })
 	site := w.target
 	address, _ := w.web(w.home, "site", "public")
 	socket := newWebTarget(t)
@@ -259,7 +261,7 @@ func (r *hubRig) said(m *machine, route string, want byte) {
 // that tells of one account.
 func (w *webRig) publicly() {
 	w.t.Helper()
-	w.hub.brief.Store(nil)
+	w.hub.Brief.Store(nil)
 	var sum map[string]any
 	if code := w.do(nil, "GET", "/api/v1/public/summary", nil, &sum); code != 200 {
 		w.t.Fatalf("公开汇总返回 %d", code)
@@ -305,7 +307,7 @@ func (w *webRig) publicly() {
 // ends with the month, and with a hub.yaml that allows more.
 func TestQuotaOutlivesARestart(t *testing.T) {
 	const quota = 1 << 20
-	r := hubStage(t, func(c *HubConfig) { c.Limits.Quota = quota })
+	r := hubStage(t, func(c *hub.Config) { c.Limits.Quota = quota })
 	alice := browser()
 	r.signIn(alice, 2001, "alice", "")
 	key := r.newKey(alice, "enroll")
@@ -335,21 +337,21 @@ func TestQuotaOutlivesARestart(t *testing.T) {
 	}
 
 	// A larger allowance lets the account in at once, a smaller one shuts it out.
-	r.reconfigure(func(c *HubConfig) { c.Limits.Quota = 2 * quota })
+	r.reconfigure(func(c *hub.Config) { c.Limits.Quota = 2 * quota })
 	eventually(t, func() bool { return call(local, []byte("more")) == nil })
-	r.reconfigure(func(c *HubConfig) { c.Limits.Quota = quota })
+	r.reconfigure(func(c *hub.Config) { c.Limits.Quota = quota })
 	r.said(laptop, id, tunnel.WhyQuota)
-	r.reconfigure(func(c *HubConfig) { c.Limits.Quota = 0 })
+	r.reconfigure(func(c *hub.Config) { c.Limits.Quota = 0 })
 	eventually(t, func() bool { return call(local, []byte("no limit")) == nil })
-	r.reconfigure(func(c *HubConfig) { c.Limits.Quota = quota })
+	r.reconfigure(func(c *hub.Config) { c.Limits.Quota = quota })
 	r.said(laptop, id, tunnel.WhyQuota)
 
 	// The month ends while the relay runs. The clock cannot be set from here;
 	// what was counted is dated back instead.
 	r.hub.Settle(r.relay.Engine(), false)
-	r.hub.mu.Lock()
-	r.hub.period = "2001-01"
-	r.hub.mu.Unlock()
+	r.hub.Mu.Lock()
+	r.hub.Period = "2001-01"
+	r.hub.Mu.Unlock()
 	r.hub.Settle(r.relay.Engine(), false)
 	if n := r.usage(2001); n != 0 {
 		t.Fatalf("新的一月应当从零开始，得到 %d", n)
@@ -363,13 +365,13 @@ func TestQuotaOutlivesARestart(t *testing.T) {
 	r.used(2001, quota+7)
 	r.hub.Settle(r.relay.Engine(), false)
 	last := time.Now().UTC().AddDate(0, 0, -time.Now().UTC().Day()).Format("2006-01")
-	must(t, r.hub.store.exec("UPDATE wb_usage SET period = ? WHERE uid = 2001", last))
+	must(t, r.hub.Store.Exec("UPDATE wb_usage SET period = ? WHERE uid = 2001", last))
 	r.restart(nil)
 	if n := r.usage(2001); n != 0 {
 		t.Fatalf("上个月的用量算进了这个月：%d", n)
 	}
 	var kept int64
-	must(t, r.hub.store.row([]any{&kept}, "SELECT bytes FROM wb_usage WHERE uid = 2001 AND period = ?", last))
+	must(t, r.hub.Store.Row([]any{&kept}, "SELECT bytes FROM wb_usage WHERE uid = 2001 AND period = ?", last))
 	if kept != quota+7 {
 		t.Fatalf("上个月的记录应当留着：%d", kept)
 	}
@@ -380,7 +382,7 @@ func TestQuotaOutlivesARestart(t *testing.T) {
 // back what it moved since the last count, which would be a way around the
 // limit.
 func TestQuotaCountsWhatIsRemoved(t *testing.T) {
-	r := hubStage(t, func(c *HubConfig) { c.Limits.Quota = 1 << 20 })
+	r := hubStage(t, func(c *hub.Config) { c.Limits.Quota = 1 << 20 })
 	alice := browser()
 	r.signIn(alice, 2001, "alice", "")
 	key := r.newKey(alice, "enroll")
@@ -419,7 +421,7 @@ func TestQuotaCountsWhatIsRemoved(t *testing.T) {
 // month, streams the new engine already has are closed like any other.
 func TestQuotaReachedOnReload(t *testing.T) {
 	const quota = 1 << 20
-	r := hubStage(t, func(c *HubConfig) { c.Limits.Quota = quota })
+	r := hubStage(t, func(c *hub.Config) { c.Limits.Quota = quota })
 	alice := browser()
 	r.signIn(alice, 2001, "alice", "")
 	key := r.newKey(alice, "enroll")
@@ -448,7 +450,7 @@ func TestQuotaReachedOnReload(t *testing.T) {
 // by itself: two at once are as fast as one.
 func TestRateIsPerStream(t *testing.T) {
 	const rate, size = 64 << 10, 96 << 10
-	w := webStage(t, func(c *HubConfig) { c.Limits.Rate = rate })
+	w := webStage(t, func(c *hub.Config) { c.Limits.Rate = rate })
 	address, _ := w.web(w.home, "site", "public")
 	w.target = w.echo.Addr().String()
 	_, e := w.offer(w.home, "tcp", "echo", "")
@@ -499,7 +501,7 @@ func TestRateIsPerStream(t *testing.T) {
 // TestStreamCapOnAName: the cap on simultaneous requests holds for a web
 // service too, for each service by itself, and ends with the request.
 func TestStreamCapOnAName(t *testing.T) {
-	w := webStage(t, func(c *HubConfig) { c.Limits.Streams = 1 })
+	w := webStage(t, func(c *hub.Config) { c.Limits.Streams = 1 })
 	one, _ := w.web(w.home, "one", "public")
 	two, _ := w.web(w.home, "two", "public")
 	w.run(w.home)
@@ -526,7 +528,7 @@ func TestStreamCapOnAName(t *testing.T) {
 // it. A pause that has already hung up on everybody does not come back for it.
 func TestClosedWhileAtTheDoor(t *testing.T) {
 	const quota = 1 << 20
-	r := hubStage(t, func(c *HubConfig) { c.Limits.Quota = quota })
+	r := hubStage(t, func(c *hub.Config) { c.Limits.Quota = quota })
 	alice := browser()
 	r.signIn(alice, 2001, "alice", "")
 	key := r.newKey(alice, "enroll")
@@ -544,16 +546,16 @@ func TestClosedWhileAtTheDoor(t *testing.T) {
 		why  byte
 		flip func(closed bool)
 	}{
-		{"暂停", tunnel.WhyPaused, func(closed bool) { h.services[id].Paused = closed }},
+		{"暂停", tunnel.WhyPaused, func(closed bool) { h.Services[id].Paused = closed }},
 		{"额度", tunnel.WhyQuota, func(closed bool) {
-			h.usage[2001] = 0
+			h.Usage[2001] = 0
 			if closed {
-				h.usage[2001] = quota
+				h.Usage[2001] = quota
 			}
 		}},
 	} {
 		for _, role := range []byte{tunnel.RoleVisitor, tunnel.RoleStandby, tunnel.RoleProbe} {
-			set := func(closed bool) { h.mu.Lock(); c.flip(closed); h.mu.Unlock() }
+			set := func(closed bool) { h.Mu.Lock(); c.flip(closed); h.Mu.Unlock() }
 			secure, e := laptop.secure()
 			must(t, e)
 			// Registering waits for this lock, and the first question comes before.

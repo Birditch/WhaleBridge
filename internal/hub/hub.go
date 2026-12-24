@@ -1,4 +1,4 @@
-package cli
+package hub
 
 import (
 	"bytes"
@@ -47,9 +47,9 @@ import (
 // It cannot widen what a device offers either: only a request the device
 // signs can open a service further than it was.
 
-// HubConfig is hub.yaml, which sits beside the relay's bridge.yaml. The file
+// Config is hub.yaml, which sits beside the relay's bridge.yaml. The file
 // being there is what switches the hub on.
-type HubConfig struct {
+type Config struct {
 	URL         string   // the address people open in a browser
 	Listen      string   // loopback address the reverse proxy forwards to
 	Relay       string   // what devices dial, as in the relay certificate
@@ -59,17 +59,17 @@ type HubConfig struct {
 	GitHub      struct {
 		ClientID string `yaml:"client_id,omitempty"`
 	} `yaml:"github,omitempty"`
-	Admins []string  `yaml:",omitempty"` // GitHub logins or numeric ids
-	Allow  []string  `yaml:",omitempty"` // empty admits every GitHub account
-	Block  []string  `yaml:",omitempty"`
-	Limits HubLimits `yaml:",omitempty"`
-	Region string    `yaml:",omitempty"`
-	Repo   string    `yaml:",omitempty"`
-	Tunnel HubTunnel `yaml:",omitempty"`
+	Admins []string     `yaml:",omitempty"` // GitHub logins or numeric ids
+	Allow  []string     `yaml:",omitempty"` // empty admits every GitHub account
+	Block  []string     `yaml:",omitempty"`
+	Limits Limits       `yaml:",omitempty"`
+	Region string       `yaml:",omitempty"`
+	Repo   string       `yaml:",omitempty"`
+	Tunnel TunnelConfig `yaml:",omitempty"`
 }
 
-// HubLimits bounds what one account may hold and use.
-type HubLimits struct {
+// Limits bounds what one account may hold and use.
+type Limits struct {
 	Devices  int   `yaml:",omitempty"` // devices per account
 	Services int   `yaml:",omitempty"` // services per device
 	Keys     int   // API keys per account
@@ -83,25 +83,25 @@ type HubLimits struct {
 	Access  int `yaml:",omitempty"`
 }
 
-// HubTunnel gives mapped web services names of their own, apart from the
+// TunnelConfig gives mapped web services names of their own, apart from the
 // hub's: https://<label>.<domain>. A page served there is the service's, with
 // its own cookies, and can touch nothing of the hub or of another service.
-type HubTunnel struct {
+type TunnelConfig struct {
 	Domain string `yaml:",omitempty"`
 }
 
 type hubSettings struct {
-	HubConfig
-	origin  string // scheme and host of URL
+	Config
+	Origin  string `json:"-" yaml:"-"` // scheme and host of URL
 	host    string // host of URL without a port, in lower case
-	secure  bool
-	secret  string // GitHub OAuth client secret, empty while sign-in is not set up
-	dsn     string // complete database address, empty for SQLite
+	Secure  bool   `json:"-" yaml:"-"`
+	Secret  string `json:"-" yaml:"-"` // GitHub OAuth client secret, empty while sign-in is not set up
+	DSN     string `json:"-" yaml:"-"` // complete database address, empty for SQLite
 	proxies []*net.IPNet
 	digest  [32]byte
 }
 
-const hubRepo = "https://github.com/Birditch/WhaleBridge"
+const Repo = "https://github.com/Birditch/WhaleBridge"
 
 var (
 	validAccount = regexp.MustCompile(`^(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})|[0-9]{1,15})$`)
@@ -110,9 +110,9 @@ var (
 	validDomain  = regexp.MustCompile(`^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
 )
 
-// loadHub reads hub.yaml and its secrets. It returns nil when the relay has
+// Load reads hub.yaml and its secrets. It returns nil when the relay has
 // no hub.
-func loadHub(dir string) (*hubSettings, error) {
+func Load(dir string) (*hubSettings, error) {
 	h := sha256.New()
 	read := func(name string, optional bool) ([]byte, error) {
 		f, e := os.Open(filepath.Join(dir, name))
@@ -137,11 +137,11 @@ func loadHub(dir string) (*hubSettings, error) {
 		return nil, e
 	}
 	s := &hubSettings{}
-	s.Limits = HubLimits{Keys: 10, Streams: 32}
-	s.Repo = hubRepo
+	s.Limits = Limits{Keys: 10, Streams: 32}
+	s.Repo = Repo
 	dec := yaml.NewDecoder(bytes.NewReader(b))
 	dec.KnownFields(true)
-	if err := dec.Decode(&s.HubConfig); err != nil {
+	if err := dec.Decode(&s.Config); err != nil {
 		loc := regexp.MustCompile(`line [0-9]+(:( field [A-Za-z0-9_-]+)?)?`).FindString(err.Error())
 		return nil, fmt.Errorf("hub.yaml %s 请核对字段拼写、缩进和类型", loc)
 	}
@@ -153,7 +153,7 @@ func loadHub(dir string) (*hubSettings, error) {
 	if u.Scheme != "https" && (u.Scheme != "http" || !local) {
 		return nil, errors.New("hub.yaml url 必须是 https 地址，只有本机调试才可以用 http")
 	}
-	s.origin, s.secure, s.host = u.Scheme+"://"+u.Host, u.Scheme == "https", strings.ToLower(u.Hostname())
+	s.Origin, s.Secure, s.host = u.Scheme+"://"+u.Host, u.Scheme == "https", strings.ToLower(u.Hostname())
 	if !tunnel.Addr(s.Listen, true) {
 		return nil, errors.New("hub.yaml listen 请使用 127.0.0.1:端口，公网的 HTTPS 交给反向代理")
 	}
@@ -227,8 +227,8 @@ func loadHub(dir string) (*hubSettings, error) {
 		if e != nil {
 			return nil, e
 		}
-		s.secret = strings.TrimSpace(string(secret))
-		if len(s.secret) < 16 || len(s.secret) > 256 || strings.ContainsAny(s.secret, "\r\n \t") {
+		s.Secret = strings.TrimSpace(string(secret))
+		if len(s.Secret) < 16 || len(s.Secret) > 256 || strings.ContainsAny(s.Secret, "\r\n \t") {
 			return nil, errors.New("github.secret 请只写入 GitHub OAuth App 的 Client secret")
 		}
 	}
@@ -255,17 +255,17 @@ func loadHub(dir string) (*hubSettings, error) {
 			q.Set("application_name", "whalebridge")
 		}
 		d.RawQuery = q.Encode()
-		s.dsn = d.String()
+		s.DSN = d.String()
 	}
 	copy(s.digest[:], h.Sum(nil))
 	return s, nil
 }
 
-// listed reports whether an account is named in a list, by login or by id.
+// Listed reports whether an account is named in a list, by login or by id.
 // An entry made of digits is an id and nothing else: GitHub lets a login be
 // all digits too, and whoever registered the number of an administrator as
 // their name would otherwise pass for them.
-func listed(list []string, login string, id int64) bool {
+func Listed(list []string, login string, id int64) bool {
 	n := strconv.FormatInt(id, 10)
 	for _, v := range list {
 		if byID(v) {
@@ -295,14 +295,14 @@ func (s *hubSettings) renamable() (logins []string) {
 	return logins
 }
 
-func (s *hubSettings) admin(u *hubUser) bool { return listed(s.Admins, u.Login, u.ID) }
+func (s *hubSettings) admin(u *hubUser) bool { return Listed(s.Admins, u.Login, u.ID) }
 
-// welcome reports whether an account may sign in at all.
-func (s *hubSettings) welcome(login string, id int64) bool {
-	if listed(s.Block, login, id) {
+// Welcome reports whether an account may sign in at all.
+func (s *hubSettings) Welcome(login string, id int64) bool {
+	if Listed(s.Block, login, id) {
 		return false
 	}
-	return len(s.Allow) == 0 || listed(s.Allow, login, id) || listed(s.Admins, login, id)
+	return len(s.Allow) == 0 || Listed(s.Allow, login, id) || Listed(s.Admins, login, id)
 }
 
 // --- storage -----------------------------------------------------------------
@@ -310,7 +310,7 @@ func (s *hubSettings) welcome(login string, id int64) bool {
 // hubStore keeps the hub's records in PostgreSQL or in a SQLite file. Every
 // statement is written once, in the subset both understand.
 type hubStore struct {
-	db *sql.DB
+	DB *sql.DB
 	pg bool
 }
 
@@ -319,7 +319,7 @@ type hubStore struct {
 // newer layout is refused.
 const hubSchemaVersion = "2"
 
-const hubSchema = `
+const Schema = `
 CREATE TABLE IF NOT EXISTS wb_meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS wb_users (id BIGINT PRIMARY KEY, login TEXT NOT NULL, name TEXT NOT NULL, avatar TEXT NOT NULL,
  created BIGINT NOT NULL, seen BIGINT NOT NULL, disabled BIGINT NOT NULL DEFAULT 0);
@@ -344,16 +344,16 @@ CREATE INDEX IF NOT EXISTS wb_services_device ON wb_services (device);
 
 var errHubStore = errors.New("门户数据库不可用，请检查数据库地址、口令、权限和磁盘空间")
 
-func openHubStore(dsn, dir string) (*hubStore, error) {
+func OpenStore(dsn, dir string) (*hubStore, error) {
 	s := &hubStore{pg: dsn != ""}
 	var e error
 	if s.pg {
-		if s.db, e = sql.Open("postgres", dsn); e != nil {
+		if s.DB, e = sql.Open("postgres", dsn); e != nil {
 			return nil, errHubStore
 		}
-		s.db.SetMaxOpenConns(8)
-		s.db.SetMaxIdleConns(2)
-		s.db.SetConnMaxIdleTime(5 * time.Minute)
+		s.DB.SetMaxOpenConns(8)
+		s.DB.SetMaxIdleConns(2)
+		s.DB.SetConnMaxIdleTime(5 * time.Minute)
 	} else {
 		file := filepath.Join(dir, "hub.db")
 		if os.MkdirAll(dir, 0700) != nil {
@@ -363,35 +363,35 @@ func openHubStore(dsn, dir string) (*hubStore, error) {
 		if e != nil || f.Close() != nil {
 			return nil, errHubStore
 		}
-		if s.db, e = sql.Open("sqlite", file); e != nil {
+		if s.DB, e = sql.Open("sqlite", file); e != nil {
 			return nil, errHubStore
 		}
-		s.db.SetMaxOpenConns(1)
-		if _, e = s.db.Exec("PRAGMA busy_timeout=3000"); e != nil {
-			s.db.Close()
+		s.DB.SetMaxOpenConns(1)
+		if _, e = s.DB.Exec("PRAGMA busy_timeout=3000"); e != nil {
+			s.DB.Close()
 			return nil, errHubStore
 		}
 	}
 	// A database that is still starting is given a little time.
 	for attempt := 0; ; attempt++ {
 		ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
-		e = s.db.PingContext(ctx)
+		e = s.DB.PingContext(ctx)
 		cancel()
 		if e == nil {
 			break
 		}
 		if attempt == 4 {
-			s.db.Close()
+			s.DB.Close()
 			return nil, errHubStore
 		}
 		time.Sleep(2 * time.Second)
 	}
-	for _, stmt := range strings.Split(hubSchema, ";\n") {
+	for _, stmt := range strings.Split(Schema, ";\n") {
 		if strings.TrimSpace(stmt) == "" {
 			continue
 		}
-		if e = s.exec(stmt); e != nil {
-			s.db.Close()
+		if e = s.Exec(stmt); e != nil {
+			s.DB.Close()
 			return nil, errHubStore
 		}
 	}
@@ -402,16 +402,16 @@ func openHubStore(dsn, dir string) (*hubStore, error) {
 		if e = s.migrate1(); e == nil {
 			version = hubSchemaVersion
 		} else {
-			s.db.Close()
+			s.DB.Close()
 			return nil, fmt.Errorf("门户数据库没能从旧版本的格式升级，原来的数据没有改动：%w", e)
 		}
 	}
 	if e != nil {
-		s.db.Close()
+		s.DB.Close()
 		return nil, errHubStore
 	}
 	if version != hubSchemaVersion {
-		s.db.Close()
+		s.DB.Close()
 		return nil, errors.New("门户数据库来自更新的版本，请使用对应版本的程序")
 	}
 	return s, nil
@@ -443,10 +443,10 @@ func hubDeadline() (context.Context, context.CancelFunc) {
 // Every statement handed to the store is written out in this program, joined
 // at most with a constant list of columns or a formatted number. What comes
 // from outside travels in args.
-func (s *hubStore) exec(query string, args ...any) error {
+func (s *hubStore) Exec(query string, args ...any) error {
 	ctx, cancel := hubDeadline()
 	defer cancel()
-	_, e := s.db.ExecContext(ctx, s.q(query), args...) //nolint:gosec // G701: see above
+	_, e := s.DB.ExecContext(ctx, s.q(query), args...) //nolint:gosec // G701: see above
 	return e
 }
 
@@ -458,7 +458,7 @@ func (s *hubStore) tx(f func(run func(query string, args ...any) error) error) e
 }
 
 func (s *hubStore) txWithin(ctx context.Context, f func(run func(query string, args ...any) error) error) error {
-	tx, e := s.db.BeginTx(ctx, nil)
+	tx, e := s.DB.BeginTx(ctx, nil)
 	if e != nil {
 		return e
 	}
@@ -472,16 +472,16 @@ func (s *hubStore) txWithin(ctx context.Context, f func(run func(query string, a
 	return tx.Commit()
 }
 
-func (s *hubStore) row(dest []any, query string, args ...any) error {
+func (s *hubStore) Row(dest []any, query string, args ...any) error {
 	ctx, cancel := hubDeadline()
 	defer cancel()
-	return s.db.QueryRowContext(ctx, s.q(query), args...).Scan(dest...) //nolint:gosec // G701: see exec
+	return s.DB.QueryRowContext(ctx, s.q(query), args...).Scan(dest...) //nolint:gosec // G701: see exec
 }
 
 func (s *hubStore) rows(scan func(*sql.Rows) error, query string, args ...any) error {
 	ctx, cancel := hubDeadline()
 	defer cancel()
-	rows, e := s.db.QueryContext(ctx, s.q(query), args...)
+	rows, e := s.DB.QueryContext(ctx, s.q(query), args...)
 	if e != nil {
 		return e
 	}
@@ -497,11 +497,11 @@ func (s *hubStore) rows(scan func(*sql.Rows) error, query string, args ...any) e
 // meta returns a stored setting, storing the given value first when there is
 // none yet.
 func (s *hubStore) meta(key, initial string) (string, error) {
-	if e := s.exec("INSERT INTO wb_meta (k, v) VALUES (?, ?) ON CONFLICT (k) DO NOTHING", key, initial); e != nil {
+	if e := s.Exec("INSERT INTO wb_meta (k, v) VALUES (?, ?) ON CONFLICT (k) DO NOTHING", key, initial); e != nil {
 		return "", e
 	}
 	var v string
-	e := s.row([]any{&v}, "SELECT v FROM wb_meta WHERE k = ?", key)
+	e := s.Row([]any{&v}, "SELECT v FROM wb_meta WHERE k = ?", key)
 	return v, e
 }
 
@@ -514,10 +514,10 @@ type hubUser struct {
 	Disabled            bool
 }
 
-// hubDevice is one enrolled computer, server or other machine of an account.
+// Device is one enrolled computer, server or other machine of an account.
 // Its id is the common name of its certificate, and the route of the presence
 // connection it keeps with the relay.
-type hubDevice struct {
+type Device struct {
 	ID      string
 	User    int64
 	Name    string
@@ -529,21 +529,21 @@ type hubDevice struct {
 	Expires           time.Time
 	Seen              time.Time // when it was last written down as connected
 	Platform, Version string    // as it last told the hub
-	services          []*hubService
+	services          []*Service
 }
 
-// holds reports whether a certificate is this device's. A device is its key:
+// Holds reports whether a certificate is this device's. A device is its key:
 // every certificate the hub issued for that key counts until it expires, so
 // renewing never leaves a machine with a certificate nobody accepts. Records
 // written before keys were pinned name one certificate instead.
-func (d *hubDevice) holds(fingerprint, key string) bool {
+func (d *Device) Holds(fingerprint, key string) bool {
 	return d.Fingerprint != "" && (subtle.ConstantTimeCompare([]byte(d.Fingerprint), []byte(key)) == 1 ||
 		subtle.ConstantTimeCompare([]byte(d.Fingerprint), []byte(fingerprint)) == 1)
 }
 
-// hubService is one thing a device offers. Its id is the route its streams
+// Service is one thing a device offers. Its id is the route its streams
 // travel on. What it leads to is known to the device alone.
-type hubService struct {
+type Service struct {
 	ID      string
 	User    int64
 	Device  string
@@ -559,7 +559,7 @@ type hubService struct {
 
 // allows reports whether a device of the same account may reach the service
 // privately.
-func (s *hubService) allows(device string) bool {
+func (s *Service) allows(device string) bool {
 	return len(s.Allow) == 0 || s.Device == device || slices.Contains(s.Allow, device)
 }
 
@@ -573,52 +573,52 @@ func counters(t *tunnel.Tunnel) hubCount {
 	return hubCount{t.Up.Load(), t.Down.Load(), t.Streams.Load()}
 }
 
-type hub struct {
+type Hub struct {
 	svc    *tunnel.Service
-	store  *hubStore
-	ca     *tunnel.Authority
-	issuer []byte // the enrolment CA, as peers store it beside their certificate
-	root   []byte // what peers verify the relay with
+	Store  *hubStore
+	CA     *tunnel.Authority
+	Issuer []byte // the enrolment CA, as peers store it beside their certificate
+	Root   []byte // what peers verify the relay with
 	pool   int    // idle slots the relay holds per route
-	cfg    atomic.Pointer[hubSettings]
-	born   time.Time // when this hub was first set up
+	Cfg    atomic.Pointer[hubSettings]
+	Born   time.Time // when this hub was first set up
 	since  time.Time // when this process started
 
-	// wmu serialises changes and is never taken by the relay's data path. mu
+	// Wmu serialises changes and is never taken by the relay's data path. mu
 	// guards the maps below and is only ever held for a few instructions, so a
 	// slow database cannot stall a connection that is being admitted.
-	wmu      sync.Mutex
-	mu       sync.RWMutex
-	users    map[int64]*hubUser
-	devices  map[string]*hubDevice
-	services map[string]*hubService
+	Wmu      sync.Mutex
+	Mu       sync.RWMutex
+	Users    map[int64]*hubUser
+	Devices  map[string]*Device
+	Services map[string]*Service
 	links    map[string]string           // secret of an address → service
 	hosts    map[string]string           // label of a public name → service
 	totals   map[string]hubCount         // traffic already written down, per route
 	marks    map[*tunnel.Tunnel]hubCount // how much of a live counter that includes
 	dirty    map[string]bool
-	period   string          // the month usage is counted for, as 2006-01
-	usage    map[int64]int64 // bytes each account has moved in it
-	owed     map[int64]bool  // accounts whose usage has changed since it was written down
+	Period   string          // the month usage is counted for, as 2006-01
+	Usage    map[int64]int64 // bytes each account has moved in it
+	Owed     map[int64]bool  // accounts whose usage has changed since it was written down
 	capped   map[int64]bool  // accounts over their quota, whose streams have been closed
 
 	web      *http.Server
 	proxy    *httputil.ReverseProxy // carries the requests of mapped web services
 	github   *http.Client
-	endpoint struct{ authorize, token, user string }
-	fmu      sync.Mutex
-	flows    map[string]hubFlow
-	grants   map[string]*hubGrant  // devices waiting to be let in, by the code a person confirms
-	polls    map[string]*hubGrant  // the same, by what the command line asks with
-	tickets  map[string]*hubTicket // approved enrolments not yet carried out
-	replays  map[string]time.Time  // signed requests already seen, until they are too old anyway
-	passes   map[string]*hubPass   // browsers let in to services that ask for a sign-in
+	Endpoint struct{ Authorize, Token, User string }
+	Fmu      sync.Mutex
+	Flows    map[string]hubFlow
+	Grants   map[string]*hubGrant // devices waiting to be let in, by the code a person confirms
+	Polls    map[string]*hubGrant // the same, by what the command line asks with
+	Tickets  map[string]*Ticket   // approved enrolments not yet carried out
+	Replays  map[string]time.Time // signed requests already seen, until they are too old anyway
+	passes   map[string]*hubPass  // browsers let in to services that ask for a sign-in
 	probing  map[string]bool
-	meter    meter
+	Meter    meter
 	stop     chan struct{}
 	done     sync.WaitGroup
-	brief    atomic.Pointer[hubBrief]
-	shelf    shelf        // the programs offered for download
+	Brief    atomic.Pointer[hubBrief]
+	Shelf    shelf        // the programs offered for download
 	pruned   atomic.Int64 // when old audit records were last removed, in Unix seconds
 }
 
@@ -641,7 +641,7 @@ func randomID(prefix string, n int) string {
 // relay does with a hub goes through what is set here, see controls.
 func init() {
 	tunnel.Controls.Load = func(dir string) (any, error) {
-		cfg, e := loadHub(dir)
+		cfg, e := Load(dir)
 		if cfg == nil {
 			// Not a nil of this package's type inside an interface: that
 			// would not compare equal to nil where the relay asks.
@@ -658,54 +658,54 @@ func init() {
 	}
 }
 
-// hubOf is the hub a relay runs, nil when it has none.
-func hubOf(svc *tunnel.Service) *hub {
-	h, _ := svc.Hub.(*hub)
+// Of is the hub a relay runs, nil when it has none.
+func Of(svc *tunnel.Service) *Hub {
+	h, _ := svc.Hub.(*Hub)
 	return h
 }
 
-// hubSettingsOf is what a relay's configuration says about its hub, nil
+// SettingsOf is what a relay's configuration says about its hub, nil
 // when it has none.
-func hubSettingsOf(s *tunnel.Settings) *hubSettings {
+func SettingsOf(s *tunnel.Settings) *hubSettings {
 	cfg, _ := s.Portal.(*hubSettings)
 	return cfg
 }
 
-func (h *hub) Authority() *x509.Certificate { return h.ca.Cert }
+func (h *Hub) Authority() *x509.Certificate { return h.CA.Cert }
 
-func openHub(cfg *hubSettings, relay *tunnel.Settings, dir string, svc *tunnel.Service) (*hub, error) {
-	store, e := openHubStore(cfg.dsn, dir)
+func openHub(cfg *hubSettings, relay *tunnel.Settings, dir string, svc *tunnel.Service) (*Hub, error) {
+	store, e := OpenStore(cfg.DSN, dir)
 	if e != nil {
 		return nil, e
 	}
-	h := &hub{svc: svc, store: store, root: relay.CAPEM, pool: relay.Pool,
-		users: map[int64]*hubUser{}, devices: map[string]*hubDevice{}, services: map[string]*hubService{},
+	h := &Hub{svc: svc, Store: store, Root: relay.CAPEM, pool: relay.Pool,
+		Users: map[int64]*hubUser{}, Devices: map[string]*Device{}, Services: map[string]*Service{},
 		links: map[string]string{}, hosts: map[string]string{},
 		totals: map[string]hubCount{}, marks: map[*tunnel.Tunnel]hubCount{}, dirty: map[string]bool{},
-		usage: map[int64]int64{}, owed: map[int64]bool{}, capped: map[int64]bool{},
-		flows: map[string]hubFlow{}, grants: map[string]*hubGrant{}, polls: map[string]*hubGrant{}, tickets: map[string]*hubTicket{},
-		replays: map[string]time.Time{}, passes: map[string]*hubPass{}, probing: map[string]bool{}, stop: make(chan struct{}),
+		Usage: map[int64]int64{}, Owed: map[int64]bool{}, capped: map[int64]bool{},
+		Flows: map[string]hubFlow{}, Grants: map[string]*hubGrant{}, Polls: map[string]*hubGrant{}, Tickets: map[string]*Ticket{},
+		Replays: map[string]time.Time{}, passes: map[string]*hubPass{}, probing: map[string]bool{}, stop: make(chan struct{}),
 		since: time.Now().UTC()}
-	h.cfg.Store(cfg)
+	h.Cfg.Store(cfg)
 	h.caution(cfg)
-	h.shelf.dir = filepath.Join(relay.Dir, "downloads")
-	h.endpoint.authorize = "https://github.com/login/oauth/authorize"
-	h.endpoint.token = "https://github.com/login/oauth/access_token"
-	h.endpoint.user = "https://api.github.com/user"
+	h.Shelf.Dir = filepath.Join(relay.Dir, "downloads")
+	h.Endpoint.Authorize = "https://github.com/login/oauth/authorize"
+	h.Endpoint.Token = "https://github.com/login/oauth/access_token"
+	h.Endpoint.User = "https://api.github.com/user"
 	h.github = &http.Client{Timeout: 12 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	h.proxy = h.newProxy()
-	fail := func(e error) (*hub, error) { store.db.Close(); return nil, e }
+	fail := func(e error) (*Hub, error) { store.DB.Close(); return nil, e }
 	born, e := store.meta("born", strconv.FormatInt(time.Now().Unix(), 10))
 	if e != nil {
 		return fail(errHubStore)
 	}
 	sec, _ := strconv.ParseInt(born, 10, 64)
-	h.born = time.Unix(sec, 0).UTC()
-	h.period = time.Now().UTC().Format("2006-01")
+	h.Born = time.Unix(sec, 0).UTC()
+	h.Period = time.Now().UTC().Format("2006-01")
 	if e = h.restore(); e != nil {
 		return fail(errHubStore)
 	}
-	if h.ca, h.issuer, e = openHubCA(dir); e != nil {
+	if h.CA, h.Issuer, e = OpenCA(dir); e != nil {
 		return fail(e)
 	}
 	return h, nil
@@ -713,8 +713,8 @@ func openHub(cfg *hubSettings, relay *tunnel.Settings, dir string, svc *tunnel.S
 
 // restore reads every record into memory. The relay's data path is answered
 // from there, never from the database.
-func (h *hub) restore() error {
-	st := h.store
+func (h *Hub) restore() error {
+	st := h.Store
 	if e := st.rows(func(r *sql.Rows) error {
 		u := &hubUser{}
 		var created, seen, disabled int64
@@ -722,13 +722,13 @@ func (h *hub) restore() error {
 			return e
 		}
 		u.Created, u.Seen, u.Disabled = time.Unix(created, 0).UTC(), time.Unix(seen, 0).UTC(), disabled != 0
-		h.users[u.ID] = u
+		h.Users[u.ID] = u
 		return nil
 	}, "SELECT id, login, name, avatar, created, seen, disabled FROM wb_users"); e != nil {
 		return e
 	}
 	if e := st.rows(func(r *sql.Rows) error {
-		d := &hubDevice{}
+		d := &Device{}
 		var created, expires, seen int64
 		if e := r.Scan(&d.ID, &d.User, &d.Name, &d.Fingerprint, &created, &expires, &seen, &d.Platform, &d.Version); e != nil {
 			return e
@@ -737,13 +737,13 @@ func (h *hub) restore() error {
 		if seen > 0 {
 			d.Seen = time.Unix(seen, 0).UTC()
 		}
-		h.devices[d.ID] = d
+		h.Devices[d.ID] = d
 		return nil
 	}, "SELECT id, uid, name, fingerprint, created, expires, seen, platform, version FROM wb_devices"); e != nil {
 		return e
 	}
 	if e := st.rows(func(r *sql.Rows) error {
-		s := &hubService{}
+		s := &Service{}
 		var created, paused int64
 		var allow string
 		if e := r.Scan(&s.ID, &s.User, &s.Device, &s.Name, &s.Proto, &s.Mode, &paused, &s.Link, &s.Host, &allow, &created); e != nil {
@@ -753,11 +753,11 @@ func (h *hub) restore() error {
 		if allow != "" {
 			s.Allow = strings.Split(allow, ",")
 		}
-		d := h.devices[s.Device]
+		d := h.Devices[s.Device]
 		if d == nil {
 			return nil // belongs to nothing: never reachable, and not listed
 		}
-		h.services[s.ID] = s
+		h.Services[s.ID] = s
 		d.services = append(d.services, s)
 		if s.Link != "" {
 			h.links[s.Link] = s.ID
@@ -785,13 +785,13 @@ func (h *hub) restore() error {
 		if e := r.Scan(&uid, &n); e != nil {
 			return e
 		}
-		h.usage[uid] = n
+		h.Usage[uid] = n
 		return nil
-	}, "SELECT uid, bytes FROM wb_usage WHERE period = ?", h.period)
+	}, "SELECT uid, bytes FROM wb_usage WHERE period = ?", h.Period)
 }
 
 // Start begins the hub's housekeeping.
-func (h *hub) Start() {
+func (h *Hub) Start() {
 	h.done.Go(func() {
 		tick := time.NewTicker(30 * time.Second)
 		defer tick.Stop()
@@ -802,40 +802,40 @@ func (h *hub) Start() {
 			case <-tick.C:
 			}
 			h.Settle(h.svc.Engine(), false)
-			h.sweep(time.Now())
+			h.Sweep(time.Now())
 		}
 	})
 }
 
-// auditKeep is how long the record of who did what is kept. It holds the
+// AuditKeep is how long the record of who did what is kept. It holds the
 // addresses people came from, which is no reason to keep it for ever.
-const auditKeep = 180 * 24 * time.Hour
+const AuditKeep = 180 * 24 * time.Hour
 
 // usageKeep is how many months of traffic sums are kept per account.
 const usageKeep = 13
 
-// sweep forgets what has run out: sessions, old audit records, and the
+// Sweep forgets what has run out: sessions, old audit records, and the
 // sign-ins, tickets and seen signatures that live in memory only.
-func (h *hub) sweep(now time.Time) {
+func (h *Hub) Sweep(now time.Time) {
 	// What a round leaves behind, the next one takes: an expired session is
 	// refused whether its row is gone or not.
-	_ = h.store.exec("DELETE FROM wb_sessions WHERE expires < ?", now.Unix())
+	_ = h.Store.Exec("DELETE FROM wb_sessions WHERE expires < ?", now.Unix())
 	if last := h.pruned.Load(); now.Unix()-last >= 3600 && h.pruned.CompareAndSwap(last, now.Unix()) {
-		_ = h.store.exec("DELETE FROM wb_audit WHERE at < ?", now.Add(-auditKeep).UnixMilli())
-		_ = h.store.exec("DELETE FROM wb_usage WHERE period < ?", now.UTC().AddDate(0, -usageKeep, 0).Format("2006-01"))
+		_ = h.Store.Exec("DELETE FROM wb_audit WHERE at < ?", now.Add(-AuditKeep).UnixMilli())
+		_ = h.Store.Exec("DELETE FROM wb_usage WHERE period < ?", now.UTC().AddDate(0, -usageKeep, 0).Format("2006-01"))
 	}
-	h.fmu.Lock()
-	for k, f := range h.flows {
+	h.Fmu.Lock()
+	for k, f := range h.Flows {
 		if now.After(f.expires) {
-			delete(h.flows, k)
+			delete(h.Flows, k)
 		}
 	}
 	h.expire(now)
-	h.fmu.Unlock()
-	h.meter.sweep(now)
+	h.Fmu.Unlock()
+	h.Meter.Sweep(now)
 }
 
-func (h *hub) Close() {
+func (h *Hub) Close() {
 	close(h.stop)
 	if h.web != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -844,13 +844,13 @@ func (h *hub) Close() {
 		h.web.Close()
 	}
 	h.done.Wait()
-	h.store.db.Close()
+	h.Store.DB.Close()
 }
 
 // caution says what in a configuration is allowed but unwise. A GitHub login
 // can be changed, and the name its owner gave up is free for anyone to take, so
 // an administrator written by login is whoever holds that name today.
-func (h *hub) caution(cfg *hubSettings) {
+func (h *Hub) caution(cfg *hubSettings) {
 	if h.svc == nil {
 		return
 	}
@@ -868,41 +868,41 @@ func (h *hub) caution(cfg *hubSettings) {
 
 // Apply takes over a changed hub.yaml. Policy takes effect at once; what the
 // process is bound to needs a restart.
-func (h *hub) Apply(read any) error {
+func (h *Hub) Apply(read any) error {
 	next, ok := read.(*hubSettings)
 	if !ok {
 		return errors.New("hub.yaml 没有读出来，请重新启动")
 	}
-	old := h.cfg.Load()
+	old := h.Cfg.Load()
 	if old.digest == next.digest {
 		return nil
 	}
-	if old.Listen != next.Listen || old.dsn != next.dsn || old.origin != next.origin {
+	if old.Listen != next.Listen || old.DSN != next.DSN || old.Origin != next.Origin {
 		return errors.New("hub.yaml 的 url、listen 或 database 变化，请重新启动")
 	}
-	h.cfg.Store(next)
+	h.Cfg.Store(next)
 	h.caution(next)
-	h.brief.Store(nil)
+	h.Brief.Store(nil)
 	// An account the new lists shut out loses what it has connected, as one
 	// an administrator switches off does. Its devices stay enrolled, and come
 	// back by themselves once the lists let the account in again.
-	h.mu.RLock()
+	h.Mu.RLock()
 	routes := map[string]bool{}
-	for _, d := range h.devices {
-		if u := h.users[d.User]; u != nil && !u.Disabled && old.welcome(u.Login, u.ID) && !next.welcome(u.Login, u.ID) {
+	for _, d := range h.Devices {
+		if u := h.Users[d.User]; u != nil && !u.Disabled && old.Welcome(u.Login, u.ID) && !next.Welcome(u.Login, u.ID) {
 			routes[d.ID] = true
 			for _, s := range d.services {
 				routes[s.ID] = true
 			}
 		}
 	}
-	h.mu.RUnlock()
+	h.Mu.RUnlock()
 	// A quota that was changed is applied anew by the next round of settle:
 	// accounts it no longer holds back are let in at once, see over.
 	if next.Limits.Quota != old.Limits.Quota {
-		h.mu.Lock()
+		h.Mu.Lock()
 		h.capped = map[int64]bool{}
-		h.mu.Unlock()
+		h.Mu.Unlock()
 	}
 	if len(routes) > 0 && h.svc != nil {
 		h.cut(func(route, _ string) bool { return routes[route] })
@@ -914,15 +914,15 @@ func (h *hub) Apply(read any) error {
 // barred reports whether an account may not use the hub right now: switched
 // off by an administrator, or shut out by the lists in hub.yaml. What it has
 // enrolled stays, and nothing of it is carried.
-func (h *hub) barred(u *hubUser) bool {
-	return u == nil || u.Disabled || !h.cfg.Load().welcome(u.Login, u.ID)
+func (h *Hub) barred(u *hubUser) bool {
+	return u == nil || u.Disabled || !h.Cfg.Load().Welcome(u.Login, u.ID)
 }
 
 // over reports whether an account has used up what it may move this month.
 // The caller holds mu.
-func (h *hub) over(uid int64) bool {
-	q := h.cfg.Load().Limits.Quota
-	return q > 0 && h.usage[uid] >= q
+func (h *Hub) over(uid int64) bool {
+	q := h.Cfg.Load().Limits.Quota
+	return q > 0 && h.Usage[uid] >= q
 }
 
 // --- the relay's directory ----------------------------------------------------
@@ -932,17 +932,17 @@ func (h *hub) over(uid int64) bool {
 // its own name, to say that it is there, and as the device side of the
 // services it offers. On the other side of a service it is let in when it
 // belongs to the same account and the service's list has it.
-func (h *hub) Admits(route, identity, fingerprint, key string, device bool) bool {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-	d := h.devices[identity]
-	if d == nil || !d.holds(fingerprint, key) || h.barred(h.users[d.User]) {
+func (h *Hub) Admits(route, identity, fingerprint, key string, device bool) bool {
+	h.Mu.RLock()
+	defer h.Mu.RUnlock()
+	d := h.Devices[identity]
+	if d == nil || !d.Holds(fingerprint, key) || h.barred(h.Users[d.User]) {
 		return false
 	}
 	if route == identity {
 		return device
 	}
-	s := h.services[route]
+	s := h.Services[route]
 	if s == nil {
 		return false
 	}
@@ -954,30 +954,30 @@ func (h *hub) Admits(route, identity, fingerprint, key string, device bool) bool
 
 // Presence reports whether a route is the one a device says it is there on.
 // Such a route carries no streams.
-func (h *hub) Presence(route string) bool {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-	return h.devices[route] != nil
+func (h *Hub) Presence(route string) bool {
+	h.Mu.RLock()
+	defer h.Mu.RUnlock()
+	return h.Devices[route] != nil
 }
 
 // Refusal says why a route carries nothing for the time being, 0 when it does.
-func (h *hub) Refusal(route string) byte {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-	if d := h.devices[route]; d != nil {
-		if h.barred(h.users[d.User]) {
+func (h *Hub) Refusal(route string) byte {
+	h.Mu.RLock()
+	defer h.Mu.RUnlock()
+	if d := h.Devices[route]; d != nil {
+		if h.barred(h.Users[d.User]) {
 			return tunnel.WhyPaused
 		}
 		return 0
 	}
-	s := h.services[route]
+	s := h.Services[route]
 	switch {
 	case s == nil || s.Paused:
 		return tunnel.WhyPaused
 	// An account that is switched off or shut out has all its services switched
 	// off. The relay asks this again after registering a stream, which is what
 	// stops one that came in while the account was being closed.
-	case h.barred(h.users[s.User]):
+	case h.barred(h.Users[s.User]):
 		return tunnel.WhyPaused
 	case h.over(s.User):
 		return tunnel.WhyQuota
@@ -985,12 +985,12 @@ func (h *hub) Refusal(route string) byte {
 	return 0
 }
 
-func (h *hub) Streams(string) int { return h.cfg.Load().Limits.Streams }
+func (h *Hub) Streams(string) int { return h.Cfg.Load().Limits.Streams }
 
-func (h *hub) Rate(string) int64 { return h.cfg.Load().Limits.Rate }
+func (h *Hub) Rate(string) int64 { return h.Cfg.Load().Limits.Rate }
 
 // cut closes the relay connections of the selected routes or identities.
-func (h *hub) cut(match func(route, identity string) bool) {
+func (h *Hub) cut(match func(route, identity string) bool) {
 	if g := h.svc.Engine(); g != nil && g.Management != nil {
 		g.Management.Kick(match)
 	}
@@ -1001,21 +1001,21 @@ func (h *hub) cut(match func(route, identity string) bool) {
 // Settle adds what the live counters gained since the last call to the totals
 // and to what each account has used this month, and writes both down. With
 // final set the engine is gone for good.
-func (h *hub) Settle(g *tunnel.Engine, final bool) {
+func (h *Hub) Settle(g *tunnel.Engine, final bool) {
 	if g == nil {
 		return
 	}
 	now := time.Now().UTC()
 	period := now.Format("2006-01")
-	quota := h.cfg.Load().Limits.Quota
+	quota := h.Cfg.Load().Limits.Quota
 	var closing []int64 // accounts that have just used up their month
 	type glimpse struct {
 		id, platform, version string
 	}
 	var online []glimpse
-	h.mu.Lock()
-	if period != h.period {
-		h.period, h.usage, h.owed, h.capped = period, map[int64]int64{}, map[int64]bool{}, map[int64]bool{}
+	h.Mu.Lock()
+	if period != h.Period {
+		h.Period, h.Usage, h.Owed, h.capped = period, map[int64]int64{}, map[int64]bool{}, map[int64]bool{}
 	}
 	for _, t := range g.Tunnels() {
 		now, mark := counters(t), h.marks[t]
@@ -1023,10 +1023,10 @@ func (h *hub) Settle(g *tunnel.Engine, final bool) {
 			gain := hubCount{now.up - mark.up, now.down - mark.down, now.streams - mark.streams}
 			h.totals[t.Name] = h.totals[t.Name].plus(gain)
 			h.dirty[t.Name] = true
-			if s := h.services[t.Name]; s != nil && gain.up+gain.down > 0 {
-				h.usage[s.User] += gain.up + gain.down
-				h.owed[s.User] = true
-				if quota > 0 && h.usage[s.User] >= quota && !h.capped[s.User] {
+			if s := h.Services[t.Name]; s != nil && gain.up+gain.down > 0 {
+				h.Usage[s.User] += gain.up + gain.down
+				h.Owed[s.User] = true
+				if quota > 0 && h.Usage[s.User] >= quota && !h.capped[s.User] {
 					h.capped[s.User] = true
 					closing = append(closing, s.User)
 				}
@@ -1037,7 +1037,7 @@ func (h *hub) Settle(g *tunnel.Engine, final bool) {
 		} else {
 			h.marks[t] = now
 		}
-		if d := h.devices[t.Name]; d != nil && !final {
+		if d := h.Devices[t.Name]; d != nil && !final {
 			if st := t.Snapshot(); st.Online && (time.Since(d.Seen) > 10*time.Minute || st.Version != "" && (st.Version != d.Version || st.Platform != d.Platform)) {
 				d.Seen = time.Now().UTC().Truncate(time.Second)
 				if st.Version != "" {
@@ -1052,44 +1052,44 @@ func (h *hub) Settle(g *tunnel.Engine, final bool) {
 		pending[route] = h.totals[route]
 	}
 	used := map[int64]int64{}
-	for uid := range h.owed {
-		used[uid] = h.usage[uid]
+	for uid := range h.Owed {
+		used[uid] = h.Usage[uid]
 	}
 	shut := map[string]bool{}
 	for _, uid := range closing {
-		for _, s := range h.services {
+		for _, s := range h.Services {
 			if s.User == uid {
 				shut[s.ID] = true
 			}
 		}
 	}
-	h.mu.Unlock()
+	h.Mu.Unlock()
 	for route, c := range pending {
-		if h.store.exec(`INSERT INTO wb_totals (route, up, down, streams) VALUES (?, ?, ?, ?)
+		if h.Store.Exec(`INSERT INTO wb_totals (route, up, down, streams) VALUES (?, ?, ?, ?)
  ON CONFLICT (route) DO UPDATE SET up = excluded.up, down = excluded.down, streams = excluded.streams`, route, c.up, c.down, c.streams) != nil {
 			continue // stays dirty and is written with the next round
 		}
-		h.mu.Lock()
+		h.Mu.Lock()
 		if h.totals[route] == c {
 			delete(h.dirty, route)
 		}
-		h.mu.Unlock()
+		h.Mu.Unlock()
 	}
 	for uid, n := range used {
-		if h.store.exec(`INSERT INTO wb_usage (uid, period, bytes) VALUES (?, ?, ?)
+		if h.Store.Exec(`INSERT INTO wb_usage (uid, period, bytes) VALUES (?, ?, ?)
  ON CONFLICT (uid, period) DO UPDATE SET bytes = excluded.bytes`, uid, period, n) != nil {
 			continue
 		}
-		h.mu.Lock()
-		if h.period == period && h.usage[uid] == n {
-			delete(h.owed, uid)
+		h.Mu.Lock()
+		if h.Period == period && h.Usage[uid] == n {
+			delete(h.Owed, uid)
 		}
-		h.mu.Unlock()
+		h.Mu.Unlock()
 	}
 	for _, d := range online {
 		// When a device was last seen is for display. A round that misses it
 		// is made up for by the next.
-		_ = h.store.exec("UPDATE wb_devices SET seen = ?, platform = ?, version = ? WHERE id = ?", now.Unix(), d.platform, d.version, d.id)
+		_ = h.Store.Exec("UPDATE wb_devices SET seen = ?, platform = ?, version = ? WHERE id = ?", now.Unix(), d.platform, d.version, d.id)
 	}
 	// Also after a reload, when the engine that is gone was the one to reach the
 	// limit: the one in its place already has streams.
@@ -1103,7 +1103,7 @@ func (h *hub) Settle(g *tunnel.Engine, final bool) {
 
 // traffic is a route's total including what its live tunnel has not yet had
 // written down. The caller holds mu.
-func (h *hub) traffic(route string, t *tunnel.Tunnel) hubCount {
+func (h *Hub) traffic(route string, t *tunnel.Tunnel) hubCount {
 	c := h.totals[route]
 	if t != nil {
 		now, mark := counters(t), h.marks[t]
@@ -1115,12 +1115,12 @@ func (h *hub) traffic(route string, t *tunnel.Tunnel) hubCount {
 // retire folds the totals of a removed route into the site-wide remainder, so
 // the public sums never go down. What it moved since the last round of settle
 // is still its account's: removing a service is no way around the quota.
-func (h *hub) retire(uid int64, route string, t *tunnel.Tunnel) {
-	h.mu.Lock()
+func (h *Hub) retire(uid int64, route string, t *tunnel.Tunnel) {
+	h.Mu.Lock()
 	c, counted := h.traffic(route, t), h.totals[route]
 	if gain := c.up + c.down - counted.up - counted.down; gain > 0 {
-		h.usage[uid] += gain
-		h.owed[uid] = true
+		h.Usage[uid] += gain
+		h.Owed[uid] = true
 	}
 	delete(h.totals, route)
 	delete(h.dirty, route)
@@ -1129,20 +1129,20 @@ func (h *hub) retire(uid int64, route string, t *tunnel.Tunnel) {
 	}
 	h.totals[""] = h.totals[""].plus(c)
 	h.dirty[""] = true
-	h.mu.Unlock()
+	h.Mu.Unlock()
 	// A row that stays behind belongs to no service and is counted nowhere.
-	_ = h.store.exec("DELETE FROM wb_totals WHERE route = ?", route)
+	_ = h.Store.Exec("DELETE FROM wb_totals WHERE route = ?", route)
 }
 
 // --- changes -------------------------------------------------------------------
 
 // hubError is a refusal with the status and code the API reports.
 type hubError struct {
-	status     int
-	code, text string
+	Status     int
+	Code, Text string
 }
 
-func (e *hubError) Error() string { return e.text }
+func (e *hubError) Error() string { return e.Text }
 
 func refusal(status int, code, text string) *hubError { return &hubError{status, code, text} }
 
@@ -1150,29 +1150,29 @@ var errUnavailable = refusal(503, "unavailable", "门户数据库暂时不可用
 
 const badDeviceName = "设备的名字需要 1–48 个字符，不能包含 /、换行、不可见或改变文字方向的字符。"
 
-// deviceName validates what a device is called. A slash is kept out because
+// DeviceName validates what a device is called. A slash is kept out because
 // the command line writes a service of another device as device/service.
-func deviceName(s string) (string, bool) {
+func DeviceName(s string) (string, bool) {
 	s, ok := hubapi.CleanName(s, 48)
 	return s, ok && !strings.Contains(s, "/")
 }
 
-// audit records who did what. The action itself has already happened and is
+// Audit records who did what. The action itself has already happened and is
 // not undone when the record cannot be written; that it is missing is said
 // where whoever runs the hub will see it.
-func (h *hub) audit(uid int64, action, subject, origin string) {
-	if h.store.exec("INSERT INTO wb_audit (at, uid, action, subject, origin) VALUES (?, ?, ?, ?, ?)", time.Now().UnixMilli(), uid, action, subject, origin) != nil && h.svc != nil {
+func (h *Hub) Audit(uid int64, action, subject, origin string) {
+	if h.Store.Exec("INSERT INTO wb_audit (at, uid, action, subject, origin) VALUES (?, ?, ?, ?, ?)", time.Now().UnixMilli(), uid, action, subject, origin) != nil && h.svc != nil {
 		h.svc.Journal.Add("warn", "", "", "audit_lost", "操作记录没有写进数据库："+action+"。请检查数据库是否可用")
 	}
 }
 
 // owned returns one of the account's devices, by id or by its name. The
 // caller holds mu.
-func (h *hub) owned(uid int64, ref string) *hubDevice {
-	if d := h.devices[ref]; d != nil && d.User == uid {
+func (h *Hub) owned(uid int64, ref string) *Device {
+	if d := h.Devices[ref]; d != nil && d.User == uid {
 		return d
 	}
-	for _, d := range h.devices {
+	for _, d := range h.Devices {
 		if d.User == uid && d.Name == ref {
 			return d
 		}
@@ -1181,8 +1181,8 @@ func (h *hub) owned(uid int64, ref string) *hubDevice {
 }
 
 // count is how many devices an account has. The caller holds mu.
-func (h *hub) count(uid int64) (n int) {
-	for _, d := range h.devices {
+func (h *Hub) count(uid int64) (n int) {
+	for _, d := range h.Devices {
 		if d.User == uid {
 			n++
 		}
@@ -1194,14 +1194,14 @@ func (h *hub) count(uid int64) (n int) {
 // connection limit every service needs its base pool of idle slots, and as
 // much again for the slots that are carrying a stream while the device tops
 // the pool up.
-func (h *hub) room() int {
+func (h *Hub) room() int {
 	g := h.svc.Engine()
 	if g == nil {
 		return 0
 	}
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-	return g.Limit/(2*max(g.Pool, 1)) - len(g.ByRoute) - len(h.services)
+	h.Mu.RLock()
+	defer h.Mu.RUnlock()
+	return g.Limit/(2*max(g.Pool, 1)) - len(g.ByRoute) - len(h.Services)
 }
 
 // enrolAsk is what a machine asks for when it enrols.
@@ -1219,8 +1219,8 @@ type enrolAsk struct {
 }
 
 // enrol registers one machine as a device of the account and signs its key.
-func (h *hub) enrol(u *hubUser, ask enrolAsk, origin string) (*hubDevice, []byte, *hubError) {
-	name, ok := deviceName(ask.name)
+func (h *Hub) enrol(u *hubUser, ask enrolAsk, origin string) (*Device, []byte, *hubError) {
+	name, ok := DeviceName(ask.name)
 	if !ok {
 		return nil, nil, refusal(422, "invalid", badDeviceName)
 	}
@@ -1236,14 +1236,14 @@ func (h *hub) enrol(u *hubUser, ask enrolAsk, origin string) (*hubDevice, []byte
 	if !version.Valid.MatchString(ask.version) {
 		ask.version = ""
 	}
-	h.wmu.Lock()
-	defer h.wmu.Unlock()
+	h.Wmu.Lock()
+	defer h.Wmu.Unlock()
 	// Which place the machine takes: one that exists, or a new one.
-	h.mu.RLock()
-	var d *hubDevice
+	h.Mu.RLock()
+	var d *Device
 	switch {
 	case ask.place != "":
-		if d = h.devices[ask.place]; d != nil && d.User != u.ID {
+		if d = h.Devices[ask.place]; d != nil && d.User != u.ID {
 			d = nil
 		}
 	case ask.approved:
@@ -1251,7 +1251,7 @@ func (h *hub) enrol(u *hubUser, ask enrolAsk, origin string) (*hubDevice, []byte
 			name = h.numbered(name, func(n string) bool { return h.owned(u.ID, n) == nil })
 		}
 	default:
-		if back := h.devices[ask.resume]; ask.resume != "" && back != nil && back.User == u.ID && back.Fingerprint == "" {
+		if back := h.Devices[ask.resume]; ask.resume != "" && back != nil && back.User == u.ID && back.Fingerprint == "" {
 			d = back
 		} else if d = h.owned(u.ID, name); d != nil && d.Fingerprint != "" && !ask.replace && ask.unique {
 			name = h.numbered(name, func(n string) bool { o := h.owned(u.ID, n); return o == nil || o.Fingerprint == "" })
@@ -1261,8 +1261,8 @@ func (h *hub) enrol(u *hubUser, ask enrolAsk, origin string) (*hubDevice, []byte
 	taken := d == nil && h.owned(u.ID, name) != nil
 	held := d != nil && d.Fingerprint != ""
 	n := h.count(u.ID)
-	h.mu.RUnlock()
-	limit := h.cfg.Load().Limits.Devices
+	h.Mu.RUnlock()
+	limit := h.Cfg.Load().Limits.Devices
 	switch {
 	case ask.place != "" && d == nil:
 		return nil, nil, refusal(404, "not_found", "你批准时的那台设备刚刚被移除了。请重新运行 whale login。")
@@ -1285,97 +1285,97 @@ func (h *hub) enrol(u *hubUser, ask enrolAsk, origin string) (*hubDevice, []byte
 	if !fresh {
 		id = d.ID
 	}
-	cert, fingerprint, expires, e := h.certify(pub, id)
+	cert, fingerprint, expires, e := h.Certify(pub, id)
 	if e != nil {
 		return nil, nil, errUnavailable
 	}
 	expires = expires.Truncate(time.Second)
 	if fresh {
-		d = &hubDevice{ID: id, User: u.ID, Name: name, Created: now}
-		if h.store.exec("INSERT INTO wb_devices (id, uid, name, fingerprint, created, expires, seen, platform, version) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)",
+		d = &Device{ID: id, User: u.ID, Name: name, Created: now}
+		if h.Store.Exec("INSERT INTO wb_devices (id, uid, name, fingerprint, created, expires, seen, platform, version) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)",
 			d.ID, d.User, d.Name, fingerprint, now.Unix(), expires.Unix(), ask.platform, ask.version) != nil {
 			return nil, nil, errUnavailable
 		}
-	} else if h.store.exec("UPDATE wb_devices SET fingerprint = ?, expires = ?, platform = ?, version = ? WHERE id = ?", fingerprint, expires.Unix(), ask.platform, ask.version, d.ID) != nil {
+	} else if h.Store.Exec("UPDATE wb_devices SET fingerprint = ?, expires = ?, platform = ?, version = ? WHERE id = ?", fingerprint, expires.Unix(), ask.platform, ask.version, d.ID) != nil {
 		return nil, nil, errUnavailable
 	}
-	h.mu.Lock()
+	h.Mu.Lock()
 	d.Fingerprint, d.Expires, d.Platform, d.Version = fingerprint, expires, ask.platform, ask.version
-	h.devices[d.ID] = d
-	h.mu.Unlock()
+	h.Devices[d.ID] = d
+	h.Mu.Unlock()
 	if held {
 		// The machine that had the place is out: its key is no longer the
 		// device's, and what it has connected is closed now.
 		h.cut(func(_, identity string) bool { return identity == d.ID })
-		h.audit(u.ID, "device.replace", d.ID, origin)
+		h.Audit(u.ID, "device.replace", d.ID, origin)
 	}
-	h.audit(u.ID, "device.enrol", d.ID, origin)
+	h.Audit(u.ID, "device.enrol", d.ID, origin)
 	return d, cert, nil
 }
 
 // mine finds a device of the account for a change. The caller holds wmu.
-func (h *hub) mine(u *hubUser, id string) (*hubDevice, *hubError) {
-	h.mu.RLock()
-	d := h.devices[id]
-	h.mu.RUnlock()
+func (h *Hub) mine(u *hubUser, id string) (*Device, *hubError) {
+	h.Mu.RLock()
+	d := h.Devices[id]
+	h.Mu.RUnlock()
 	if d == nil || d.User != u.ID {
 		return nil, refusal(404, "not_found", "找不到这台设备。")
 	}
 	return d, nil
 }
 
-func (h *hub) renameDevice(u *hubUser, id, name, origin string) *hubError {
-	clean, ok := deviceName(name)
+func (h *Hub) renameDevice(u *hubUser, id, name, origin string) *hubError {
+	clean, ok := DeviceName(name)
 	if !ok {
 		return refusal(422, "invalid", badDeviceName)
 	}
-	h.wmu.Lock()
-	defer h.wmu.Unlock()
+	h.Wmu.Lock()
+	defer h.Wmu.Unlock()
 	d, e := h.mine(u, id)
 	if e != nil {
 		return e
 	}
-	h.mu.RLock()
+	h.Mu.RLock()
 	other := h.owned(u.ID, clean)
-	h.mu.RUnlock()
+	h.Mu.RUnlock()
 	if other != nil && other != d && other.Name == clean {
 		return refusal(409, "conflict", "你已经有一台同名的设备。")
 	}
-	if h.store.exec("UPDATE wb_devices SET name = ? WHERE id = ?", clean, id) != nil {
+	if h.Store.Exec("UPDATE wb_devices SET name = ? WHERE id = ?", clean, id) != nil {
 		return errUnavailable
 	}
-	h.mu.Lock()
+	h.Mu.Lock()
 	d.Name = clean
-	h.mu.Unlock()
-	h.audit(u.ID, "device.rename", id, origin)
+	h.Mu.Unlock()
+	h.Audit(u.ID, "device.rename", id, origin)
 	return nil
 }
 
 // revokeDevice takes a device's key away. The machine that held it is out at
 // once. The place stays, with the services and their addresses, for the
 // machine that is enrolled in its stead.
-func (h *hub) revokeDevice(u *hubUser, id, origin string) *hubError {
-	h.wmu.Lock()
-	defer h.wmu.Unlock()
+func (h *Hub) revokeDevice(u *hubUser, id, origin string) *hubError {
+	h.Wmu.Lock()
+	defer h.Wmu.Unlock()
 	d, e := h.mine(u, id)
 	if e != nil {
 		return e
 	}
-	if h.store.exec("UPDATE wb_devices SET fingerprint = '' WHERE id = ?", id) != nil {
+	if h.Store.Exec("UPDATE wb_devices SET fingerprint = '' WHERE id = ?", id) != nil {
 		return errUnavailable
 	}
-	h.mu.Lock()
+	h.Mu.Lock()
 	d.Fingerprint = ""
-	h.mu.Unlock()
+	h.Mu.Unlock()
 	h.cut(func(_, identity string) bool { return identity == id })
-	h.audit(u.ID, "device.revoke", id, origin)
+	h.Audit(u.ID, "device.revoke", id, origin)
 	return nil
 }
 
 // deleteDevice removes a device for good, with everything it offers.
-func (h *hub) deleteDevice(u *hubUser, id, origin string) *hubError {
-	h.wmu.Lock()
-	defer h.wmu.Unlock()
+func (h *Hub) deleteDevice(u *hubUser, id, origin string) *hubError {
+	h.Wmu.Lock()
+	defer h.Wmu.Unlock()
 	d, e := h.mine(u, id)
 	if e != nil {
 		return e
@@ -1383,9 +1383,9 @@ func (h *hub) deleteDevice(u *hubUser, id, origin string) *hubError {
 	// It leaves every list it is in, stored and in memory alike. A list that
 	// runs empty would let every device of the account in, so it keeps the
 	// service's own device instead: nobody else.
-	lists := map[*hubService][]string{}
-	h.mu.RLock()
-	for _, s := range h.services {
+	lists := map[*Service][]string{}
+	h.Mu.RLock()
+	for _, s := range h.Services {
 		if s.Device == id || !slices.Contains(s.Allow, id) {
 			continue
 		}
@@ -1395,8 +1395,8 @@ func (h *hub) deleteDevice(u *hubUser, id, origin string) *hubError {
 		}
 		lists[s] = left
 	}
-	h.mu.RUnlock()
-	if h.store.tx(func(run func(string, ...any) error) error {
+	h.Mu.RUnlock()
+	if h.Store.tx(func(run func(string, ...any) error) error {
 		for s, left := range lists {
 			if e := run("UPDATE wb_services SET allow = ? WHERE id = ?", strings.Join(left, ","), s.ID); e != nil {
 				return e
@@ -1409,9 +1409,9 @@ func (h *hub) deleteDevice(u *hubUser, id, origin string) *hubError {
 	}) != nil {
 		return errUnavailable
 	}
-	h.mu.Lock()
+	h.Mu.Lock()
 	gone := map[string]bool{id: true}
-	delete(h.devices, id)
+	delete(h.Devices, id)
 	for _, s := range d.services {
 		gone[s.ID] = true
 		h.unlist(s)
@@ -1419,7 +1419,7 @@ func (h *hub) deleteDevice(u *hubUser, id, origin string) *hubError {
 	for s, left := range lists {
 		s.Allow = left
 	}
-	h.mu.Unlock()
+	h.Mu.Unlock()
 	// The register no longer knows the device, so nothing new gets in. What
 	// is connected is closed now.
 	h.cut(func(route, identity string) bool { return gone[route] || identity == id })
@@ -1430,13 +1430,13 @@ func (h *hub) deleteDevice(u *hubUser, id, origin string) *hubError {
 		}
 		h.retire(u.ID, route, t)
 	}
-	h.audit(u.ID, "device.delete", id, origin)
+	h.Audit(u.ID, "device.delete", id, origin)
 	return nil
 }
 
 // unlist takes a service out of the maps. The caller holds mu.
-func (h *hub) unlist(s *hubService) {
-	delete(h.services, s.ID)
+func (h *Hub) unlist(s *Service) {
+	delete(h.Services, s.ID)
 	if s.Link != "" {
 		delete(h.links, s.Link)
 	}
@@ -1447,12 +1447,12 @@ func (h *hub) unlist(s *hubService) {
 
 // disable switches an account off or on again. Off takes its sessions away
 // and closes everything it has connected.
-func (h *hub) disable(admin *hubUser, uid int64, off bool, origin string) (*hubUser, *hubError) {
-	h.wmu.Lock()
-	defer h.wmu.Unlock()
-	h.mu.RLock()
-	u := h.users[uid]
-	h.mu.RUnlock()
+func (h *Hub) disable(admin *hubUser, uid int64, off bool, origin string) (*hubUser, *hubError) {
+	h.Wmu.Lock()
+	defer h.Wmu.Unlock()
+	h.Mu.RLock()
+	u := h.Users[uid]
+	h.Mu.RUnlock()
 	if u == nil {
 		return nil, refusal(404, "not_found", "找不到这个用户。")
 	}
@@ -1463,7 +1463,7 @@ func (h *hub) disable(admin *hubUser, uid int64, off bool, origin string) (*hubU
 	if off {
 		flag = 1
 	}
-	if h.store.tx(func(run func(string, ...any) error) error {
+	if h.Store.tx(func(run func(string, ...any) error) error {
 		if e := run("UPDATE wb_users SET disabled = ? WHERE id = ?", flag, uid); e != nil {
 			return e
 		}
@@ -1474,10 +1474,10 @@ func (h *hub) disable(admin *hubUser, uid int64, off bool, origin string) (*hubU
 	}) != nil {
 		return nil, errUnavailable
 	}
-	h.mu.Lock()
+	h.Mu.Lock()
 	u.Disabled = off
 	routes := map[string]bool{}
-	for _, d := range h.devices {
+	for _, d := range h.Devices {
 		if d.User == uid {
 			routes[d.ID] = true
 			for _, s := range d.services {
@@ -1485,19 +1485,19 @@ func (h *hub) disable(admin *hubUser, uid int64, off bool, origin string) (*hubU
 			}
 		}
 	}
-	h.mu.Unlock()
+	h.Mu.Unlock()
 	if off {
 		h.cut(func(route, _ string) bool { return routes[route] })
-		h.audit(admin.ID, "user.disable", strconv.FormatInt(uid, 10), origin)
+		h.Audit(admin.ID, "user.disable", strconv.FormatInt(uid, 10), origin)
 	} else {
-		h.audit(admin.ID, "user.enable", strconv.FormatInt(uid, 10), origin)
+		h.Audit(admin.ID, "user.enable", strconv.FormatInt(uid, 10), origin)
 	}
 	return u, nil
 }
 
 // numbered returns the name, or the first of name-2, name-3 and so on that is
 // free. The caller holds mu.
-func (h *hub) numbered(name string, free func(string) bool) string {
+func (h *Hub) numbered(name string, free func(string) bool) string {
 	if free(name) {
 		return name
 	}

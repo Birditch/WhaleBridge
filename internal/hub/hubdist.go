@@ -1,4 +1,4 @@
-package cli
+package hub
 
 import (
 	"encoding/json"
@@ -30,9 +30,9 @@ var (
 
 // shelf is the directory of downloads beside the configuration.
 type shelf struct {
-	dir     string
-	mu      sync.Mutex
-	checked time.Time
+	Dir     string
+	Mu      sync.Mutex
+	Checked time.Time
 	stamp   time.Time
 	version string
 }
@@ -40,13 +40,13 @@ type shelf struct {
 // offered is the version of the programs on the shelf, empty when there is no
 // readable manifest.
 func (s *shelf) offered() string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if time.Since(s.checked) < 5*time.Second {
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	if time.Since(s.Checked) < 5*time.Second {
 		return s.version
 	}
-	s.checked = time.Now()
-	file := filepath.Join(s.dir, "RELEASE.json")
+	s.Checked = time.Now()
+	file := filepath.Join(s.Dir, "RELEASE.json")
 	st, e := os.Stat(file)
 	if e != nil || !st.Mode().IsRegular() || st.Size() > 1<<20 {
 		s.version, s.stamp = "", time.Time{}
@@ -66,21 +66,21 @@ func (s *shelf) offered() string {
 // download serves one file from the shelf. A request may name the version it
 // wants; when the shelf holds another one, or nothing, the answer points at
 // the project's release page, so the same address works on every hub.
-func (h *hub) download(w http.ResponseWriter, r *http.Request) {
-	cfg := h.cfg.Load()
+func (h *Hub) download(w http.ResponseWriter, r *http.Request) {
+	cfg := h.Cfg.Load()
 	secure(w, cfg)
-	c := &hubCall{h: h, w: w, r: r, cfg: cfg, from: cfg.caller(r)}
+	c := &hubCall{h: h, w: w, r: r, cfg: cfg, from: cfg.Caller(r)}
 	name, want := r.PathValue("name"), r.URL.Query().Get("v")
 	if !validDownload.MatchString(name) || want != "" && !version.Valid.MatchString(want) {
 		c.fail(refusal(404, "not_found", "没有这个文件。"))
 		return
 	}
-	if !h.meter.allow("dl/"+c.from, 120, time.Minute) {
+	if !h.Meter.Allow("dl/"+c.from, 120, time.Minute) {
 		c.fail(refusal(429, "rate_limited", "请求过于频繁，请稍后再试。"))
 		return
 	}
-	if want == "" || want == h.shelf.offered() {
-		if f, e := os.Open(filepath.Join(h.shelf.dir, name)); e == nil {
+	if want == "" || want == h.Shelf.offered() {
+		if f, e := os.Open(filepath.Join(h.Shelf.Dir, name)); e == nil {
 			defer f.Close()
 			if st, e := f.Stat(); e == nil && st.Mode().IsRegular() {
 				// A large file to a slow reader outlives the limit set for API answers.
@@ -105,9 +105,9 @@ func (h *hub) download(w http.ResponseWriter, r *http.Request) {
 }
 
 // installer is the shell script behind "curl … | sh".
-func (h *hub) installer(w http.ResponseWriter, r *http.Request) {
-	cfg := h.cfg.Load()
+func (h *Hub) installer(w http.ResponseWriter, r *http.Request) {
+	cfg := h.Cfg.Load()
 	secure(w, cfg)
 	w.Header().Set("Content-Type", "text/x-shellscript; charset=utf-8")
-	w.Write([]byte(strings.ReplaceAll(hubInstaller, "{{HUB}}", cfg.origin)))
+	w.Write([]byte(strings.ReplaceAll(hubInstaller, "{{HUB}}", cfg.Origin)))
 }

@@ -38,6 +38,8 @@ import (
 	"whalebridge/internal/tunnel"
 
 	"whalebridge/internal/platform"
+
+	"whalebridge/internal/hub"
 )
 
 // desk is one computer as the command line sees it: its own home directory,
@@ -368,7 +370,7 @@ func (s *shift) stop() error {
 }
 
 func TestWhaleUp(t *testing.T) {
-	r := hubStage(t, func(c *HubConfig) { c.Limits.Devices = 3 })
+	r := hubStage(t, func(c *hub.Config) { c.Limits.Devices = 3 })
 	orca := switched(t)
 	alice := browser()
 	r.signIn(alice, 2001, "alice", "")
@@ -490,7 +492,7 @@ func TestWhaleUp(t *testing.T) {
 	}
 
 	// The page a person confirms on is served like the others.
-	if res, body := r.fetch("/link?code=ABCD-EFGH"); res.StatusCode != 200 || res.Header.Get("Content-Security-Policy") != hubCSP || !strings.Contains(body, "验证码") {
+	if res, body := r.fetch("/link?code=ABCD-EFGH"); res.StatusCode != 200 || res.Header.Get("Content-Security-Policy") != hub.CSP || !strings.Contains(body, "验证码") {
 		t.Fatalf("批准页不对：%d", res.StatusCode)
 	}
 
@@ -635,19 +637,19 @@ func TestMachineSpeaksForItself(t *testing.T) {
 	}
 	// When no more requests can be remembered, none is acted on: one that
 	// cannot be told from a repeated one is not let through.
-	r.hub.fmu.Lock()
-	seen := r.hub.replays
-	r.hub.replays = make(map[string]time.Time, replayLimit)
-	for i := range replayLimit {
-		r.hub.replays[strconv.Itoa(i)] = time.Now().Add(time.Minute)
+	r.hub.Fmu.Lock()
+	seen := r.hub.Replays
+	r.hub.Replays = make(map[string]time.Time, hub.ReplayLimit)
+	for i := range hub.ReplayLimit {
+		r.hub.Replays[strconv.Itoa(i)] = time.Now().Add(time.Minute)
 	}
-	r.hub.fmu.Unlock()
+	r.hub.Fmu.Unlock()
 	if code := send(nil); code != 503 {
 		t.Fatalf("记不下更多请求时应当暂时拒绝：%d", code)
 	}
-	r.hub.fmu.Lock()
-	r.hub.replays = seen
-	r.hub.fmu.Unlock()
+	r.hub.Fmu.Lock()
+	r.hub.Replays = seen
+	r.hub.Fmu.Unlock()
 	if code := send(nil); code != 200 {
 		t.Fatalf("腾出地方后应当恢复：%d", code)
 	}
@@ -705,18 +707,18 @@ func TestMachineSpeaksForItself(t *testing.T) {
 		}
 	}
 	// The register survives a restart of the hub, the old certificate with it.
-	r.hub.mu.Lock()
-	record := *r.hub.devices[self]
-	r.hub.mu.Unlock()
+	r.hub.Mu.Lock()
+	record := *r.hub.Devices[self]
+	r.hub.Mu.Unlock()
 	var pinned string
-	must(t, r.hub.store.row([]any{&pinned}, "SELECT fingerprint FROM wb_devices WHERE id = ?", self))
-	if pinned != tunnel.KeyPin(m.leaf) || record.Fingerprint != pinned || !record.holds(before, tunnel.KeyPin(lost.leaf)) {
+	must(t, r.hub.Store.Row([]any{&pinned}, "SELECT fingerprint FROM wb_devices WHERE id = ?", self))
+	if pinned != tunnel.KeyPin(m.leaf) || record.Fingerprint != pinned || !record.Holds(before, tunnel.KeyPin(lost.leaf)) {
 		t.Fatalf("登记里记的应当是密钥：%s", pinned)
 	}
 	// A record from before keys were pinned names one certificate, and still
 	// lets that certificate in.
-	legacy := hubDevice{Fingerprint: before}
-	if !legacy.holds(before, tunnel.KeyPin(lost.leaf)) || legacy.holds(tunnel.Pin(after.leaf), "") || record.holds(before, "") {
+	legacy := hub.Device{Fingerprint: before}
+	if !legacy.Holds(before, tunnel.KeyPin(lost.leaf)) || legacy.Holds(tunnel.Pin(after.leaf), "") || record.Holds(before, "") {
 		t.Fatal("旧登记只认它记下的那张证书，新登记只认密钥")
 	}
 	// Another key cannot be slipped in by renewing.
@@ -900,7 +902,7 @@ func TestSelfUpdate(t *testing.T) {
 		sum := sha256.Sum256([]byte(program))
 		text, _ := json.Marshal(hubapi.Manifest{Version: v, Files: map[string]hubapi.ManifestFile{assetName(): {SHA256: hex.EncodeToString(sum[:]), Size: int64(len(program))}}})
 		r.stock(map[string]string{assetName(): program, "RELEASE.json": string(text), "RELEASE.json.sig": base64.StdEncoding.EncodeToString(ed25519.Sign(signer, text)) + "\n"})
-		r.hub.shelf.checked = time.Time{}
+		r.hub.Shelf.Checked = time.Time{}
 	}
 	script := func(v string) string { return "#!/bin/sh\necho 'WhaleBridge " + v + " (test) x y z'\n" }
 	current, _ := os.ReadFile(d.exe)

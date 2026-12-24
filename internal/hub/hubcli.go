@@ -1,4 +1,4 @@
-package cli
+package hub
 
 import (
 	"crypto/ed25519"
@@ -40,15 +40,15 @@ const (
 	ticketLife = 10 * time.Minute
 	clockSkew  = 10 * time.Minute // how far a machine's clock may be off
 
-	grantsPerOrigin = 12     // sign-ins one address may have waiting
+	GrantsPerOrigin = 12     // sign-ins one address may have waiting
 	grantLimit      = 5000   // sign-ins waiting altogether
-	replayLimit     = 200000 // signed requests remembered so that none counts twice
+	ReplayLimit     = 200000 // signed requests remembered so that none counts twice
 )
 
-// minimumClient is the oldest whale that can enrol with this hub. The ones
+// MinimumClient is the oldest whale that can enrol with this hub. The ones
 // before it kept one tunnel per computer and would write down an answer they
 // do not understand.
-const minimumClient = "0.4.0"
+const MinimumClient = "0.4.0"
 
 var (
 	validPlatform = regexp.MustCompile(`^[a-z0-9]{1,16}/[a-z0-9]{1,16}$`)
@@ -61,19 +61,19 @@ var (
 // use the same API.
 func outdated(r *http.Request) bool {
 	v, ok := strings.CutPrefix(r.Header.Get("User-Agent"), "whale/")
-	return ok && version.Newer(minimumClient, v)
+	return ok && version.Newer(MinimumClient, v)
 }
 
-var errOutdated = refusal(426, "upgrade_required", "这个版本的 whale 太旧，和这台服务器说不到一起。请升级到 "+minimumClient+" 或更新的版本后重试：whale update，或重新运行安装命令。")
+var ErrOutdated = refusal(426, "upgrade_required", "这个版本的 whale 太旧，和这台服务器说不到一起。请升级到 "+MinimumClient+" 或更新的版本后重试：whale update，或重新运行安装命令。")
 
 // hubGrant is one machine waiting to be let in.
 type hubGrant struct {
 	code, poll              string // what the person confirms, and the digest of what the command line asks with
 	name, platform, version string
-	from                    string
+	From                    string
 	resume                  string // the device this machine was before its key was taken away
 	replace, named          bool
-	expires                 time.Time
+	Expires                 time.Time
 	state                   byte // 0 while waiting, 'y' approved, 'n' refused
 	user                    int64
 	// What the person agreed to: the device whose place the machine takes,
@@ -82,20 +82,20 @@ type hubGrant struct {
 	takeover bool
 }
 
-// hubTicket lets one machine enrol on behalf of the account that agreed.
-type hubTicket struct {
+// Ticket lets one machine enrol on behalf of the account that agreed.
+type Ticket struct {
 	busy    bool // an enrolment is using it right now
 	user    int64
 	name    string
 	named   bool   // the name was chosen on purpose and is not to be changed
 	place   string // the device the person agreed to hand over, empty for a new one
 	replace bool   // agreed to push out the machine that is there
-	expires time.Time
+	Expires time.Time
 }
 
-// spoken turns a code as a person types it into the stored form. The letters
+// Spoken turns a code as a person types it into the stored form. The letters
 // that are easily mistaken for a digit are read as that digit.
-func spoken(s string) string {
+func Spoken(s string) string {
 	s = strings.Map(func(r rune) rune {
 		switch {
 		case r == '-' || r == ' ':
@@ -120,21 +120,21 @@ func spoken(s string) string {
 func shown(code string) string { return strings.ToUpper(code[:4] + "-" + code[4:]) }
 
 // expire drops what was never used. The caller holds fmu.
-func (h *hub) expire(now time.Time) {
-	for k, g := range h.grants {
-		if now.After(g.expires) {
-			delete(h.grants, k)
-			delete(h.polls, g.poll)
+func (h *Hub) expire(now time.Time) {
+	for k, g := range h.Grants {
+		if now.After(g.Expires) {
+			delete(h.Grants, k)
+			delete(h.Polls, g.poll)
 		}
 	}
-	for k, t := range h.tickets {
-		if now.After(t.expires) {
-			delete(h.tickets, k)
+	for k, t := range h.Tickets {
+		if now.After(t.Expires) {
+			delete(h.Tickets, k)
 		}
 	}
-	for k, at := range h.replays {
+	for k, at := range h.Replays {
 		if now.After(at) {
-			delete(h.replays, k)
+			delete(h.Replays, k)
 		}
 	}
 	for k, p := range h.passes {
@@ -158,21 +158,21 @@ func (c *hubCall) cliStart() {
 	}
 	h := c.h
 	if outdated(c.r) {
-		c.fail(errOutdated)
+		c.fail(ErrOutdated)
 		return
 	}
 	if !tunnel.ValidID.MatchString(in.Resume) {
 		in.Resume = ""
 	}
-	if c.cfg.secret == "" {
+	if c.cfg.Secret == "" {
 		c.fail(refusal(503, "unavailable", "这个门户还没有配置 GitHub 登录。"))
 		return
 	}
-	if !h.meter.allow("cli/"+c.from, 20, 10*time.Minute) {
+	if !h.Meter.Allow("cli/"+c.from, 20, 10*time.Minute) {
 		c.fail(refusal(429, "rate_limited", "登录请求过于频繁，请稍后再试。"))
 		return
 	}
-	name, ok := deviceName(in.Name)
+	name, ok := DeviceName(in.Name)
 	if !ok {
 		c.fail(refusal(422, "invalid", badDeviceName))
 		return
@@ -184,37 +184,37 @@ func (c *hubCall) cliStart() {
 		in.Version = ""
 	}
 	secret := "wbd_" + hubapi.Token(32)
-	g := &hubGrant{poll: digest(secret), name: name, platform: in.Platform, version: in.Version, from: c.from,
-		resume: in.Resume, replace: in.Replace, named: in.Named, expires: time.Now().Add(grantLife)}
-	h.fmu.Lock()
+	g := &hubGrant{poll: Digest(secret), name: name, platform: in.Platform, version: in.Version, From: c.from,
+		resume: in.Resume, replace: in.Replace, named: in.Named, Expires: time.Now().Add(grantLife)}
+	h.Fmu.Lock()
 	// One origin holds a few sign-ins at a time. Starting another gives up the
 	// oldest, so that somebody trying again is served and nobody can keep the
 	// table full from a handful of addresses.
 	var oldest *hubGrant
 	held := 0
-	for _, other := range h.grants {
-		if other.from == g.from && other.state == 0 {
-			if held++; oldest == nil || other.expires.Before(oldest.expires) {
+	for _, other := range h.Grants {
+		if other.From == g.From && other.state == 0 {
+			if held++; oldest == nil || other.Expires.Before(oldest.Expires) {
 				oldest = other
 			}
 		}
 	}
-	if held >= grantsPerOrigin {
-		delete(h.grants, oldest.code)
-		delete(h.polls, oldest.poll)
+	if held >= GrantsPerOrigin {
+		delete(h.Grants, oldest.code)
+		delete(h.Polls, oldest.poll)
 	}
-	if len(h.grants) >= grantLimit {
-		h.fmu.Unlock()
+	if len(h.Grants) >= grantLimit {
+		h.Fmu.Unlock()
 		c.fail(refusal(503, "unavailable", "登录请求过多，请稍后再试。"))
 		return
 	}
-	for g.code == "" || h.grants[g.code] != nil {
+	for g.code == "" || h.Grants[g.code] != nil {
 		g.code = randomID("", 8)
 	}
-	h.grants[g.code], h.polls[g.poll] = g, g
-	h.fmu.Unlock()
-	c.json(201, map[string]any{"secret": secret, "code": shown(g.code), "url": c.cfg.origin + "/link?code=" + shown(g.code),
-		"interval": 2, "expires": tunnel.Stamp(g.expires)})
+	h.Grants[g.code], h.Polls[g.poll] = g, g
+	h.Fmu.Unlock()
+	c.json(201, map[string]any{"secret": secret, "code": shown(g.code), "url": c.cfg.Origin + "/link?code=" + shown(g.code),
+		"interval": 2, "expires": tunnel.Stamp(g.Expires)})
 }
 
 func (c *hubCall) cliPoll() {
@@ -232,36 +232,36 @@ func (c *hubCall) cliPoll() {
 	}
 	// Being asked too often is not the same as having nothing to say: the
 	// machine keeps waiting.
-	if !h.meter.allow("poll/"+c.from, 600, time.Minute) {
+	if !h.Meter.Allow("poll/"+c.from, 600, time.Minute) {
 		c.fail(refusal(429, "rate_limited", "请求过于频繁，请稍后再试。"))
 		return
 	}
 	now := time.Now()
-	h.fmu.Lock()
-	g := h.polls[digest(in.Secret)]
-	if g == nil || now.After(g.expires) {
-		h.fmu.Unlock()
+	h.Fmu.Lock()
+	g := h.Polls[Digest(in.Secret)]
+	if g == nil || now.After(g.Expires) {
+		h.Fmu.Unlock()
 		c.fail(gone)
 		return
 	}
 	state, ticket := g.state, ""
 	if state != 0 {
-		delete(h.grants, g.code)
-		delete(h.polls, g.poll)
+		delete(h.Grants, g.code)
+		delete(h.Polls, g.poll)
 	}
 	if state == 'y' {
 		ticket = "wbt_" + hubapi.Token(32)
-		h.tickets[digest(ticket)] = &hubTicket{user: g.user, name: g.name, named: g.named, place: g.place, replace: g.takeover, expires: now.Add(ticketLife)}
+		h.Tickets[Digest(ticket)] = &Ticket{user: g.user, name: g.name, named: g.named, place: g.place, replace: g.takeover, Expires: now.Add(ticketLife)}
 	}
-	h.fmu.Unlock()
+	h.Fmu.Unlock()
 	switch state {
 	case 'y':
-		h.mu.RLock()
+		h.Mu.RLock()
 		login := ""
-		if u := h.users[g.user]; u != nil {
+		if u := h.Users[g.user]; u != nil {
 			login = u.Login
 		}
-		h.mu.RUnlock()
+		h.Mu.RUnlock()
 		c.json(200, map[string]any{"state": "approved", "ticket": ticket, "login": login})
 	case 'n':
 		c.json(200, map[string]any{"state": "refused"})
@@ -274,21 +274,21 @@ func (c *hubCall) cliPoll() {
 // number of looks an account gets is small.
 func (c *hubCall) pending(code string) *hubGrant {
 	h := c.h
-	if !h.meter.allow("look/"+strconv.FormatInt(c.user.ID, 10), 40, time.Minute) {
+	if !h.Meter.Allow("look/"+strconv.FormatInt(c.user.ID, 10), 40, time.Minute) {
 		c.fail(refusal(429, "rate_limited", "尝试过于频繁，请稍后再试。"))
 		return nil
 	}
-	code = spoken(code)
-	h.fmu.Lock()
-	g := h.grants[code]
-	if g != nil && (time.Now().After(g.expires) || g.state != 0) {
+	code = Spoken(code)
+	h.Fmu.Lock()
+	g := h.Grants[code]
+	if g != nil && (time.Now().After(g.Expires) || g.state != 0) {
 		g = nil
 	}
 	var copy hubGrant
 	if g != nil {
 		copy = *g
 	}
-	h.fmu.Unlock()
+	h.Fmu.Unlock()
 	if g == nil {
 		c.fail(refusal(404, "not_found", "这个验证码无效或已经过期，请回到终端重新运行 whale login。"))
 		return nil
@@ -301,12 +301,12 @@ func (c *hubCall) cliRequest() {
 	if g == nil {
 		return
 	}
-	view := map[string]any{"code": shown(g.code), "name": g.name, "platform": g.platform, "version": g.version, "from": g.from,
-		"replace": g.replace, "expires": tunnel.Stamp(g.expires), "same_origin": g.from == c.from}
+	view := map[string]any{"code": shown(g.code), "name": g.name, "platform": g.platform, "version": g.version, "from": g.From,
+		"replace": g.replace, "expires": tunnel.Stamp(g.Expires), "same_origin": g.From == c.from}
 	// What approving would do, or why it cannot be done as things stand. Both
 	// are worked out again when the person decides.
 	if e := c.h.fits(c.user, g); e != nil {
-		view["blocked"] = e.text
+		view["blocked"] = e.Text
 	} else {
 		where := c.h.lands(c.user.ID, g)
 		view["place"] = map[string]any{"kind": where.kind, "name": where.name, "online": where.online, "services": where.services}
@@ -326,7 +326,7 @@ type landing struct {
 // reachable reports whether a device is connected to the relay: on the route
 // that says so, or, for a machine from before there was one, on any of its
 // services. The caller holds mu.
-func (h *hub) reachable(g *tunnel.Engine, d *hubDevice) bool {
+func (h *Hub) reachable(g *tunnel.Engine, d *Device) bool {
 	if g == nil {
 		return false
 	}
@@ -345,11 +345,11 @@ func (h *hub) reachable(g *tunnel.Engine, d *hubDevice) bool {
 // already exists hands the new machine everything that place offers, with the
 // addresses people already hold, so the person is told and has to say yes to
 // exactly that.
-func (h *hub) lands(uid int64, g *hubGrant) landing {
+func (h *Hub) lands(uid int64, g *hubGrant) landing {
 	e := h.svc.Engine()
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-	d := h.devices[g.resume]
+	h.Mu.RLock()
+	defer h.Mu.RUnlock()
+	d := h.Devices[g.resume]
 	if g.resume == "" || d == nil || d.User != uid || d.Fingerprint != "" {
 		d = h.owned(uid, g.name)
 	}
@@ -399,8 +399,8 @@ func (c *hubCall) cliApprove() {
 			return
 		}
 	}
-	h.fmu.Lock()
-	live := h.grants[g.code]
+	h.Fmu.Lock()
+	live := h.Grants[g.code]
 	ok := live != nil && live.state == 0 && live.poll == g.poll
 	if ok {
 		live.state, live.user = 'n', c.user.ID
@@ -408,7 +408,7 @@ func (c *hubCall) cliApprove() {
 			live.state, live.place, live.takeover = 'y', where.device, where.kind == "takeover"
 		}
 	}
-	h.fmu.Unlock()
+	h.Fmu.Unlock()
 	if !ok {
 		c.fail(refusal(409, "conflict", "这个验证码刚刚已经处理过了。"))
 		return
@@ -417,19 +417,19 @@ func (c *hubCall) cliApprove() {
 	if in.Allow {
 		action = "cli.approve"
 	}
-	h.audit(c.user.ID, action, g.name, c.from)
+	h.Audit(c.user.ID, action, g.name, c.from)
 	c.w.WriteHeader(204)
 }
 
 // fits reports what would stop a machine of this name from being enrolled.
-func (h *hub) fits(u *hubUser, g *hubGrant) *hubError {
-	h.mu.RLock()
-	back := h.devices[g.resume]
+func (h *Hub) fits(u *hubUser, g *hubGrant) *hubError {
+	h.Mu.RLock()
+	back := h.Devices[g.resume]
 	returning := g.resume != "" && back != nil && back.User == u.ID && back.Fingerprint == ""
 	d, n := h.owned(u.ID, g.name), h.count(u.ID)
 	taken := d != nil && d.Fingerprint != ""
-	h.mu.RUnlock()
-	limit := h.cfg.Load().Limits.Devices
+	h.Mu.RUnlock()
+	limit := h.Cfg.Load().Limits.Devices
 	switch {
 	case returning, taken && g.replace:
 		return nil
@@ -443,49 +443,49 @@ func (h *hub) fits(u *hubUser, g *hubGrant) *hubError {
 	return nil
 }
 
-// ticketOwner authenticates an enrolment by the ticket a person approved.
-func (h *hub) ticketOwner(secret string) (*hubUser, *hubTicket, *hubError) {
+// TicketOwner authenticates an enrolment by the ticket a person approved.
+func (h *Hub) TicketOwner(secret string) (*hubUser, *Ticket, *hubError) {
 	bad := refusal(401, "unauthenticated", "登录凭据无效或已经过期，请重新运行 whale login。")
 	if !hubapi.ValidTicket.MatchString(secret) {
 		return nil, nil, bad
 	}
 	// A ticket enrols one machine. While one request holds it, no other does.
-	h.fmu.Lock()
-	t := h.tickets[digest(secret)]
-	if t != nil && (time.Now().After(t.expires) || t.busy) {
+	h.Fmu.Lock()
+	t := h.Tickets[Digest(secret)]
+	if t != nil && (time.Now().After(t.Expires) || t.busy) {
 		t = nil
 	}
 	if t != nil {
 		t.busy = true
 	}
-	h.fmu.Unlock()
+	h.Fmu.Unlock()
 	if t == nil {
 		return nil, nil, bad
 	}
-	h.mu.RLock()
-	u := h.users[t.user]
+	h.Mu.RLock()
+	u := h.Users[t.user]
 	gone := u == nil || u.Disabled
-	h.mu.RUnlock()
-	if gone || !h.cfg.Load().welcome(u.Login, u.ID) {
-		h.spend(t, false)
+	h.Mu.RUnlock()
+	if gone || !h.Cfg.Load().Welcome(u.Login, u.ID) {
+		h.Spend(t, false)
 		return nil, nil, bad
 	}
 	return u, t, nil
 }
 
-// spend retires a ticket once it has enrolled its machine. When the attempt
+// Spend retires a ticket once it has enrolled its machine. When the attempt
 // came to nothing the ticket is good for another one.
-func (h *hub) spend(t *hubTicket, used bool) {
-	h.fmu.Lock()
+func (h *Hub) Spend(t *Ticket, used bool) {
+	h.Fmu.Lock()
 	t.busy = false
 	if used {
-		for k, v := range h.tickets {
+		for k, v := range h.Tickets {
 			if v == t {
-				delete(h.tickets, k)
+				delete(h.Tickets, k)
 			}
 		}
 	}
-	h.fmu.Unlock()
+	h.Fmu.Unlock()
 }
 
 // enroll makes the calling machine a device of the account: with the ticket
@@ -505,10 +505,10 @@ func (c *hubCall) enroll() {
 	}
 	h := c.h
 	if outdated(c.r) {
-		c.fail(errOutdated)
+		c.fail(ErrOutdated)
 		return
 	}
-	if !h.meter.allow("enrol/"+strconv.FormatInt(c.user.ID, 10), 60, time.Hour) {
+	if !h.Meter.Allow("enrol/"+strconv.FormatInt(c.user.ID, 10), 60, time.Hour) {
 		c.fail(refusal(429, "rate_limited", "登记过于频繁，请一小时后再试。"))
 		return
 	}
@@ -527,13 +527,13 @@ func (c *hubCall) enroll() {
 		return
 	}
 	c.enrolled = true
-	h.brief.Store(nil)
+	h.Brief.Store(nil)
 	g := h.svc.Engine()
-	h.mu.RLock()
+	h.Mu.RLock()
 	cp := h.copyDevice(g, d)
-	h.mu.RUnlock()
-	c.json(201, map[string]any{"device": cp.view(false, true), "server": c.cfg.Relay, "certificate": string(cert), "ca": string(h.root), "issuer": string(h.issuer),
-		"expires": tunnel.Stamp(cp.Expires), "pool": h.pool, "account": c.user.Login, "hub": c.cfg.origin})
+	h.Mu.RUnlock()
+	c.json(201, map[string]any{"device": cp.view(false, true), "server": c.cfg.Relay, "certificate": string(cert), "ca": string(h.Root), "issuer": string(h.Issuer),
+		"expires": tunnel.Stamp(cp.Expires), "pool": h.pool, "account": c.user.Login, "hub": c.cfg.Origin})
 }
 
 // --- a device speaking for itself -------------------------------------------------
@@ -567,14 +567,14 @@ var (
 // signed admits a request signed with the key of an enrolled device. The
 // certificate comes with the request and shows which key that is: it has to
 // be one this hub issued, for the key the device holds today.
-func (h *hub) signed(f func(*deviceCall)) http.HandlerFunc {
+func (h *Hub) signed(f func(*deviceCall)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		cfg := h.cfg.Load()
+		cfg := h.Cfg.Load()
 		secure(w, cfg)
-		c := &hubCall{h: h, w: w, r: r, cfg: cfg, from: cfg.caller(r)}
+		c := &hubCall{h: h, w: w, r: r, cfg: cfg, from: cfg.Caller(r)}
 		// Counted apart from the guesses at keys and addresses: a machine
 		// asking after itself does not use up what those are allowed.
-		if !h.meter.allow("ip/"+c.from, 900, time.Minute) || !h.meter.allow("sig/"+c.from, 240, time.Minute) {
+		if !h.Meter.Allow("ip/"+c.from, 900, time.Minute) || !h.Meter.Allow("sig/"+c.from, 240, time.Minute) {
 			c.fail(refusal(429, "rate_limited", "请求过于频繁，请稍后再试。"))
 			return
 		}
@@ -600,24 +600,24 @@ func (h *hub) signed(f func(*deviceCall)) http.HandlerFunc {
 		// a certificate this hub issued under that name. The certificate may
 		// have expired; a machine that was away for long renews it this way.
 		cert, e := x509.ParseCertificate(der)
-		if e != nil || cert.Subject.CommonName != name || cert.CheckSignatureFrom(h.ca.Cert) != nil {
+		if e != nil || cert.Subject.CommonName != name || cert.CheckSignatureFrom(h.CA.Cert) != nil {
 			c.fail(errUnproven)
 			return
 		}
 		pub, ok := cert.PublicKey.(ed25519.PublicKey)
-		if !ok || !ed25519.Verify(pub, hubapi.MachineMessage(cfg.origin, r.Method, r.URL.Path, at, nonce, body), sig) {
+		if !ok || !ed25519.Verify(pub, hubapi.MachineMessage(cfg.Origin, r.Method, r.URL.Path, at, nonce, body), sig) {
 			c.fail(errUnproven)
 			return
 		}
 		// Then what the hub knows about it today.
-		h.mu.RLock()
-		d := h.devices[name]
+		h.Mu.RLock()
+		d := h.Devices[name]
 		var owner *hubUser
 		held := false
 		if d != nil {
-			owner, held = h.users[d.User], d.holds(tunnel.Pin(cert), tunnel.KeyPin(cert))
+			owner, held = h.Users[d.User], d.Holds(tunnel.Pin(cert), tunnel.KeyPin(cert))
 		}
-		h.mu.RUnlock()
+		h.Mu.RUnlock()
 		old := strings.HasPrefix(r.URL.Path, "/api/v1/machine/")
 		switch {
 		case (d == nil || owner == nil || !held) && old:
@@ -631,20 +631,20 @@ func (h *hub) signed(f func(*deviceCall)) http.HandlerFunc {
 			// device's key now. Whoever holds it learns that much and no more.
 			c.fail(errDeviceRevoked)
 			return
-		case owner.Disabled || !cfg.welcome(owner.Login, owner.ID):
+		case owner.Disabled || !cfg.Welcome(owner.Login, owner.ID):
 			c.fail(errDeviceBarred)
 			return
 		}
 		// A request is good once. Whoever recorded it cannot send it again.
 		// When no more can be remembered, none is let through.
 		mark := hex.EncodeToString(sig)
-		h.fmu.Lock()
-		_, again := h.replays[mark]
-		full := !again && len(h.replays) >= replayLimit
+		h.Fmu.Lock()
+		_, again := h.Replays[mark]
+		full := !again && len(h.Replays) >= ReplayLimit
 		if !again && !full {
-			h.replays[mark] = time.Unix(sec, 0).Add(clockSkew + time.Minute)
+			h.Replays[mark] = time.Unix(sec, 0).Add(clockSkew + time.Minute)
 		}
-		h.fmu.Unlock()
+		h.Fmu.Unlock()
 		if full {
 			c.fail(refusal(503, "busy", "门户暂时繁忙，请稍后再试。"))
 			return
@@ -653,7 +653,7 @@ func (h *hub) signed(f func(*deviceCall)) http.HandlerFunc {
 			c.fail(errUnproven)
 			return
 		}
-		if !h.meter.allow("machine/"+name, 240, time.Minute) {
+		if !h.Meter.Allow("machine/"+name, 240, time.Minute) {
 			c.fail(refusal(429, "rate_limited", "请求过于频繁，请稍后再试。"))
 			return
 		}
@@ -678,9 +678,9 @@ func (m *deviceCall) decode(v any) bool {
 // snapshot copies the calling device as it stands now.
 func (m *deviceCall) snapshot() (deviceCopy, bool) {
 	h, g := m.h, m.h.svc.Engine()
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-	d := h.devices[m.device]
+	h.Mu.RLock()
+	defer h.Mu.RUnlock()
+	d := h.Devices[m.device]
 	if d == nil {
 		return deviceCopy{}, false
 	}
@@ -695,12 +695,12 @@ func (m *deviceCall) status() {
 		m.fail(errDeviceGone)
 		return
 	}
-	h.mu.RLock()
-	used, period := h.usage[m.owner.ID], h.period
-	h.mu.RUnlock()
+	h.Mu.RLock()
+	used, period := h.Usage[m.owner.ID], h.Period
+	h.Mu.RUnlock()
 	l := m.cfg.Limits
-	m.json(200, map[string]any{"device": cp.view(false, true), "account": m.owner.Login, "hub": m.cfg.origin, "relay": m.cfg.Relay, "pool": h.pool,
-		"offered": h.shelf.offered(), "tunnel": m.cfg.Tunnel.Domain,
+	m.json(200, map[string]any{"device": cp.view(false, true), "account": m.owner.Login, "hub": m.cfg.Origin, "relay": m.cfg.Relay, "pool": h.pool,
+		"offered": h.Shelf.offered(), "tunnel": m.cfg.Tunnel.Domain,
 		"limits": map[string]any{"devices": l.Devices, "services": l.Services, "streams": l.Streams, "quota": l.Quota, "rate": l.Rate},
 		"usage":  map[string]any{"period": period, "bytes": used}})
 }
@@ -716,7 +716,7 @@ func (m *deviceCall) legacyStatus() {
 	}
 	view := map[string]any{"id": cp.ID, "name": cp.Name, "state": "new", "address": "", "paused": false, "device": nil,
 		"traffic": map[string]int64{"up": 0, "down": 0, "streams": 0},
-		"account": m.owner.Login, "hub": m.cfg.origin, "offered": m.h.shelf.offered()}
+		"account": m.owner.Login, "hub": m.cfg.Origin, "offered": m.h.Shelf.offered()}
 	if len(cp.services) > 0 {
 		s := cp.services[0].view(true)
 		view["id"], view["state"], view["address"], view["paused"], view["traffic"] = s["id"], s["state"], s["address"], s["paused"], s["traffic"]
@@ -737,7 +737,7 @@ func (m *deviceCall) renew() {
 		m.fail(refusal(422, "invalid", "请求体不是有效的 JSON。"))
 		return
 	}
-	if !h.meter.allow("renew/"+m.device, 6, time.Hour) {
+	if !h.Meter.Allow("renew/"+m.device, 6, time.Hour) {
 		m.fail(refusal(429, "rate_limited", "续期过于频繁，请稍后再试。"))
 		return
 	}
@@ -750,19 +750,19 @@ func (m *deviceCall) renew() {
 		m.fail(refusal(422, "invalid", "续期只能用这台设备登记时的密钥。要换密钥，请重新运行 whale login。"))
 		return
 	}
-	cert, key, expires, e := h.certify(pub, m.device)
+	cert, key, expires, e := h.Certify(pub, m.device)
 	if e != nil {
 		m.fail(errUnavailable)
 		return
 	}
-	h.wmu.Lock()
-	defer h.wmu.Unlock()
+	h.Wmu.Lock()
+	defer h.Wmu.Unlock()
 	// Asked again now that nothing else can change it: a key taken away while
 	// this request was on its way is not handed back by renewing.
-	h.mu.RLock()
-	d := h.devices[m.device]
-	held := d != nil && d.holds(tunnel.Pin(m.cert), tunnel.KeyPin(m.cert))
-	h.mu.RUnlock()
+	h.Mu.RLock()
+	d := h.Devices[m.device]
+	held := d != nil && d.Holds(tunnel.Pin(m.cert), tunnel.KeyPin(m.cert))
+	h.Mu.RUnlock()
 	if !held {
 		m.fail(errDeviceRevoked)
 		return
@@ -770,26 +770,26 @@ func (m *deviceCall) renew() {
 	if expires = expires.Truncate(time.Second); expires.Before(d.Expires) {
 		expires = d.Expires
 	}
-	if h.store.exec("UPDATE wb_devices SET fingerprint = ?, expires = ? WHERE id = ?", key, expires.Unix(), d.ID) != nil {
+	if h.Store.Exec("UPDATE wb_devices SET fingerprint = ?, expires = ? WHERE id = ?", key, expires.Unix(), d.ID) != nil {
 		m.fail(errUnavailable)
 		return
 	}
-	h.mu.Lock()
+	h.Mu.Lock()
 	d.Fingerprint, d.Expires = key, expires
-	h.mu.Unlock()
-	h.audit(m.owner.ID, "device.renew", d.ID, m.from)
+	h.Mu.Unlock()
+	h.Audit(m.owner.ID, "device.renew", d.ID, m.from)
 	m.json(200, map[string]any{"certificate": string(cert), "expires": tunnel.Stamp(expires)})
 }
 
 // leave removes the device from its owner's account for good, with what it
 // offers and the addresses of that.
 func (m *deviceCall) leave() {
-	if e := m.h.deleteDevice(m.owner, m.device, m.from); e != nil && e.status != 404 {
+	if e := m.h.deleteDevice(m.owner, m.device, m.from); e != nil && e.Status != 404 {
 		m.fail(e)
 		return
 	}
-	m.h.brief.Store(nil)
-	m.h.audit(m.owner.ID, "device.leave", m.device, m.from)
+	m.h.Brief.Store(nil)
+	m.h.Audit(m.owner.ID, "device.leave", m.device, m.from)
 	m.w.WriteHeader(204)
 }
 
@@ -800,7 +800,7 @@ func (m *deviceCall) signOut() {
 		m.fail(e)
 		return
 	}
-	m.h.brief.Store(nil)
+	m.h.Brief.Store(nil)
 	m.w.WriteHeader(204)
 }
 
@@ -824,14 +824,14 @@ func (m *deviceCall) rename() {
 // out.
 func (m *deviceCall) devices() {
 	h, g := m.h, m.h.svc.Engine()
-	h.mu.RLock()
+	h.Mu.RLock()
 	var list []deviceCopy
-	for _, d := range h.devices {
+	for _, d := range h.Devices {
 		if d.User == m.owner.ID {
 			list = append(list, h.copyDevice(g, d))
 		}
 	}
-	h.mu.RUnlock()
+	h.Mu.RUnlock()
 	sortDevices(list)
 	views := []any{}
 	for i := range list {
@@ -845,13 +845,13 @@ func (m *deviceCall) devices() {
 // own finds a service the calling device offers, by its id or its name.
 func (m *deviceCall) own(ref string) (string, bool) {
 	h := m.h
-	h.mu.RLock()
+	h.Mu.RLock()
 	s, e := h.find(m.owner.ID, m.device, ref)
 	id, mine := "", false
 	if s != nil {
 		id, mine = s.ID, s.Device == m.device
 	}
-	h.mu.RUnlock()
+	h.Mu.RUnlock()
 	switch {
 	case e != nil:
 		m.fail(e)
@@ -866,13 +866,13 @@ func (m *deviceCall) own(ref string) (string, bool) {
 // service renders one service of the account as the calling device may see it.
 func (m *deviceCall) service(id string, status int) {
 	h, g := m.h, m.h.svc.Engine()
-	h.mu.RLock()
-	s := h.services[id]
+	h.Mu.RLock()
+	s := h.Services[id]
 	var cp serviceCopy
 	if s != nil {
 		cp = h.copyService(g, s)
 	}
-	h.mu.RUnlock()
+	h.Mu.RUnlock()
 	if s == nil {
 		m.fail(refusal(404, "not_found", "找不到这个服务。"))
 		return
@@ -895,12 +895,12 @@ func (m *deviceCall) serviceAdd() {
 	if in.Mode == "" {
 		in.Mode = "private"
 	}
-	s, e := m.h.addService(m.owner, m.device, serviceAsk{name: in.Name, proto: in.Proto, mode: in.Mode}, m.from)
+	s, e := m.h.AddService(m.owner, m.device, ServiceAsk{Name: in.Name, Proto: in.Proto, Mode: in.Mode}, m.from)
 	if e != nil {
 		m.fail(e)
 		return
 	}
-	m.h.brief.Store(nil)
+	m.h.Brief.Store(nil)
 	m.service(s.ID, 201)
 }
 
@@ -927,7 +927,7 @@ func (m *deviceCall) serviceEdit() {
 		m.fail(e)
 		return
 	}
-	m.h.brief.Store(nil)
+	m.h.Brief.Store(nil)
 	m.service(id, 200)
 }
 
@@ -946,7 +946,7 @@ func (m *deviceCall) serviceRemove() {
 		m.fail(e)
 		return
 	}
-	m.h.brief.Store(nil)
+	m.h.Brief.Store(nil)
 	m.w.WriteHeader(204)
 }
 
@@ -979,14 +979,14 @@ func (m *deviceCall) resolve() {
 		return
 	}
 	h, g := m.h, m.h.svc.Engine()
-	h.mu.RLock()
+	h.Mu.RLock()
 	s, e := h.find(m.owner.ID, m.device, in.Service)
 	var cp serviceCopy
 	allowed := false
 	if s != nil {
 		cp, allowed = h.copyService(g, s), s.allows(m.device)
 	}
-	h.mu.RUnlock()
+	h.Mu.RUnlock()
 	switch {
 	case e != nil:
 		m.fail(e)
@@ -1024,7 +1024,7 @@ func (m *deviceCall) relays() { m.json(200, map[string]any{"relays": m.h.nodes(m
 
 // nodes lists the relays this hub hands its devices to. There is one: the
 // relay the hub runs in. The list is the shape more of them would be told in.
-func (h *hub) nodes(cfg *hubSettings) []any {
+func (h *Hub) nodes(cfg *hubSettings) []any {
 	node := map[string]any{"id": "default", "address": cfg.Relay, "region": nil, "version": version.Current, "since": tunnel.Stamp(h.since), "default": true}
 	if cfg.Region != "" {
 		node["region"] = cfg.Region

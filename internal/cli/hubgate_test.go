@@ -17,6 +17,8 @@ import (
 	"whalebridge/internal/version"
 
 	"whalebridge/internal/tunnel"
+
+	"whalebridge/internal/hub"
 )
 
 // as posts JSON the way a program with this User-Agent does.
@@ -42,8 +44,8 @@ func TestGateTurnsOldProgramsAway(t *testing.T) {
 	alice := browser()
 	r.signIn(alice, 2001, "alice", "")
 	key := r.newKey(alice, "enroll")
-	if version.Newer(minimumClient, version.Current) {
-		t.Fatalf("这个版本（%s）过不了自己的门槛（%s）", version.Current, minimumClient)
+	if version.Newer(hub.MinimumClient, version.Current) {
+		t.Fatalf("这个版本（%s）过不了自己的门槛（%s）", version.Current, hub.MinimumClient)
 	}
 	start := map[string]any{"name": "mini", "platform": "darwin/arm64", "version": "0.3.0", "replace": false, "named": true, "resume": ""}
 	// What 0.3 sends to enrol: it calls things by other names.
@@ -53,14 +55,14 @@ func TestGateTurnsOldProgramsAway(t *testing.T) {
 	for _, agent := range []string{"whale/0.3.0", "whale/0.3.99", "whale/0.1.0"} {
 		for _, e := range []error{r.as(agent, "", "/api/v1/cli/start", start, nil), r.as(agent, key, "/api/v1/enroll", enrol03(), nil)} {
 			refused(t, e, 426, "upgrade_required")
-			if !strings.Contains(e.Error(), minimumClient) || !strings.Contains(e.Error(), "whale update") {
+			if !strings.Contains(e.Error(), hub.MinimumClient) || !strings.Contains(e.Error(), "whale update") {
 				t.Fatalf("应当说明最低版本和怎么升级：%v", e)
 			}
 		}
 	}
-	r.hub.fmu.Lock()
-	waiting := len(r.hub.grants)
-	r.hub.fmu.Unlock()
+	r.hub.Fmu.Lock()
+	waiting := len(r.hub.Grants)
+	r.hub.Fmu.Unlock()
 	if list := r.devicesOf(alice); len(list) != 0 || waiting != 0 {
 		t.Fatalf("被挡下的请求不应留下什么：%d 台设备，%d 个登录", len(list), waiting)
 	}
@@ -77,7 +79,7 @@ func TestGateTurnsOldProgramsAway(t *testing.T) {
 	refused(t, r.as("whale/0.3.0", ticket, "/api/v1/enroll", enrol03(), nil), 426, "upgrade_required")
 	must(t, r.as("whale/"+version.Current, ticket, "/api/v1/enroll", map[string]any{"csr": requestFor(t)}, nil))
 
-	for i, agent := range []string{"whale/" + version.Current, "whale/" + minimumClient, "whale/0.10.0", "whale/1.0.0", "whale/dev", "curl/8.0", "Go-http-client/1.1"} {
+	for i, agent := range []string{"whale/" + version.Current, "whale/" + hub.MinimumClient, "whale/0.10.0", "whale/1.0.0", "whale/dev", "curl/8.0", "Go-http-client/1.1"} {
 		must(t, r.as(agent, "", "/api/v1/cli/start", start, nil))
 		if i < 4 {
 			must(t, r.as(agent, key, "/api/v1/enroll", map[string]any{"name": "mini-" + itoa(int64(i)), "csr": requestFor(t)}, nil))
@@ -111,8 +113,8 @@ func TestDaemonHeedsTheGate(t *testing.T) {
 	var strict atomic.Bool
 	front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
 		if strict.Load() {
-			w.WriteHeader(errOutdated.status)
-			json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"code": errOutdated.code, "message": errOutdated.text}})
+			w.WriteHeader(hub.ErrOutdated.Status)
+			json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"code": hub.ErrOutdated.Code, "message": hub.ErrOutdated.Text}})
 			return
 		}
 		json.NewEncoder(w).Encode(map[string]any{"device": map[string]any{"id": home.state.Device.ID, "name": "home"}, "account": "alice", "hub": r.base, "relay": home.state.Relay})
@@ -388,27 +390,27 @@ func TestRenewalDoesNotUndoARevocation(t *testing.T) {
 	must(t, e)
 	h, id := r.hub, home.state.Device.ID
 	for what, next := range map[string]string{"吊销": "", "接替": strings.Repeat("ab", 32)} {
-		h.mu.Lock()
-		h.devices[id].Fingerprint = tunnel.KeyPin(home.leaf)
-		h.mu.Unlock()
-		seen := func() int { h.fmu.Lock(); defer h.fmu.Unlock(); return len(h.replays) }
+		h.Mu.Lock()
+		h.Devices[id].Fingerprint = tunnel.KeyPin(home.leaf)
+		h.Mu.Unlock()
+		seen := func() int { h.Fmu.Lock(); defer h.Fmu.Unlock(); return len(h.Replays) }
 		before := seen()
 		// Changes wait for this lock. The renewal has been checked by the time
 		// its signature is remembered, and then waits like the others.
-		h.wmu.Lock()
+		h.Wmu.Lock()
 		answer := make(chan error, 1)
 		go func() { answer <- home.renew(context.Background()) }()
 		for end := time.Now().Add(3 * time.Second); seen() == before && time.Now().Before(end); {
 			time.Sleep(5 * time.Millisecond)
 		}
-		h.mu.Lock()
-		h.devices[id].Fingerprint = next
-		h.mu.Unlock()
-		h.wmu.Unlock()
+		h.Mu.Lock()
+		h.Devices[id].Fingerprint = next
+		h.Mu.Unlock()
+		h.Wmu.Unlock()
 		refused(t, <-answer, 410, "device_revoked")
-		h.mu.RLock()
-		got := h.devices[id].Fingerprint
-		h.mu.RUnlock()
+		h.Mu.RLock()
+		got := h.Devices[id].Fingerprint
+		h.Mu.RUnlock()
 		if got != next {
 			t.Fatalf("%s 被续期改了回去", what)
 		}

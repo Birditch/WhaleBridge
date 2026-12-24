@@ -1,4 +1,4 @@
-package cli
+package hub
 
 import (
 	"crypto/ed25519"
@@ -17,13 +17,13 @@ import (
 
 // --- the enrolment authority ----------------------------------------------------
 
-// openHubCA loads the authority that signs the certificates of enrolled
+// OpenCA loads the authority that signs the certificates of enrolled
 // machines, creating it on first use. The relay accepts it for client
 // certificates only, and it is marked for that single purpose, so it cannot
 // vouch for a relay even if it were added to a peer's trust store. Holding it
 // is not enough to get in either: every certificate is also matched against
 // the fingerprint registered at enrolment.
-func openHubCA(dir string) (*tunnel.Authority, []byte, error) {
+func OpenCA(dir string) (*tunnel.Authority, []byte, error) {
 	bad := errors.New("门户登记 CA 不可用，请检查数据目录里的 hub-ca.crt 和 hub-ca.key")
 	crt, key := filepath.Join(dir, "hub-ca.crt"), filepath.Join(dir, "hub-ca.key")
 	cb, ce := os.ReadFile(crt)
@@ -92,21 +92,21 @@ func requested(request string) (ed25519.PublicKey, error) {
 	return pub, nil
 }
 
-// certify signs a machine's own public key as the given identity. The
+// Certify signs a machine's own public key as the given identity. The
 // fingerprint it returns is the pin of that key.
-func (h *hub) certify(pub ed25519.PublicKey, identity string) (certificate []byte, fingerprint string, expires time.Time, err error) {
+func (h *Hub) Certify(pub ed25519.PublicKey, identity string) (certificate []byte, fingerprint string, expires time.Time, err error) {
 	serial, e := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 128))
 	if e != nil {
 		return nil, "", expires, e
 	}
 	now := time.Now()
 	expires = now.AddDate(1, 0, 0)
-	if expires.After(h.ca.Cert.NotAfter) {
-		expires = h.ca.Cert.NotAfter
+	if expires.After(h.CA.Cert.NotAfter) {
+		expires = h.CA.Cert.NotAfter
 	}
 	t := &x509.Certificate{SerialNumber: serial, Subject: pkix.Name{CommonName: identity}, NotBefore: now.Add(-5 * time.Minute), NotAfter: expires,
 		BasicConstraintsValid: true, KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}
-	der, e := x509.CreateCertificate(rand.Reader, t, h.ca.Cert, pub, h.ca.Key)
+	der, e := x509.CreateCertificate(rand.Reader, t, h.CA.Cert, pub, h.CA.Key)
 	if e != nil {
 		return nil, "", expires, e
 	}

@@ -19,6 +19,8 @@ import (
 	"whalebridge/internal/tunnel"
 
 	"whalebridge/internal/platform"
+
+	"whalebridge/internal/hub"
 )
 
 func Main() {
@@ -143,7 +145,7 @@ func byHand(args []string) error {
 			return errors.New("多余参数，请查看 -h")
 		}
 		if cmd == "init" && o.Hub != "" {
-			return initializeHub(o)
+			return hub.Initialize(o)
 		}
 		if cmd == "init" {
 			return tunnel.Initialize(o)
@@ -194,15 +196,15 @@ func byHand(args []string) error {
 		return nil
 	case "check":
 		fmt.Printf("配置有效，角色 %s，隧道 %d，证书到期 %s\n", s.Role, len(s.Routes), s.Leaf.NotAfter.Format("2006-01-02"))
-		if p := hubSettingsOf(s); p != nil {
+		if p := hub.SettingsOf(s); p != nil {
 			sign, store := "未配置（填好 github.client_id 和 github.secret 后才能登录）", "自带 SQLite"
-			if p.secret != "" {
+			if p.Secret != "" {
 				sign = "已配置"
 			}
-			if p.dsn != "" {
+			if p.DSN != "" {
 				store = "PostgreSQL"
 			}
-			fmt.Printf("门户 %s，监听 %s，GitHub 登录%s，数据库 %s\n", p.origin, p.Listen, sign, store)
+			fmt.Printf("门户 %s，监听 %s，GitHub 登录%s，数据库 %s\n", p.Origin, p.Listen, sign, store)
 		}
 		return nil
 	case "health", "diagnose":

@@ -25,6 +25,8 @@ import (
 	"whalebridge/internal/hubapi"
 
 	"whalebridge/internal/tunnel"
+
+	"whalebridge/internal/hub"
 )
 
 // hubRig is a relay with a hub, a stand-in for GitHub and helpers that act
@@ -33,7 +35,7 @@ type hubRig struct {
 	t      *testing.T
 	root   string
 	relay  *tunnel.Service
-	hub    *hub
+	hub    *hub.Hub
 	base   string
 	github *httptest.Server
 	echo   net.Listener
@@ -50,14 +52,14 @@ const hubTestSecret = "0123456789abcdef0123456789abcdef01234567"
 // hubStage starts the rig. With WHALEBRIDGE_TEST_POSTGRES set to a database
 // address the hub keeps its records there instead of in SQLite; the tables
 // are emptied first, so point it at a database made for tests.
-func hubStage(t *testing.T, tune func(*HubConfig)) *hubRig {
+func hubStage(t *testing.T, tune func(*hub.Config)) *hubRig {
 	t.Helper()
 	r := &hubRig{t: t, root: t.TempDir(), challenges: map[string]string{}, echo: listener(t)}
 	go echoServer(r.echo)
 	relay, admin, web := listener(t), listener(t), listener(t)
 	r.base = "http://" + web.Addr().String()
 	kit := filepath.Join(r.root, "kit")
-	must(t, initializeHub(tunnel.Options{Dir: kit, Server: relay.Addr().String(), Listen: relay.Addr().String(), Admin: admin.Addr().String(), Hub: r.base, Web: web.Addr().String()}))
+	must(t, hub.Initialize(tunnel.Options{Dir: kit, Server: relay.Addr().String(), Listen: relay.Addr().String(), Admin: admin.Addr().String(), Hub: r.base, Web: web.Addr().String()}))
 	dir := filepath.Join(kit, "relay")
 	r.tune(filepath.Join(dir, "bridge.yaml"))
 
@@ -90,7 +92,7 @@ func hubStage(t *testing.T, tune func(*HubConfig)) *hubRig {
 		}
 	}))
 
-	var c HubConfig
+	var c hub.Config
 	raw, e := os.ReadFile(filepath.Join(dir, "hub.yaml"))
 	must(t, e)
 	must(t, yaml.Unmarshal(raw, &c))
@@ -109,14 +111,14 @@ func hubStage(t *testing.T, tune func(*HubConfig)) *hubRig {
 	must(t, os.WriteFile(filepath.Join(dir, "hub.yaml"), raw, 0600))
 	if c.Database != "" {
 		s := loadTest(t, filepath.Join(dir, "bridge.yaml"))
-		store, e := openHubStore(hubSettingsOf(s).dsn, "")
+		store, e := hub.OpenStore(hub.SettingsOf(s).DSN, "")
 		must(t, e)
 		for _, table := range []string{"wb_meta", "wb_users", "wb_sessions", "wb_keys", "wb_devices", "wb_services", "wb_totals", "wb_usage", "wb_audit", "wb_bridges", "wb_identities"} {
-			if !store.missing(table) {
-				must(t, store.exec("DELETE FROM "+table+" WHERE 1 = 1"))
+			if !store.Missing(table) {
+				must(t, store.Exec("DELETE FROM "+table+" WHERE 1 = 1"))
 			}
 		}
-		store.db.Close()
+		store.DB.Close()
 	}
 	relay.Close()
 	admin.Close()
@@ -137,8 +139,8 @@ func hubStage(t *testing.T, tune func(*HubConfig)) *hubRig {
 		r.echo.Close()
 	})
 	r.relay = launch(t, filepath.Join(dir, "bridge.yaml"))
-	r.hub = hubOf(r.relay)
-	r.hub.endpoint.authorize, r.hub.endpoint.token, r.hub.endpoint.user = r.github.URL+"/authorize", r.github.URL+"/token", r.github.URL+"/user"
+	r.hub = hub.Of(r.relay)
+	r.hub.Endpoint.Authorize, r.hub.Endpoint.Token, r.hub.Endpoint.User = r.github.URL+"/authorize", r.github.URL+"/token", r.github.URL+"/user"
 	return r
 }
 
@@ -164,8 +166,8 @@ func (r *hubRig) restart(change func(*tunnel.Config)) {
 		writeTest(r.t, path, c)
 	}
 	r.relay = launch(r.t, path)
-	r.hub = hubOf(r.relay)
-	r.hub.endpoint.authorize, r.hub.endpoint.token, r.hub.endpoint.user = r.github.URL+"/authorize", r.github.URL+"/token", r.github.URL+"/user"
+	r.hub = hub.Of(r.relay)
+	r.hub.Endpoint.Authorize, r.hub.Endpoint.Token, r.hub.Endpoint.User = r.github.URL+"/authorize", r.github.URL+"/token", r.github.URL+"/user"
 }
 
 // browser is an HTTP client that keeps cookies and never follows redirects.

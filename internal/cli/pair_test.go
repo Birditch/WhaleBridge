@@ -15,6 +15,8 @@ import (
 	"whalebridge/internal/exit"
 
 	"whalebridge/internal/platform"
+
+	"whalebridge/internal/hub"
 )
 
 // orcaStub puts a pretend Orca command line on the desk. It writes down what
@@ -215,7 +217,7 @@ func TestPairChecksTheAddress(t *testing.T) {
 	must(t, e)
 	moved.Hub = odd.URL
 	must(t, moved.save(dir))
-	host, link := strings.TrimPrefix(odd.URL, "http://"), strings.Repeat("a", linkLength)
+	host, link := strings.TrimPrefix(odd.URL, "http://"), strings.Repeat("a", hub.LinkLength)
 	good := "ws://" + host + "/t/" + link
 	for _, bad := range []string{
 		"--help",

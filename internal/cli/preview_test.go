@@ -18,6 +18,8 @@ import (
 	"whalebridge/internal/version"
 
 	"whalebridge/internal/tunnel"
+
+	"whalebridge/internal/hub"
 )
 
 // TestPreview serves the hub's pages with something in them, for a person or
@@ -34,9 +36,9 @@ func TestPreview(t *testing.T) {
 		t.Skip("只在 WHALE_PREVIEW 设置时运行")
 	}
 	const quota = 4 << 20
-	r := hubStage(t, func(c *HubConfig) {
+	r := hubStage(t, func(c *hub.Config) {
 		c.Tunnel.Domain = "tunnel.localhost" // browsers take every name below localhost for this computer
-		c.Limits = HubLimits{Devices: 8, Services: 8, Keys: 10, Streams: 32, Quota: quota}
+		c.Limits = hub.Limits{Devices: 8, Services: 8, Keys: 10, Streams: 32, Quota: quota}
 	})
 	accounts := map[string]int64{"mia": 7001, "nova": 7002, "quinn": 7003, "captain": 7004}
 
@@ -90,7 +92,7 @@ func TestPreview(t *testing.T) {
 		}
 	}))
 	defer stand.Close()
-	r.hub.endpoint.authorize, r.hub.endpoint.token, r.hub.endpoint.user = stand.URL+"/authorize", stand.URL+"/token", stand.URL+"/user"
+	r.hub.Endpoint.Authorize, r.hub.Endpoint.Token, r.hub.Endpoint.User = stand.URL+"/authorize", stand.URL+"/token", stand.URL+"/user"
 	enter := func(login string) *http.Client {
 		b := browser()
 		b.CheckRedirect = nil
