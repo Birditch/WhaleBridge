@@ -62,6 +62,28 @@ func TestWarmPoolRouteCap(t *testing.T) {
 	eventually(t, func() bool { return l.status().Active == 0 })
 	eventually(t, func() bool { return call(l.Local, []byte("free")) == nil })
 }
+
+// The relay holds no more connections ready for access sides than it has room
+// for. One that asks for more keeps what it got, goes on asking for the rest,
+// and what comes to it meanwhile is carried all the same: by a connection
+// that was ready, or by one made for it.
+func TestStandbyBeyondWhatTheRelayHolds(t *testing.T) {
+	l := setup(t, 2) // room for two, and the access side keeps two
+	eventually(t, func() bool { return l.status().Warm == 2 })
+	p := l.path("access")
+	c := loadTest(t, p).Config
+	c.Pool = 6
+	writeTest(t, p, c)
+	must(t, l.access.Reload(p))
+	eventually(t, func() bool { return l.access.Engine().Log.Count("register_failed") > 0 })
+	for range 8 {
+		must(t, call(l.Local, []byte("carried all the same")))
+		if n := l.status().Warm; n > 2 {
+			t.Fatalf("中继只有 2 条预备连接的名额，却保持了 %d 条", n)
+		}
+	}
+	eventually(t, func() bool { return l.status().Warm == 2 })
+}
 func TestDoctorRequiresAccess(t *testing.T) {
 	if Doctor(&Settings{Config: Config{Role: "relay"}}) == nil {
 		t.Fatal("invalid role")
