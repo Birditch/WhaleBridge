@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -8,6 +9,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"strconv"
 	"time"
 
 	"whalebridge/internal/agent"
@@ -16,10 +18,23 @@ import (
 	"whalebridge/internal/tunnel"
 )
 
+// ConnectPool is how many connections "whale connect" keeps ready at the relay
+// when it is not told. A connection that arrives while none is ready waits for
+// one to be made, which is a TCP and a TLS handshake with the relay: with one
+// kept ready and 20 ms to the relay and back, clients that came four at a time
+// each waited a fifth longer for their first byte than with four. Four is also
+// what a device keeps ready for a service of most templates, and beyond what
+// the device keeps ready a request waits for the device instead.
+const ConnectPool = 4
+
+// connectPoolMax is the most one "whale connect" may ask the relay to hold.
+const connectPoolMax = 16
+
 func cmdConnect(ctx context.Context, args []string) error {
 	f := flag.NewFlagSet("connect", flag.ContinueOnError)
 	listen := f.String("listen", "", "本机监听地址，只能是回环地址，例如 127.0.0.1:2222；默认由系统挑一个空闲端口")
 	stdio := f.Bool("stdio", false, "把一条连接接到标准输入输出（给 ssh 的 ProxyCommand 用）")
+	pool := f.Int("pool", 0, "预先连到中继、随时可用的连接数，1 到 "+strconv.Itoa(connectPoolMax)+"，默认 "+strconv.Itoa(ConnectPool)+"。同时新建的连接比它多时，多出来的要现连")
 	rest, e := scan(f, args)
 	if e != nil {
 		return e
@@ -29,6 +44,12 @@ func cmdConnect(ctx context.Context, args []string) error {
 	}
 	if *stdio && *listen != "" {
 		return exit.Misuse("--stdio 和 --listen 只能用一个")
+	}
+	if *pool < 0 || *pool > connectPoolMax {
+		return exit.Misuse("--pool 请填 1 到 %d，或不填", connectPoolMax)
+	}
+	if *stdio && *pool != 0 {
+		return exit.Misuse("--pool 对 --stdio 没有用：它只接一条连接")
 	}
 	if *listen != "" && !tunnel.Addr(*listen, true) {
 		return exit.Misuse("--listen 只能是这台电脑的回环地址，例如 127.0.0.1:2222。鲸桥不会把别人的私有服务开在你的局域网上")
@@ -55,7 +76,7 @@ func cmdConnect(ctx context.Context, args []string) error {
 		local = l.Addr().String()
 		_ = l.Close()
 	}
-	cfg, e := AccessTo(m, where.Route, local)
+	cfg, e := AccessWith(m, where.Route, local, cmp.Or(*pool, ConnectPool))
 	if e != nil {
 		return e
 	}

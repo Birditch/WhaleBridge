@@ -21,7 +21,7 @@ var guides = map[string]guide{
 	"doctor":    {"doctor [--json]", "逐层检查：后台服务、登录、门户、中继、每个服务的目标和端到端通路", "有一项不通过时退出状态非 0。给手工配置的接入端用：whale doctor -config <文件>"},
 	"netcheck":  {"netcheck [--json]", "检查这台电脑到门户和中继的网络：DNS、TCP、TLS、时钟、IPv4/IPv6", "不需要登录。登录后还会用这台电脑的证书和中继握手一次。"},
 	"ping":      {"ping <服务> [-c 次数] [--json]", "端到端探测一个服务：经过中继、对方设备，直到它的目标端口", "服务可以写名字、设备名/名字，或服务 ID。探测不传输任何业务数据。\n对自己提供的服务，由中继发起探测；对别的设备提供的服务，从这台电脑发起，和 whale connect 走同一条路。"},
-	"connect":   {"connect <服务> [--listen 地址 | --stdio]", "接上账号里另一台设备提供的私有服务", "默认在本机开一个回环端口，连它就是连那个服务：\n  whale connect db --listen 127.0.0.1:5432\n--stdio 把这一条连接接到标准输入输出，给 ssh 的 ProxyCommand 用：\n  ssh -o ProxyCommand='whale connect ssh --stdio' user@host\n只有被服务列进允许名单的设备才接得上，中继逐条连接核对。"},
+	"connect":   {"connect <服务> [--listen 地址 [--pool 数量] | --stdio]", "接上账号里另一台设备提供的私有服务", "默认在本机开一个回环端口，连它就是连那个服务：\n  whale connect db --listen 127.0.0.1:5432\n--stdio 把这一条连接接到标准输入输出，给 ssh 的 ProxyCommand 用：\n  ssh -o ProxyCommand='whale connect ssh --stdio' user@host\n--pool 是预先连到中继、随时可用的连接数，默认 4，最多 16。同时新建的连接不超过它时，不用等现连；\n对方设备为这个服务预先保持多少条，由它那一边的 whale service add --pool 决定。\n只有被服务列进允许名单的设备才接得上，中继逐条连接核对。"},
 	"pair":      {"pair [--mobile] [-- 传给 orca 的选项]", "让 Orca 生成带有这台电脑地址的访问链接（Orca 模板的辅助命令）", ""},
 	"start":     {"start", "启动后台服务，并让它以后自动启动", "你自己的后台服务在你登录系统时启动，系统级的（whale --system start）在开机时启动。"},
 	"stop":      {"stop", "停止后台服务，取消自动启动（登录保留）", "whale down 是它的别名。"},

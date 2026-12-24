@@ -297,16 +297,17 @@ UDP is not implemented; `whale service add udp` exits with 2.
 ### whale connect
 
 ```text
-whale connect <服务> [--listen 地址 | --stdio]
+whale connect <服务> [--listen 地址 [--pool 数量] | --stdio]
 ```
 
-(`<服务>`: service; `地址`: address.)
+(`<服务>`: service; `地址`: address; `数量`: number.)
 
 Connects to a service of another device in the account. The command keeps running; press Ctrl-C to end it.
 
 | Option | Effect |
 |---|---|
 | `--listen 127.0.0.1:端口` (port) | Listening address on this machine; it can only be a loopback address. When omitted, the system picks a free port |
+| `--pool 数量` (number) | Number of connections kept ready at the relay, 1–16, 4 by default. Cannot be combined with `--stdio` |
 | `--stdio` | Do not listen on a port, but connect one connection to standard input and output, for the `ProxyCommand` of `ssh` |
 
 ```console
@@ -318,6 +319,11 @@ $ whale connect mini/db --listen 127.0.0.1:15432
 (In English: "Connected to mini/db (tcp). Connecting to 127.0.0.1:15432 on this machine is connecting to it. Ctrl-C ends it.", "End-to-end probe passed, 3 ms.")
 
 When the probe fails the port is open all the same, and works as soon as the other side has recovered.
+
+`--pool` decides how long a **new** connection waits; connections that are already established are not affected by it. Every new connection to the local port either takes one of the connections kept ready, or has one made for it on the spot (a TCP and a TLS handshake with the relay); the one that was taken is replaced at once. As long as no more connections are opened at the same moment than `--pool`, none of them waits. Two things to know:
+
+- The other end has a number of its own: how many connections the other device keeps ready for this service is decided there, by `whale service add --pool` (4 for most templates). Connections opened at the same moment beyond that number wait for the other device to make one, and no number on this end saves that.
+- Every connection kept ready is one the relay holds open for you with nothing on it, out of an allowance it has for everybody. Do not raise the number without that much concurrency; a use that opens a single connection (one SSH session, say) needs no more than `--pool 1`.
 
 Permissions: this device must be in the service's allow list; by default the list is all devices in the account. The relay checks this for every connection.
 

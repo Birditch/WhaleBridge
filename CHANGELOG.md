@@ -24,7 +24,7 @@
 
 - **服务**：`whale service add/list/info/update/enable/disable/remove/address/templates`。协议有 TCP、HTTP 和 WebSocket；模板有 `ssh`、`web`、`api`、`ws`、`nas`、`rdp`、`vnc`、`tcp` 和 `orca`。
 - **四种访问方式**：`private`（同账号的设备）、`login`（登录了主人账号的浏览器）、`link`（凭地址）、`public`（所有人，需要明确确认）。`login` 和 `public` 需要门户配置网页域名 `tunnel.domain`。
-- **`whale connect`**：在本机回环地址上打开一个端口，或用 `--stdio` 给 `ssh` 的 `ProxyCommand` 使用。
+- **`whale connect`**：在本机回环地址上打开一个端口，或用 `--stdio` 给 `ssh` 的 `ProxyCommand` 使用。它预先在中继上保持 4 条连接，同时新建的连接不超过这个数时不用现连；`--pool` 可以改成 1 到 16。
 - **允许名单**：`whale service update <服务> --allow 设备,设备` 限定哪些设备能连。
 - **登录与设备**：`whale login`、`logout`、`setup`、`device list/info/rename/revoke`。退出登录后，设备、服务和地址都保留，再次登录就恢复。
 - **诊断**：`whale ping` 端到端探测一个服务；`whale doctor` 逐层检查并给出建议；`whale netcheck` 不登录也能检查网络；`whale relay list/status` 测量到中继的连接。

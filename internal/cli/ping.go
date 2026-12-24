@@ -122,8 +122,16 @@ func (r relayCheck) print(w io.Writer) {
 // --- probing a service end to end --------------------------------------------------------------
 
 // AccessTo makes the access side of one route with this computer's
-// certificate. local is where it would listen; a probe never does.
+// certificate, with one connection kept ready at the relay: what a probe or a
+// single stream needs. local is where it would listen; a probe never does.
 func AccessTo(m *agent.Machine, route, local string) (*tunnel.Settings, error) {
+	return AccessWith(m, route, local, 1)
+}
+
+// AccessWith is AccessTo with a say in how many connections are kept ready.
+// Each of them is one the relay holds open for nothing until a request comes,
+// out of a number it has for everybody.
+func AccessWith(m *agent.Machine, route, local string, pool int) (*tunnel.Settings, error) {
 	secure, e := m.Secure()
 	if e != nil {
 		return nil, e
@@ -131,7 +139,7 @@ func AccessTo(m *agent.Machine, route, local string) (*tunnel.Settings, error) {
 	if local == "" {
 		local = "127.0.0.1:1"
 	}
-	return m.SettingsFor(secure, "access", tunnel.Route{Name: route, Local: local}, 1)
+	return m.SettingsFor(secure, "access", tunnel.Route{Name: route, Local: local}, pool)
 }
 
 // Resolved asks the hub where a service is reached from this device.
