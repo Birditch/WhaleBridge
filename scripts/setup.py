@@ -21,7 +21,7 @@ def native():
         if checks.exists():
             raise SystemExit("发布包缺少当前平台文件，请重新校验下载。")
         BINARY.parent.mkdir(exist_ok=True)
-        subprocess.run(["go","build","-trimpath","-o",BINARY,"."],cwd=ROOT,check=True)
+        subprocess.run(["go","build","-trimpath","-o",BINARY,"./cmd/whale"],cwd=ROOT,check=True)
     if checks.exists():
         expected = {row.split()[1]:row.split()[0] for row in checks.read_text().splitlines()}
         if expected.get(BINARY.name) != hashlib.sha256(BINARY.read_bytes()).hexdigest():
