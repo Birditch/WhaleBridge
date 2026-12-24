@@ -720,8 +720,3 @@ func TestAddressChangeEndsStrandedStreams(t *testing.T) {
 	within(t, 5*time.Second, "网络切换后恢复", w.full)
 	w.audit(t, out)
 }
-
-func isTimeout(e error) bool {
-	ne, ok := e.(net.Error)
-	return ok && ne.Timeout()
-}
