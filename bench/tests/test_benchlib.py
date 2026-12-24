@@ -184,7 +184,7 @@ class Recovery(unittest.TestCase):
         self.assertEqual(run(probe + [ses("stall", 3007, start=990, ms=2017)])["usable_again_s"], 2.0)
 
     def test_every_scenario_has_marks(self):
-        self.assertEqual(len(recovery.SCENARIOS), 26)
+        self.assertEqual(len(recovery.SCENARIOS), 28)
         for s in recovery.SCENARIOS.values():
             self.assertIn("mark:fault", s.steps)
             self.assertEqual(s.steps[-1], "mark:clear")
