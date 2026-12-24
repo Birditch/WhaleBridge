@@ -11,7 +11,6 @@ import (
 	"net/url"
 	"strings"
 	"time"
-	"unicode"
 )
 
 // How the command line talks to a hub, and what it makes of the answers.
@@ -88,27 +87,4 @@ func (p *portal) send(path string, head map[string]string, body []byte, out any)
 		return errors.New("门户的回答格式不对，请确认两边版本一致")
 	}
 	return nil
-}
-
-// plain makes text from the network safe to print: no control characters,
-// and no more than a few lines' worth.
-func plain(s string) string {
-	s = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
-			return -1
-		}
-		return r
-	}, s)
-	if r := []rune(s); len(r) > 300 {
-		s = string(r[:300]) + "…"
-	}
-	return s
-}
-
-// quoted wraps a path for a POSIX shell when it needs it.
-func quoted(s string) string {
-	if !strings.ContainsAny(s, " \t'\"$`\\!*?&|;<>()[]{}~#") {
-		return s
-	}
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
