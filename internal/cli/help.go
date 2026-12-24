@@ -45,7 +45,7 @@ var guides = map[string]guide{
 	"service enable":    {"service enable <服务>", "恢复一个暂停的服务", ""},
 	"service disable":   {"service disable <服务>", "暂停一个服务：进行中的连接断开，地址保留", ""},
 	"service remove":    {"service remove <服务> [--yes]", "移除一个服务，它的地址随之作废", ""},
-	"service address":   {"service address <服务> [--renew]", "显示一个服务的地址；--renew 换一个新的，旧的立刻作废", ""},
+	"service address":   {"service address <服务> [--renew] [--yes] [--json]", "显示一个服务的地址；--renew 换一个新的，旧的立刻作废", ""},
 	"service templates": {"service templates [--json]", "列出可用的模板", ""},
 
 	"relay":        {"relay <list|status>", "中继节点", ""},

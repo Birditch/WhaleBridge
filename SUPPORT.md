@@ -4,7 +4,8 @@
 
 | 问题 | 文档 |
 |---|---|
-| 安装、登录、配对、开机自启、更新、卸载 | [SETUP.md](SETUP.md) |
+| 安装、登录、接出服务、开机自启、更新、卸载 | [使用指南](docs/guide.md) |
+| Release 里的完整包：核对、试运行、部署不带门户的中继 | [SETUP.md](SETUP.md) |
 | `whale status` 的各种状态、连接的设备看到的报错、后台服务没有运行 | [故障排查](docs/troubleshooting.md) |
 | Orca 一侧的配对、监听范围和断线重连 | [与 Orca 的对接细节](docs/orca-integration.md) |
 | 自建门户与中继的部署、升级和回滚 | [运维手册](docs/operations.md) |
