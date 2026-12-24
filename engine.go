@@ -716,13 +716,3 @@ func (g *engine) peer(name string, f func(*PeerState)) {
 	}
 	f(p)
 }
-
-func (g *engine) peerStates() map[string]PeerState {
-	g.pmu.Lock()
-	defer g.pmu.Unlock()
-	out := make(map[string]PeerState, len(g.peers))
-	for k, v := range g.peers {
-		out[k] = *v
-	}
-	return out
-}

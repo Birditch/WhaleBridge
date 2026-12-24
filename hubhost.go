@@ -97,7 +97,7 @@ func plainly(w http.ResponseWriter, cfg *hubSettings, status int, text string) {
 	secure(w, cfg)
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.WriteHeader(status)
-	_, _ = io.WriteString(w, text+"\n") // a caller that left misses it
+	_, _ = io.WriteString(w, text+"\n") //nolint:gosec // G705: served as text/plain with nosniff, so nothing in it is markup; a caller that left misses it
 }
 
 // local keeps a destination on the host it is given for: a path, and nothing
@@ -162,7 +162,7 @@ func (h *hub) host(w http.ResponseWriter, r *http.Request, label string) {
 		// Anything else is told, since it could not follow.
 		if (r.Method == http.MethodGet || r.Method == http.MethodHead) && !upgrading(r) && r.Header.Get("Sec-Fetch-Dest") != "empty" {
 			secure(w, cfg)
-			http.Redirect(w, r, cfg.origin+"/auth/pass?host="+label+"&next="+url.QueryEscape(local(r.URL.RequestURI())), http.StatusFound)
+			http.Redirect(w, r, cfg.origin+"/auth/pass?host="+label+"&next="+url.QueryEscape(local(r.URL.RequestURI())), http.StatusFound) //nolint:gosec // G710: to the hub's own configured address; the label matched validLabel and the path is escaped
 			return
 		}
 		plainly(w, cfg, 401, "这个服务只对登录了它主人账号的浏览器开放。请先在浏览器里打开 "+cfg.hostOrigin(label)+" 完成登录。")
@@ -298,7 +298,7 @@ func (h *hub) pass(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	secure(w, cfg)
-	http.Redirect(w, r, cfg.hostOrigin(label)+passPath+"?code="+code+"&next="+url.QueryEscape(next), http.StatusFound)
+	http.Redirect(w, r, cfg.hostOrigin(label)+passPath+"?code="+code+"&next="+url.QueryEscape(next), http.StatusFound) //nolint:gosec // G710: to a name under the configured tunnel domain, whose label matched validLabel and belongs to a service of this account
 }
 
 // admit takes the hub's answer on the service's host and turns it into the
@@ -323,7 +323,7 @@ func (h *hub) admit(w http.ResponseWriter, r *http.Request, cfg *hubSettings, la
 	}
 	secure(w, cfg)
 	cfg.setCookie(w, "wb_pass", secret, passLife)
-	http.Redirect(w, r, next, http.StatusFound)
+	http.Redirect(w, r, next, http.StatusFound) //nolint:gosec // G710: local() left a path on this host and nothing else
 }
 
 // passed reports whether a request comes from a browser that was let in to
@@ -471,14 +471,14 @@ func (h *hub) dialService(ctx context.Context, _, address string) (net.Conn, err
 	select {
 	case why := <-outcome:
 		if why != 0 {
-			near.Close()
+			_ = near.Close() // one end of a pipe inside this process
 			return nil, &declinedError{why}
 		}
 		return near, nil
 	case <-ctx.Done():
 		// Whoever asked has left. A stream that still comes about finds this
 		// end closed and ends at once.
-		near.Close()
+		_ = near.Close() // one end of a pipe inside this process
 		return nil, ctx.Err()
 	}
 }

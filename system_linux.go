@@ -73,7 +73,7 @@ func stepDown(uid, gid int) error {
 	}
 	// systemd makes the place when the service first starts. A machine that is
 	// being signed in has not started it yet.
-	if os.MkdirAll(dir, 0700) != nil || os.Chown(dir, uid, gid) != nil || os.Chmod(dir, 0700) != nil {
+	if os.MkdirAll(dir, 0700) != nil || os.Chown(dir, uid, gid) != nil || os.Chmod(dir, 0700) != nil { //nolint:gosec // G302: a directory, which its owner has to be able to enter
 		return errors.New("不能准备状态目录 " + dir)
 	}
 	if e = syscall.Setegid(gid); e == nil {

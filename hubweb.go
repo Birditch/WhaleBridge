@@ -943,7 +943,7 @@ func (h *hub) probe(uid int64, id string) (Probe, *hubError) {
 	s := h.services[id]
 	mine := s != nil && s.User == uid
 	busy := h.probing[id]
-	why := byte(0)
+	var why byte
 	if mine && !busy {
 		h.probing[id] = true
 	}

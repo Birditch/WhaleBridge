@@ -27,7 +27,7 @@ func consumption() (cpu float64, files int) {
 	}
 	if d, e := os.Open("/dev/fd"); e == nil {
 		names, _ := d.Readdirnames(-1)
-		d.Close()
+		_ = d.Close()                // only read from
 		files = max(len(names)-1, 0) // less the one that listed them
 	}
 	return cpu, files

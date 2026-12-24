@@ -114,12 +114,10 @@ func (s *hubStore) migrate1() error {
 		}
 		const device = "INSERT INTO wb_devices (id, uid, name, fingerprint, created, expires, seen, platform, version) VALUES (?, ?, ?, ?, ?, ?, 0, '', '')"
 		for _, b := range bridges {
-			id, fingerprint, expires := "", "", int64(0)
+			// A bridge whose computer was taken off it waits for the next one.
+			id, fingerprint, expires := randomID("d-", 12), "", int64(0)
 			if c, ok := computer[b.id]; ok {
 				id, fingerprint, expires = c.id, c.fingerprint, c.expires
-			} else {
-				// A bridge whose computer was taken off it waits for the next one.
-				id = randomID("d-", 12)
 			}
 			if e := run(device, id, b.uid, called[b.id], fingerprint, b.created, expires); e != nil {
 				return e
@@ -148,5 +146,5 @@ func (s *hubStore) migrate1() error {
 // missing reports whether a table is not there.
 func (s *hubStore) missing(table string) bool {
 	var n int
-	return s.row([]any{&n}, "SELECT COUNT(*) FROM "+table+" WHERE 1 = 0") != nil //nolint:gosec // G202: the name is one of two written out above
+	return s.row([]any{&n}, "SELECT COUNT(*) FROM "+table+" WHERE 1 = 0") != nil
 }

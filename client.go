@@ -588,7 +588,7 @@ func login(ctx context.Context, o loginOptions) (*standing, error) {
 		say("--allow-sleep 只在 macOS 上起作用，这里没有用到。")
 	}
 	if known := m; known != nil || prior != nil {
-		at := ""
+		var at string
 		if known != nil {
 			at = known.state.Hub
 		} else {
@@ -623,7 +623,7 @@ func login(ctx context.Context, o loginOptions) (*standing, error) {
 		}
 	}
 	if m == nil {
-		if m, e = enlist(ctx, dir, o, prior, say); e != nil {
+		if _, e = enlist(ctx, dir, o, prior, say); e != nil {
 			return nil, e
 		}
 	} else {
@@ -673,7 +673,7 @@ func login(ctx context.Context, o loginOptions) (*standing, error) {
 		case e != nil:
 			return nil, e
 		}
-		if runtime.GOOS == "linux" && !lingering() {
+		if runtime.GOOS == "linux" && !b.machine() && !lingering() {
 			say("提示：要让它在你退出登录后继续运行，请执行一次 sudo loginctl enable-linger %s", os.Getenv("USER"))
 		}
 	}

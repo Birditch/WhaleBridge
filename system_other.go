@@ -2,9 +2,14 @@
 
 package main
 
-import "context"
+import (
+	"context"
+	"errors"
+)
 
 // Elsewhere a service belongs to the person who signed in.
+
+var errNoSystemService = errors.New("这个系统上没有系统级的后台服务")
 
 func machineWide() bool { return false }
 

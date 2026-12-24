@@ -2,7 +2,6 @@ package main
 
 import (
 	"cmp"
-	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -77,7 +76,7 @@ func packagerOf(exe string) string {
 	if runtime.GOOS == "windows" {
 		place = filepath.Join(filepath.Dir(exe), "managed")
 	}
-	raw, e := os.ReadFile(place) //nolint:gosec // G304: a fixed name beside the running program
+	raw, e := os.ReadFile(place)
 	if e != nil || len(raw) > 64 {
 		return ""
 	}
@@ -134,8 +133,6 @@ func removeWith(packager string) string {
 	}
 	return ""
 }
-
-var errNoSystemService = errors.New("这台机器上没有系统级的后台服务")
 
 // deniedError is a command that whoever ran it is not allowed to run.
 type deniedError struct{ text string }

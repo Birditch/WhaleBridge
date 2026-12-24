@@ -24,6 +24,8 @@ import (
 
 const winService = "WhaleBridge"
 
+var errNoSystemService = errors.New("这台机器上还没有登记鲸桥的 Windows 服务")
+
 // stateACL gives the system and administrators everything in the state
 // directory, the service's account what reading and writing take, and nobody
 // else anything. What is made inside inherits it.
@@ -81,6 +83,7 @@ func withService(use func(*mgr.Mgr, *mgr.Service) error) error {
 	defer func() { _ = m.Disconnect() }()
 	s, e := m.OpenService(winService)
 	if e != nil {
+		// A service that cannot be opened is one that is not registered.
 		return use(m, nil)
 	}
 	defer s.Close()
@@ -103,24 +106,25 @@ func (b *background) systemState() (installed, running bool, pid int) {
 
 // halt stops the service and waits for it to be stopped.
 func halt(s *mgr.Service) error {
+	// A service that cannot be asked is on its way out and counts as stopped.
 	st, e := s.Query()
 	if e != nil || st.State == svc.Stopped {
-		return nil
+		return nil //nolint:nilerr // see above
 	}
 	if _, e = s.Control(svc.Stop); e != nil {
-		return errors.New("Windows 服务没有停下来：" + e.Error())
+		return errors.New("没能停下 Windows 服务：" + e.Error())
 	}
 	for end := time.Now().Add(unloadWait); time.Now().Before(end); time.Sleep(200 * time.Millisecond) {
 		if st, e = s.Query(); e != nil || st.State == svc.Stopped {
-			return nil
+			return nil //nolint:nilerr // see above
 		}
 	}
-	return errors.New("Windows 服务没有停下来。可以手动执行：sc stop " + winService)
+	return errors.New("没能停下 Windows 服务。可以手动执行：sc stop " + winService)
 }
 
 func (b *background) systemEnsure() error {
 	if home := os.Getenv("USERPROFILE"); home != "" && strings.HasPrefix(strings.ToLower(b.exe), strings.ToLower(home)+`\`) {
-		return errors.New("Windows 服务用 LocalService 账户运行，读不到用户目录里的程序（" + b.exe + "）。\n请用 MSI 安装包把 whale 装到 Program Files，再在管理员终端里运行 whale login")
+		return errors.New("鲸桥的 Windows 服务用 LocalService 账户运行，读不到用户目录里的程序（" + b.exe + "）。\n请用 MSI 安装包把 whale 装到 Program Files，再在管理员终端里运行 whale login")
 	}
 	line := windows.ComposeCommandLine([]string{b.exe, "--system", "daemon"})
 	e := withService(func(m *mgr.Mgr, s *mgr.Service) error {
@@ -151,7 +155,7 @@ func (b *background) systemEnsure() error {
 			return nil
 		}
 		if e := s.Start(); e != nil {
-			return errors.New("Windows 服务没有启动起来：" + e.Error())
+			return errors.New("没能启动 Windows 服务：" + e.Error())
 		}
 		return nil
 	})
@@ -194,7 +198,7 @@ func (b *background) systemRestart() error {
 			return e
 		}
 		if e := s.Start(); e != nil {
-			return errors.New("Windows 服务没有重新启动：" + e.Error())
+			return errors.New("没能重新启动 Windows 服务：" + e.Error())
 		}
 		return nil
 	})
@@ -236,7 +240,8 @@ func (h *serviceRun) Execute(_ []string, asked <-chan svc.ChangeRequest, state c
 				state <- svc.Status{State: svc.StopPending, WaitHint: 20000}
 				cancel()
 				select {
-				case <-done:
+				case e := <-done:
+					_ = e // asked to stop: how it ended is no failure
 				case <-time.After(18 * time.Second):
 				}
 				return false, 0
@@ -256,7 +261,7 @@ func underManager(ctx context.Context, run func(context.Context) error) error {
 	if dir, e := stateDir(); e == nil {
 		path := logPathFor(dir)
 		_ = os.MkdirAll(filepath.Dir(path), 0700)
-		if f, e := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600); e == nil { //nolint:gosec // G304: the log file of this program, in its own state directory
+		if f, e := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600); e == nil {
 			logTo(f)
 			os.Stdout, os.Stderr = f, f
 		}
