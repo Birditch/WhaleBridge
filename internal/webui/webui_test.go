@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"regexp"
 	"strings"
 	"testing"
@@ -215,6 +216,10 @@ func TestEmbeddedSite(t *testing.T) {
 		t.Fatal(e)
 	}
 	if !s.Built() {
+		// Where the pages were just built on purpose, their absence is a failure.
+		if os.Getenv("WHALE_WEB_REQUIRED") != "" {
+			t.Fatal("WHALE_WEB_REQUIRED 已设置，而这次编译里没有网页：internal/webui/dist 是空的")
+		}
 		t.Skip("网页没有构建（web/ 里运行 npm ci && npm run build），这里没有可核对的页面")
 	}
 	if s.Missing() == nil {

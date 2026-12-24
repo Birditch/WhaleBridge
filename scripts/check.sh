@@ -20,6 +20,7 @@ usage() {
   lint         golangci-lint，规则见 .golangci.yml
   vuln         govulncheck
   scripts      Python 语法、打包自测、shellcheck、actionlint
+  web          门户的网页：lint、类型检查、测试、构建、依赖漏洞，以及程序能否带上构建结果
   deploy       Compose 与 launchd 清单语法
   package      发布文件白名单、敏感内容、版本号一致性
   bench        bench/ 下各子模块的 vet 与 build
@@ -33,7 +34,7 @@ usage() {
   tools        安装固定版本的 golangci-lint、govulncheck、actionlint
 EOF
 }
-ALL="fmt mod vet lint vuln scripts deploy package bench test race build integration docker"
+ALL="fmt mod vet lint vuln scripts web deploy package bench test race build integration docker"
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -126,6 +127,28 @@ stage_scripts() {
     sources 'bench/*.sh' > "$tmp/helpers"
     if [ -s "$tmp/helpers" ]; then xargs -0 shellcheck -S warning < "$tmp/helpers"; fi
     actionlint
+}
+
+# In a copy, like every stage that builds: node_modules, .next and the built pages of the
+# working tree are left as they are.
+stage_web() {
+    need_go
+    need npm "需要 Node.js 22.18 或更新，见 web/README.md。"
+    local tree=$tmp/web
+    copy_tree "$tree"
+    (
+        cd "$tree"
+        export NEXT_TELEMETRY_DISABLED=1
+        npm --prefix web ci --no-audit --no-fund
+        npm --prefix web run lint
+        npm --prefix web run typecheck
+        npm --prefix web test
+        npm --prefix web run build
+        # What ships inside the program: the packages the pages are built from.
+        npm --prefix web audit --omit=dev --audit-level=high
+        # The program has to take what was built: every page with its policy, every file it asks for.
+        WHALE_WEB_REQUIRED=1 go test -count=1 -run 'TestEmbeddedSite$' ./internal/webui
+    )
 }
 
 stage_deploy() {
