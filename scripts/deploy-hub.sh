@@ -112,6 +112,14 @@ case "$version$revision" in *[!0-9A-Za-z._-]* | "")
     exit 1 ;;
 esac
 grep -q "\"version\": \"$version\"" "$stage/RELEASE.json" || { echo "签名清单不是 $version 的" >&2; exit 1; }
+# A hub without its pages still passes its health check, and shows people nothing. The build
+# of the pages names a directory after the version of the source, and a program that was
+# compiled with them keeps that name.
+pages=dist/_next/static/whalebridge-${version%%-*}/_buildManifest.js
+if ! LC_ALL=C grep -a -q -F "$pages" "$program"; then
+    echo "这个程序里没有 ${version%%-*} 的网页，换上去以后门户的页面都打不开。请用发布页上的程序，或者用 WHALE_WEB=build ./scripts/build.sh 重新构建" >&2
+    exit 1
+fi
 image=whalebridge:$version-$revision
 
 mkdir -p "$home/build/dist"
