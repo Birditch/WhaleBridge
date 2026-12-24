@@ -1,0 +1,43 @@
+# Installed by the deb and rpm packages, neither enabled nor started by them:
+# "sudo whale --system login" does that once there is something to run.
+[Unit]
+Description=WhaleBridge
+Documentation=https://github.com/Birditch/WhaleBridge
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=whalebridge
+Group=whalebridge
+Environment=WHALE_SCOPE=system
+Environment=WHALE_HOME=/var/lib/whalebridge
+ExecStart=/usr/bin/whale daemon
+Restart=always
+RestartSec=5s
+# Not signed in: nothing to run, and nothing a restart would change.
+RestartPreventExitStatus=78
+TimeoutStopSec=15s
+StateDirectory=whalebridge
+StateDirectoryMode=0700
+UMask=0077
+
+# The program opens outbound connections, and connections to services on this
+# computer and its private networks. It needs nothing else of the system.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

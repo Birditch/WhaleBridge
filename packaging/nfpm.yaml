@@ -1,0 +1,85 @@
+# The deb and rpm packages, built by scripts/packages.sh, which sets
+# PKG_VERSION, PKG_ARCH and PKG_STAGE (a directory holding the program).
+name: whalebridge
+arch: ${PKG_ARCH}
+platform: linux
+version: ${PKG_VERSION} # 0.4.0-rc.1 becomes 0.4.0~rc.1, which sorts before 0.4.0
+section: net
+priority: optional
+maintainer: Birditch <73741466+Birditch@users.noreply.github.com>
+vendor: Birditch
+homepage: https://github.com/Birditch/WhaleBridge
+license: Apache-2.0
+description: |
+  Relay and tunnel that reaches your own computers' services from anywhere
+  WhaleBridge connects chosen services on this computer to a relay over an
+  outbound mutual TLS connection, so that they can be reached from other places
+  without a public address or changes to the router.
+umask: 0022
+
+contents:
+  - src: ${PKG_STAGE}/whale
+    dst: /usr/bin/whale
+    expand: true
+    file_info: {mode: 0755}
+  - src: whale
+    dst: /usr/bin/whalebridge
+    type: symlink
+  - src: packaging/systemd/whalebridge.service
+    dst: /usr/lib/systemd/system/whalebridge.service
+    file_info: {mode: 0644}
+  # Tells the program that a package manager updates it.
+  - src: ${PKG_STAGE}/managed
+    dst: /usr/lib/whalebridge/managed
+    expand: true
+    file_info: {mode: 0644}
+  - src: LICENSE
+    dst: /usr/share/doc/whalebridge/LICENSE
+    packager: deb
+    file_info: {mode: 0644}
+  - src: NOTICE
+    dst: /usr/share/doc/whalebridge/NOTICE
+    packager: deb
+    file_info: {mode: 0644}
+  - src: LICENSE
+    dst: /usr/share/doc/whalebridge/LICENSE
+    packager: rpm
+    file_info: {mode: 0644}
+    type: license
+  - src: NOTICE
+    dst: /usr/share/doc/whalebridge/NOTICE
+    packager: rpm
+    file_info: {mode: 0644}
+    type: doc
+  - src: packaging/copyright
+    dst: /usr/share/doc/whalebridge/copyright
+    file_info: {mode: 0644}
+    packager: deb
+  # dpkg removes empty directories by itself, rpm those the package owns.
+  - dst: /usr/lib/whalebridge
+    type: dir
+    packager: rpm
+    file_info: {mode: 0755}
+  - dst: /usr/share/doc/whalebridge
+    type: dir
+    packager: rpm
+    file_info: {mode: 0755}
+
+scripts:
+  postinstall: packaging/scripts/postinstall.sh
+  preremove: packaging/scripts/preremove.sh
+  postremove: packaging/scripts/postremove.sh
+
+overrides:
+  deb:
+    depends: [passwd]
+    recommends: [ca-certificates]
+  rpm:
+    depends: [shadow-utils]
+    recommends: [ca-certificates]
+
+rpm:
+  group: Applications/Internet
+  summary: Relay and tunnel that reaches your own computers' services from anywhere
+  buildhost: whalebridge # not the name of the computer that built it
+  compression: gzip
