@@ -126,7 +126,7 @@ whale login --hub https://bridge.example.com
 - [ ] 备份 `/etc/whalebridge/relay/`（除 `downloads/`）。`data/hub.db` 要先停服务再复制；`data/hub-ca.*` 丢了，所有设备都要重新登录。见[备份与恢复](operations.md#备份与恢复)。
 - [ ] 在日历上记下**中继证书一年后到期**，提前一个月续，见[中继证书](operations.md#中继证书)。
 - [ ] 对任何 GitHub 账号开放的，设 `limits.quota`，见[流量](operations.md#流量)。
-- [ ] 需要 `login`、`public` 两种网页访问方式的，配 `tunnel.domain`，见[网页域名](operations.md#网页域名tunneldomain)。
+- [ ] 需要 `login`、`public` 两种网页访问方式的，配 `tunnel.domain`，并把 [deploy/nginx-tunnel.conf](../deploy/nginx-tunnel.conf) 加进 nginx，见[网页域名](operations.md#网页域名tunneldomain)。
 
 升级：构建新版本，先停服务并备份，替换 `/usr/local/bin/whalebridge` 和 `downloads/` 里的文件，再启动。这样放的目录里没有带签名的清单，设备不会自动更新，要在设备上重新运行安装脚本。想让设备自动更新，见[准备程序文件](operations.md#六准备程序文件)里的三种来源。
 

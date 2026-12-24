@@ -31,4 +31,14 @@ with tempfile.TemporaryDirectory(dir="dist") as tmp:
                     "-v",f"{relay}/identity.crt:/etc/whalebridge/wss/fullchain.pem:ro",
                     "-v",f"{relay}/identity.key:/etc/whalebridge/wss/privkey.pem:ro",
                     "nginx:1.29-alpine","-t"],check=True)
+    # The hub's two templates, exactly as they are in the repository.
+    main=root/"nginx.conf"
+    main.write_text("events {}\nhttp {\n    include /etc/nginx/whale/nginx-hub.conf;\n    include /etc/nginx/whale/nginx-tunnel.conf;\n}\n")
+    certs=[]
+    for name in ["bridge.example.com","t.example.net"]:
+        certs+=["-v",f"{relay}/identity.crt:/etc/ssl/{name}/fullchain.pem:ro","-v",f"{relay}/identity.key:/etc/ssl/{name}/privkey.pem:ro"]
+    subprocess.run(["docker","run","--network","none","--rm","--entrypoint","nginx",
+                    "-v",f"{main}:/etc/nginx/nginx.conf:ro",
+                    "-v",f"{Path('deploy').resolve()}:/etc/nginx/whale:ro",*certs,
+                    "nginx:1.29-alpine","-t"],check=True)
 PY

@@ -253,53 +253,24 @@ whale login --hub https://bridge.example.com
 | 一个单独的域名 | 不能是门户的域名，也不能是它的上级域名，否则拒绝加载。公共中继建议专门注册一个不作他用的域名，并申请加入 [Public Suffix List](https://publicsuffix.org/) |
 | 泛解析 | `*.t.example.net` 指向这台服务器 |
 | 泛域名证书 | `*.t.example.net`。只能用 DNS-01 方式验证，ACME 客户端需要能改这个域名的 DNS 记录 |
-| 反向代理多一段 | 原样传 `Host`，支持 WebSocket 升级，不限请求体大小，不缓冲，放宽超时。见下面的示例 |
+| 反向代理多一段 | 原样传 `Host`，支持 WebSocket 升级，不限请求体大小，不缓冲，放宽超时。仓库里有模板，见下面 |
 
 **为什么要单独的域名。** 同一个 `tunnel.domain` 下的服务由不同的人提供，在浏览器看来却是同一个站点：一个服务的页面可以给上级域名写 Cookie，影响别的服务。登记进 Public Suffix List 之后浏览器才把它们分开。细节见 [security.md](security.md#56-网页域名之间同站问题)。只给自己人用的门户风险小得多，但仍不要用门户所在的那个注册域名。
 
 门户按 `Host` 请求头判断一个请求属于哪个服务。TLS 在 nginx 终结，**nginx 和门户都能看到明文**。
 
-仓库里的 `deploy/nginx-hub.conf` 没有这一段，要自己加。下面的示例用到模板里定义的 `$whale_connection`，与模板放在同一个 `http` 块里。它按门户的行为写成，**没有用 `nginx -t` 验证过**：
+反向代理的这一段在 [deploy/nginx-tunnel.conf](../deploy/nginx-tunnel.conf) 里：把 `t.example.net` 换成你的 `tunnel.domain`，证书路径换成实际路径，和 `nginx-hub.conf` 放进同一个 `http` 块（它用到那个文件里定义的 `$whale_connection`）。模板里有几处不要改动的地方：
 
-```nginx
-server {
-    listen 80;
-    server_name *.t.example.net;
-    location / { return 301 https://$host$request_uri; }
-}
+| 设置 | 原因 |
+|---|---|
+| `Host` 原样传给门户 | 门户按它判断请求属于哪个服务 |
+| 访问日志和错误日志都关闭 | 请求行里有访问者看了什么，登录时还有通行证的一次性代码（`/_whale/pass?code=…`）。出错时 nginx 会把请求行写进错误日志 |
+| `client_max_body_size 0`，不缓冲请求和应答 | 上传多大由服务自己决定；流式应答要立刻送到，大文件不要先落在这台服务器上 |
+| `Upgrade` 与 `Connection` 照传 | 网页服务里的 WebSocket |
+| 不清除 `Cookie` | 那是服务自己的 Cookie。门户的通行证由门户自己摘掉，不会转给服务 |
+| `X-Real-IP` 用 `$remote_addr` 覆盖 | 门户据此限流 |
 
-server {
-    listen 443 ssl;
-    http2 on;
-    server_name *.t.example.net;
-
-    ssl_certificate     /etc/ssl/t.example.net/fullchain.pem;
-    ssl_certificate_key /etc/ssl/t.example.net/privkey.pem;
-    ssl_protocols TLSv1.2 TLSv1.3;
-
-    # 请求行里可能有登录通行证的一次性代码（/_whale/pass?code=…），也有访问者看了什么。
-    access_log off;
-
-    # 上传多大由服务自己决定。
-    client_max_body_size 0;
-
-    location / {
-        proxy_pass http://127.0.0.1:19480;
-        proxy_http_version 1.1;
-        proxy_set_header Host $host;
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection $whale_connection;
-        proxy_set_header X-Real-IP $remote_addr;
-        # 流式应答和服务器推送要立刻送到，大文件不要先落在这台机器上。
-        proxy_buffering off;
-        proxy_request_buffering off;
-        proxy_cache off;
-        proxy_connect_timeout 5s;
-        proxy_read_timeout 1h;
-        proxy_send_timeout 1h;
-    }
-}
-```
+两个模板原样通过了 nginx 1.29.8 的 `nginx -t`，并在一次性容器里对着一个真实的 0.4 门户走过：门户域名上的接口照常，`/t/` 没有握手时回答 426、带握手时交给门户；网页域名上不存在的名字得到门户的 404，明文请求被 301 到 HTTPS；用一个回显请求的上游核对了 `Host`、`Upgrade`、`Connection`、`X-Real-IP` 和 5 MiB 的上传都原样到达；访问日志里没有 `/t/` 与网页域名的任何一行，上游不可用时网页域名上的请求也没有进错误日志。用的是自签证书和 `curl`。`nginx -t` 这一步在 `scripts/check-deploy.sh` 里，可以重跑。**没有验证的**：真实的泛域名证书与 DNS-01 签发，以及在真实浏览器里经 nginx 走完 `login` 方式的登录。
 
 门户自己的时限：等服务给出应答头最多 5 分钟；一个方向上 2 分钟没有任何进展就断开；升级成 WebSocket 之后按普通的流对待。nginx 的 `proxy_read_timeout` 应当不短于 5 分钟，否则由它先断开。
 
@@ -1106,7 +1077,7 @@ docker compose -p whalebridge-device -f deploy/compose.device.yaml down
 |---|---|
 | 0.4 的门户在公网上运行 | 没有做过。官方门户运行的是 0.3 的构建 |
 | 首次搭建清单在全新机器上逐条执行 | 未重放。0.3 时脚本和模板在官方门户上使用过 |
-| `tunnel.domain` 的 nginx 示例、泛域名证书 | 未用 nginx 验证 |
+| `tunnel.domain` 的泛域名证书（DNS-01），在真实浏览器里经 nginx 走完 `login` 方式的登录 | 未验证。nginx 模板本身在容器里用自签证书验证过，见[网页域名](#网页域名tunneldomain) |
 | 0.3 到 0.4 的数据库迁移 | 测试只覆盖 SQLite；PostgreSQL 与真实数据未做过 |
 | 从 0.4 退回 0.3 | 按代码推导，未演练 |
 | 数据库恢复，以及恢复期间屏蔽设备接口 | 按代码推导，未演练 |
