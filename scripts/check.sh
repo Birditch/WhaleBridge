@@ -29,12 +29,13 @@ usage() {
   build        六个目标平台交叉编译
   integration  从当前源码隔离安装、演示、核对示例配置
   docker       构建上下文隔离，amd64 与 arm64 镜像内容核对，不推送
+  postgres     门户的测试在 PostgreSQL 上再跑一遍，含从 0.3 的数据库转换
 
   all          以上全部
   tools        安装固定版本的 golangci-lint、govulncheck、actionlint
 EOF
 }
-ALL="fmt mod vet lint vuln scripts web deploy package bench test race build integration docker"
+ALL="fmt mod vet lint vuln scripts web deploy package bench test race build integration docker postgres"
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -236,6 +237,22 @@ stage_docker() {
             --output "type=oci,dest=$tmp/image.oci.tar" .
         python3 scripts/package.py image "$tmp/image.oci.tar"
     )
+}
+
+# The hub's records in PostgreSQL, which is where the official hub keeps them: every test of
+# the hub once more, the conversion of a database of 0.3 among them. The instance is made for
+# this run and gone after it: data in memory, its port on loopback only.
+stage_postgres() {
+    need_go
+    need docker "需要 Docker。"
+    local port=${WBTEST_PG_PORT:-55439} project=wbtest-pg-$$
+    # The name is written into the trap now: it runs when the shell of this stage ends, and
+    # by then the names of this function are gone.
+    # shellcheck disable=SC2064
+    trap "docker compose -p $project -f scripts/compose.test-postgres.yaml down >/dev/null 2>&1" EXIT
+    docker compose -p "$project" -f scripts/compose.test-postgres.yaml up -d --wait
+    WHALEBRIDGE_TEST_POSTGRES="postgres://wbtest@127.0.0.1:$port/wbtest?sslmode=disable" \
+        WHALEBRIDGE_TEST_POSTGRES_PASSWORD=wbtest-only go test -count=1 ./internal/integration
 }
 
 stage_tools() {

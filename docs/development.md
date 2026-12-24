@@ -68,6 +68,7 @@ WHALE_HOME=$(mktemp -d) ./whale status
 | `build` | 六个平台交叉编译到临时目录。不构建网页，那是 `web` 阶段的事 | Go |
 | `integration` | 复制一份源码，从中安装、演示、用 `whale check` 核对 `examples/` | Go、Python |
 | `docker` | 构建上下文里只有该有的三个文件；amd64 与 arm64 镜像的内容。不推送 | Docker |
+| `postgres` | 起一个一次性的 PostgreSQL，把 `internal/integration` 整包在它上面再跑一遍，含从 0.3 的数据库转换；跑完拆掉 | Go、Docker，本机的 55439 端口空着（或设 `WBTEST_PG_PORT`） |
 | `tools` | 安装 golangci-lint、govulncheck、actionlint 的固定版本。不在 `all` 里 | 联网 |
 
 日常改动后：
@@ -118,16 +119,16 @@ go test ./internal/tunnel -run TestConfig -count=1  # 只跑一个
 | `internal/integration/system_linux_test.go` 的 `TestAdministratorActsAsTheService` 和 `TestUnsaidScopeOutlastsTheStepDown` | 以 root 运行，并且系统里有 `whalebridge` 账户，也就是在容器里跑 |
 | `internal/tunnel/netopt_darwin_test.go` 里要一台会失去应答的对端的 | `WB_SILENT_PEER`、`WB_SILENT_CUT`、`WB_SILENT_HEAL` 指定对端和让它断开、恢复的命令 |
 
-门户的测试默认用 SQLite。要在 PostgreSQL 上再跑一遍，用仓库附带的一次性实例：数据在 tmpfs 里，停止即销毁，端口只在回环上，口令是测试专用的固定值。
+门户的测试默认用 SQLite。`./scripts/check.sh postgres` 把它们在 PostgreSQL 上再跑一遍：用仓库附带的一次性实例，数据在 tmpfs 里，停止即销毁，端口只在回环上，口令是测试专用的固定值。它做的就是下面三步，要自己留着实例反复跑某一个测试时照着做：
 
 ```sh
 docker compose -p wbtest-pg -f scripts/compose.test-postgres.yaml up -d --wait
 WHALEBRIDGE_TEST_POSTGRES='postgres://wbtest@127.0.0.1:55439/wbtest?sslmode=disable' \
-WHALEBRIDGE_TEST_POSTGRES_PASSWORD=wbtest-only go test -run TestHub -count=1 ./internal/integration
+WHALEBRIDGE_TEST_POSTGRES_PASSWORD=wbtest-only go test -count=1 ./internal/integration
 docker compose -p wbtest-pg -f scripts/compose.test-postgres.yaml down
 ```
 
-**测试会清空它连到的数据库里的表**，不要指向别的库。端口冲突时设 `WBTEST_PG_PORT`，连接串里的端口一起改。从 0.3 迁移的测试和模拟写入失败的测试只用 SQLite，在 PostgreSQL 上会跳过。
+**测试会删掉它连到的数据库里门户的表**（名字以 `wb_` 开头的那 11 张），不要指向别的库。端口冲突时设 `WBTEST_PG_PORT`，连接串里的端口一起改。所有测试共用这一个库，一个接一个地跑，所以不要给这个包里的测试加 `t.Parallel()`。模拟数据库写不进去的那一个测试用的是 SQLite 的只读开关，在 PostgreSQL 上会跳过；其余的，包括从 0.3 转换数据库的那几个，两种数据库上都跑。
 
 只能在 Linux 上跑的测试，先交叉编译成一个程序再放进容器：
 
