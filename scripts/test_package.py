@@ -336,7 +336,7 @@ class PackageTests(unittest.TestCase):
         # The pages are built under the version of their own package, which must be this one.
         # The versions of what they depend on are none of this check's business.
         lock = '{"name": "whalebridge-web",\n  "version": "%s",\n  "packages": {"node_modules/next": {"version": "16.0.0"}}}\n'
-        self.write({"compose.yaml": "image: whalebridge:1.2.3\n", "SECURITY.md": "", "SETUP.md": "",
+        self.write({"compose.yaml": "image: whalebridge:1.2.3\n", "SECURITY.md": "", "SETUP.md": "", "NOTICE": "next 16.0.0\n",
                     "web/package.json": '{"name": "whalebridge-web",\n  "version": "1.2.3"}\n', "web/package-lock.json": lock % "1.2.3"})
         self.run_script("audit")
         self.write({"web/package.json": '{"name": "whalebridge-web",\n  "version": "1.2.2"}\n', "web/package-lock.json": lock % "1.2.1"})
@@ -344,6 +344,45 @@ class PackageTests(unittest.TestCase):
         for text in ("web/package.json: 仍引用 1.2.2", "web/package-lock.json: 仍引用 1.2.1"):
             self.assertIn(text, output)
         self.assertNotIn("16.0.0", output)
+
+    def test_notice_names_what_is_distributed(self):
+        notice = ("WhaleBridge\nCopyright 2026 Someone and contributors\n\n"
+                  "example.org/a v1.0.0\n  License: MIT\n  Copyright 2020 A\n\n"
+                  "example.org/b v0.2.0 (Linux builds)\n  License: MIT\n\n"
+                  "next 16.0.0\n  License: MIT\n    React, React DOM and Scheduler 19.0.0-canary-1, MIT\n    core-js 3.1.0, MIT\n\n"
+                  "@scope/helper 0.5.0\n  License: Apache-2.0\n  Copyright 2024 Helper contributors.\n")
+        module = "module x\n\nrequire example.org/a v1.0.0\n\nrequire (\n\texample.org/b v0.2.0 // indirect\n)\n"
+        lock = {"packages": {"": {"name": "whalebridge-web"}, "node_modules/next": {"version": "16.0.0"},
+                             "node_modules/@scope/helper": {"version": "0.5.0"}, "node_modules/tool": {"version": "1.0.0"}}}
+        react = b'x={rendererPackageName:"react-dom",reconcilerVersion:"19.0.0-canary-1"};'
+        polyfills = 'y.push({version:"3.1.0",mode:"global",copyright:"\u00a9 2014-2024 Denis Pushkarev (zloirock.ru)"})'.encode()
+        self.write({"NOTICE": notice, "go.mod": module, "web/package-lock.json": json.dumps(lock),
+                    "dist/pages/_next/a.js": react, "dist/pages/_next/static/b.js": polyfills})
+        self.run_script("audit")
+        self.assertIn("都已写明", self.run_script("notice", "dist/pages"))
+        for name, change, expected in (
+                ("go.mod", ("example.org/a v1.0.0", "example.org/a v1.1.0"), "NOTICE: example.org/a 写的是 v1.0.0，go.mod 里是 v1.1.0"),
+                ("go.mod", ("\texample.org/b v0.2.0 // indirect\n", ""), "NOTICE: example.org/b 已不在 go.mod 里"),
+                ("go.mod", (")\n", "\texample.org/c v3.0.0\n)\n"), "NOTICE: 没有列出 example.org/c v3.0.0（go.mod）"),
+                ("web/package-lock.json", ('"16.0.0"', '"16.0.1"'), "NOTICE: next 写的是 16.0.0，web/package-lock.json 里是 16.0.1"),
+                ("web/package-lock.json", ('"node_modules/@scope/helper"', '"node_modules/@scope/other"'),
+                 "NOTICE: @scope/helper 已不在 web/package-lock.json 里"),
+                ("NOTICE", ("next 16.0.0\n", "Next.js\n"), "NOTICE: 没有列出 next 16.0.0（web/package-lock.json）")):
+            with self.subTest(expected=expected):
+                path = self.root / name
+                before = path.read_text(encoding="utf-8")
+                self.assertIn(change[0], before)
+                path.write_text(before.replace(*change), encoding="utf-8")
+                self.assertIn(expected, self.run_script("audit", ok=False))
+                path.write_text(before, encoding="utf-8")
+        # What a build of the pages brought along is read from the built files.
+        self.write({"dist/pages/_next/a.js": react.replace(b"canary-1", b"canary-2")})
+        self.assertIn("NOTICE: 页面里带着 React, React DOM and Scheduler 19.0.0-canary-2，没有写明", self.run_script("notice", "dist/pages", ok=False))
+        self.write({"dist/pages/_next/a.js": react, "dist/pages/_next/static/b.js": polyfills.replace(b"3.1.0", b"3.2.0")})
+        self.assertIn("NOTICE: 页面里带着 core-js 3.2.0，没有写明", self.run_script("notice", "dist/pages", ok=False))
+        # A build in which a version can no longer be told is a failure, not a pass.
+        self.write({"dist/pages/_next/static/b.js": b"nothing"})
+        self.assertIn("认不出页面里带着的 core-js 是哪一版", self.run_script("notice", "dist/pages", ok=False))
 
     def test_finished_archive_is_audited_independently(self):
         with tarfile.open(self.bundle()) as archive:

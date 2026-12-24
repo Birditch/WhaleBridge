@@ -214,6 +214,59 @@ def check_versions(tag):
     return version
 
 
+# What Next.js carries inside its own package and puts into the pages, and how a version of it
+# is told from the files of a build. The lockfile says nothing of these.
+CARRIED = {
+    "React, React DOM and Scheduler": rb'reconcilerVersion:"([^"]+)"',
+    "core-js": rb'version:"([^"]+)",mode:"global",copyright:"[^"]*Denis Pushkarev',
+}
+
+
+def check_notice(pages=None):
+    """NOTICE names what the programs contain, at the versions they are built from.
+
+    An entry is a line of its own with a name and a version, and perhaps a remark in brackets.
+    A dependency that changes without its entry would leave the attribution of another version
+    in every package. With the directory of built pages, what Next.js brought into them is
+    compared as well.
+    """
+    text = Path("NOTICE").read_text(encoding="utf-8")
+    named = dict(re.findall(r"(?m)^(\S+) (v?\d\S*)(?: \([^)\n]*\))?$", text))
+    modules = dict(re.findall(r"(?m)^(?:require\s+|\t)(\S+) (v\S+)", Path("go.mod").read_text(encoding="utf-8")))
+    wanted = {name: (version, "go.mod") for name, version in modules.items()}
+    lock = Path("web/package-lock.json")
+    if lock.is_file():
+        packages = json.loads(lock.read_text(encoding="utf-8")).get("packages", {})
+        # Which packages reach the pages is not in the lockfile. Next.js always does; any
+        # other is held to its pinned version once NOTICE names it.
+        for name in {"next"} | {name for name, version in named.items() if not version.startswith("v")}:
+            wanted[name] = (packages.get("node_modules/" + name, {}).get("version"), "web/package-lock.json")
+    problems = []
+    for name in sorted(set(named) | set(wanted)):
+        if name in wanted:
+            version, source = wanted[name]
+        else:
+            version, source = None, "go.mod" if named[name].startswith("v") else "web/package-lock.json"
+        if version is None and name not in named:
+            continue
+        if version is None:
+            problems.append(f"NOTICE: {name} 已不在 {source} 里")
+        elif name not in named:
+            problems.append(f"NOTICE: 没有列出 {name} {version}（{source}）")
+        elif named[name] != version:
+            problems.append(f"NOTICE: {name} 写的是 {named[name]}，{source} 里是 {version}")
+    if pages is not None:
+        built = b"".join(path.read_bytes() for path in sorted(Path(pages).rglob("*.js")))
+        for what, rule in CARRIED.items():
+            versions = sorted({found.decode() for found in re.findall(rule, built)})
+            if not versions:
+                problems.append(f"{pages}: 认不出页面里带着的 {what} 是哪一版，请核对 scripts/package.py 的 CARRIED")
+            problems += [f"NOTICE: 页面里带着 {what} {version}，没有写明" for version in versions
+                         if f"{what} {version}" not in text]
+    if problems:
+        fail("NOTICE 与实际分发的内容不一致", problems)
+
+
 def check_signers():
     """The key that people check a download with is one the program itself accepts."""
     places = [Path(name) for name in ("packaging/allowed_signers", "install.sh", "install.ps1")]
@@ -277,6 +330,7 @@ def releasable(tag, allow_dirty):
     """Return the tracked files if this commit may be released as tag."""
     check_versions(tag)
     check_signers()
+    check_notice()
     files = audit()
     if not allow_dirty and git("status", "--porcelain"):
         raise SystemExit("工作区有未提交的改动，发布包必须与提交一致。仅演练时使用 --allow-dirty。")
@@ -635,7 +689,9 @@ def main():
         "signers": "输出程序内置的发布签名公钥，每行一个",
         "formula": "按发布目录里的程序生成 Homebrew 公式",
         "materials": "把 Go 模块和网页依赖的两份 CycloneDX 清单合成一份，输出到标准输出",
+        "notice": "核对 NOTICE 与依赖的版本一致；给出构建好的网页目录时，连同页面里带着的第三方代码一起核对",
     }.items()}
+    commands["notice"].add_argument("pages", type=Path, nargs="?")
     for name in ("modules", "packages", "version"):
         commands["materials"].add_argument(name)
     commands["audit"].add_argument("tag", nargs="?")
@@ -668,6 +724,9 @@ def main():
         sys.stdout.write(formula(args.tag, {name: (args.directory / name).read_bytes() for name in BINARIES}))
     elif args.action == "materials":
         sys.stdout.write(materials(args.modules, args.packages, args.version))
+    elif args.action == "notice":
+        check_notice(args.pages)
+        print("NOTICE 与依赖的版本一致" + ("，页面里带着的第三方代码都已写明" if args.pages else ""))
     else:
         notes(args.tag)
 

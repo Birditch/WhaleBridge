@@ -146,6 +146,8 @@ stage_web() {
         npm --prefix web run build
         # What ships inside the program: the packages the pages are built from.
         npm --prefix web audit --omit=dev --audit-level=high
+        # And whether NOTICE says whose code that is, at the versions this build took.
+        python3 scripts/package.py notice internal/webui/dist
         # The program has to take what was built: every page with its policy, every file it asks for.
         WHALE_WEB_REQUIRED=1 go test -count=1 -run 'TestEmbeddedSite$' ./internal/webui
     )
