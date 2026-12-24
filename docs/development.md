@@ -17,7 +17,7 @@
 ## 构建
 
 ```sh
-go build -o whale .                     # 只构建当前平台
+go build -o whale ./cmd/whale           # 只构建当前平台
 ./scripts/build.sh                      # 六个平台到 dist/，附 SHA256SUMS
 ./scripts/build.sh linux/arm64          # 只要其中几个
 ```
@@ -73,8 +73,8 @@ CI（`.github/workflows/ci.yml`）在 PR 和 `main` 上运行同样的阶段，�
 ## 测试
 
 ```sh
-go test . -count=1                      # 全部，大约两分钟
-go test . -run TestConfig -count=1      # 只跑一个
+go test ./... -count=1                  # 全部，大约两分钟
+go test ./... -run TestConfig -count=1  # 只跑一个
 ```
 
 - 测试与代码同在 `package main`。除了标成跳过的，都不需要网络、root 或外部服务。
@@ -111,7 +111,7 @@ go test . -run TestConfig -count=1      # 只跑一个
 ```sh
 docker compose -p wbtest-pg -f scripts/compose.test-postgres.yaml up -d --wait
 WHALEBRIDGE_TEST_POSTGRES='postgres://wbtest@127.0.0.1:55439/wbtest?sslmode=disable' \
-WHALEBRIDGE_TEST_POSTGRES_PASSWORD=wbtest-only go test -run TestHub -count=1 .
+WHALEBRIDGE_TEST_POSTGRES_PASSWORD=wbtest-only go test -run TestHub -count=1 ./...
 docker compose -p wbtest-pg -f scripts/compose.test-postgres.yaml down
 ```
 
@@ -133,7 +133,7 @@ docker rm -f whale-test
 ### 页面预览
 
 ```sh
-WHALE_PREVIEW=1 go test . -run TestPreview -timeout 60m -count=1 -v
+WHALE_PREVIEW=1 go test ./... -run TestPreview -timeout 60m -count=1 -v
 ```
 
 它起一套有内容的门户：几个账号、设备和服务，都在回环上，通过与命令行相同的接口建出来。启动后打印地址；打开 `/as/<账号>` 选择以谁的身份登录。`Ctrl+C` 结束。它不检查任何东西，只是让人看页面。

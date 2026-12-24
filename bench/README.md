@@ -24,7 +24,7 @@ flowchart LR
 
 ```sh
 NEW=bench/bin/whalebridge-linux-arm64
-CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o $NEW .
+CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o $NEW ./cmd/whale
 
 python3 bench/run.py     --label v0.3.0 --bin $NEW --quick      # 性能矩阵精简档，约 6 分钟
 python3 bench/recover.py --label v0.3.0 --bin $NEW --rounds 5   # 恢复测试，28 个场景，约 45 分钟
@@ -198,7 +198,7 @@ goroutine、Go 堆和 GC 数据来自 `run -debug` 的 `/debug/stats`。工具�
 ## 本机快速模式
 
 ```sh
-CGO_ENABLED=0 go build -trimpath -o bench/bin/whalebridge-darwin .
+CGO_ENABLED=0 go build -trimpath -o bench/bin/whalebridge-darwin ./cmd/whale
 python3 bench/run.py --local --label local-old --bin dist/github-v0.2.0/whalebridge-darwin-arm64 --out bench/.work/local
 python3 bench/run.py --local --label local-new --bin bench/bin/whalebridge-darwin --out bench/.work/local
 python3 bench/compare.py local-old local-new --results bench/.work/local

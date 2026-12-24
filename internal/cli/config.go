@@ -1,0 +1,327 @@
+package cli
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"go.yaml.in/yaml/v3"
+)
+
+type Route struct {
+	Name   string
+	Device string   `yaml:",omitempty"`
+	Access []string `yaml:",omitempty"`
+	Target string   `yaml:",omitempty"`
+	Local  string   `yaml:",omitempty"`
+
+	// scope limits where the target of a managed device's route may lead, see
+	// scope.go. A configuration file cannot set it.
+	scope int
+}
+
+type Config struct {
+	Role      string
+	Server    string              `yaml:",omitempty"`
+	Listen    string              `yaml:",omitempty"`
+	Admin     string              `yaml:",omitempty"`
+	Pins      map[string][]string `yaml:",omitempty"`
+	Routes    []Route
+	Pool      int
+	BurstPool int           `yaml:"burst_pool,omitempty"`
+	BurstHold time.Duration `yaml:"burst_hold"`
+	Limit     int
+	Queue     int
+	Rate      int64
+	Dial      time.Duration
+	Handshake time.Duration
+	Wait      time.Duration
+	Heartbeat time.Duration
+	Pong      time.Duration
+	Idle      time.Duration
+	Drain     time.Duration
+	RetryMin  time.Duration `yaml:"retry_min"`
+	RetryMax  time.Duration `yaml:"retry_max"`
+	// Added in 0.3. Both are written to a generated file only when they differ
+	// from the default, so a 0.2 binary can still read it after a rollback.
+	KeepAlive time.Duration `yaml:"keepalive,omitempty"` // dead-peer budget for TCP keep-alive, 0 keeps the system default
+	SelfTest  time.Duration `yaml:"selftest,omitempty"`  // relay: interval of the end-to-end self check, 0 disables it
+	// Device on macOS: by default the process asks the system not to idle-sleep
+	// while it runs, because a sleeping device is an unreachable one.
+	AllowSleep bool `yaml:"allow_sleep,omitempty"`
+
+	// hub is set while loading a relay that has a hub.yaml beside it. Such a
+	// relay may start without a single configured route.
+	hub bool
+}
+type settings struct {
+	Config
+	tls    *tls.Config
+	token  string
+	digest [32]byte
+	dir    string
+	leaf   *x509.Certificate
+	caPEM  []byte // the trust root as read, for the hub to hand to enrolled peers
+	portal any    // relay only: the settings of the hub beside it, as the hub read them; nil without one
+}
+
+func defaults() Config {
+	return Config{Pool: 8, BurstHold: 45 * time.Second, Limit: 256, Queue: 32, Rate: 512 << 20, Dial: 5 * time.Second, Handshake: 8 * time.Second, Wait: 12 * time.Second, Heartbeat: 15 * time.Second, Pong: 6 * time.Second, Idle: 12 * time.Hour, Drain: 20 * time.Second, RetryMin: 500 * time.Millisecond, RetryMax: 5 * time.Second, KeepAlive: 30 * time.Second, SelfTest: time.Minute}
+}
+
+var validHost = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9.-]*$`)
+var validID = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,39}$`)
+
+func addr(s string, local bool) bool {
+	h, p, e := net.SplitHostPort(s)
+	port, pe := strconv.Atoi(p)
+	if e != nil || pe != nil || port < 1 || port > 65535 || h == "" || strings.ContainsAny(h, "/ \\?#\t\n") {
+		return false
+	}
+	if local {
+		return net.ParseIP(h).IsLoopback()
+	}
+	return net.ParseIP(h) != nil || validHost.MatchString(h)
+}
+func (c Config) validate() error {
+	switch c.Role {
+	case "relay":
+		if h, _, _ := net.SplitHostPort(c.Listen); !addr(c.Listen, false) || net.ParseIP(h) == nil {
+			return errors.New("listen 请设置中继监听地址 IP:端口")
+		}
+		if !addr(c.Admin, true) {
+			return errors.New("admin 请使用 127.0.0.1:端口")
+		}
+		if c.Server != "" {
+			return errors.New("server 仅用于设备和接入端")
+		}
+	case "access", "device":
+		if !addr(c.Server, false) {
+			return errors.New("server 请设置与证书匹配的域名或 IP 和端口")
+		}
+		if c.Listen != "" || c.Admin != "" || len(c.Pins) > 0 {
+			return errors.New("listen/admin/pins 仅供 relay 使用")
+		}
+	default:
+		return errors.New("role 请选择 relay、device 或 access")
+	}
+	if c.Limit < 1 || c.Limit > 32768 {
+		return errors.New("limit 请设为 1..32768")
+	}
+	if c.Pool < 1 || c.Pool > c.Limit {
+		return errors.New("pool 必须为正且不超过 limit")
+	}
+	if c.BurstPool < 0 || c.BurstPool > 128 || c.BurstHold < time.Second || c.BurstHold > 10*time.Minute {
+		return errors.New("burst_pool 需在 0..128，burst_hold 请设为 1s..10m")
+	}
+	if c.Queue < 1 || c.Queue > 8192 {
+		return errors.New("queue 请设为 1..8192")
+	}
+	if c.Rate < 4096 || c.Rate > 1<<40 {
+		return errors.New("rate 请设为 4096..1099511627776 字节/秒")
+	}
+	for name, d := range map[string]time.Duration{"dial": c.Dial, "handshake": c.Handshake, "wait": c.Wait, "heartbeat": c.Heartbeat, "pong": c.Pong, "idle": c.Idle, "drain": c.Drain, "retry_min": c.RetryMin, "retry_max": c.RetryMax} {
+		if d < 50*time.Millisecond || d > 7*24*time.Hour {
+			return fmt.Errorf("%s 请设置 50ms 到 168h 的时长，例如 5s", name)
+		}
+	}
+	if c.RetryMin < 100*time.Millisecond {
+		return errors.New("retry_min 至少 100ms，避免重试过快")
+	}
+	if c.RetryMin > c.RetryMax {
+		return errors.New("retry_max 不能小于 retry_min")
+	}
+	if c.KeepAlive != 0 && (c.KeepAlive < 3*time.Second || c.KeepAlive > 10*time.Minute) {
+		return errors.New("keepalive 请设为 3s..10m，或 0 沿用系统默认")
+	}
+	if c.SelfTest != 0 && (c.SelfTest < 5*time.Second || c.SelfTest > 24*time.Hour) {
+		return errors.New("selftest 请设为 5s..24h，或 0 关闭中继端到端自检")
+	}
+	if c.AllowSleep && c.Role != "device" {
+		return errors.New("allow_sleep 仅用于设备端")
+	}
+	if len(c.Routes) > 64 || len(c.Routes) == 0 && !c.hub {
+		return errors.New("routes 需要 1..64 条隧道")
+	}
+	if c.Role != "access" && len(c.Routes)*c.Pool > c.Limit {
+		return errors.New("limit 至少为 pool × 隧道数")
+	}
+	for id, pins := range c.Pins {
+		if !validID.MatchString(id) || len(pins) == 0 {
+			return errors.New("pins 请提供有效设备 ID 和非空证书指纹列表")
+		}
+		for _, p := range pins {
+			raw, e := hex.DecodeString(p)
+			if e != nil || len(raw) != 32 || p != strings.ToLower(p) {
+				return errors.New("pins 请填 64 位小写 SHA256 证书指纹")
+			}
+		}
+	}
+	seen := map[string]bool{}
+	for i, r := range c.Routes {
+		if !validID.MatchString(r.Name) || seen[r.Name] {
+			return fmt.Errorf("routes[%d].name 需唯一，以小写字母开头，最多 40 位小写字母、数字、_ 或 -", i)
+		}
+		seen[r.Name] = true
+		switch c.Role {
+		case "relay":
+			if len(c.Pins[r.Device]) == 0 || len(r.Access) == 0 || len(r.Access) > 128 || r.Local != "" || r.Target != "" {
+				return fmt.Errorf("routes[%d] 请指定已登记的 device 和非空 access，不可指定目标或本地地址", i)
+			}
+			for _, a := range r.Access {
+				if len(c.Pins[a]) == 0 || r.Device == a {
+					return fmt.Errorf("routes[%d].access 请使用已登记的独立接入身份", i)
+				}
+			}
+		case "device":
+			if !addr(r.Target, false) || r.Local != "" || r.Device != "" || len(r.Access) > 0 {
+				return fmt.Errorf("routes[%d].target 只允许一个固定 host:port", i)
+			}
+		case "access":
+			if !addr(r.Local, true) || seen[r.Local] || r.Target != "" || r.Device != "" || len(r.Access) > 0 {
+				return fmt.Errorf("routes[%d].local 只允许唯一的回环 IP:端口", i)
+			}
+			seen[r.Local] = true
+		}
+	}
+	return nil
+}
+func pin(cert *x509.Certificate) string { return fmt.Sprintf("%x", sha256.Sum256(cert.Raw)) }
+
+// keyPin names the key a certificate was issued for. It stays the same when
+// the certificate is renewed for that key.
+func keyPin(cert *x509.Certificate) string {
+	return fmt.Sprintf("%x", sha256.Sum256(cert.RawSubjectPublicKeyInfo))
+}
+func load(path string) (*settings, error) {
+	s := &settings{Config: defaults(), dir: filepath.Dir(path)}
+	h := sha256.New()
+	read := func(name string) ([]byte, error) {
+		f, e := os.Open(filepath.Join(s.dir, name))
+		if e != nil {
+			return nil, fmt.Errorf("%s 请检查文件和读权限", name)
+		}
+		defer f.Close()
+		b, e := io.ReadAll(io.LimitReader(f, 1<<20))
+		if e != nil || len(b) >= 1<<20 {
+			return nil, fmt.Errorf("%s 无法读取或超过 1 MiB", name)
+		}
+		fmt.Fprintf(h, "%d:", len(b))
+		h.Write(b)
+		return b, nil
+	}
+	b, e := read(filepath.Base(path))
+	if e != nil {
+		return nil, e
+	}
+	dec := yaml.NewDecoder(bytes.NewReader(b))
+	dec.KnownFields(true)
+	if err := dec.Decode(&s.Config); err != nil {
+		// Never log the YAML value. Keep only a field name or line number.
+		loc := regexp.MustCompile(`line [0-9]+(:( field [A-Za-z0-9_-]+)?)?`).FindString(err.Error())
+		return nil, fmt.Errorf("YAML %s 请核对字段拼写、缩进和类型，时长带单位", loc)
+	}
+	if !errors.Is(dec.Decode(new(any)), io.EOF) {
+		return nil, errors.New("YAML 只允许一个文档")
+	}
+	if s.Role == "relay" {
+		// The hub has its own digest: changing its policy must not restart the
+		// data path.
+		if controls.load != nil {
+			if s.portal, e = controls.load(s.dir); e != nil {
+				return nil, e
+			}
+		} else if _, e := os.Stat(filepath.Join(s.dir, "hub.yaml")); e == nil {
+			// Left unread, a relay would run as if nobody had to sign in.
+			return nil, errors.New("这个程序没有带门户，不能使用 hub.yaml")
+		}
+		s.hub = s.portal != nil
+	}
+	if e = s.validate(); e != nil {
+		return nil, e
+	}
+	ca, e := read("ca.crt")
+	if e != nil {
+		return nil, e
+	}
+	cert, e := read("identity.crt")
+	if e != nil {
+		return nil, e
+	}
+	// A machine enrolled with a hub holds a certificate from the hub's
+	// enrolment authority. That authority is kept apart from ca.crt: it only
+	// explains this machine's own certificate and is never trusted to vouch
+	// for the relay.
+	var issuer []byte
+	if _, missing := os.Stat(filepath.Join(s.dir, "issuer.crt")); missing == nil && s.Role != "relay" {
+		if issuer, e = read("issuer.crt"); e != nil {
+			return nil, e
+		}
+	}
+	key, e := read("identity.key")
+	if e != nil {
+		return nil, e
+	}
+	pair, e := tls.X509KeyPair(cert, key)
+	if e != nil {
+		return nil, errors.New("identity.key 与 identity.crt 必须匹配")
+	}
+	roots := x509.NewCertPool()
+	if !roots.AppendCertsFromPEM(ca) {
+		return nil, errors.New("ca.crt 需要 PEM 根证书")
+	}
+	s.caPEM = ca
+	issuers := roots
+	if issuer != nil {
+		if issuers = x509.NewCertPool(); !issuers.AppendCertsFromPEM(issuer) {
+			return nil, errors.New("issuer.crt 需要 PEM 证书")
+		}
+	}
+	s.leaf, e = x509.ParseCertificate(pair.Certificate[0])
+	if e != nil {
+		return nil, errors.New("identity.crt 请重新签发")
+	}
+	// The ALPN protocol only announces the 0.3 extensions. A 0.2 peer offers
+	// and selects none, and the handshake then succeeds without one.
+	s.tls = &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: roots, Certificates: []tls.Certificate{pair}, DynamicRecordSizingDisabled: true, NextProtos: []string{alpn}}
+	usage := x509.ExtKeyUsageClientAuth
+	if s.Role == "relay" {
+		usage = x509.ExtKeyUsageServerAuth
+		// A pool of its own: the hub adds its enrolment authority here, and
+		// that one must only ever vouch for clients.
+		s.tls.ClientCAs = x509.NewCertPool()
+		s.tls.ClientCAs.AppendCertsFromPEM(ca)
+		s.tls.ClientAuth = tls.RequireAndVerifyClientCert
+		token, e := read("admin.token")
+		if e != nil {
+			return nil, e
+		}
+		s.token = strings.TrimSpace(string(token))
+		if len(s.token) < 32 || len(s.token) > 256 || strings.ContainsAny(s.token, "\r\n") {
+			return nil, errors.New("admin.token 请提供至少 32 个随机字符")
+		}
+	} else {
+		s.tls.ClientSessionCache = tls.NewLRUClientSessionCache(4)
+		s.tls.ServerName, _, _ = net.SplitHostPort(s.Server)
+		if !validID.MatchString(s.leaf.Subject.CommonName) {
+			return nil, errors.New("identity.crt 请使用有效设备 ID 签发")
+		}
+	}
+	if _, e = s.leaf.Verify(x509.VerifyOptions{Roots: issuers, KeyUsages: []x509.ExtKeyUsage{usage}}); e != nil {
+		return nil, errors.New("identity.crt 请检查有效期、用途和 ca.crt 信任链")
+	}
+	copy(s.digest[:], h.Sum(nil))
+	return s, nil
+}

@@ -34,7 +34,7 @@
 ## 构建与测试
 
 ```sh
-go build -o whale .      # 只构建当前平台，产物已被 .gitignore 忽略
+go build -o whale ./cmd/whale      # 只构建当前平台，产物已被 .gitignore 忽略
 ./scripts/build.sh             # 交叉编译六个平台到 dist/
 python3 scripts/demo.py        # 用 dist/ 中的程序在本机启动临时三端，Ctrl+C 后销毁
 ```
@@ -54,7 +54,7 @@ python3 scripts/demo.py        # 用 dist/ 中的程序在本机启动临时三�
 | `test` `race` | 单元与集成测试、竞态测试。含真实等待的断线和黑洞场景，各需约 1 分钟 |
 | `build` `integration` `docker` | 六平台编译、从源码隔离安装演示、镜像内容核对。首次运行较慢 |
 
-只跑一个测试时用 `go test -run TestConfig -count=1 .`。恢复类测试对时间敏感，机器负载高时可能波动，请在空闲时复测，不要靠放宽断言解决。
+只跑一个测试时用 `go test -run TestConfig -count=1 ./...`。恢复类测试对时间敏感，机器负载高时可能波动，请在空闲时复测，不要靠放宽断言解决。
 
 新增文件须通过 `package` 阶段。确实需要随源码包分发的新路径，在 `scripts/package.py` 的 `ALLOW` 中登记，并在 PR 中说明。
 

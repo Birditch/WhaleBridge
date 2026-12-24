@@ -1,6 +1,6 @@
 #!/bin/sh
 # Cross-compile the six release targets, or only the os/arch pairs given as arguments.
-#   VERSION=x.y.z[-rc.n]  override main.version    DIST=dir  write there instead of dist
+#   VERSION=x.y.z[-rc.n]  override the version in the source    DIST=dir  write there instead of dist
 #   REVISION=id    override the source revision shown by "whale version"
 set -eu
 cd "$(dirname "$0")/.."
@@ -8,6 +8,8 @@ out=${DIST:-dist}
 export CGO_ENABLED=0 LC_ALL=C
 
 flags="-s -w"
+# Where the version and the revision are declared.
+where=whalebridge/internal/cli
 # The revision is shown by "whale version": which source a program was built from.
 # REVISION names it when building from an exported tree that has no repository.
 revision=${REVISION:-}
@@ -18,14 +20,14 @@ case $revision in *[!0-9A-Za-z._-]*)
     echo "REVISION 只能包含字母、数字、点、下划线和连字符" >&2
     exit 2 ;;
 esac
-[ -z "$revision" ] || flags="$flags -X main.revision=$revision"
+[ -z "$revision" ] || flags="$flags -X $where.revision=$revision"
 if [ -n "${VERSION:-}" ]; then
     case $VERSION in *[!0-9.rc-]*) valid=no ;; *) valid=yes ;; esac
     if [ "$valid" = no ] || ! echo "$VERSION" | grep -Eqx '(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}(-rc\.[1-9][0-9]*)?'; then
         echo "VERSION 必须是 主.次.修订 或 主.次.修订-rc.N" >&2
         exit 2
     fi
-    flags="$flags -X main.version=$VERSION"
+    flags="$flags -X $where.version=$VERSION"
 fi
 
 [ $# -gt 0 ] || set -- darwin/amd64 darwin/arm64 linux/amd64 linux/arm64 windows/amd64 windows/arm64
@@ -47,7 +49,7 @@ build_one() {
     arch=${1#*/}
     file="$stage/whalebridge-$os-$arch"
     if [ "$os" = windows ]; then file="$file.exe"; fi
-    GOOS="$os" GOARCH="$arch" go build -buildvcs=false -trimpath -ldflags="$flags" -o "$file" .
+    GOOS="$os" GOARCH="$arch" go build -buildvcs=false -trimpath -ldflags="$flags" -o "$file" ./cmd/whale
     echo "built $os/$arch"
 }
 pids=""

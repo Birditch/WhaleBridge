@@ -40,8 +40,8 @@ DIRS = r"(?:[\w.-]+/)*"
 ALLOW = re.compile("|".join(f"(?:{rule})" for rule in (
     rf"(?:(?:cmd|internal)/{DIRS})?[\w-]+\.go",
     r"go\.(?:mod|sum)",
-    r"[\w-]+\.html",
-    r"hub\.md|install\.sh",  # embedded in the hub: the guide it serves and its installer
+    rf"internal/{DIRS}[\w-]+\.(?:html|md)",  # embedded: the pages and the guide the program serves
+    r"embed\.go|install\.sh",  # the installer a hub hands out, and what embeds it from the root
     r"install\.ps1",
     r"(?:README|SETUP|RELEASE|CHANGELOG|SECURITY|SUPPORT|CONTRIBUTING|CODE_OF_CONDUCT)\.md|LICENSE|NOTICE",
     r"Dockerfile|compose\.yaml|\.dockerignore|\.gitignore|\.gitattributes|\.golangci\.yml",
@@ -92,7 +92,7 @@ REFERENCES = {name: re.compile(rule) for name, rule in {
 # The bundle is useless without these: licence terms, manual, demo, compose build, source build.
 REQUIRED = DIST | {
     "LICENSE", "NOTICE", "SETUP.md", "README.md", "Dockerfile", ".dockerignore", "compose.yaml", "deploy/volume/.keep",
-    "go.mod", "go.sum", "main.go", "scripts/setup.py", "scripts/demo.py", "scripts/compose_smoke.py",
+    "go.mod", "go.sum", "cmd/whale/main.go", "scripts/setup.py", "scripts/demo.py", "scripts/compose_smoke.py",
 }
 
 
@@ -177,8 +177,13 @@ def audit():
     return files
 
 
+def go_sources():
+    """The Go files of the program itself: the root, cmd and internal."""
+    return sorted([*Path().glob("*.go"), *Path("cmd").rglob("*.go"), *Path("internal").rglob("*.go")])
+
+
 def source_version():
-    found = [v for path in sorted(Path().glob("*.go"))
+    found = [v for path in go_sources()
              for v in re.findall(r'(?m)^var version = "([^"]*)"', path.read_text(encoding="utf-8"))]
     if len(found) != 1 or not re.fullmatch(SEMVER, found[0]):
         raise SystemExit('Go 源码中需要唯一的 var version = "主.次.修订"')
@@ -372,8 +377,9 @@ def manifest(version, programs):
 
 def signers():
     """The public keys a released program accepts under an update manifest."""
-    found = re.search(r"(?m)^var releaseKeys = \[\]string\{([^}]*)\}", Path("update.go").read_text(encoding="utf-8"))
-    keys = re.findall(r'"([A-Za-z0-9+/]{43}=)"', found[1]) if found else []
+    found = [m for path in go_sources() if path.name == "update.go"
+             for m in re.findall(r"(?m)^var releaseKeys = \[\]string\{([^}]*)\}", path.read_text(encoding="utf-8"))]
+    keys = re.findall(r'"([A-Za-z0-9+/]{43}=)"', found[0]) if len(found) == 1 else []
     if not keys:
         raise SystemExit("update.go 中没有找到发布签名的公钥 releaseKeys")
     return keys

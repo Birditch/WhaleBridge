@@ -102,7 +102,7 @@ Containers were arm64 unless noted. Keys were throwaway ones.
 | What | How |
 |---|---|
 | `install.sh` from GitHub | `python3 scripts/test_install.py` on macOS, Debian 12 (dash) and Alpine (busybox); against the real v0.2.0 release on macOS. On AlmaLinux 8 only that its ssh-keygen 8.0 is recognised as too old |
-| `install.sh` from a hub | `go test -run 'TestInstallScript\|TestHubDownloads' .` on macOS |
+| `install.sh` from a hub | `go test -run 'TestInstallScript\|TestHubDownloads' ./...` on macOS |
 | `install.ps1` | `python3 scripts/test_install_ps1.py`, PowerShell 7.7.1 on Linux with registry, architecture and execution bit replaced; parser; PSScriptAnalyzer 1.25.0 including the 5.1 syntax and command profiles |
 | deb | Install, modes, user, not enabled, `systemd-analyze verify`, upgrade 0.4.0 → 0.4.1~rc.1 → 0.4.1, remove, purge: Debian 12, Ubuntu 24.04; amd64 emulated on Ubuntu 22.04 |
 | rpm | The same, with erase: Fedora 45, Rocky Linux 9.8, AlmaLinux 9.8 |

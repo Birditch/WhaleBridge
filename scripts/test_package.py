@@ -26,7 +26,7 @@ FILES = {
     "README.md": "# 示例\n", "RELEASE.md": "## 鲸桥\n\n说明\n",
     "SETUP.md": "以稳定版本 v1.2.3 为例\ntag=v1.2.3\n导入 whalebridge:1.2.3-arm64\n", "LICENSE": "条款\n", "NOTICE": "声明\n",
     "SECURITY.md": "当前为 v1.2.3\n", ".github/CODEOWNERS": "* @x\n", ".github/ISSUE_TEMPLATE/bug_report.yml": "", "compose.yaml": "image: whalebridge:1.2.3\n",
-    "go.mod": "module x\n", "go.sum": "", "main.go": 'package main\n\nvar version = "1.2.3"\n',
+    "go.mod": "module x\n", "go.sum": "", "cmd/whale/main.go": 'package main\n\nvar version = "1.2.3"\n',
     "deploy/volume/.keep": "", "deploy/whalebridge@.service": "[Unit]\n",
     "docs/results/ok.json": '{"relay": "127.0.0.1", "subnet": "10.254.9.0/29", "go": "1.27.5"}\n',
     "docs/results/SHA256SUMS": "", "bench/load/main.go": "package main\n", "bench/load/go.mod": "module y\n",

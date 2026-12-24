@@ -9,7 +9,7 @@ on:
   workflow_call:
     inputs:
       tag:
-        description: Version tag to build. Empty rehearses the version in main.go.
+        description: Version tag to build. Empty rehearses the version in the source.
         type: string
         required: false
 

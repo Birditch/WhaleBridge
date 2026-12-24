@@ -34,7 +34,7 @@
 需要 Go，最低版本见 `go.mod`。检出含有 0.4 的源码后：
 
 ```sh
-go build -o whale .
+go build -o whale ./cmd/whale
 ./whale version          # 应当显示 WhaleBridge 0.4.0
 mkdir -p ~/.local/bin && mv whale ~/.local/bin/whale
 ```

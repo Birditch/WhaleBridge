@@ -1,0 +1,129 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"runtime"
+	"strings"
+)
+
+// The Orca adapter. Everything this program knows about Orca is in this file
+// and in one line of templates.go: where Orca's own command line is found,
+// and how it is asked to make an access link that carries an address. The
+// relay, the hub and the wire protocol know nothing of it; to them the
+// service made from the orca template is a WebSocket service like any other.
+//
+// The adapter gives Orca an address and nothing else. It does not read
+// Orca's configuration, its pairing links or its keys, and who may use the
+// link Orca prints is Orca's own business.
+
+// orcaCommand finds Orca's own command line. On Linux it is called orca-ide;
+// plain "orca" there is the GNOME screen reader and is never run.
+func orcaCommand() string {
+	if v := os.Getenv("WHALE_ORCA"); v != "" {
+		return v
+	}
+	name := "orca"
+	if runtime.GOOS == "linux" {
+		name = "orca-ide"
+	}
+	if p, e := exec.LookPath(name); e == nil {
+		return p
+	}
+	if runtime.GOOS == "darwin" {
+		if st, e := os.Stat("/usr/local/bin/orca"); e == nil && !st.IsDir() {
+			return "/usr/local/bin/orca"
+		}
+	}
+	return ""
+}
+
+// ownAddress reports whether address is the address the hub this computer is
+// signed in to gives a service that is reached by its link:
+// ws(s)://<the hub's host>/t/<link>, and nothing before, between or after.
+// What the hub answers is passed to another program as an argument, and is
+// not taken on trust for that.
+func ownAddress(hub, address string) bool {
+	var front string
+	if host, ok := strings.CutPrefix(hub, "https://"); ok {
+		front = "wss://" + host + "/t/"
+	} else if host, ok := strings.CutPrefix(hub, "http://"); ok {
+		front = "ws://" + host + "/t/"
+	} else {
+		return false
+	}
+	link, ok := strings.CutPrefix(address, front)
+	return ok && validLink.MatchString(link)
+}
+
+// pair has Orca make an access link that carries the address of this
+// computer's Orca service. The computer is only asked about: its background
+// service is left as the person left it.
+func pair(ctx context.Context, mobile bool, extra []string) error {
+	say := func(format string, args ...any) { fmt.Printf(format+"\n", args...) }
+	dir, e := stateDir()
+	if e != nil {
+		return e
+	}
+	if _, e = openMachine(dir); e != nil {
+		if errors.Is(e, errNotEnrolled) {
+			return fmt.Errorf("%w\n登录后接出 Orca：whale up orca", e)
+		}
+		return e
+	}
+	now := survey(ctx, dir)
+	if now.Problem != "" {
+		return errors.New("暂时无法从门户取得这台电脑的地址：" + now.Problem)
+	}
+	var svc *offered
+	for i := range now.Services {
+		if v := &now.Services[i]; v.Template == "orca" && (svc == nil || v.Name == "orca") {
+			svc = v
+		}
+	}
+	switch {
+	case svc == nil:
+		return errors.New("这台电脑还没有接出 Orca。先运行 whale service add orca（或 whale up orca）")
+	case svc.Mode != "link":
+		return fmt.Errorf("服务 %s 现在的访问方式是 %s，没有可以交给 Orca 的地址。改回来：whale service update %s --mode link", svc.Name, svc.Mode, svc.Name)
+	case svc.Paused:
+		return fmt.Errorf("服务 %s 已暂停。恢复它：whale service enable %s", svc.Name, svc.Name)
+	case svc.Address == "":
+		return errors.New("门户没有给出这个服务的地址，请稍后再试")
+	case !ownAddress(now.Hub, svc.Address):
+		return fmt.Errorf("门户给出的地址不是 %s 上的鲸桥地址，没有交给 Orca：%s", now.Hub, plain(svc.Address))
+	case svc.Local == "unreachable":
+		return fmt.Errorf("Orca 没有在这台电脑上运行（%s 连不上）。请先打开 Orca，再运行 whale pair", svc.Target) //nolint:staticcheck // ST1005: the sentence begins with the name of a product
+	}
+	switch {
+	case now.Online:
+	case now.manual:
+		say("注意：这台电脑现在没有连上中继。后台服务由你自己运行：请让 whale daemon 一直开着，链接才打得开。\n")
+	case now.stopped || !now.Agent.Running:
+		say("注意：后台服务没有在运行，这台电脑现在连不上。链接照常生成，但要等你运行 whale start 之后才打得开。\n")
+	default:
+		say("注意：这台电脑还没有连上中继，后台服务正在重试。连上之后链接才打得开。\n")
+	}
+	address := plain(svc.Address)
+	bin := orcaCommand()
+	if bin == "" {
+		say("没有找到 Orca 的命令行。请在这台电脑的 Orca 里手动生成链接：\n\n  Settings → Remote Orca Servers → This computer → Share\n  “Who will open the link” 选 Custom address，填入下面的地址，再点 Create link\n\n  %s\n\n把生成的 Access link 交给另一台设备的 Orca 即可。", address)
+		return nil
+	}
+	args := []string{"pair"}
+	if mobile {
+		args = append(args, "--mobile")
+	}
+	args = append(append(args, "--address", address), extra...)
+	say("正在让 Orca 生成访问链接（通告地址是这台电脑的鲸桥地址）。\n链接等同于密码，请只交给你自己的设备。\n")
+	cmd := exec.CommandContext(ctx, bin, args...) //nolint:gosec // G204: Orca's own command line, found on this computer, with the options the person wrote; no shell reads them
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	if e = cmd.Run(); e != nil {
+		return errors.New("Orca 没有生成链接。请确认 Orca 已经打开，并且是较新的版本") //nolint:staticcheck // ST1005: the sentence begins with the name of a product
+	}
+	say("\n在另一台设备的 Orca 里粘贴这条链接，手机直接扫码。对方不需要安装鲸桥。")
+	return nil
+}

@@ -1,0 +1,114 @@
+package cli
+
+import (
+	"net"
+	"testing"
+	"time"
+)
+
+func TestWarmPoolAuthAndDoctor(t *testing.T) {
+	l := setup(t, 12)
+	eventually(t, func() bool { return l.status().Warm == 4 && l.status().Spare == 4 })
+	if l.status().Active != 0 || l.status().Waiting != 0 {
+		t.Fatal("待命连接占用了业务槽")
+	}
+	cfg := loadTest(t, l.path("access"))
+	must(t, doctor(cfg))
+	must(t, doctor(cfg))
+	eventually(t, func() bool { return l.status().Resumed > 0 })
+	if !l.status().LastOK.IsZero() || l.status().Bytes != 0 {
+		t.Fatal("探测不应计为业务流量")
+	}
+	rule := Rule{Key: "peer/home", Paused: true}
+	if l.relay.management.edit(l.relay.current.Config, rule) != 204 {
+		t.Fatal("pause")
+	}
+	eventually(t, func() bool { return l.status().Warm == 0 })
+	if doctor(cfg) == nil || call(l.local, []byte("blocked")) == nil {
+		t.Fatal("暂停后仍可使用已认证连接")
+	}
+	rule.Paused = false
+	rule.Revision++
+	if l.relay.management.edit(l.relay.current.Config, rule) != 204 {
+		t.Fatal("resume")
+	}
+	eventually(t, func() bool { return l.status().Warm > 0 })
+	must(t, call(l.local, []byte("resumed")))
+	l.echo.Close()
+	if doctor(cfg) == nil {
+		t.Fatal("目标已关闭但 doctor 报告成功")
+	}
+}
+func TestWarmPoolRouteCap(t *testing.T) {
+	l := setup(t, 12)
+	eventually(t, func() bool { return l.status().Warm == 4 })
+	if l.relay.management.edit(l.relay.current.Config, Rule{Key: "route/orca", Cap: 1}) != 204 {
+		t.Fatal("limit")
+	}
+	conn, e := net.DialTimeout("tcp", l.local, time.Second)
+	must(t, e)
+	defer conn.Close()
+	timeout(conn, 3*time.Second)
+	must(t, send(conn, 'a'))
+	_, e = one(conn)
+	must(t, e)
+	if call(l.local, []byte("over limit")) == nil {
+		t.Fatal("已预热的访问不得突破配额")
+	}
+	if doctor(loadTest(t, l.path("access"))) == nil {
+		t.Fatal("探测不得绕过访问限额")
+	}
+	conn.Close()
+	eventually(t, func() bool { return l.status().Active == 0 })
+	eventually(t, func() bool { return call(l.local, []byte("free")) == nil })
+}
+func TestDoctorRequiresAccess(t *testing.T) {
+	if doctor(&settings{Config: Config{Role: "relay"}}) == nil {
+		t.Fatal("invalid role")
+	}
+}
+func TestOpeningRejectsNoBusiness(t *testing.T) {
+	l := setup(t, 8)
+	l.echo.Close()
+	if call(l.local, []byte("test")) == nil {
+		t.Fatal("closed target")
+	}
+	if !l.status().LastOK.IsZero() || l.status().Bytes > 0 {
+		t.Fatal("target failure cannot be a successful forward")
+	}
+}
+
+func TestBurstGrowsAndRetires(t *testing.T) {
+	l := setup(t, 24)
+	for _, role := range []string{"relay", "device"} {
+		p := l.path(role)
+		c := loadTest(t, p).Config
+		c.BurstPool = 6
+		c.BurstHold = time.Second
+		writeTest(t, p, c)
+		s := l.relay
+		if role == "device" {
+			s = l.device
+		}
+		must(t, s.reload(p))
+	}
+	eventually(t, l.ready)
+	for range 8 {
+		must(t, call(l.local, []byte("burst")))
+	}
+	eventually(t, func() bool { s := l.status(); return s.Spare == 10 && s.Extra == 6 })
+	c, e := net.Dial("tcp", l.local)
+	must(t, e)
+	defer c.Close()
+	timeout(c, 5*time.Second)
+	must(t, send(c, 'x'))
+	_, e = one(c)
+	must(t, e)
+	eventually(t, func() bool { s := l.status(); return s.Spare == 4 && s.Extra == 0 })
+	must(t, send(c, 'y'))
+	v, e := one(c)
+	must(t, e)
+	if v != 'y' {
+		t.Fatal("pool retirement affected an active stream")
+	}
+}

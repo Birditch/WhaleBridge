@@ -98,7 +98,7 @@ flowchart LR
 
 | 方式 | 命令 | 状态 |
 |---|---|---|
-| 从源码构建 | `go build -o whale .` | 已实现，现在就能用 |
+| 从源码构建 | `go build -o whale ./cmd/whale` | 已实现，现在就能用 |
 | 从运行 0.4 的门户 | `curl -fsSL https://<门户>/install.sh \| sh` | 已实现、待发布：那个门户要先升级到 0.4 |
 | 从 GitHub 的安装脚本 | `curl -fsSL https://raw.githubusercontent.com/Birditch/WhaleBridge/main/install.sh \| sh` | 已实现、待发布：现在装不到 0.4 |
 | GitHub Release v0.2.0 | 见 [Releases](https://github.com/Birditch/WhaleBridge/releases) | 已发布，但是旧版本，不适用本文 |
@@ -114,7 +114,7 @@ flowchart LR
 从源码构建需要 Go，版本见 `go.mod`。要检出含有 0.4 的源码：
 
 ```sh
-go build -o whale . && ./whale version
+go build -o whale ./cmd/whale && ./whale version
 ```
 
 各种方式的细节见[使用指南](docs/guide.md#安装)。

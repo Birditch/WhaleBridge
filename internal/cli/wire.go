@@ -1,0 +1,145 @@
+package cli
+
+import (
+	"crypto/tls"
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"io"
+	"runtime"
+	"time"
+)
+
+// WB1 is the only wire format. Every connection starts, inside TLS 1.3, with
+// 'W' 'B' 0x01, a role byte and a length-prefixed route ID. No host, port,
+// application credential or payload is ever accepted by the control plane.
+//
+// Peers that negotiate the ALPN protocol below additionally exchange one hello
+// on presence connections. Everything else is byte-for-byte what 0.2.0 speaks,
+// so either side may be upgraded first.
+const alpn = "wb2"
+
+const (
+	roleMonitor  = 'M' // device presence: relay pings, device answers with target state
+	roleWorker   = 'D' // device base slot
+	roleBurst    = 'B' // device temporary slot
+	roleStandby  = 'W' // access warm connection, not yet a visitor
+	roleVisitor  = 'A' // access request
+	roleProbe    = 'T' // end-to-end dial check, carries no business data
+	rolePresence = 'N' // access presence (wb2 only): relay pings, access answers
+)
+
+const (
+	ctlReady    = '+' // registered / go ahead / target connected
+	ctlFailed   = '-' // target dial failed
+	ctlPing     = 'P'
+	ctlOpen     = 'O' // relay claims a device slot
+	ctlRetire   = 'R' // relay releases an idle temporary slot
+	ctlActivate = 'A' // access turns a warm connection into a visitor
+)
+
+// Refusal reasons are sent to an authenticated, authorised peer instead of the
+// ready byte, immediately before closing. Older peers treat any byte other
+// than '+' as a generic failure. Unauthorised peers never receive a reason.
+const (
+	whyPaused  = 'p' // route or identity paused in the management console
+	whyCap     = 'c' // route concurrency cap reached
+	whyFull    = 'f' // relay limit, queue or pool is full
+	whyWait    = 'w' // no device slot became available in time
+	whyOffline = 'o' // the device is not connected
+	whyClosing = 'x' // relay is shutting down or reloading
+	whyQuota   = 'q' // the account has used up what it may move this month
+)
+
+func reason(b byte) string {
+	switch b {
+	case ctlFailed:
+		return "被连接的电脑连不上它要转发到的本机服务"
+	case whyPaused:
+		return "隧道或身份已在管理页暂停"
+	case whyCap:
+		return "隧道并发上限已满"
+	case whyFull:
+		return "中继连接数或等待队列已满"
+	case whyWait:
+		return "等待设备空闲通道超时"
+	case whyOffline:
+		return "被连接的电脑没有连上中继"
+	case whyClosing:
+		return "中继正在重启或更新配置"
+	case whyQuota:
+		return "这个账号本月的流量额度已经用完，下个月恢复"
+	}
+	return "中继未接受请求，请检查授权、隧道名称和各端的版本"
+}
+
+func preface(role byte, name string) []byte {
+	return append([]byte{'W', 'B', 1, role, byte(len(name))}, name...) //nolint:gosec // G115: a route name is at most 40 bytes, checked when the configuration is read
+}
+
+// hello is exchanged once per presence connection when both ends speak wb2.
+// Unknown fields are ignored so later releases can extend it.
+type hello struct {
+	Version   string `json:"v"`
+	Platform  string `json:"os,omitempty"`
+	Heartbeat int64  `json:"hb,omitempty"` // relay heartbeat in milliseconds, authoritative for its peers
+}
+
+const helloLimit = 1024
+
+func localHello(heartbeat time.Duration) hello {
+	return hello{Version: version, Platform: runtime.GOOS + "/" + runtime.GOARCH, Heartbeat: heartbeat.Milliseconds()}
+}
+
+func helloBytes(h hello) []byte {
+	b, _ := json.Marshal(h)
+	return append(binary.BigEndian.AppendUint16(nil, uint16(len(b))), b...) //nolint:gosec // G115: three short fields, far below helloLimit
+}
+
+func writeHello(c io.Writer, h hello) error {
+	_, e := c.Write(helloBytes(h))
+	return e
+}
+
+// readHello reads the peer's hello. A relay that declines an authenticated
+// peer sends one reason byte where the hello would start. Every reason is
+// larger than the high byte of the largest length, so the two cannot be
+// confused.
+func readHello(c io.Reader) (h hello, refused byte, err error) {
+	var size [2]byte
+	if _, err = io.ReadFull(c, size[:1]); err != nil {
+		return h, 0, err
+	}
+	if size[0] > helloLimit>>8 {
+		return h, size[0], nil
+	}
+	if _, err = io.ReadFull(c, size[1:]); err != nil {
+		return h, 0, err
+	}
+	n := binary.BigEndian.Uint16(size[:])
+	if n == 0 || n > helloLimit {
+		return h, 0, errors.New("invalid hello")
+	}
+	b := make([]byte, n)
+	if _, err = io.ReadFull(c, b); err != nil {
+		return h, 0, err
+	}
+	if json.Unmarshal(b, &h) != nil || len(h.Version) > 32 || len(h.Platform) > 32 {
+		return h, 0, errors.New("invalid hello")
+	}
+	h.Version, h.Platform = printable(h.Version), printable(h.Platform)
+	return h, 0, nil
+}
+
+// printable keeps peer-supplied labels safe for logs and the console.
+func printable(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if c < 0x21 || c > 0x7e {
+			b[i] = '_'
+		}
+	}
+	return string(b)
+}
+
+func speaksV2(c *tls.Conn) bool { return c.ConnectionState().NegotiatedProtocol == alpn }
