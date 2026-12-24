@@ -619,7 +619,7 @@ func TestLinkAnswerHead(t *testing.T) {
 		}
 	}
 	for in, want := range map[string]string{
-		"/app": "/app", "/app?tab=keys": "/app?tab=keys", "/link?code=ABCD-EFGH": "/link?code=ABCD-EFGH", "/auth/pass?host=a-12345678&next=%2F": "/auth/pass?host=a-12345678&next=%2F", "": "/app", "/t/abc": "/app", "/t/abc/": "/app",
+		"/app": "/app", "/app?tab=keys": "/app?tab=keys", "/admin": "/admin", "/admin#/users": "/admin#/users", "/administrator": "/app", "/admin/": "/app", "/link?code=ABCD-EFGH": "/link?code=ABCD-EFGH", "/auth/pass?host=a-12345678&next=%2F": "/auth/pass?host=a-12345678&next=%2F", "": "/app", "/t/abc": "/app", "/t/abc/": "/app",
 		"//evil.example/app": "/app", "/app/../t/x": "/app", "https://evil.example/app": "/app", "/link\\..": "/app", "/api/v1/me": "/app", "/": "/app",
 	} {
 		if got := hub.SafeNext(in); got != want {

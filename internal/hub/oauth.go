@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -35,13 +36,18 @@ type hubFlow struct {
 	expires        time.Time
 }
 
+// afterLogin are the pages somebody may be sent back to once signed in: the
+// two consoles, the page that approves a device, and the way on to a service
+// that asks for a sign-in.
+var afterLogin = []string{"/app", "/admin", "/link", "/auth/pass"}
+
 // SafeNext keeps a post-login destination on the hub's own pages. Other paths
 // of this host are not the hub's to vouch for.
 func SafeNext(s string) string {
 	if len(s) > 200 || !strings.HasPrefix(s, "/") || strings.HasPrefix(s, "//") || strings.ContainsAny(s, "\\\r\n\t") {
 		return "/app"
 	}
-	if u, e := url.Parse(s); e != nil || u.Scheme != "" || u.Host != "" || u.Path != "/app" && u.Path != "/link" && u.Path != "/auth/pass" {
+	if u, e := url.Parse(s); e != nil || u.Scheme != "" || u.Host != "" || !slices.Contains(afterLogin, u.Path) {
 		return "/app"
 	}
 	return s
