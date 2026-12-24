@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"database/sql"
 	"slices"
 	"strconv"
@@ -67,7 +68,9 @@ func (c *hubCall) listUsers() {
 	}
 	owns, period := h.tallies(), h.Period
 	h.Mu.RUnlock()
-	slices.SortFunc(users, func(a, b hubUser) int { return a.Created.Compare(b.Created) })
+	// By when they came, and by number among those of the same second, so
+	// that the list keeps its order from one look to the next.
+	slices.SortFunc(users, func(a, b hubUser) int { return cmp.Or(a.Created.Compare(b.Created), cmp.Compare(a.ID, b.ID)) })
 	views := []any{}
 	for _, u := range users {
 		views = append(views, userView(u, owns[u.ID], keys[u.ID]))

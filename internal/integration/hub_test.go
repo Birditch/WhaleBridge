@@ -2,6 +2,7 @@ package integration
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -10,6 +11,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"io"
 	"math/big"
 	"net"
@@ -1032,5 +1034,31 @@ func TestHubCapacity(t *testing.T) {
 	}
 	if _, e = r.offer(m, "tcp", "in-its-place", ""); e != nil {
 		t.Fatalf("腾出位置后应当能再添加：%v", e)
+	}
+}
+
+// The list of accounts keeps its order from one look to the next, also among
+// accounts that first signed in within the same second.
+func TestAccountListKeepsItsOrder(t *testing.T) {
+	r := hubStage(t, nil)
+	captain := browser()
+	r.signIn(captain, 1001, "captain", "")
+	for i, id := range []int64{3007, 3002, 3009, 3001, 3005, 3008, 3003, 3006, 3004} {
+		r.signIn(browser(), id, fmt.Sprintf("guest-%d", i), "")
+	}
+	at := time.Now().UTC().Truncate(time.Second)
+	r.hub.Mu.Lock()
+	for _, u := range r.hub.Users {
+		u.Created = at
+	}
+	r.hub.Mu.Unlock()
+	for round := 0; round < 30; round++ {
+		var list struct{ Users []struct{ ID int64 } }
+		if code := r.do(captain, "GET", "/api/v1/admin/users", nil, &list); code != 200 || len(list.Users) != 10 {
+			t.Fatalf("读取账号列表返回 %d，%d 个账号", code, len(list.Users))
+		}
+		if !slices.IsSortedFunc(list.Users, func(a, b struct{ ID int64 }) int { return cmp.Compare(a.ID, b.ID) }) {
+			t.Fatalf("同一时刻注册的账号应当按编号排列，第 %d 次读到：%+v", round+1, list.Users)
+		}
 	}
 }
