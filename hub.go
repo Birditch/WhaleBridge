@@ -1101,24 +1101,6 @@ func refusal(status int, code, text string) *hubError { return &hubError{status,
 
 var errUnavailable = refusal(503, "unavailable", "门户数据库暂时不可用，请稍后再试。")
 
-// cleanName validates a name a person typed. It ends up in commands and in
-// the text handed to an assistant, so control characters never get in.
-func cleanName(s string, most int) (string, bool) {
-	s = strings.TrimSpace(s)
-	if s == "" || utf8.RuneCountInString(s) > most || !utf8.ValidString(s) {
-		return "", false
-	}
-	for _, r := range s {
-		// Invisible characters and the ones that reorder text would let one
-		// name pass for another on the page where a person decides. The two
-		// joiners stay: several scripts and emoji are written with them.
-		if unicode.IsControl(r) || r == '\u2028' || r == '\u2029' || unicode.Is(unicode.Cf, r) && r != '\u200c' && r != '\u200d' {
-			return "", false
-		}
-	}
-	return s, true
-}
-
 const badDeviceName = "设备的名字需要 1–48 个字符，不能包含 /、换行、不可见或改变文字方向的字符。"
 
 // deviceName validates what a device is called. A slash is kept out because

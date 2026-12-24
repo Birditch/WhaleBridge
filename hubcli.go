@@ -2,7 +2,6 @@ package main
 
 import (
 	"crypto/ed25519"
-	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
@@ -46,8 +45,6 @@ const (
 const minimumClient = "0.4.0"
 
 var (
-	validPoll     = regexp.MustCompile(`^wbd_[A-Za-z0-9_-]{43}$`)
-	validTicket   = regexp.MustCompile(`^wbt_[A-Za-z0-9_-]{43}$`)
 	validPlatform = regexp.MustCompile(`^[a-z0-9]{1,16}/[a-z0-9]{1,16}$`)
 	validCode     = regexp.MustCompile(`^[0-9a-hjkmnp-tv-z]{8}$`)
 	validNonce    = regexp.MustCompile(`^[A-Za-z0-9_-]{16,64}$`)
@@ -534,13 +531,6 @@ func (c *hubCall) enroll() {
 }
 
 // --- a device speaking for itself -------------------------------------------------
-
-// machineMessage is what an enrolled machine signs to prove a request is its
-// own. Client and hub build it the same way.
-func machineMessage(origin, method, path, at, nonce string, body []byte) []byte {
-	sum := sha256.Sum256(body)
-	return []byte("whale-machine-v1\n" + origin + "\n" + method + "\n" + path + "\n" + at + "\n" + nonce + "\n" + hex.EncodeToString(sum[:]))
-}
 
 type deviceCall struct {
 	*hubCall

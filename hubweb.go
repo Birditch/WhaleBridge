@@ -1,7 +1,6 @@
 package main
 
 import (
-	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"database/sql"
@@ -99,14 +98,6 @@ func (m *meter) sweep(now time.Time) {
 			delete(m.hits, k)
 		}
 	}
-}
-
-func token(n int) string {
-	b := make([]byte, n)
-	if _, e := rand.Read(b); e != nil {
-		panic(e)
-	}
-	return base64.RawURLEncoding.EncodeToString(b)
 }
 
 func digest(s string) string {
@@ -351,8 +342,6 @@ type hubKey struct {
 	Created, Expires, Used time.Time
 	UsedCount              int64
 }
-
-var validKey = regexp.MustCompile(`^wbk_([0-9a-z]{8})_[A-Za-z0-9_-]{43}$`)
 
 func scanKey(scan func(...any) error) (*hubKey, string, error) {
 	k := &hubKey{}

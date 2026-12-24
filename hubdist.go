@@ -23,18 +23,6 @@ var (
 	validDownload = regexp.MustCompile(`^(?:whalebridge-(?:darwin|linux|windows)-(?:amd64|arm64)(?:\.exe)?|SHA256SUMS|RELEASE\.json|RELEASE\.json\.sig)$`)
 )
 
-// manifest describes one published version. Clients accept it only with a
-// valid signature; the hub reads it to learn which version it offers.
-type manifest struct {
-	Version string                  `json:"version"`
-	Files   map[string]manifestFile `json:"files"`
-}
-
-type manifestFile struct {
-	SHA256 string `json:"sha256"`
-	Size   int64  `json:"size"`
-}
-
 // shelf is the directory of downloads beside the configuration.
 type shelf struct {
 	dir     string

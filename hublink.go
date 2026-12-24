@@ -7,7 +7,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 )
@@ -35,8 +34,6 @@ import (
 // gets a host name of its own instead, see hubhost.go.
 
 const linkLength = 26 // 130 bits from a 32-letter alphabet
-
-var validLink = regexp.MustCompile(`^[0-9a-hjkmnp-tv-z]{26}$`)
 
 // address is where a service that is reached by link is dialled.
 func (s *hubSettings) address(link string) string {
