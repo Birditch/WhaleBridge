@@ -84,7 +84,7 @@ sudo dnf install ./whalebridge-0.4.0-1.x86_64.rpm         # Fedora、RHEL 系
 sudo whale --system login
 ```
 
-安装本身不启用服务，登录时才启用。这种安装由包管理器更新，`whale` 不会自己替换程序。
+安装本身不启用服务，登录时才启用。装好之后，带 `sudo` 的 `whale` 命令说的就是这台机器的服务，`--system` 可以省略；不带 `sudo` 说的是你自己的那一份，两份互不相干。这种安装由包管理器更新，`whale` 不会自己替换程序：装上新包之后，后台服务在空闲时自己换用新版本。
 
 ### Homebrew、WinGet、Scoop
 
@@ -357,7 +357,7 @@ Homebrew、deb、rpm、MSI、Scoop 安装的程序由包管理器更新，`whale
 
 不要用直接删除程序文件代替卸载，那样设备还留在账号里。已经删掉的话，重新安装后运行 `whale uninstall`，或者在控制台里移除设备。
 
-用包管理器安装的，先运行 `whale uninstall`，再用包管理器卸载。deb 的 `apt-get purge` 会删除 `/var/lib/whalebridge`，rpm 不会。
+用包管理器安装的，先运行 `whale uninstall`（deb、rpm 的系统级服务是 `sudo whale uninstall`），再用包管理器卸载。只用包管理器卸载的话，后台服务会停下，但设备还留在账号里，状态目录 `/var/lib/whalebridge` 也留着。deb 的 `apt-get purge` 会把这个目录和 `whalebridge` 账户一起删掉；rpm 没有这一步，账户会留下，目录还在的话也要自己删（`sudo rm -rf /var/lib/whalebridge`、`sudo userdel whalebridge`）。
 
 ## 文件位置
 

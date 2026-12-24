@@ -43,7 +43,7 @@
 |---|---|---|
 | macOS LaunchAgent（用户级） | 已完成 | 测试中服务管理器是替身；真实安装在更早的版本上验证过 |
 | Linux systemd 用户单元 | 已完成 | 同上 |
-| Linux systemd 系统单元（deb/rpm 提供） | 已完成 | 权限切换在 Debian 12 容器里以 root 实测；整机流程的验证情况见 [releasing.md](releasing.md) |
+| Linux systemd 系统单元（deb/rpm 提供） | 已完成 | 在 AlmaLinux 9（rpm）和 Debian 12（deb）的 systemd 容器里走过完整流程：安装、系统级登录、接出服务、另一台机器私有访问、停止与启动、重启后自启、升级、卸载。用的是模拟的目标服务；没有在真实硬件和 amd64 上重复。记录见 [packaging/README.md](../packaging/README.md#the-system-wide-service-end-to-end) |
 | Windows 服务 | 实验性 | **只做了交叉编译与静态检查，没有在 Windows 上运行过** |
 | 统一命令行、`--json`、退出码 | 已完成 | |
 | `doctor`、`netcheck`、`ping`（端到端探测） | 已完成 | |

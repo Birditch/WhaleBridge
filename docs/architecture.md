@@ -659,7 +659,7 @@ PostgreSQL，或自带的 SQLite（`data/hub.db`）。表都带 `wb_` 前缀，�
 ## 没有在真实环境验证的行为
 
 - Windows 上的后台服务：只做了交叉编译和静态检查，没有在 Windows 上运行过。
-- launchd 与 systemd 在真机上的开机自启、休眠唤醒：测试里服务管理器是替身。
+- launchd 上的开机自启和休眠唤醒，以及 systemd 的用户级服务：测试里服务管理器是替身。deb、rpm 带来的系统级 systemd 服务在容器里实测过安装、登录、重启后自启、升级和卸载（记录见 [packaging/README.md](../packaging/README.md#the-system-wide-service-end-to-end)），没有在真实硬件上测过，也没有测过休眠唤醒。
 - 用真实 GitHub 账号走完登录与批准；真实的 Orca 配对。
 - 对正式发布版本的自动更新、预检与换回。
 - 公网上的网页域名：测试在回环上进行，没有经过真实的反向代理与通配符证书。

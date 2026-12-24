@@ -67,7 +67,13 @@ The `.repo` has `gpgcheck=1` and `repo_gpgcheck=1`, and names the key as a local
 address on the repository's own host, `dnf -y` accepted a repository signed with a different key.
 
 The packages create the user `whalebridge` and neither enable nor start the service;
-`sudo whale --system login` does. Removal keeps `/var/lib/whalebridge`; `apt-get purge` deletes it and the user.
+`sudo whale --system login` does, and makes `/var/lib/whalebridge` for that user. `sudo whale uninstall` takes
+the computer off the account, stops and disables the service and deletes that directory.
+
+Removing a package stops and disables the service and deregisters nothing: the device stays on the account, and
+`/var/lib/whalebridge` stays where `whale uninstall` was not run first. `apt-get purge` deletes the directory, the
+user and the group. rpm has no such step: after `dnf remove` the user stays, and so does the directory if it was
+still there (`sudo rm -rf /var/lib/whalebridge; sudo userdel whalebridge`).
 
 ## Release channels
 
@@ -107,6 +113,7 @@ Containers were arm64 unless noted. Keys were throwaway ones.
 | deb | Install, modes, user, not enabled, `systemd-analyze verify`, upgrade 0.4.0 → 0.4.1~rc.1 → 0.4.1, remove, purge: Debian 12, Ubuntu 24.04; amd64 emulated on Ubuntu 22.04 |
 | rpm | The same, with erase: Fedora 45, Rocky Linux 9.8, AlmaLinux 9.8 |
 | Unit | Booted systemd in Debian 12: the real program ends with 78 and stays stopped, 1 and 0 are restarted, sandbox with outbound TCP, package upgrade leaves the process alone, removal stops it |
+| System-wide service, end to end | See [below](#the-system-wide-service-end-to-end) |
 | Repositories | `apt-get install` and `dnf install` with signature checks on those five; altered lists, altered packages, a foreign key and (rpm) an unsigned package were refused |
 | MSI x64 | Tables with `msiinfo`; Wine on emulated amd64: silent install, PATH, upgrade keeps the service registered, removal deletes program, PATH entry and service |
 | MSI arm64 | Tables only. wixl has no arm64, `msi.sh` sets the platform afterwards |
@@ -120,6 +127,37 @@ package, no signature on the rpm (`repo.sh` signs its copies), and a symlink sto
 
 **Not verified:** anything on real Windows (both installers, the service, replacing a running program, Windows
 PowerShell 5.1, arm64); starting the service after an MSI upgrade; refusal of a downgrade by MSI after an earlier
-upgrade (refused in Wine after a fresh install; Wine loses the registration on upgrade); `sudo whale --system login`
-with these packages; `brew install`, `brew services` and `brew audit`; Scoop's `autoupdate`; rsync over SSH; and every
-workflow on GitHub, including the real tokens and the pull request to WinGet.
+upgrade (refused in Wine after a fresh install; Wine loses the registration on upgrade); the system-wide service on
+real hardware, on amd64 and across suspend and resume; `brew install`, `brew services` and `brew audit`; Scoop's
+`autoupdate`; rsync over SSH; and every workflow on GitHub, including the real tokens and the pull request to WinGet.
+
+### The system-wide service, end to end
+
+Run on 2026-12-24 with the packages built from commit `fdefc6c` (0.4.0, and the same source as 0.4.1 for the
+upgrade), arm64. Two privileged containers with systemd 252 as PID 1, AlmaLinux 9.8 with the rpm and Debian 12.15
+with the deb, on an internal Docker network with no route out. A third container held the hub and relay behind
+nginx 1.29 with `deploy/nginx-hub.conf` as it is and a certificate from a throwaway CA. The hub had no GitHub
+sign-in configured: a synthetic account and an API key were written into its database, and both machines signed
+in with `WHALE_KEY`. The target was a loopback HTTP server written for the purpose. This is a test against a
+stand-in service, not against a real application. The commands were run as root inside the containers, which have
+no `sudo`: where the table says `sudo whale`, that is what was typed without it.
+
+| Step | Result |
+|---|---|
+| Install | Service disabled and inactive, user created, `systemd-analyze verify` clean, no state directory yet |
+| Before signing in | `sudo whale status` asks for `sudo whale login`; a user without sudo is told the machine has a service of its own |
+| `sudo whale --system login` | Enrolled into `/var/lib/whalebridge` (0700, files 0600, all owned by `whalebridge`); service enabled and running as that user with no capabilities and `NoNewPrivs`; device online at the relay |
+| `service add web 8080 --mode private`, then `ping` at once | Reachable when the command returns. A target nobody listens on is reported by the command itself |
+| The other machine | `connect` to the first machine's service; a GET and a 1 MiB POST through it were both answered with 200 |
+| A user-level login beside the system-wide one | A separate device with its own directory; the note about the machine's service is printed first |
+| Allow-list | Narrowed to one device: the others are refused with exit 4 and an open connection is reset. Widened again: reachable |
+| `stop`, `start`, `restart`, `logs`, written without `--system` | Disabled and stopped, enabled and started, restarted; the journal is shown |
+| `logout`, then `login` | Key deleted and service stopped; signed in again as the same device with its service |
+| Restart of the container | systemd starts the service by itself; the service is reachable from the other machine again |
+| `rpm -U` to 0.4.1 under the running service | The program notices its file changed and restarts when idle, here after about a minute; still enrolled and serving, the hub shows the new version |
+| `whale uninstall`, then `rpm -e` | Exit 0, device off the account, state directory gone; the package's files gone, the user stays |
+| `dpkg -r` while signed in, then `dpkg -P` | Service stopped, state and user kept; then directory, user and group gone. The other user's own enrolment is untouched |
+
+Four defects were found by this run and fixed before the pass recorded above: the enrolment could not be saved
+(`edfc785`), `sudo whale status` without `--system` reported on the wrong service (`fdefc6c`), `uninstall` ended
+with 1 and left the directory (`df1480d`), and a probe straight after `service add` failed (`0187b4f`).

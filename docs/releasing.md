@@ -124,7 +124,7 @@ go run scripts/sign-release.go -new release.key
 | Scoop | `packaging/scoop/`，`scripts/channels.py scoop` | bucket 仓库、令牌 | 未上线 |
 | 镜像仓库 | 没有。只有 Release 里的归档 | — | 没有计划写进工作流 |
 
-安装包本身在哪些系统上验证过：CI 里写了 deb、rpm 在 Debian 12、Ubuntu 24.04、Fedora、Rocky 9、AlmaLinux 9 容器里的安装与卸载，以及 MSI 在 Windows 上的安装与卸载（后者允许失败）。**这些作业还没有在 GitHub 上运行过**，本地的验证结果待确认：以打包负责人的 `packaging/README.md` 为准，写本文时它还不存在。
+安装包本身在哪些系统上验证过：CI 里写了 deb、rpm 在 Debian 12、Ubuntu 24.04、Fedora、Rocky 9、AlmaLinux 9 容器里的安装与卸载，以及 MSI 在 Windows 上的安装与卸载（后者允许失败）。**这些作业还没有在 GitHub 上运行过**。本地验证过什么、没有验证什么，记录在 [packaging/README.md](../packaging/README.md#what-was-verified-2026-12-24)，其中包括系统级服务从安装到卸载的一次完整流程。
 
 ### 机密与变量
 

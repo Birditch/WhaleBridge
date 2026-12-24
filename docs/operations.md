@@ -1091,7 +1091,7 @@ docker compose -p whalebridge-device -f deploy/compose.device.yaml down
 | 24 小时以上的长时间运行 | 未验证。0.3.0 在实验台上最长连续跑过 2 小时，见 [performance.md](performance.md#长时间运行) |
 | 可选 WSS 直连 | 未在真实 Orca 上验证 |
 
-各平台后台服务和安装包的验证情况见 [roadmap.md](roadmap.md) 与 [releasing.md](releasing.md)。
+各平台后台服务和安装包的验证情况见 [roadmap.md](roadmap.md)、[releasing.md](releasing.md) 和 [packaging/README.md](../packaging/README.md#what-was-verified-2026-12-24)。
 
 ## 需要运营者提供
 
