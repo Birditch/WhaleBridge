@@ -18,11 +18,8 @@ func main() {
 	os.Exit(finish(execute(os.Args[1:]), os.Stderr))
 }
 
-// errSaid ends a command that has already told the person what went wrong.
-var errSaid = errors.New("已经说明")
-
 // finish turns the outcome of a command into the exit status of the process.
-// Asking for help is not a failure. What the status means is in cli.go.
+// Asking for help is not a failure. What the status means is in exit.go.
 func finish(e error, w io.Writer) int {
 	var told *said
 	switch {

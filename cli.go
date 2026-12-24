@@ -25,23 +25,6 @@ import (
 // error. With --json the output is one JSON document. The exit status says
 // what kind of failure it was, so that a script need not read the words.
 
-const (
-	exitFailed    = 1 // the command could not do what it was asked
-	exitUsage     = 2 // it was not asked properly
-	exitSignedOut = 3 // this computer is not signed in
-	exitDenied    = 4 // the hub would not let this computer do it
-	exitOffline   = 5 // the hub or the relay could not be reached
-	exitNotFound  = 6 // there is no such device or service
-	exitConflict  = 7 // it collides with what is there, or a limit is reached
-)
-
-// usageError is a command that was written wrongly.
-type usageError struct{ text string }
-
-func (e *usageError) Error() string { return e.text }
-
-func misuse(format string, a ...any) error { return &usageError{fmt.Sprintf(format, a...)} }
-
 // exitStatus turns the outcome of a command into the exit status of the
 // process. Asking for help is not a failure.
 func exitStatus(e error) int {

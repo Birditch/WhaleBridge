@@ -25,11 +25,6 @@ import (
 // administrator runs the command on a machine that has that service, and the
 // person's everywhere else.
 
-// exitIdle is what a service of the machine ends with when it has nothing to
-// run because nobody signed in. Its service manager is told not to start it
-// again for that, and starts it again for anything else.
-const exitIdle = 78
-
 // scopeAsked is what --system or --user said, "system" or "user".
 var scopeAsked string
 

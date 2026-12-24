@@ -283,14 +283,6 @@ func cmdPing(ctx context.Context, args []string) error {
 	return nil
 }
 
-// said is an outcome the command has already put into words, with the exit
-// status it should end with.
-type said struct{ status int }
-
-func (e *said) Error() string { return "已经说明" }
-
-func errSaidAs(status int) error { return &said{status} }
-
 // --- connect ----------------------------------------------------------------------------------
 
 func cmdConnect(ctx context.Context, args []string) error {
