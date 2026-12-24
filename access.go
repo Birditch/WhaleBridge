@@ -388,14 +388,23 @@ func (sb *standby) drop() {
 
 // visit opens a fresh visitor connection. While the relay is known to be
 // unreachable it waits for the single prober instead of adding dials, so a
-// short outage delays the client rather than failing it.
+// short outage delays the client rather than failing it. One request goes
+// ahead as soon as the prober's connection is answered: see gate.
 func (g *engine) visit(ctx context.Context, t *tunnel) *tls.Conn {
+	early := false
 	for attempt := 0; ; attempt++ {
 		if shut, _ := t.gate.state(); shut {
-			t.gate.kick()
-			if !t.gate.await(ctx) {
+			if !early {
+				// A request that went beside the prober and failed with it
+				// leaves the prober to its own pace.
+				t.gate.kick()
+			}
+			var ok bool
+			if early, ok = t.gate.await(ctx); !ok {
 				return nil
 			}
+		} else {
+			early = false
 		}
 		c, e := g.dial(ctx, t, roleVisitor, false)
 		if e == nil {

@@ -458,6 +458,231 @@ func TestSilentAttemptIsPacedFromWhereItSetOut(t *testing.T) {
 	}
 }
 
+// The prober's registration takes three round trips, and what it proves is
+// known after the first: something answers. One waiting slot is let through
+// at that moment, and only one. A pass nobody took ends with the attempt.
+func TestOneSlotGoesBesideTheProbeOnceThePathAnswers(t *testing.T) {
+	l := setup(t, 8)
+	s := loadTest(t, l.path("device"))
+	s.RetryMin, s.RetryMax = 100*time.Millisecond, time.Second
+	g := newEngine(s)
+	defer g.stop(false)
+	gt := g.routes["orca"].gate
+	probe := func() {
+		t.Helper()
+		if probe, ok := gt.enter(true); !probe || !ok {
+			t.Fatal("监测连接没有轮到探测")
+		}
+	}
+	passed := make(chan struct{}, 4)
+	slot := func() {
+		go func() {
+			if probe, ok := gt.enter(false); !probe && ok {
+				passed <- struct{}{}
+			}
+		}()
+	}
+	none := func(what string) {
+		t.Helper()
+		select {
+		case <-passed:
+			t.Fatal(what)
+		case <-time.After(60 * time.Millisecond):
+		}
+	}
+	one := func(what string) {
+		t.Helper()
+		select {
+		case <-passed:
+		case <-time.After(2 * time.Second):
+			t.Fatal(what)
+		}
+	}
+
+	probe()
+	gt.heard()
+	gt.settle(true, false, io.EOF, "") // answered, then turned away
+	slot()
+	slot()
+	none("探测已经失败，它留下的放行名额还在")
+
+	probe()
+	none("路径还没有应答，通道就被放行了")
+	gt.heard()
+	one("探测的连接已经建立，却没有通道被放行")
+	none("探测的连接只建立了一次，却放行了不止一条通道")
+
+	// The slot registers while the prober is still being answered. That
+	// opens the gate for everybody.
+	gt.settle(false, true, nil, "")
+	one("通道已经注册，闸门却没有打开")
+	if shut, live := gt.state(); shut || live != 1 {
+		t.Fatalf("shut=%v live=%d", shut, live)
+	}
+	gt.settle(true, true, nil, "")
+
+	// Behind a forwarder that accepts for a relay which is not there, a
+	// connection proves nothing: it is cut before the handshake every time.
+	// There nobody goes beside the prober, or every attempt would cost two
+	// connections. Once an attempt ends another way, the pass is back.
+	gt.left()
+	gt.left()
+	gt.settle(false, false, errors.Join(errSilent, io.EOF), "") // the last connection is gone, the gate shuts
+	slot()
+	probe()
+	gt.heard()
+	none("连接建立后总在握手前被断开，探测时仍然放行了一条通道")
+	gt.settle(true, false, &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}, "")
+	probe()
+	gt.heard()
+	one("上一次探测是被拒绝而不是被断开，这一次连接建立后应当放行一条通道")
+}
+
+// On the access side the waiter is a local request: one of them dials as soon
+// as the prober's connection is answered. A warm connection is not what the
+// user is waiting for and stays behind the gate.
+func TestOneRequestGoesBesideTheProbeOnTheAccessSide(t *testing.T) {
+	l := setup(t, 8)
+	g := newEngine(loadTest(t, l.path("access")))
+	defer g.stop(false)
+	gt := g.routes["orca"].gate
+	gt.settle(false, false, io.EOF, "") // nothing is registered: this shuts the gate
+	if probe, ok := gt.enter(false); !probe || !ok {
+		t.Fatal("闸门关上之后没有连接去探测")
+	}
+	warm := make(chan struct{}, 1)
+	go func() {
+		if probe, ok := gt.enter(false); !probe && ok {
+			warm <- struct{}{}
+		}
+	}()
+	type pass struct{ early, ok bool }
+	request := make(chan pass, 2)
+	for range 2 {
+		go func() {
+			early, ok := gt.await(context.Background())
+			request <- pass{early, ok}
+		}()
+	}
+	select {
+	case <-request:
+		t.Fatal("路径还没有应答，请求就被放行了")
+	case <-warm:
+		t.Fatal("路径还没有应答，预热连接就被放行了")
+	case <-time.After(60 * time.Millisecond):
+	}
+	gt.heard()
+	select {
+	case p := <-request:
+		if !p.early || !p.ok {
+			t.Fatalf("放行的方式不对：%+v", p)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("探测的连接已经建立，却没有请求被放行")
+	}
+	select {
+	case <-request:
+		t.Fatal("探测的连接只建立了一次，却放行了不止一个请求")
+	case <-warm:
+		t.Fatal("预热连接跟着探测被放行了")
+	case <-time.After(60 * time.Millisecond):
+	}
+	gt.settle(true, true, nil, "")
+	select {
+	case p := <-request:
+		if p.early || !p.ok {
+			t.Fatalf("闸门打开后的放行方式不对：%+v", p)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("闸门打开后，还在等的请求没有被放行")
+	}
+	select {
+	case <-warm:
+	case <-time.After(2 * time.Second):
+		t.Fatal("闸门打开后，预热连接没有被放行")
+	}
+}
+
+// The same from end to end: a relay that takes its time to answer the monitor
+// connection. The first slot must not wait for that answer.
+func TestSlotRegistersWhileTheMonitorIsStillBeingAnswered(t *testing.T) {
+	l := listener(t)
+	defer l.Close()
+	addr := l.Addr().String()
+	o := options{dir: filepath.Join(t.TempDir(), "kit"), server: addr, listen: addr, target: "127.0.0.1:1", local: "127.0.0.1:1", admin: "127.0.0.1:1", route: "orca"}
+	must(t, initialize(o))
+	relay := loadTest(t, filepath.Join(o.dir, "relay", "bridge.yaml"))
+	const slow = 600 * time.Millisecond
+	go func() {
+		for {
+			raw, e := l.Accept()
+			if e != nil {
+				return
+			}
+			go func() {
+				defer raw.Close()
+				c := tls.Server(raw, relay.tls)
+				timeout(c, 5*time.Second)
+				header := make([]byte, 5+len("orca"))
+				if _, e := io.ReadFull(c, header); e != nil {
+					return
+				}
+				switch header[3] {
+				case roleMonitor:
+					if _, _, e := readHello(c); e != nil {
+						return
+					}
+					time.Sleep(slow)
+					if writeHello(c, localHello(15*time.Second)) != nil || send(c, ctlPing) != nil {
+						return
+					}
+				case roleWorker:
+					if send(c, ctlReady) != nil {
+						return
+					}
+				}
+				c.SetDeadline(time.Time{})
+				io.Copy(io.Discard, c)
+			}()
+		}
+	}()
+	g := newEngine(loadTest(t, filepath.Join(o.dir, "device", "bridge.yaml")))
+	defer g.stop(false)
+	tn := g.routes["orca"]
+	began := time.Now()
+	registered := func(role byte) chan time.Duration {
+		done := make(chan time.Duration, 1)
+		go func() {
+			if c := g.register(tn, role); c != nil {
+				done <- time.Since(began)
+				<-g.ctx.Done()
+				c.Close()
+			}
+		}()
+		return done
+	}
+	monitor, slot := registered(roleMonitor), registered(roleWorker)
+	select {
+	case d := <-slot:
+		if d > slow*2/3 {
+			t.Fatalf("通道用了 %v 才注册上，是等监测连接注册完才拨的号", d)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("通道没有注册上")
+	}
+	select {
+	case d := <-monitor:
+		if d < slow {
+			t.Fatalf("监测连接 %v 就注册上了，这个中继应当让它等 %v", d, slow)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("监测连接没有注册上")
+	}
+	if shut, live := tn.gate.state(); shut || live != 2 {
+		t.Fatalf("shut=%v live=%d", shut, live)
+	}
+}
+
 // With the default settings the attempts on a silent path set out 0.4 s
 // apart, so that the SYN the kernel repeats after one second falls halfway
 // between two fresh ones. A rhythm that divides a second would put it on top

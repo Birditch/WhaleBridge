@@ -45,6 +45,14 @@ var errSilent = errors.New("connection ended before the relay answered")
 // times a second for the first seconds, which is when a restarting relay
 // returns, and about every retry_min for the first minutes, so that the tunnel
 // is back within a moment of the path instead of at the end of a long rest.
+//
+// The prober's registration takes three round trips, and what it proves is
+// known after the first: something answered. At that moment one waiter is let
+// through beside it, a pool slot on a device and a waiting local request on
+// the access side, so that service returns together with the prober rather
+// than a full connection setup after it. Not so where the last attempt had a
+// connection and lost it before a word of the handshake: something in front
+// of the relay accepts for it there, and a connection proves nothing.
 type gate struct {
 	g      *engine
 	t      *tunnel
@@ -56,12 +64,14 @@ type gate struct {
 	fails   int
 	old     bool      // the relay last heard from predates wb2: the pool probes, not the presence connection
 	unheard bool      // the last probe never reached the relay
+	cuts    bool      // it had a TCP connection all the same: a forwarder answers for the relay
 	since   time.Time // when the gate shut
 	begun   time.Time // when the prober's latest attempt set out
 	live    int       // registered connections whose liveness is being supervised
 	first   bool      // the gate has opened and no waiting slot has gone through yet
 	wake    chan struct{}
 	poke    chan struct{}
+	beside  chan struct{} // holds a pass while the prober's attempt has a TCP connection and no verdict yet
 }
 
 // eager is how long a path that gives no answer is tried at the short rest.
@@ -74,7 +84,7 @@ const (
 )
 
 func newGate(g *engine, t *tunnel, leader bool) *gate {
-	return &gate{g: g, t: t, leader: leader, shut: leader, since: time.Now(), wake: make(chan struct{}), poke: make(chan struct{}, 1)}
+	return &gate{g: g, t: t, leader: leader, shut: leader, since: time.Now(), wake: make(chan struct{}), poke: make(chan struct{}, 1), beside: make(chan struct{}, 1)}
 }
 
 // unheard reports whether an attempt failed without the relay having done
@@ -120,17 +130,26 @@ func (gt *gate) enter(lead bool) (probe, ok bool) {
 			gt.mu.Unlock()
 			return false, false
 		}
-		wake := gt.wake
+		wake, beside := gt.wake, gt.beside
+		if lead || !gt.leader || gt.old {
+			beside = nil // the pass is for a pool slot next to the presence connection
+		}
 		gt.mu.Unlock()
 		select {
 		case <-g.ctx.Done():
 			return false, false
+		case <-beside:
+			return false, true
 		case <-wake:
+		}
+		gt.mu.Lock()
+		if gt.shut {
+			gt.mu.Unlock()
+			continue // who may test the gate has changed, nothing else
 		}
 		// The path is back. Spread the returning pool over a short window,
 		// except for one slot: on a device what opened the gate carries no
 		// stream, and service should not wait for the spread.
-		gt.mu.Lock()
 		first := gt.first
 		gt.first = false
 		gt.mu.Unlock()
@@ -190,24 +209,28 @@ func (gt *gate) settle(probe, ok bool, e error, why string) {
 	gt.mu.Lock()
 	if probe {
 		gt.probing = false
+		select {
+		case <-gt.beside: // nobody took the pass, and it ends with the attempt
+		default:
+		}
 	}
 	switch {
 	case ok:
 		gt.live++
 		if gt.shut {
 			opened = gt.fails > 0
-			gt.shut, gt.fails, gt.first = false, 0, true
+			gt.shut, gt.fails, gt.first, gt.cuts = false, 0, true, false
 			close(gt.wake)
 			gt.wake = make(chan struct{})
 		}
 	case gt.shut:
 		if probe {
 			gt.fails++
-			gt.unheard = unheard(e)
+			gt.unheard, gt.cuts = unheard(e), errors.Is(e, errSilent)
 		}
 	case gt.live == 0:
 		gt.shut, gt.fails, closed = true, 1, true
-		gt.unheard, gt.since = unheard(e), time.Now()
+		gt.unheard, gt.cuts, gt.since = unheard(e), errors.Is(e, errSilent), time.Now()
 		gt.begun = gt.since
 	}
 	if old := gt.g.relayOld(); old != gt.old {
@@ -249,21 +272,40 @@ func (gt *gate) searching() bool {
 	return gt.shut && time.Since(gt.since) < eager
 }
 
-// await blocks until the gate is open.
-func (gt *gate) await(ctx context.Context) bool {
+// await blocks until the gate is open, or until the caller is the one let
+// through beside the prober, which it reports as early.
+func (gt *gate) await(ctx context.Context) (early, ok bool) {
 	for {
 		gt.mu.Lock()
 		if !gt.shut {
 			gt.mu.Unlock()
-			return ctx.Err() == nil
+			return false, ctx.Err() == nil
 		}
 		wake := gt.wake
 		gt.mu.Unlock()
 		select {
 		case <-ctx.Done():
-			return false
+			return false, false
+		case <-gt.beside:
+			return true, true
 		case <-wake:
 		}
+	}
+}
+
+// heard is called by the prober when its attempt has a TCP connection: the
+// path carries packets again, whatever the relay goes on to say. One waiter
+// may dial now. The pass is void once the attempt has its verdict.
+func (gt *gate) heard() {
+	gt.mu.Lock()
+	cuts := gt.cuts
+	gt.mu.Unlock()
+	if cuts {
+		return
+	}
+	select {
+	case gt.beside <- struct{}{}:
+	default:
 	}
 }
 
@@ -281,16 +323,20 @@ func (gt *gate) kick() {
 
 // dial opens one authenticated connection and sends the preface, together
 // with the hello where both ends speak wb2 on a presence role. The handshake
-// deadline stays armed for the caller's first read. A dense dial is one that
-// tests a shut gate, see sound.
-func (g *engine) dial(ctx context.Context, t *tunnel, role byte, dense bool) (*tls.Conn, error) {
+// deadline stays armed for the caller's first read. A probe is the attempt
+// that tests a shut gate: it tries the path densely while the outage is
+// young, see sound, and tells the gate as soon as something answers.
+func (g *engine) dial(ctx context.Context, t *tunnel, role byte, probe bool) (*tls.Conn, error) {
 	open := g.dialTCP
-	if dense {
+	if probe && t.gate.searching() {
 		open = g.sound
 	}
 	raw, e := open(ctx, g.Server)
 	if e != nil {
 		return nil, e
+	}
+	if probe {
+		t.gate.heard()
 	}
 	raw = g.track(raw)
 	c := tls.Client(raw, g.tls)
@@ -326,8 +372,8 @@ func (g *engine) connect(t *tunnel, role byte) (*tls.Conn, error) {
 // enroll makes one registration attempt. A refusal byte means the relay
 // answered and declined; errRefused alone means it closed without a word,
 // which is how it treats an identity it does not authorise.
-func (g *engine) enroll(t *tunnel, role byte, dense bool) (c *tls.Conn, refused byte, err error) {
-	if c, err = g.dial(g.ctx, t, role, dense); err != nil {
+func (g *engine) enroll(t *tunnel, role byte, probe bool) (c *tls.Conn, refused byte, err error) {
+	if c, err = g.dial(g.ctx, t, role, probe); err != nil {
 		return nil, 0, err
 	}
 	want := byte(ctlReady)
@@ -377,7 +423,7 @@ func (g *engine) register(t *tunnel, role byte) *tls.Conn {
 		if !ok {
 			return nil
 		}
-		c, refused, e := g.enroll(t, role, probe && t.gate.searching())
+		c, refused, e := g.enroll(t, role, probe)
 		why := g.diagnose(refused, e)
 		t.gate.settle(probe, c != nil, e, why)
 		if c != nil {
@@ -386,10 +432,12 @@ func (g *engine) register(t *tunnel, role byte) *tls.Conn {
 		if g.ctx.Err() != nil {
 			return nil
 		}
-		if attempt == 0 || attempt%20 == 0 {
+		shut, _ := t.gate.state()
+		// What a slot beside the prober ran into, the prober reports.
+		if (attempt == 0 || attempt%20 == 0) && (probe || !shut) {
 			t.note("warn", "", "register_failed", "未能在中继注册（"+why+"）")
 		}
-		if shut, _ := t.gate.state(); probe || shut {
+		if probe || shut {
 			continue // the gate paces what follows
 		}
 		// Others still get through, or the relay declined this role only.
