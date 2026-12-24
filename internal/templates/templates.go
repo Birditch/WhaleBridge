@@ -50,7 +50,7 @@ var All = []Template{
 // Planned are kinds of service that are asked for and not there yet. They are
 // named so that asking for one gets a straight answer.
 var Planned = map[string]string{
-	"udp": "UDP 服务还没有实现：现在的隧道只承载 TCP 字节流。它在路线图里，见文档的“后续计划”",
+	"udp": "UDP 服务还没有实现：现在的隧道只承载 TCP 字节流。它在路线图里，评估和前提见 docs/roadmap.md 的“UDP 服务”一节：\n  https://github.com/Birditch/WhaleBridge/blob/main/docs/roadmap.md",
 }
 
 // Of returns the template of that name. An unknown or empty name
