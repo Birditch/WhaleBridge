@@ -636,5 +636,5 @@ flowchart LR
 - Windows：没有后台服务和安装脚本，只能前台运行。
 - 对正式发布版本的自动更新，以及预检、试用和换回。
 - Homebrew：程序里有相应的提示，发布时也会生成公式，但 tap 仓库还不存在，公式没有经过 `brew install` 的实际验证。
-- 0.2.0 与 0.3.0 混合部署的完整互通情况，见 [migration.md](migration.md)。
-- 长时间运行的稳定性。
+- 0.2.0 与 0.3.0 混合部署。实验台里测过六种组合，真实的部署上没有做过，见 [migration.md](migration.md#兼容性已知的和未知的)。
+- 24 小时以上的长时间运行。实验台上最长连续跑了 2 小时，见 [performance.md](performance.md#长时间运行)。

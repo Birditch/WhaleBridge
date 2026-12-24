@@ -76,8 +76,8 @@ shasum -a 256 -c SHA256SUMS   # macOS
 - Windows。
 - 对正式发布版本的自动更新，包括预检和自动换回。0.3.0 是第一个带这些功能的版本。
 - Homebrew：资产里的 `whalebridge.rb` 是按发布文件生成的公式，但 tap 仓库还不存在，公式也没有经过 `brew install` 的实际验证。请先不要把它当作可用的安装方式。
-- 0.2.0 与 0.3.0 混合运行，见 [docs/migration.md](docs/migration.md#兼容性已知的和未知的)。
-- 长时间运行的稳定性。
+- 0.2.0 与 0.3.0 混合运行。只在模拟环境里测过几种组合，没有在真实的部署上升级过，见 [docs/migration.md](docs/migration.md#兼容性已知的和未知的)。
+- 24 小时以上的长时间运行。模拟环境里最长连续跑了 2 小时，没有失败的请求；更长的没有跑过。
 
 性能数据和测量方法见 [docs/performance.md](docs/performance.md)。不要把私钥、口令、公开地址或配对链接贴进 Issue。
 

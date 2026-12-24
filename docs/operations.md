@@ -1037,6 +1037,6 @@ docker compose -p whalebridge-device -f deploy/compose.device.yaml down
 | 真实的 Orca 配对，以及经公开地址的实际 Orca 连接 | 未验证 |
 | Windows | 未验证，且没有后台服务和安装脚本 |
 | Homebrew | 公式随发布生成。tap 仓库尚不存在，公式未经 `brew install` 验证 |
-| 0.2.0 与 0.3.0 混合部署的完整互通 | 未完成，见 [migration.md](migration.md) |
-| 长时间运行的稳定性 | 未验证 |
+| 0.2.0 与 0.3.0 混合部署 | 只在隔离实验台里测过：六种组合的平时负载、其中四种的故障恢复，各 2 轮。真实部署上没有做过，见 [migration.md](migration.md#兼容性已知的和未知的) |
+| 24 小时以上的长时间运行 | 未验证。实验台上最长连续跑过 2 小时，见 [performance.md](performance.md#长时间运行) |
 | 可选 WSS 直连 | 未在真实 Orca 上验证 |
