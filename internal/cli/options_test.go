@@ -8,6 +8,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"whalebridge/internal/agent"
 )
 
 // doses counts the power assertions a test's service holds, in place of the
@@ -19,9 +21,9 @@ type doses struct {
 
 func newDoses(t *testing.T) *doses {
 	c := &doses{held: map[string]int{}}
-	old := caffeine
-	t.Cleanup(func() { caffeine = old })
-	caffeine = func(kind string) (func(), bool) {
+	old := agent.Caffeine
+	t.Cleanup(func() { agent.Caffeine = old })
+	agent.Caffeine = func(kind string) (func(), bool) {
 		c.mu.Lock()
 		c.held[kind]++
 		c.mu.Unlock()
@@ -44,7 +46,7 @@ func (c *doses) of(kind string) int {
 // mains power, as it is written down there.
 func sleepOf(t *testing.T, dir string) bool {
 	t.Helper()
-	s, e := readState(dir)
+	s, e := agent.ReadState(dir)
 	must(t, e)
 	return s.AllowSleep
 }
@@ -60,24 +62,24 @@ func TestSleepCanBeChangedLater(t *testing.T) {
 
 	// The switch itself: nothing is asked for twice, and allowing sleep lets go
 	// of everything, what a connection asked for included.
-	k := newKeeper(m, true, d.exe, false)
-	k.power(false)
-	k.power(false)
-	k.awake, _ = caffeine("-i")
-	if held.of("-s") != 1 || held.of("-i") != 1 || k.sleep {
+	k := agent.NewKeeper(m, true, d.exe, false)
+	k.Power(false)
+	k.Power(false)
+	k.Awake, _ = agent.Caffeine("-i")
+	if held.of("-s") != 1 || held.of("-i") != 1 || k.Sleep {
 		t.Fatalf("不允许睡眠时应当只保持一次唤醒：%v", held.held)
 	}
-	k.power(true)
-	k.power(true)
-	if held.of("-s") != 0 || held.of("-i") != 0 || !k.sleep || k.awake != nil || k.mains != nil {
+	k.Power(true)
+	k.Power(true)
+	if held.of("-s") != 0 || held.of("-i") != 0 || !k.Sleep || k.Awake != nil || k.Mains != nil {
 		t.Fatalf("允许睡眠后不应再保持任何唤醒：%v", held.held)
 	}
 
-	every := loopEvery
-	t.Cleanup(func() { loopEvery = every })
-	loopEvery = 50 * time.Millisecond
+	every := agent.LoopEvery
+	t.Cleanup(func() { agent.LoopEvery = every })
+	agent.LoopEvery = 50 * time.Millisecond
 	d.serve(r)
-	online := func() bool { return survey(ctx, dir).Online }
+	online := func() bool { return agent.Survey(ctx, dir).Online }
 	eventually(t, online)
 	path := filepath.Join(dir, "whale.yaml")
 	if held.of("-s") != 0 || !sleepOf(t, dir) {
@@ -97,7 +99,7 @@ func TestSleepCanBeChangedLater(t *testing.T) {
 		}
 		// What the service does with the setting is the same everywhere.
 		for _, allow := range []bool{false, true} {
-			changed, e := resleep(dir, allow)
+			changed, e := agent.Resleep(dir, allow)
 			if must(t, e); !changed {
 				t.Fatal("设置应当有变化")
 			}
@@ -118,7 +120,7 @@ func TestSleepCanBeChangedLater(t *testing.T) {
 	}
 	eventually(t, func() bool { return held.of("-s") == 1 })
 	eventually(t, online)
-	if now := survey(ctx, dir); now.Awake != "mains" || !strings.Contains(asText(now), `"awake":"mains"`) {
+	if now := agent.Survey(ctx, dir); now.Awake != "mains" || !strings.Contains(asText(now), `"awake":"mains"`) {
 		t.Fatalf("状态里应当写明现在的设置：%s", asText(now))
 	}
 	// A login that does not mention sleep leaves the setting alone, and one that
@@ -129,7 +131,7 @@ func TestSleepCanBeChangedLater(t *testing.T) {
 			t.Fatalf("%v 不应改动睡眠设置：%d %q %q", args, code, out, said)
 		}
 	}
-	time.Sleep(4 * loopEvery)
+	time.Sleep(4 * agent.LoopEvery)
 	if held.of("-s") != 1 {
 		t.Fatalf("没有改动设置时应当照旧保持唤醒：%v", held.held)
 	}
@@ -143,7 +145,7 @@ func TestSleepCanBeChangedLater(t *testing.T) {
 	if _, out, _ = typed(t, "status"); !strings.Contains(out, "允许闲置睡眠") || !strings.Contains(out, "whale login --allow-sleep=false") {
 		t.Fatalf("状态里应当写明现在的设置和怎么改回去：%q", out)
 	}
-	if now := survey(ctx, dir); now.Awake != "never" {
+	if now := agent.Survey(ctx, dir); now.Awake != "never" {
 		t.Fatalf("状态里应当写明现在的设置：%s", asText(now))
 	}
 }
@@ -157,8 +159,8 @@ func TestEnrolOptionsAreNotDroppedSilently(t *testing.T) {
 	alice := browser()
 	r.signIn(alice, 2001, "alice", "")
 	nameAtHub := func() string {
-		var seen deviceSeen
-		if code := r.do(alice, "GET", "/api/v1/devices/"+m.state.Device.ID, nil, &seen); code != 200 {
+		var seen agent.DeviceSeen
+		if code := r.do(alice, "GET", "/api/v1/devices/"+m.State.Device.ID, nil, &seen); code != 200 {
 			t.Fatalf("门户应当还认识这台电脑：%d", code)
 		}
 		return seen.Name
@@ -175,12 +177,12 @@ func TestEnrolOptionsAreNotDroppedSilently(t *testing.T) {
 		if code != 0 || said != "" || !strings.Contains(out, "已经登录为“mini”") || !strings.Contains(out, "--name 这次没有用到") || !strings.Contains(out, "whale device rename") {
 			t.Fatalf("已登记的电脑上 --name 应当说明没有用到：%d %q %q", code, out, said)
 		}
-		if nameAtHub() != "mini" || mustOpen(t, dir).state.Device.Name != "mini" {
+		if nameAtHub() != "mini" || mustOpen(t, dir).State.Device.Name != "mini" {
 			t.Fatal("名字不应改动")
 		}
 	}
 	// Renamed in the panel: that is the name the computer goes by from then on.
-	if code := r.do(alice, "PATCH", "/api/v1/devices/"+m.state.Device.ID, map[string]any{"name": "书房的电脑"}, nil); code != 200 {
+	if code := r.do(alice, "PATCH", "/api/v1/devices/"+m.State.Device.ID, map[string]any{"name": "书房的电脑"}, nil); code != 200 {
 		t.Fatalf("面板里改名返回 %d", code)
 	}
 	if code, out, said = typed(t, "login", "--no-service", "--name", "书房的电脑"); code != 0 || said != "" || strings.Contains(out, "--name") {
@@ -195,7 +197,7 @@ func TestEnrolOptionsAreNotDroppedSilently(t *testing.T) {
 	if code != 0 || said != "" || !strings.Contains(out, "--replace 只在登录时") || !strings.Contains(out, "这次没有用到") {
 		t.Fatalf("已登记的电脑上 --replace 应当说明没有用到：%d %q %q", code, out, said)
 	}
-	if now := mustOpen(t, dir); now.state.Device.ID != m.state.Device.ID || !now.key.Equal(m.key) || nameAtHub() != "书房的电脑" {
+	if now := mustOpen(t, dir); now.State.Device.ID != m.State.Device.ID || !now.Key.Equal(m.Key) || nameAtHub() != "书房的电脑" {
 		t.Fatal("已登记的电脑不应因为 --replace 而重新登记")
 	}
 	// Neither option given: nothing about them is said.
@@ -205,7 +207,7 @@ func TestEnrolOptionsAreNotDroppedSilently(t *testing.T) {
 
 	// Removed in the panel, the computer enrols again, and then the options
 	// are what they are for: nothing is said about leaving them out.
-	if code := r.do(alice, "DELETE", "/api/v1/devices/"+m.state.Device.ID, nil, nil); code != 204 {
+	if code := r.do(alice, "DELETE", "/api/v1/devices/"+m.State.Device.ID, nil, nil); code != 204 {
 		t.Fatalf("面板里移除返回 %d", code)
 	}
 	t.Setenv("WHALE_KEY", r.newKey(alice))
@@ -213,7 +215,7 @@ func TestEnrolOptionsAreNotDroppedSilently(t *testing.T) {
 	if code != 0 || said != "" || !strings.Contains(out, "重新登录") || strings.Contains(out, "--name") || strings.Contains(out, "已改为") {
 		t.Fatalf("重新登记时这些选项照常使用：%d %q %q", code, out, said)
 	}
-	if now := mustOpen(t, dir); now.state.Device.Name != "客厅的电脑" || now.state.Device.ID == m.state.Device.ID || !sleepOf(t, dir) {
-		t.Fatalf("重新登记应当用上给出的名字和睡眠设置：%+v", now.state)
+	if now := mustOpen(t, dir); now.State.Device.Name != "客厅的电脑" || now.State.Device.ID == m.State.Device.ID || !sleepOf(t, dir) {
+		t.Fatalf("重新登记应当用上给出的名字和睡眠设置：%+v", now.State)
 	}
 }

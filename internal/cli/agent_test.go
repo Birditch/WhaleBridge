@@ -18,6 +18,8 @@ import (
 	"whalebridge/internal/tunnel"
 
 	"whalebridge/internal/platform"
+
+	"whalebridge/internal/agent"
 )
 
 // attentive has the service look around, and ask the hub, as often as a test
@@ -25,14 +27,16 @@ import (
 func attentive(t *testing.T) {
 	t.Helper()
 	brisk(t)
-	ask, halted, all, trouble := askEvery, haltedEvery, syncEvery, troubleWait
-	t.Cleanup(func() { askEvery, haltedEvery, syncEvery, troubleWait = ask, halted, all, trouble })
-	askEvery, haltedEvery, syncEvery, troubleWait = 150*time.Millisecond, 150*time.Millisecond, 150*time.Millisecond, 150*time.Millisecond
+	ask, halted, all, trouble := agent.AskEvery, agent.HaltedEvery, agent.SyncEvery, agent.TroubleWait
+	t.Cleanup(func() {
+		agent.AskEvery, agent.HaltedEvery, agent.SyncEvery, agent.TroubleWait = ask, halted, all, trouble
+	})
+	agent.AskEvery, agent.HaltedEvery, agent.SyncEvery, agent.TroubleWait = 150*time.Millisecond, 150*time.Millisecond, 150*time.Millisecond, 150*time.Millisecond
 }
 
 // visitor is a second computer of the account at the hub, from which the
 // services of the first are reached.
-func (r *hubRig) visitor(t *testing.T) *machine {
+func (r *hubRig) visitor(t *testing.T) *agent.Machine {
 	t.Helper()
 	owner := browser()
 	r.signIn(owner, 2001, "alice", "")
@@ -59,8 +63,8 @@ func TestLogoutKeepsTheDevice(t *testing.T) {
 	local, e := r.reach(office, "mini/orca")
 	must(t, e)
 	eventually(t, func() bool { return comesBack(t, local, "before") })
-	must(t, amend(dir, func(s *localState) (bool, error) { s.Update = "off"; return true, nil }))
-	was, e := readState(dir)
+	must(t, agent.Amend(dir, func(s *agent.LocalState) (bool, error) { s.Update = "off"; return true, nil }))
+	was, e := agent.ReadState(dir)
 	must(t, e)
 
 	code, out, said := typed(t, "logout")
@@ -68,27 +72,27 @@ func TestLogoutKeepsTheDevice(t *testing.T) {
 		t.Fatalf("whale logout：%d %q %q", code, out, said)
 	}
 	// The one that runs by hand notices as well, and ends by itself.
-	eventually(t, func() bool { return !survey(context.Background(), dir).Online })
+	eventually(t, func() bool { return !agent.Survey(context.Background(), dir).Online })
 	must(t, s.stop())
-	if _, e = openMachine(dir); !errors.Is(e, errLoggedOut) {
+	if _, e = agent.OpenMachine(dir); !errors.Is(e, agent.ErrLoggedOut) {
 		t.Fatalf("退出登录之后应当报告 errLoggedOut：%v", e)
 	}
 	if platform.Exists(filepath.Join(dir, "identity.key")) || platform.Exists(filepath.Join(dir, "identity.crt")) {
 		t.Fatal("退出登录应当删除本机的密钥和证书")
 	}
-	kept, e := readState(dir)
+	kept, e := agent.ReadState(dir)
 	must(t, e)
 	if asText(kept) != asText(was) || len(kept.Services) != 1 || kept.Services[0].Target != r.echo.Addr().String() {
 		t.Fatalf("退出登录应当留下服务的设置：%s\n%s", asText(was), asText(kept))
 	}
-	if _, e = m.status(context.Background()); !revoked(e) || forgotten(e) {
+	if _, e = m.Status(context.Background()); !agent.Revoked(e) || agent.Forgotten(e) {
 		t.Fatalf("门户应当已经吊销原来的密钥，而设备还在：%v", e)
 	}
-	var seen deviceSeen
-	if code := r.do(alice, "GET", "/api/v1/devices/"+m.state.Device.ID, nil, &seen); code != 200 || !seen.Vacant || len(seen.Services) != 1 {
+	var seen agent.DeviceSeen
+	if code := r.do(alice, "GET", "/api/v1/devices/"+m.State.Device.ID, nil, &seen); code != 200 || !seen.Vacant || len(seen.Services) != 1 {
 		t.Fatalf("设备和服务应当留在账号里等着：%d %+v", code, seen)
 	}
-	if now := survey(context.Background(), dir); !now.SignedOut || !now.Enrolled || len(now.Services) != 1 {
+	if now := agent.Survey(context.Background(), dir); !now.SignedOut || !now.Enrolled || len(now.Services) != 1 {
 		t.Fatalf("状态里应当写明已经退出登录：%s", asText(now))
 	}
 	// Again there is nothing left to give up, and a service started now has
@@ -96,16 +100,16 @@ func TestLogoutKeepsTheDevice(t *testing.T) {
 	if code, out, said = typed(t, "logout"); code != 0 || said != "" || !strings.Contains(out, "已经是退出登录的状态") {
 		t.Fatalf("再退出一次应当无事可做：%d %q %q", code, out, said)
 	}
-	if e = daemonIn(context.Background(), dir, d.exe, false); e != nil {
+	if e = agent.DaemonIn(context.Background(), dir, d.exe, false); e != nil {
 		t.Fatalf("退出登录之后后台服务应当安静地结束：%v", e)
 	}
-	if again, e := readState(dir); e != nil || asText(again) != asText(kept) {
+	if again, e := agent.ReadState(dir); e != nil || asText(again) != asText(kept) {
 		t.Fatalf("后台服务不应动留下的设置：%v", e)
 	}
 
 	// Signed in again: the same device with another key, and the same service,
 	// also when it was given another name meanwhile.
-	if code := r.do(alice, "PATCH", "/api/v1/devices/"+m.state.Device.ID, map[string]string{"name": "书房的"}, nil); code != 200 {
+	if code := r.do(alice, "PATCH", "/api/v1/devices/"+m.State.Device.ID, map[string]string{"name": "书房的"}, nil); code != 200 {
 		t.Fatalf("控制台改名返回 %d", code)
 	}
 	t.Setenv("WHALE_KEY", key)
@@ -115,8 +119,8 @@ func TestLogoutKeepsTheDevice(t *testing.T) {
 		t.Fatalf("重新登录：%d %q %q", code, out, said)
 	}
 	back := mustOpen(t, dir)
-	if back.state.Device != (localDevice{ID: m.state.Device.ID, Name: "书房的"}) || back.key.Equal(m.key) || back.state.Update != "off" || !back.state.AllowSleep || asText(back.state.Services) != asText(was.Services) {
-		t.Fatalf("重新登录应当还是原来的设备和设置，用新的密钥：%s", asText(back.state))
+	if back.State.Device != (agent.LocalDevice{ID: m.State.Device.ID, Name: "书房的"}) || back.Key.Equal(m.Key) || back.State.Update != "off" || !back.State.AllowSleep || asText(back.State.Services) != asText(was.Services) {
+		t.Fatalf("重新登录应当还是原来的设备和设置，用新的密钥：%s", asText(back.State))
 	}
 	if list := r.roster(alice); len(list) != 2 {
 		t.Fatalf("重新登录不应多出一台设备：%+v", list)
@@ -153,7 +157,7 @@ func TestLogoutWithoutTheHub(t *testing.T) {
 	if code != 0 || said != "" || !strings.Contains(out, "没能通知门户") || !strings.Contains(out, "--replace") || strings.Contains(out, "已经吊销") {
 		t.Fatalf("whale logout --force 应当如实说明：%d %q %q", code, out, said)
 	}
-	if _, e := openMachine(dir); !errors.Is(e, errLoggedOut) {
+	if _, e := agent.OpenMachine(dir); !errors.Is(e, agent.ErrLoggedOut) {
 		t.Fatalf("本机的密钥应当已经删除：%v", e)
 	}
 	net.all.Store(false)
@@ -166,7 +170,7 @@ func TestLogoutWithoutTheHub(t *testing.T) {
 	defer cancel()
 	failed := make(chan error, 1)
 	go func() {
-		_, e := login(short, loginOptions{foreground: true, say: d.say})
+		_, e := agent.Login(short, agent.LoginOptions{Foreground: true, Say: d.say})
 		failed <- e
 	}()
 	if got := <-answered; !strings.HasPrefix(got, "409 ") || !strings.Contains(got, "--replace") {
@@ -180,14 +184,14 @@ func TestLogoutWithoutTheHub(t *testing.T) {
 	if code, _, said = typed(t, "login", "--no-service"); code != exit.Conflict || !strings.Contains(said, "--replace") {
 		t.Fatalf("门户还记着原来的密钥，不加 --replace 不应接替：%d %q", code, said)
 	}
-	if _, e := openMachine(dir); !errors.Is(e, errLoggedOut) {
+	if _, e := agent.OpenMachine(dir); !errors.Is(e, agent.ErrLoggedOut) {
 		t.Fatalf("没有登录成功时本机应当不变：%v", e)
 	}
 	if code, out, said = typed(t, "login", "--no-service", "--replace"); code != 0 || said != "" {
 		t.Fatalf("加了 --replace 应当接回原来的设备：%d %q %q", code, out, said)
 	}
-	if back := mustOpen(t, dir); back.state.Device.ID != m.state.Device.ID || asText(back.state.Services) != asText(m.state.Services) {
-		t.Fatalf("接回来的应当是原来的设备和服务：%s", asText(back.state))
+	if back := mustOpen(t, dir); back.State.Device.ID != m.State.Device.ID || asText(back.State.Services) != asText(m.State.Services) {
+		t.Fatalf("接回来的应当是原来的设备和服务：%s", asText(back.State))
 	}
 }
 
@@ -195,9 +199,9 @@ func TestLogoutWithoutTheHub(t *testing.T) {
 // have left on its disk, and returns those two files as they were written.
 func asV1(t *testing.T, dir, update string, sleep bool, target string) (note, bridge string) {
 	t.Helper()
-	s, e := readState(dir)
+	s, e := agent.ReadState(dir)
 	must(t, e)
-	old := joined{Hub: s.Hub, Bridge: s.Services[0].ID, Name: s.Device.Name, Identity: s.Device.ID, Role: "device", At: s.At, Update: update}
+	old := agent.Joined{Hub: s.Hub, Bridge: s.Services[0].ID, Name: s.Device.Name, Identity: s.Device.ID, Role: "device", At: s.At, Update: update}
 	must(t, os.WriteFile(filepath.Join(dir, "join.json"), []byte(asText(old)+"\n"), 0600))
 	c := tunnel.Defaults()
 	c.Role, c.Server, c.BurstPool, c.AllowSleep = "device", s.Relay, 16, sleep
@@ -226,20 +230,20 @@ func TestStateOfTheVersionBefore(t *testing.T) {
 		}
 	}
 	before := names(t, dir)
-	s, e := readState(dir)
+	s, e := agent.ReadState(dir)
 	must(t, e)
-	if !s.legacy || s.Schema != stateSchema || s.Hub != r.base || s.Relay != m.state.Relay || s.Device != m.state.Device || s.Update != "off" || !s.AllowSleep || s.remark != "" {
+	if !s.Legacy || s.Schema != agent.StateSchema || s.Hub != r.base || s.Relay != m.State.Relay || s.Device != m.State.Device || s.Update != "off" || !s.AllowSleep || s.Remark != "" {
 		t.Fatalf("0.3 的登记读出来不对：%+v", s)
 	}
-	if len(s.Services) != 1 || s.Services[0].ID != m.state.Services[0].ID || s.Services[0].Target != target || s.Services[0].Template != "orca" || s.Services[0].Proto != "ws" || s.Services[0].LAN {
+	if len(s.Services) != 1 || s.Services[0].ID != m.State.Services[0].ID || s.Services[0].Target != target || s.Services[0].Template != "orca" || s.Services[0].Proto != "ws" || s.Services[0].LAN {
 		t.Fatalf("0.3 的那条隧道应当读成一个 orca 服务：%+v", s.Services)
 	}
 	// Opening it, asking after it and checking a new program against it are
 	// all reading.
-	if again := mustOpen(t, dir); !again.key.Equal(m.key) {
+	if again := mustOpen(t, dir); !again.Key.Equal(m.Key) {
 		t.Fatal("密钥应当还是原来那把")
 	}
-	if now := survey(context.Background(), dir); now.Problem != "" || len(now.Services) != 1 || now.Services[0].Target != target {
+	if now := agent.Survey(context.Background(), dir); now.Problem != "" || len(now.Services) != 1 || now.Services[0].Target != target {
 		t.Fatalf("状态应当读得出来：%s", asText(now))
 	}
 	if code, out, _ := typed(t, "daemon", "--check"); code != 0 || !strings.HasSuffix(out, "whale-check: ok\n") {
@@ -257,9 +261,9 @@ func TestStateOfTheVersionBefore(t *testing.T) {
 	local, e := r.reach(office, "mini/orca")
 	must(t, e)
 	eventually(t, func() bool { return comesBack(t, local, "carried over") })
-	now, e := readState(dir)
+	now, e := agent.ReadState(dir)
 	must(t, e)
-	if now.legacy || !platform.Exists(filepath.Join(dir, "whale.yaml")) || now.Device != m.state.Device || now.Update != "off" || !now.AllowSleep || len(now.Services) != 1 || now.Services[0].Target != target || now.Services[0].ID != m.state.Services[0].ID {
+	if now.Legacy || !platform.Exists(filepath.Join(dir, "whale.yaml")) || now.Device != m.State.Device || now.Update != "off" || !now.AllowSleep || len(now.Services) != 1 || now.Services[0].Target != target || now.Services[0].ID != m.State.Services[0].ID {
 		t.Fatalf("后台服务应当把 0.3 的登记写成新的格式：%s", asText(now))
 	}
 	untouched("后台服务启动之后")
@@ -269,15 +273,15 @@ func TestStateOfTheVersionBefore(t *testing.T) {
 	// A target 0.3 let somebody set and this version does not: it is not
 	// carried over, that is said, and everything else is. One in the private
 	// network was meant, and stays.
-	for old, want := range map[string]localService{"93.184.216.34:80": {}, "192.168.7.7:6768": {Target: "192.168.7.7:6768", LAN: true}} {
+	for old, want := range map[string]agent.LocalService{"93.184.216.34:80": {}, "192.168.7.7:6768": {Target: "192.168.7.7:6768", LAN: true}} {
 		note, bridge = asV1(t, dir, "", false, old)
-		s, e = readState(dir)
+		s, e = agent.ReadState(dir)
 		must(t, e)
-		if len(s.Services) != 1 || s.Services[0].Target != want.Target || s.Services[0].LAN != want.LAN || (s.remark != "") != (want.Target == "") {
-			t.Fatalf("0.3 的目标 %s 应当读成 %+v：%+v %q", old, want, s.Services, s.remark)
+		if len(s.Services) != 1 || s.Services[0].Target != want.Target || s.Services[0].LAN != want.LAN || (s.Remark != "") != (want.Target == "") {
+			t.Fatalf("0.3 的目标 %s 应当读成 %+v：%+v %q", old, want, s.Services, s.Remark)
 		}
-		must(t, amend(dir, func(*localState) (bool, error) { return false, nil }))
-		if now, e = readState(dir); e != nil || now.legacy || now.Services[0].Target != want.Target || now.Services[0].LAN != want.LAN {
+		must(t, agent.Amend(dir, func(*agent.LocalState) (bool, error) { return false, nil }))
+		if now, e = agent.ReadState(dir); e != nil || now.Legacy || now.Services[0].Target != want.Target || now.Services[0].LAN != want.LAN {
 			t.Fatalf("写下来的应当和读到的一样：%v %+v", e, now)
 		}
 		untouched("改写之后")
@@ -310,14 +314,14 @@ func TestServiceFollowsTheHub(t *testing.T) {
 		reach[name] = func(text string) bool { return comesBack(t, local, text) }
 		eventually(t, func() bool { return reach[name]("hello") })
 	}
-	stands := func(name string) serviceSeen {
+	stands := func(name string) agent.ServiceSeen {
 		t.Helper()
 		for _, v := range r.seen(m).Device.Services {
 			if v.Name == name {
 				return v
 			}
 		}
-		return serviceSeen{}
+		return agent.ServiceSeen{}
 	}
 	stopped := func(name string) int { return journal.count("不再接出服务 " + name + "\n") }
 
@@ -326,12 +330,12 @@ func TestServiceFollowsTheHub(t *testing.T) {
 		t.Fatalf("控制台移除服务返回 %d", code)
 	}
 	eventually(t, func() bool {
-		now, e := readState(dir)
-		return e == nil && now.find("goes") == nil && stopped("goes") == 1
+		now, e := agent.ReadState(dir)
+		return e == nil && now.Find("goes") == nil && stopped("goes") == 1
 	})
-	now, e := readState(dir)
+	now, e := agent.ReadState(dir)
 	must(t, e)
-	if len(now.Services) != 3 || now.find(id["stays"]) == nil || now.find(id["rests"]) == nil || now.find("orca") == nil {
+	if len(now.Services) != 3 || now.Find(id["stays"]) == nil || now.Find(id["rests"]) == nil || now.Find("orca") == nil {
 		t.Fatalf("只有被移除的那个服务应当从本机消失：%+v", now.Services)
 	}
 	if reach["goes"]("gone") {
@@ -350,7 +354,7 @@ func TestServiceFollowsTheHub(t *testing.T) {
 	if v := stands("rests"); v.State != "paused" || v.Online || reach["rests"]("paused") {
 		t.Fatalf("暂停的服务不应再接出：%+v", v)
 	}
-	if now, e = readState(dir); e != nil || now.find("rests") == nil || now.find("rests").Target != r.echo.Addr().String() {
+	if now, e = agent.ReadState(dir); e != nil || now.Find("rests") == nil || now.Find("rests").Target != r.echo.Addr().String() {
 		t.Fatalf("暂停不应动本机记着的目标：%v", e)
 	}
 	pause(false)
@@ -362,8 +366,8 @@ func TestServiceFollowsTheHub(t *testing.T) {
 		t.Fatalf("控制台改名返回 %d", code)
 	}
 	eventually(t, func() bool {
-		now, e := readState(dir)
-		return e == nil && now.find(id["rests"]) != nil && now.find(id["rests"]).Name == "renamed"
+		now, e := agent.ReadState(dir)
+		return e == nil && now.Find(id["rests"]) != nil && now.Find(id["rests"]).Name == "renamed"
 	})
 	// None of this has touched the others.
 	if !reach["stays"]("still here") || stopped("stays") != 0 || stopped("orca") != 0 || s.exited() {
@@ -407,13 +411,13 @@ func TestServiceAddedMeanwhileIsKept(t *testing.T) {
 	d, dir, m := enrolDesk(t, r, "mini")
 	alice := browser()
 	r.signIn(alice, 2001, "alice", "")
-	old := m.state.Services[0].ID
+	old := m.State.Services[0].ID
 	// Something is to be taken out in the same go, so that the file is written.
 	if code := r.do(alice, "DELETE", "/api/v1/services/"+old, nil, nil); code != 204 {
 		t.Fatalf("控制台移除服务返回 %d", code)
 	}
-	k := newKeeper(m, true, d.exe, false)
-	k.fleet = r.run(m)
+	k := agent.NewKeeper(m, true, d.exe, false)
+	k.Fleet = r.run(m)
 	var added *addition
 	between.mu.Lock()
 	between.do = func() {
@@ -423,23 +427,23 @@ func TestServiceAddedMeanwhileIsKept(t *testing.T) {
 		}
 	}
 	between.mu.Unlock()
-	if _, stop := k.consult(context.Background(), time.Now(), true); stop || added == nil {
+	if _, stop := k.Consult(context.Background(), time.Now(), true); stop || added == nil {
 		t.Fatalf("问过门户之后应当照常继续：%v %v", stop, added)
 	}
-	now, e := readState(dir)
+	now, e := agent.ReadState(dir)
 	must(t, e)
-	if len(now.Services) != 1 || now.Services[0].ID != added.seen.ID || now.Services[0].Target != r.echo.Addr().String() || now.find(old) != nil {
+	if len(now.Services) != 1 || now.Services[0].ID != added.seen.ID || now.Services[0].Target != r.echo.Addr().String() || now.Find(old) != nil {
 		t.Fatalf("应当去掉门户上移除的，留下刚刚添加的：%+v", now.Services)
 	}
 	// And from then on it is one like any other: asked again, the hub has it.
-	k.m.state = now
-	if _, stop := k.consult(context.Background(), time.Now(), true); stop {
+	k.Machine.State = now
+	if _, stop := k.Consult(context.Background(), time.Now(), true); stop {
 		t.Fatal("再问一次不应结束")
 	}
-	if now, e = readState(dir); e != nil || len(now.Services) != 1 {
+	if now, e = agent.ReadState(dir); e != nil || len(now.Services) != 1 {
 		t.Fatalf("门户上有的服务不应被去掉：%v %+v", e, now)
 	}
-	k.fleet.apply(now.Services, k.halted)
+	k.Fleet.Apply(now.Services, k.Halted)
 	r.ready(m, "meanwhile")
 }
 
@@ -492,18 +496,18 @@ func TestTargetsStayInScope(t *testing.T) {
 		if e != nil {
 			t.Fatalf("目标 %s（allow-lan=%v）应当可以：%v", c.target, c.lan, e)
 		}
-		if s, e := readState(dir); e != nil || s.find(added.seen.ID) == nil || s.find(added.seen.ID).LAN != c.lan {
+		if s, e := agent.ReadState(dir); e != nil || s.Find(added.seen.ID) == nil || s.Find(added.seen.ID).LAN != c.lan {
 			t.Fatalf("应当记下目标 %s 和它的范围：%v", c.target, e)
 		}
 	}
 	// A file somebody edited by hand is held to the same.
-	s, e := readState(dir)
+	s, e := agent.ReadState(dir)
 	must(t, e)
 	s.Services[0].Target = "8.8.8.8:80"
 	text, _ := yaml.Marshal(s)
 	other := t.TempDir()
 	must(t, os.WriteFile(filepath.Join(other, "whale.yaml"), text, 0600))
-	if _, e = readState(other); e == nil || !strings.Contains(e.Error(), "8.8.8.8:80") {
+	if _, e = agent.ReadState(other); e == nil || !strings.Contains(e.Error(), "8.8.8.8:80") {
 		t.Fatalf("状态文件里越界的目标不应被采用：%v", e)
 	}
 }
@@ -524,9 +528,9 @@ func TestStateOfALaterVersion(t *testing.T) {
 	must(t, os.WriteFile(path, text, 0600))
 	check := func(when string) {
 		t.Helper()
-		s, e := readState(dir)
+		s, e := agent.ReadState(dir)
 		must(t, e)
-		if got := strings.Join(s.unknown(), " "); got != "regions services.compress" {
+		if got := strings.Join(s.Unknown(), " "); got != "regions services.compress" {
 			t.Fatalf("%s：应当列出不认识的设置：%q", when, got)
 		}
 		var now map[string]any
@@ -536,15 +540,15 @@ func TestStateOfALaterVersion(t *testing.T) {
 		}
 	}
 	check("读取")
-	must(t, amend(dir, func(s *localState) (bool, error) { s.Update = "off"; return true, nil }))
-	if mustOpen(t, dir).state.Update != "off" {
+	must(t, agent.Amend(dir, func(s *agent.LocalState) (bool, error) { s.Update = "off"; return true, nil }))
+	if mustOpen(t, dir).State.Update != "off" {
 		t.Fatal("改动应当写进去了")
 	}
 	check("amend 之后")
 	if code, out, said := typed(t, "service", "update", "orca", "--name", "renamed", "--pool", "3"); code != 0 || said != "" {
 		t.Fatalf("whale service update：%d %q %q", code, out, said)
 	}
-	if v := mustOpen(t, dir).state.find("renamed"); v == nil || v.Pool != 3 {
+	if v := mustOpen(t, dir).State.Find("renamed"); v == nil || v.Pool != 3 {
 		t.Fatal("改动应当写进去了")
 	}
 	check("whale service update 之后")
@@ -557,8 +561,8 @@ func TestStateOfALaterVersion(t *testing.T) {
 	next := ""
 	refused := func(what string, e error) {
 		t.Helper()
-		var newer *newerState
-		if !errors.As(e, &newer) || newer.schema != 3 || strings.Contains(e.Error(), "whale uninstall") {
+		var newer *agent.NewerState
+		if !errors.As(e, &newer) || newer.Schema != 3 || strings.Contains(e.Error(), "whale uninstall") {
 			t.Fatalf("%s：更新版本写的状态应当被拒绝并说明：%v", what, e)
 		}
 		if content(path) != next {
@@ -567,16 +571,16 @@ func TestStateOfALaterVersion(t *testing.T) {
 	}
 	for _, next = range []string{"schema: 3\nservices:\n  web: {to: 3000}\n", "device: [a, b]\nschema: 3\n", strings.Replace(content(path), "schema: 2", "schema: 3", 1)} {
 		must(t, os.WriteFile(path, []byte(next), 0600))
-		_, e = readState(dir)
+		_, e = agent.ReadState(dir)
 		refused("readState", e)
 	}
-	_, e = openMachine(dir)
+	_, e = agent.OpenMachine(dir)
 	refused("openMachine", e)
-	refused("amend", amend(dir, func(s *localState) (bool, error) { s.Update = ""; return true, nil }))
-	refused("daemonIn", daemonIn(context.Background(), dir, d.exe, false))
-	_, e = login(context.Background(), loginOptions{hub: r.base, foreground: true, say: d.say})
+	refused("amend", agent.Amend(dir, func(s *agent.LocalState) (bool, error) { s.Update = ""; return true, nil }))
+	refused("daemonIn", agent.DaemonIn(context.Background(), dir, d.exe, false))
+	_, e = agent.Login(context.Background(), agent.LoginOptions{Hub: r.base, Foreground: true, Say: d.say})
 	refused("login", e)
-	_, e = logout(context.Background(), true)
+	_, e = agent.Logout(context.Background(), true)
 	refused("logout", e)
 	if !platform.Exists(filepath.Join(dir, "identity.key")) || len(r.seen(m).Device.Services) != 1 {
 		t.Fatal("登记应当原样还在")

@@ -16,6 +16,8 @@ import (
 	"whalebridge/internal/version"
 
 	"whalebridge/internal/platform"
+
+	"whalebridge/internal/agent"
 )
 
 // typed is one command typed at the current desk: its exit status, what it
@@ -97,14 +99,14 @@ func TestServiceIsLoadedWhereItBelongs(t *testing.T) {
 	must(t, e)
 	must(t, b.Ensure())
 	dir, _ := platform.StateDir()
-	if now := survey(ctx, dir); now.Agent.Disabled || strings.Contains(asText(now), "disabled") {
+	if now := agent.Survey(ctx, dir); now.Agent.Disabled || strings.Contains(asText(now), "disabled") {
 		t.Fatalf("没有被关闭时不应这样报告：%s", asText(now))
 	}
 	d.off = true
-	now := survey(ctx, dir)
+	now := agent.Survey(ctx, dir)
 	now.Enrolled, now.Certificate = true, "2027-01-01"
 	told := &bytes.Buffer{}
-	if now.print(told); !now.Agent.Disabled || !now.Agent.Running || !strings.Contains(asText(now), `"disabled":true`) ||
+	if now.Print(told); !now.Agent.Disabled || !now.Agent.Running || !strings.Contains(asText(now), `"disabled":true`) ||
 		!strings.Contains(told.String(), "登录项与扩展") || !strings.Contains(told.String(), "下次登录不会自动启动") || !strings.Contains(told.String(), "whale start") {
 		t.Fatalf("被系统设置关闭时状态里应当说明：%s\n%s", asText(now), told)
 	}
@@ -114,14 +116,14 @@ func TestServiceIsLoadedWhereItBelongs(t *testing.T) {
 	}
 	// After the next login it is not running at all.
 	d.off, d.live = true, false
-	now = survey(ctx, dir)
+	now = agent.Survey(ctx, dir)
 	now.Enrolled, now.Certificate = true, "2027-01-01"
 	told.Reset()
-	if now.print(told); !now.Agent.Disabled || now.Agent.Running || !strings.Contains(told.String(), "所以没有运行") {
+	if now.Print(told); !now.Agent.Disabled || now.Agent.Running || !strings.Contains(told.String(), "所以没有运行") {
 		t.Fatalf("被关闭而没有运行时应当说明原因：%s\n%s", asText(now), told)
 	}
 	must(t, b.Ensure())
-	if now = survey(ctx, dir); d.off || !d.live || now.Agent.Disabled || !now.Agent.Running || d.ran("launchctl enable gui/") != 2 || d.ran("launchctl enable user/") != 0 {
+	if now = agent.Survey(ctx, dir); d.off || !d.live || now.Agent.Disabled || !now.Agent.Running || d.ran("launchctl enable gui/") != 2 || d.ran("launchctl enable user/") != 0 {
 		t.Fatalf("whale start 应当把被关闭的服务重新打开并启动：%v", d.calls)
 	}
 

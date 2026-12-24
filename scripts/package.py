@@ -36,6 +36,8 @@ SUMS_SIGNATURE = "SHA256SUMS.sig"
 FORMULA = "whalebridge.rb"
 # The one place the version is written.
 VERSION_FILE = "internal/version/version.go"
+# Where the public keys that a program accepts updates under are written.
+KEYS_FILE = "internal/agent/update.go"
 REPOSITORY = "https://github.com/Birditch/WhaleBridge"
 
 DIRS = r"(?:[\w.-]+/)*"
@@ -179,11 +181,6 @@ def audit():
     return files
 
 
-def go_sources():
-    """The Go files of the program itself: the root, cmd and internal."""
-    return sorted([*Path().glob("*.go"), *Path("cmd").rglob("*.go"), *Path("internal").rglob("*.go")])
-
-
 def source_version():
     place = Path(VERSION_FILE)
     found = re.findall(r'(?m)^var Current = "([^"]*)"', place.read_text(encoding="utf-8")) if place.is_file() else []
@@ -216,7 +213,7 @@ def check_signers():
         if place.is_file():
             found = re.findall(r"ssh-ed25519 ([A-Za-z0-9+/]{68})(?![A-Za-z0-9+/=])", place.read_text(encoding="utf-8"))
             if not found or set(found) - {ssh_key(key) for key in signers()}:
-                problems.append(f"{place}: 发布公钥与 update.go 的 releaseKeys 不一致")
+                problems.append(f"{place}: 发布公钥与 {KEYS_FILE} 的 ReleaseKeys 不一致")
     if problems:
         fail("发布签名的公钥不一致", problems)
 
@@ -379,11 +376,11 @@ def manifest(version, programs):
 
 def signers():
     """The public keys a released program accepts under an update manifest."""
-    found = [m for path in go_sources() if path.name == "update.go"
-             for m in re.findall(r"(?m)^var releaseKeys = \[\]string\{([^}]*)\}", path.read_text(encoding="utf-8"))]
+    place = Path(KEYS_FILE)
+    found = re.findall(r"(?m)^var ReleaseKeys = \[\]string\{([^}]*)\}", place.read_text(encoding="utf-8")) if place.is_file() else []
     keys = re.findall(r'"([A-Za-z0-9+/]{43}=)"', found[0]) if len(found) == 1 else []
     if not keys:
-        raise SystemExit("update.go 中没有找到发布签名的公钥 releaseKeys")
+        raise SystemExit(f"{KEYS_FILE} 中没有找到发布签名的公钥 ReleaseKeys")
     return keys
 
 

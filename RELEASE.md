@@ -189,7 +189,7 @@ shasum -a 256 -c SHA256SUMS   # macOS
 签署清单这一步的规矩：
 
 - 没有配置 `RELEASE_SIGNING_KEY`：不发布。没有签名的清单会被每一个已安装的程序拒绝。
-- 机密里的私钥不是这一版程序内置公钥对应的那一把：不发布。内置公钥就是 `update.go` 的 `releaseKeys`，由 `scripts/package.py signers` 读出。
+- 机密里的私钥不是这一版程序内置公钥对应的那一把：不发布。内置公钥就是 `internal/agent/update.go` 的 `ReleaseKeys`，由 `scripts/package.py signers` 读出。
 - 签名是对 `RELEASE.json` 的字节做 Ed25519 签名，再转成 base64，与 `sign-release.go -key` 的做法相同。签完会用公钥验证一遍。
 - `publish` 是唯一能写仓库的作业。它不检出仓库，不运行仓库里的脚本，只处理 `checks` 交过来的产物。私钥只在这一步里写进一个临时文件，用完删除。
 
@@ -213,11 +213,11 @@ shasum -a 256 -c SHA256SUMS   # macOS
 
 | 事项 | 做法 |
 |---|---|
-| 生成 | `go run scripts/sign-release.go -new release.key`，把打印出来的公钥加进 `update.go` 的 `releaseKeys` |
+| 生成 | `go run scripts/sign-release.go -new release.key`，把打印出来的公钥加进 `internal/agent/update.go` 的 `ReleaseKeys` |
 | 存放 | 原件由所有者离线保管：加密、至少两份、分开存放。另有一份作为机密 `RELEASE_SIGNING_KEY` 放在 GitHub，供发布作业签名：推荐只放在受保护的 `release` 环境里。不进源码、镜像和门户服务器 |
 | 谁接触得到 | 所有者；GitHub。机密放在仓库一级时，还有对仓库有写权限的人：GitHub 的文档写明有写权限就读得到仓库一级的机密。放在加了“必须由所有者批准”“只允许 `v*` 标签”两条规则的 `release` 环境里，就只有被批准的那一次发布拿得到它 |
 | 它保护什么 | 门户或下载路径被攻破时，已安装的电脑不会接受被篡改的程序。它不保护首次安装 |
-| 轮换 | `releaseKeys` 可以同时列两把公钥。先发一个同时认新旧两把、仍用旧私钥签的版本；等用户升级后改用新私钥签，同时把 GitHub 上的机密换成新私钥；再晚一些去掉旧公钥 |
+| 轮换 | `ReleaseKeys` 可以同时列两把公钥。先发一个同时认新旧两把、仍用旧私钥签的版本；等用户升级后改用新私钥签，同时把 GitHub 上的机密换成新私钥；再晚一些去掉旧公钥 |
 | 泄露 | 没有吊销机制。尽快完成轮换，换掉 GitHub 上的机密，通知用户升级 |
 
 细节见 [docs/operations.md](docs/operations.md#发布签名密钥)。轮换流程是按代码的校验逻辑推出来的，尚未实际演练。

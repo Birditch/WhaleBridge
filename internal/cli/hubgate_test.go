@@ -19,20 +19,22 @@ import (
 	"whalebridge/internal/tunnel"
 
 	"whalebridge/internal/hub"
+
+	"whalebridge/internal/agent"
 )
 
 // as posts JSON the way a program with this User-Agent does.
-func (r *hubRig) as(agent, bearer, path string, body any, out any) error {
+func (r *hubRig) as(client, bearer, path string, body any, out any) error {
 	r.t.Helper()
-	p, e := newPortal(r.base)
+	p, e := agent.NewPortal(r.base)
 	must(r.t, e)
 	raw, e := json.Marshal(body)
 	must(r.t, e)
-	head := map[string]string{"User-Agent": agent}
+	head := map[string]string{"User-Agent": client}
 	if bearer != "" {
 		head["Authorization"] = "Bearer " + bearer
 	}
-	return p.ask(context.Background(), path, head, raw, out)
+	return p.Ask(context.Background(), path, head, raw, out)
 }
 
 // TestGateTurnsOldProgramsAway: a whale from before 0.4 is told to upgrade
@@ -52,8 +54,8 @@ func TestGateTurnsOldProgramsAway(t *testing.T) {
 	enrol03 := func() map[string]any {
 		return map[string]any{"bridge": "mini", "label": "mini", "role": "device", "create": true, "replace": true, "unique": false, "resume": "b-aaaaaaaaaaaa", "csr": requestFor(t)}
 	}
-	for _, agent := range []string{"whale/0.3.0", "whale/0.3.99", "whale/0.1.0"} {
-		for _, e := range []error{r.as(agent, "", "/api/v1/cli/start", start, nil), r.as(agent, key, "/api/v1/enroll", enrol03(), nil)} {
+	for _, client := range []string{"whale/0.3.0", "whale/0.3.99", "whale/0.1.0"} {
+		for _, e := range []error{r.as(client, "", "/api/v1/cli/start", start, nil), r.as(client, key, "/api/v1/enroll", enrol03(), nil)} {
 			refused(t, e, 426, "upgrade_required")
 			if !strings.Contains(e.Error(), hub.MinimumClient) || !strings.Contains(e.Error(), "whale update") {
 				t.Fatalf("应当说明最低版本和怎么升级：%v", e)
@@ -79,10 +81,10 @@ func TestGateTurnsOldProgramsAway(t *testing.T) {
 	refused(t, r.as("whale/0.3.0", ticket, "/api/v1/enroll", enrol03(), nil), 426, "upgrade_required")
 	must(t, r.as("whale/"+version.Current, ticket, "/api/v1/enroll", map[string]any{"csr": requestFor(t)}, nil))
 
-	for i, agent := range []string{"whale/" + version.Current, "whale/" + hub.MinimumClient, "whale/0.10.0", "whale/1.0.0", "whale/dev", "curl/8.0", "Go-http-client/1.1"} {
-		must(t, r.as(agent, "", "/api/v1/cli/start", start, nil))
+	for i, client := range []string{"whale/" + version.Current, "whale/" + hub.MinimumClient, "whale/0.10.0", "whale/1.0.0", "whale/dev", "curl/8.0", "Go-http-client/1.1"} {
+		must(t, r.as(client, "", "/api/v1/cli/start", start, nil))
 		if i < 4 {
-			must(t, r.as(agent, key, "/api/v1/enroll", map[string]any{"name": "mini-" + itoa(int64(i)), "csr": requestFor(t)}, nil))
+			must(t, r.as(client, key, "/api/v1/enroll", map[string]any{"name": "mini-" + itoa(int64(i)), "csr": requestFor(t)}, nil))
 		}
 	}
 }
@@ -97,7 +99,7 @@ func TestGateLeavesEnrolledMachinesAlone(t *testing.T) {
 	must(t, e)
 	for _, path := range []string{"/api/v1/machine/status", "/api/v1/device/status"} {
 		head := head03(home, path, time.Now(), []byte("{}"))
-		must(t, home.hub.ask(context.Background(), path, head, []byte("{}"), nil))
+		must(t, home.Hub.Ask(context.Background(), path, head, []byte("{}"), nil))
 	}
 }
 
@@ -117,30 +119,30 @@ func TestDaemonHeedsTheGate(t *testing.T) {
 			json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"code": hub.ErrOutdated.Code, "message": hub.ErrOutdated.Text}})
 			return
 		}
-		json.NewEncoder(w).Encode(map[string]any{"device": map[string]any{"id": home.state.Device.ID, "name": "home"}, "account": "alice", "hub": r.base, "relay": home.state.Relay})
+		json.NewEncoder(w).Encode(map[string]any{"device": map[string]any{"id": home.State.Device.ID, "name": "home"}, "account": "alice", "hub": r.base, "relay": home.State.Relay})
 	}))
 	defer front.Close()
-	home.hub, e = newPortal(front.URL)
+	home.Hub, e = agent.NewPortal(front.URL)
 	must(t, e)
-	k := newKeeper(home, true, filepath.Join(r.root, "whale"), false)
+	k := agent.NewKeeper(home, true, filepath.Join(r.root, "whale"), false)
 	said, now := overhear(t), time.Now()
 	for round := 1; round <= 2; round++ {
 		strict.Store(true)
-		for range removedAsks + 2 {
-			if vouched, stop := k.consult(context.Background(), now, false); vouched || stop {
+		for range agent.RemovedAsks + 2 {
+			if vouched, stop := k.Consult(context.Background(), now, false); vouched || stop {
 				t.Fatalf("因为版本被挡下时：vouched=%v stop=%v", vouched, stop)
 			}
-			now = now.Add(removedSpan)
+			now = now.Add(agent.RemovedSpan)
 		}
 		if n := said.count("这个版本的 whale 太旧"); n != round || said.count("whale update") < round {
 			t.Fatalf("第 %d 轮之后应当说过 %d 次，说了 %d 次", round, round, n)
 		}
 		strict.Store(false)
-		if vouched, stop := k.consult(context.Background(), now, false); !vouched || stop {
+		if vouched, stop := k.Consult(context.Background(), now, false); !vouched || stop {
 			t.Fatalf("门户恢复之后：vouched=%v stop=%v", vouched, stop)
 		}
 	}
-	if m, e := openMachine(home.dir); e != nil || m.state.Device.ID != home.state.Device.ID {
+	if m, e := agent.OpenMachine(home.Dir); e != nil || m.State.Device.ID != home.State.Device.ID {
 		t.Fatalf("登记应当原样保留：%v", e)
 	}
 }
@@ -162,11 +164,11 @@ func TestCheckInRouteCarriesNothing(t *testing.T) {
 	must(t, e)
 	added, e := r.offer(home, "tcp", "echo", "")
 	must(t, e)
-	route := home.state.Device.ID
+	route := home.State.Device.ID
 	roles := []byte{tunnel.RoleWorker, tunnel.RoleBurst, tunnel.RoleVisitor, tunnel.RoleStandby, tunnel.RoleProbe, tunnel.RolePresence, tunnel.RoleMonitor, 'Z'}
 	silent := func(when string) {
 		t.Helper()
-		for who, m := range map[string]*machine{"设备自己": home, "同账号的设备": laptop, "别的账号的设备": theirs} {
+		for who, m := range map[string]*agent.Machine{"设备自己": home, "同账号的设备": laptop, "别的账号的设备": theirs} {
 			for _, role := range roles {
 				if role == tunnel.RoleMonitor && m == home {
 					continue // the one thing it is for
@@ -203,7 +205,7 @@ func TestCheckInRouteCarriesNothing(t *testing.T) {
 		t.Fatalf("门户也不应能在这条线路上开流，得到 %q", why)
 	}
 	far.Close()
-	for _, m := range []*machine{home, laptop, theirs} {
+	for _, m := range []*agent.Machine{home, laptop, theirs} {
 		_, e = resolved(context.Background(), m, route)
 		refused(t, e, 404, "not_found")
 	}
@@ -215,12 +217,12 @@ func TestCheckInRouteCarriesNothing(t *testing.T) {
 	// should be, and that the account's other devices cannot serve it. The slot
 	// that is taken comes last: nobody here would answer a request given to it.
 	for _, c := range []struct {
-		m    *machine
+		m    *agent.Machine
 		role byte
 		want byte
 	}{{laptop, tunnel.RoleWorker, 0}, {laptop, tunnel.RoleMonitor, 0}, {laptop, tunnel.RoleProbe, tunnel.CtlReady}, {theirs, tunnel.RoleProbe, 0}, {theirs, tunnel.RoleWorker, 0}, {home, tunnel.RoleWorker, tunnel.CtlReady}} {
 		if _, b := r.knocked(c.m, added.seen.ID, c.role); b != c.want {
-			t.Errorf("%s 以 %c 接服务应当得到 %q，得到 %q", c.m.state.Device.Name, c.role, c.want, b)
+			t.Errorf("%s 以 %c 接服务应当得到 %q，得到 %q", c.m.State.Device.Name, c.role, c.want, b)
 		}
 	}
 }
@@ -241,7 +243,7 @@ func TestRevokedKeyEndsWhatItServes(t *testing.T) {
 	must(t, e)
 	_, e = r.offer(home, "tcp", "resting", "")
 	must(t, e)
-	r.fleets[0].apply(home.state.Services, nil)
+	r.fleets[0].Apply(home.State.Services, nil)
 	echo, resting := r.ready(home, "echo"), r.ready(home, "resting")
 	laptop, e := r.device(key, "laptop", false)
 	must(t, e)
@@ -257,20 +259,20 @@ func TestRevokedKeyEndsWhatItServes(t *testing.T) {
 	}
 	expectEcho(t, public, readPublic, "", "early")
 
-	if code := r.do(alice, "DELETE", "/api/v1/devices/"+home.state.Device.ID+"/key", nil, nil); code != 204 {
+	if code := r.do(alice, "DELETE", "/api/v1/devices/"+home.State.Device.ID+"/key", nil, nil); code != 204 {
 		t.Fatalf("吊销返回 %d", code)
 	}
 	expectClosed(t, private, readPrivate)
 	expectClosed(t, public, readPublic)
-	refused(t, home.renew(context.Background()), 410, "device_revoked")
+	refused(t, home.Renew(context.Background()), 410, "device_revoked")
 	if code := r.status(r.within(link.Address)); code != 503 {
 		t.Fatalf("没有机器的地址应为 503，得到 %d", code)
 	}
 
 	second, e := r.newcomer(key, "second", "home", false)
 	must(t, e)
-	if second.state.Device.ID != home.state.Device.ID {
-		t.Fatalf("应当接上空出来的位置：%+v", second.state.Device)
+	if second.State.Device.ID != home.State.Device.ID {
+		t.Fatalf("应当接上空出来的位置：%+v", second.State.Device)
 	}
 	for id, paused := range map[string]bool{link.ID: false, echo.ID: false, resting.ID: true} {
 		if s, _ := r.serviceOf(alice, id); s.Paused != paused || id == link.ID && s.Address != link.Address {
@@ -278,13 +280,13 @@ func TestRevokedKeyEndsWhatItServes(t *testing.T) {
 		}
 	}
 	// The place has a key again, and it is not the old one.
-	refused(t, home.renew(context.Background()), 410, "device_revoked")
-	for _, route := range []string{home.state.Device.ID, echo.ID} {
+	refused(t, home.Renew(context.Background()), 410, "device_revoked")
+	for _, route := range []string{home.State.Device.ID, echo.ID} {
 		if _, b := r.knocked(home, route, tunnel.RoleMonitor); b != 0 {
 			t.Fatalf("旧的密钥不应能接上 %s，得到 %q", route, b)
 		}
 	}
-	second.state.Services = []localService{{ID: echo.ID, Name: "echo", Proto: "tcp", Target: r.echo.Addr().String()},
+	second.State.Services = []agent.LocalService{{ID: echo.ID, Name: "echo", Proto: "tcp", Target: r.echo.Addr().String()},
 		{ID: resting.ID, Name: "resting", Proto: "tcp", Target: r.echo.Addr().String()}}
 	r.run(second)
 	r.ready(second, "echo")
@@ -340,7 +342,7 @@ func TestRemovedDeviceTakesItsStreams(t *testing.T) {
 	_, e = readPage.ReadString('\n')
 	must(t, e)
 
-	if code := w.do(w.owner, "DELETE", "/api/v1/devices/"+w.home.state.Device.ID, nil, nil); code != 204 {
+	if code := w.do(w.owner, "DELETE", "/api/v1/devices/"+w.home.State.Device.ID, nil, nil); code != 204 {
 		t.Fatalf("移除返回 %d", code)
 	}
 	gone := func(when string) {
@@ -367,7 +369,7 @@ func TestRemovedDeviceTakesItsStreams(t *testing.T) {
 
 	again, e := w.newcomer(w.key, "again", "home", false)
 	must(t, e)
-	if again.state.Device.ID == w.home.state.Device.ID {
+	if again.State.Device.ID == w.home.State.Device.ID {
 		t.Fatal("移除之后同名的设备应当是新的一台")
 	}
 	fresh, e := w.offer(again, "tcp", "resting", "")
@@ -388,10 +390,10 @@ func TestRenewalDoesNotUndoARevocation(t *testing.T) {
 	r.signIn(alice, 2001, "alice", "")
 	home, e := r.device(r.newKey(alice, "enroll"), "home", false)
 	must(t, e)
-	h, id := r.hub, home.state.Device.ID
+	h, id := r.hub, home.State.Device.ID
 	for what, next := range map[string]string{"吊销": "", "接替": strings.Repeat("ab", 32)} {
 		h.Mu.Lock()
-		h.Devices[id].Fingerprint = tunnel.KeyPin(home.leaf)
+		h.Devices[id].Fingerprint = tunnel.KeyPin(home.Leaf)
 		h.Mu.Unlock()
 		seen := func() int { h.Fmu.Lock(); defer h.Fmu.Unlock(); return len(h.Replays) }
 		before := seen()
@@ -399,7 +401,7 @@ func TestRenewalDoesNotUndoARevocation(t *testing.T) {
 		// its signature is remembered, and then waits like the others.
 		h.Wmu.Lock()
 		answer := make(chan error, 1)
-		go func() { answer <- home.renew(context.Background()) }()
+		go func() { answer <- home.Renew(context.Background()) }()
 		for end := time.Now().Add(3 * time.Second); seen() == before && time.Now().Before(end); {
 			time.Sleep(5 * time.Millisecond)
 		}

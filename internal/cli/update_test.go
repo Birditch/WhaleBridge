@@ -34,6 +34,8 @@ import (
 	"whalebridge/internal/tunnel"
 
 	"whalebridge/internal/platform"
+
+	"whalebridge/internal/agent"
 )
 
 // press publishes versions on a test hub, signed with a key this test's
@@ -47,17 +49,17 @@ type press struct {
 func newPress(t *testing.T, r *hubRig) *press {
 	t.Helper()
 	pub, key, _ := ed25519.GenerateKey(rand.Reader)
-	old := releaseKeys
-	releaseKeys = []string{base64.StdEncoding.EncodeToString(pub)}
-	t.Cleanup(func() { releaseKeys = old })
+	old := agent.ReleaseKeys
+	agent.ReleaseKeys = []string{base64.StdEncoding.EncodeToString(pub)}
+	t.Cleanup(func() { agent.ReleaseKeys = old })
 	return &press{t: t, r: r, key: key}
 }
 
 func (p *press) publish(v, program string) {
 	p.t.Helper()
 	sum := sha256.Sum256([]byte(program))
-	text, _ := json.Marshal(hubapi.Manifest{Version: v, Files: map[string]hubapi.ManifestFile{assetName(): {SHA256: hex.EncodeToString(sum[:]), Size: int64(len(program))}}})
-	p.r.stock(map[string]string{assetName(): program, "RELEASE.json": string(text), "RELEASE.json.sig": base64.StdEncoding.EncodeToString(ed25519.Sign(p.key, text)) + "\n"})
+	text, _ := json.Marshal(hubapi.Manifest{Version: v, Files: map[string]hubapi.ManifestFile{agent.AssetName(): {SHA256: hex.EncodeToString(sum[:]), Size: int64(len(program))}}})
+	p.r.stock(map[string]string{agent.AssetName(): program, "RELEASE.json": string(text), "RELEASE.json.sig": base64.StdEncoding.EncodeToString(ed25519.Sign(p.key, text)) + "\n"})
 }
 
 // pretend is a release of this program for a test: a script that says which
@@ -68,13 +70,13 @@ func pretend(v, verdict string, code int) string {
 
 // enrolDesk sits a computer down, signs it in to a test hub and has it offer
 // one service, which leads to the rig's echo server.
-func enrolDesk(t *testing.T, r *hubRig, name string) (d *desk, dir string, m *machine) {
+func enrolDesk(t *testing.T, r *hubRig, name string) (d *desk, dir string, m *agent.Machine) {
 	t.Helper()
 	owner := browser()
 	r.signIn(owner, 2001, "alice", "")
 	d = sit(t, name)
 	t.Setenv("WHALE_KEY", r.newKey(owner))
-	_, e := login(context.Background(), loginOptions{hub: r.base, foreground: true, say: d.say})
+	_, e := agent.Login(context.Background(), agent.LoginOptions{Hub: r.base, Foreground: true, Say: d.say})
 	must(t, e)
 	t.Setenv("WHALE_KEY", "")
 	dir, _ = platform.StateDir()
@@ -94,7 +96,7 @@ func content(path string) string {
 func TestUpdateIsCheckedFirst(t *testing.T) {
 	r := hubStage(t, nil)
 	d, dir, _ := enrolDesk(t, r, "mini")
-	p, e := newPortal(r.base)
+	p, e := agent.NewPortal(r.base)
 	must(t, e)
 	ctx := context.Background()
 	shop := newPress(t, r)
@@ -109,31 +111,31 @@ func TestUpdateIsCheckedFirst(t *testing.T) {
 	reset := func() {
 		t.Helper()
 		must(t, os.WriteFile(d.exe, []byte(current), 0755))
-		os.Remove(previousOf(d.exe))
-		must(t, updateState{}.save(dir))
+		os.Remove(agent.PreviousOf(d.exe))
+		must(t, agent.UpdateState{}.Save(dir))
 	}
 
 	// It cannot read what this computer is enrolled with: given up at once.
 	shop.publish("9.9.9", pretend("9.9.9", "state", 1))
-	if line := refresh(ctx, dir, d.exe); !strings.Contains(line, "没有通过预检") || !strings.Contains(line, "不再自动尝试") {
+	if line := agent.Refresh(ctx, dir, d.exe); !strings.Contains(line, "没有通过预检") || !strings.Contains(line, "不再自动尝试") {
 		t.Fatalf("读不了本机登记的新版本不应被采用：%q", line)
 	}
-	if st := readUpdate(dir); st.Skip != "9.9.9" || st.Pending != nil {
+	if st := agent.ReadUpdate(dir); st.Skip != "9.9.9" || st.Pending != nil {
 		t.Fatalf("应当记下跳过的版本：%+v", st)
 	}
 	untouched("预检没过")
-	if line := refresh(ctx, dir, d.exe); line != "" {
+	if line := agent.Refresh(ctx, dir, d.exe); line != "" {
 		t.Fatalf("跳过的版本不应再自动尝试：%q", line)
 	}
-	now := survey(ctx, dir)
+	now := agent.Survey(ctx, dir)
 	said := &bytes.Buffer{}
-	if now.print(said); now.Skipped != "9.9.9" || !strings.Contains(asText(now), `"skipped":"9.9.9"`) || !strings.Contains(said.String(), "已跳过") || strings.Contains(said.String(), "空闲时自动安装") {
+	if now.Print(said); now.Skipped != "9.9.9" || !strings.Contains(asText(now), `"skipped":"9.9.9"`) || !strings.Contains(said.String(), "已跳过") || strings.Contains(said.String(), "空闲时自动安装") {
 		t.Fatalf("状态里应当说明这个版本被跳过了：%s\n%s", asText(now), said)
 	}
 	// Asked for by hand it is tried once more, and refused with the reason.
-	m, e := latest(ctx, p)
+	m, e := agent.Latest(ctx, p)
 	must(t, e)
-	if _, e = upgrade(ctx, p, m, d.exe, dir, false); e == nil || !strings.Contains(e.Error(), "没有采用") || !strings.Contains(e.Error(), "读不了本机的登记或配置") {
+	if _, e = agent.Upgrade(ctx, p, m, d.exe, dir, false); e == nil || !strings.Contains(e.Error(), "没有采用") || !strings.Contains(e.Error(), "读不了本机的登记或配置") {
 		t.Fatalf("手动更新也要过预检：%v", e)
 	}
 	untouched("手动更新没过预检")
@@ -141,7 +143,7 @@ func TestUpdateIsCheckedFirst(t *testing.T) {
 	for _, odd := range []string{"#!/bin/sh\necho 'WhaleBridge 9.9.9 (test)'\n", pretend("9.9.9", "ok", 1), pretend("9.9.9", "state", 0), pretend("9.9.9", "fine", 0)} {
 		reset()
 		shop.publish("9.9.9", odd)
-		if line := refresh(ctx, dir, d.exe); !strings.Contains(line, "没有给出检查结果") || readUpdate(dir).Skip != "9.9.9" {
+		if line := agent.Refresh(ctx, dir, d.exe); !strings.Contains(line, "没有给出检查结果") || agent.ReadUpdate(dir).Skip != "9.9.9" {
 			t.Fatalf("没有给出明确结果的程序不应被采用：%q", line)
 		}
 		untouched("没有检查结果")
@@ -150,11 +152,11 @@ func TestUpdateIsCheckedFirst(t *testing.T) {
 	// A later version is looked at afresh. It passes, takes the place of the
 	// program, and the one it replaced is kept with a note of what happened.
 	shop.publish("9.9.10", pretend("9.9.10", "ok", 0))
-	if line := refresh(ctx, dir, d.exe); !strings.Contains(line, "已下载并校验新版本 9.9.10") {
+	if line := agent.Refresh(ctx, dir, d.exe); !strings.Contains(line, "已下载并校验新版本 9.9.10") {
 		t.Fatalf("通过预检的新版本应当被采用：%q", line)
 	}
-	st := readUpdate(dir)
-	if content(d.exe) != pretend("9.9.10", "ok", 0) || content(previousOf(d.exe)) != current || st.Pending == nil || st.Pending.From != version.Current || st.Pending.To != "9.9.10" || st.Pending.Starts != 0 {
+	st := agent.ReadUpdate(dir)
+	if content(d.exe) != pretend("9.9.10", "ok", 0) || content(agent.PreviousOf(d.exe)) != current || st.Pending == nil || st.Pending.From != version.Current || st.Pending.To != "9.9.10" || st.Pending.Starts != 0 {
 		t.Fatalf("采用新版本时应当留下上一版和待确认的记录：%+v", st)
 	}
 	if info, _ := os.Stat(d.exe); info.Mode().Perm() != 0755 {
@@ -162,7 +164,7 @@ func TestUpdateIsCheckedFirst(t *testing.T) {
 	}
 	// While it has not proved itself, nothing else is fetched.
 	shop.publish("9.9.11", pretend("9.9.11", "ok", 0))
-	if line := refresh(ctx, dir, d.exe); line != "" || readUpdate(dir).Pending.To != "9.9.10" {
+	if line := agent.Refresh(ctx, dir, d.exe); line != "" || agent.ReadUpdate(dir).Pending.To != "9.9.10" {
 		t.Fatalf("新版本还没确认时不应再自动更新：%q", line)
 	}
 
@@ -171,46 +173,46 @@ func TestUpdateIsCheckedFirst(t *testing.T) {
 	reset()
 	shop.publish("9.9.9", pretend("9.9.9", "relay", 1))
 	for range 3 {
-		if line := refresh(ctx, dir, d.exe); !strings.Contains(line, "预检没能完成") {
+		if line := agent.Refresh(ctx, dir, d.exe); !strings.Contains(line, "预检没能完成") {
 			t.Fatalf("后台服务自己也没连上时，不应把连不上算在新版本头上：%q", line)
 		}
 	}
-	if st := readUpdate(dir); st.Skip != "" || st.Doubts != 0 {
+	if st := agent.ReadUpdate(dir); st.Skip != "" || st.Doubts != 0 {
 		t.Fatalf("没有结论时什么都不应记下：%+v", st)
 	}
 	untouched("预检没有结论")
 	// A person who asks for it gets it all the same, and is told.
-	m, e = latest(ctx, p)
+	m, e = agent.Latest(ctx, p)
 	must(t, e)
-	note, e := upgrade(ctx, p, m, d.exe, dir, false)
-	if e != nil || !strings.Contains(note, "预检没能完成") || content(d.exe) != pretend("9.9.9", "relay", 1) || content(previousOf(d.exe)) != current {
+	note, e := agent.Upgrade(ctx, p, m, d.exe, dir, false)
+	if e != nil || !strings.Contains(note, "预检没能完成") || content(d.exe) != pretend("9.9.9", "relay", 1) || content(agent.PreviousOf(d.exe)) != current {
 		t.Fatalf("预检没有结论时，手动更新应当照做并说明：%q %v", note, e)
 	}
 	reset()
 	d.serve(r)
-	eventually(t, func() bool { return survey(ctx, dir).Online })
-	if line := refresh(ctx, dir, d.exe); !strings.Contains(line, "下次再检查一遍") {
+	eventually(t, func() bool { return agent.Survey(ctx, dir).Online })
+	if line := agent.Refresh(ctx, dir, d.exe); !strings.Contains(line, "下次再检查一遍") {
 		t.Fatalf("后台服务连得上而新版本连不上，第一次先记下：%q", line)
 	}
-	if st := readUpdate(dir); st.Skip != "" || st.Doubted != "9.9.9" || st.Doubts != 1 {
+	if st := agent.ReadUpdate(dir); st.Skip != "" || st.Doubted != "9.9.9" || st.Doubts != 1 {
 		t.Fatalf("第一次没过应当只记一笔：%+v", st)
 	}
-	if line := refresh(ctx, dir, d.exe); !strings.Contains(line, "不再自动尝试") {
+	if line := agent.Refresh(ctx, dir, d.exe); !strings.Contains(line, "不再自动尝试") {
 		t.Fatalf("第二次还没过就应当跳过这个版本：%q", line)
 	}
-	if st := readUpdate(dir); st.Skip != "9.9.9" || st.Doubts != 0 {
+	if st := agent.ReadUpdate(dir); st.Skip != "9.9.9" || st.Doubts != 0 {
 		t.Fatalf("应当记下跳过的版本：%+v", st)
 	}
 	untouched("两次预检都没过")
-	if _, e = upgrade(ctx, p, m, d.exe, dir, false); e == nil || !strings.Contains(e.Error(), "新程序连不上中继") {
+	if _, e = agent.Upgrade(ctx, p, m, d.exe, dir, false); e == nil || !strings.Contains(e.Error(), "新程序连不上中继") {
 		t.Fatalf("后台服务连得上而新版本连不上时，手动更新也不采用：%v", e)
 	}
 	untouched("手动更新没过预检")
 }
 
-func mustOpen(t *testing.T, dir string) *machine {
+func mustOpen(t *testing.T, dir string) *agent.Machine {
 	t.Helper()
-	m, e := openMachine(dir)
+	m, e := agent.OpenMachine(dir)
 	must(t, e)
 	return m
 }
@@ -223,23 +225,23 @@ func TestCheckIsJudgedAgainstTheRunningProgram(t *testing.T) {
 		baseline      string
 		want          int
 	}{
-		{"ok", "", false, "unreachable", checkPassed},
-		{"state", "", true, "", checkBroken},
-		{"none", "", true, "", checkBroken},
-		{"relay", "", true, "", checkFailed},
-		{"relay", "", false, "", checkUnsure},
-		{"hub", "unverified", true, "", checkFailed},
-		{"hub", "unverified", true, "unverified", checkUnsure},
-		{"hub", "clock", false, "clock", checkUnsure},
-		{"hub", "error", false, "", checkFailed},
-		{"hub", "unreachable", true, "", checkUnsure},
-		{"hub", "rate_limited", true, "", checkUnsure},
-		{"hub", "busy", true, "", checkUnsure},
-		{"hub", "device_removed", false, "", checkPassed},
-		{"hub", "device_revoked", false, "", checkPassed},
-		{"hub", "account_disabled", false, "account_disabled", checkPassed},
+		{"ok", "", false, "unreachable", agent.CheckPassed},
+		{"state", "", true, "", agent.CheckBroken},
+		{"none", "", true, "", agent.CheckBroken},
+		{"relay", "", true, "", agent.CheckFailed},
+		{"relay", "", false, "", agent.CheckUnsure},
+		{"hub", "unverified", true, "", agent.CheckFailed},
+		{"hub", "unverified", true, "unverified", agent.CheckUnsure},
+		{"hub", "clock", false, "clock", agent.CheckUnsure},
+		{"hub", "error", false, "", agent.CheckFailed},
+		{"hub", "unreachable", true, "", agent.CheckUnsure},
+		{"hub", "rate_limited", true, "", agent.CheckUnsure},
+		{"hub", "busy", true, "", agent.CheckUnsure},
+		{"hub", "device_removed", false, "", agent.CheckPassed},
+		{"hub", "device_revoked", false, "", agent.CheckPassed},
+		{"hub", "account_disabled", false, "account_disabled", agent.CheckPassed},
 	} {
-		if got := judge(c.stage, c.reason, c.online, c.baseline); got != c.want {
+		if got := agent.Judge(c.stage, c.reason, c.online, c.baseline); got != c.want {
 			t.Fatalf("%+v 应当判为 %d，得到 %d", c, c.want, got)
 		}
 	}
@@ -267,7 +269,7 @@ func TestCheckIsJudgedAgainstTheRunningProgram(t *testing.T) {
 		"[ \"$WHALE_HOME\" = '" + dir + "' ] && echo 'whale-check: ok'\n": {"ok", ""},
 	} {
 		must(t, os.WriteFile(file, []byte("#!/bin/sh\n"+script), 0755))
-		if stage, reason := examine(context.Background(), file, dir); stage != want[0] || reason != want[1] {
+		if stage, reason := agent.Examine(context.Background(), file, dir); stage != want[0] || reason != want[1] {
 			t.Fatalf("%q 应当读成 %v，得到 %s %s", script, want, stage, reason)
 		}
 	}
@@ -278,7 +280,7 @@ func TestCheckIsJudgedAgainstTheRunningProgram(t *testing.T) {
 func TestNewVersionHasToProveItself(t *testing.T) {
 	r := hubStage(t, nil)
 	d, dir, _ := enrolDesk(t, r, "mini")
-	p, e := newPortal(r.base)
+	p, e := agent.NewPortal(r.base)
 	must(t, e)
 	ctx := context.Background()
 	shop := newPress(t, r)
@@ -287,29 +289,29 @@ func TestNewVersionHasToProveItself(t *testing.T) {
 	must(t, e)
 	mode := before.Mode()
 	shop.publish("9.9.9", fresh)
-	m, e := latest(ctx, p)
+	m, e := agent.Latest(ctx, p)
 	must(t, e)
-	_, e = upgrade(ctx, p, m, d.exe, dir, false)
+	_, e = agent.Upgrade(ctx, p, m, d.exe, dir, false)
 	must(t, e)
 
 	// Three starts are counted. One that was ended from outside is not.
-	for start := 1; start <= startLimit; start++ {
-		proving, reverted, note := settleUpdate(dir, d.exe, "9.9.9")
-		if st := readUpdate(dir); !proving || reverted || note == "" || st.Pending == nil || st.Pending.Starts != start || content(d.exe) != fresh {
+	for start := 1; start <= agent.StartLimit; start++ {
+		proving, reverted, note := agent.SettleUpdate(dir, d.exe, "9.9.9")
+		if st := agent.ReadUpdate(dir); !proving || reverted || note == "" || st.Pending == nil || st.Pending.Starts != start || content(d.exe) != fresh {
 			t.Fatalf("第 %d 次启动应当只是记数：%+v", start, st)
 		}
 		if start == 2 {
-			uncountStart(dir)
-			if st := readUpdate(dir); st.Pending.Starts != 1 {
+			agent.UncountStart(dir)
+			if st := agent.ReadUpdate(dir); st.Pending.Starts != 1 {
 				t.Fatalf("被外面结束的那次启动不应算数：%+v", st)
 			}
-			settleUpdate(dir, d.exe, "9.9.9")
+			agent.SettleUpdate(dir, d.exe, "9.9.9")
 		}
 	}
 	// The next start finds the count used up, and puts the old program back.
-	proving, reverted, note := settleUpdate(dir, d.exe, "9.9.9")
-	st := readUpdate(dir)
-	if proving || !reverted || !strings.Contains(note, "已换回 "+version.Current) || content(d.exe) != old || platform.Exists(previousOf(d.exe)) || st.Pending != nil || st.Skip != "9.9.9" {
+	proving, reverted, note := agent.SettleUpdate(dir, d.exe, "9.9.9")
+	st := agent.ReadUpdate(dir)
+	if proving || !reverted || !strings.Contains(note, "已换回 "+version.Current) || content(d.exe) != old || platform.Exists(agent.PreviousOf(d.exe)) || st.Pending != nil || st.Skip != "9.9.9" {
 		t.Fatalf("三次都没连上应当换回上一版并跳过这个版本：%q %+v", note, st)
 	}
 	if info, e := os.Stat(d.exe); e != nil || info.Mode() != mode || info.Mode().Perm()&0100 == 0 {
@@ -317,78 +319,78 @@ func TestNewVersionHasToProveItself(t *testing.T) {
 	}
 	// The old program starts again, with nothing left to settle, and does not
 	// fetch that version a second time.
-	if proving, reverted, note = settleUpdate(dir, d.exe, version.Current); proving || reverted || note != "" {
+	if proving, reverted, note = agent.SettleUpdate(dir, d.exe, version.Current); proving || reverted || note != "" {
 		t.Fatalf("换回之后不应再有待确认的更新：%q", note)
 	}
-	if line := refresh(ctx, dir, d.exe); line != "" || content(d.exe) != old {
+	if line := agent.Refresh(ctx, dir, d.exe); line != "" || content(d.exe) != old {
 		t.Fatalf("换回之后不应再自动尝试同一个版本：%q", line)
 	}
 	// By hand it can be taken once more, which also ends the skipping.
-	_, e = upgrade(ctx, p, m, d.exe, dir, false)
+	_, e = agent.Upgrade(ctx, p, m, d.exe, dir, false)
 	must(t, e)
-	if st = readUpdate(dir); st.Skip != "" || st.Pending == nil || st.Pending.To != "9.9.9" || content(previousOf(d.exe)) != old {
+	if st = agent.ReadUpdate(dir); st.Skip != "" || st.Pending == nil || st.Pending.To != "9.9.9" || content(agent.PreviousOf(d.exe)) != old {
 		t.Fatalf("手动更新应当重新开始确认：%+v", st)
 	}
 	// Replaced once more before it proved itself: what is kept to go back to
 	// is still the program from before both.
 	shop.publish("9.9.10", pretend("9.9.10", "ok", 0))
-	next, e := latest(ctx, p)
+	next, e := agent.Latest(ctx, p)
 	must(t, e)
 	oldVersion := version.Current
 	version.Current = "9.9.9"
-	_, e = upgrade(ctx, p, next, d.exe, dir, false)
+	_, e = agent.Upgrade(ctx, p, next, d.exe, dir, false)
 	version.Current = oldVersion
 	must(t, e)
-	if st = readUpdate(dir); st.Pending == nil || st.Pending.From != oldVersion || st.Pending.To != "9.9.10" || st.Pending.Starts != 0 || content(previousOf(d.exe)) != old {
+	if st = agent.ReadUpdate(dir); st.Pending == nil || st.Pending.From != oldVersion || st.Pending.To != "9.9.10" || st.Pending.Starts != 0 || content(agent.PreviousOf(d.exe)) != old {
 		t.Fatalf("接连两次更新时，留着备用的应当还是最早那一版：%+v", st)
 	}
 	// A program put there by other means has nothing to prove: the note goes,
 	// and the kept program with it.
-	if proving, reverted, _ = settleUpdate(dir, d.exe, "1.2.3"); proving || reverted || platform.Exists(previousOf(d.exe)) || readUpdate(dir).Pending != nil {
+	if proving, reverted, _ = agent.SettleUpdate(dir, d.exe, "1.2.3"); proving || reverted || platform.Exists(agent.PreviousOf(d.exe)) || agent.ReadUpdate(dir).Pending != nil {
 		t.Fatal("程序被别的途径换掉后，不应留着上一版和记录")
 	}
 	// Nothing to go back to: the service goes on with what it has.
-	must(t, updateState{Pending: &updatePending{From: "0.1.0", To: "9.9.9", Starts: startLimit}}.save(dir))
-	if proving, reverted, note = settleUpdate(dir, d.exe, "9.9.9"); proving || reverted || !strings.Contains(note, "无法换回") || readUpdate(dir).Pending != nil {
+	must(t, agent.UpdateState{Pending: &agent.UpdatePending{From: "0.1.0", To: "9.9.9", Starts: agent.StartLimit}}.Save(dir))
+	if proving, reverted, note = agent.SettleUpdate(dir, d.exe, "9.9.9"); proving || reverted || !strings.Contains(note, "无法换回") || agent.ReadUpdate(dir).Pending != nil {
 		t.Fatalf("上一版不在时不应假装换回：%q", note)
 	}
 
 	// With the real service: a start is counted, and taken back when the
 	// service is stopped from outside before it could show anything.
 	must(t, os.WriteFile(d.exe, []byte(old), 0755))
-	must(t, os.WriteFile(previousOf(d.exe), []byte("the one before"), 0755))
-	must(t, updateState{Pending: &updatePending{From: "0.2.9", To: version.Current}}.save(dir))
+	must(t, os.WriteFile(agent.PreviousOf(d.exe), []byte("the one before"), 0755))
+	must(t, agent.UpdateState{Pending: &agent.UpdatePending{From: "0.2.9", To: version.Current}}.Save(dir))
 	// One that ends because the program cannot run this computer stays
 	// counted: that is what the count is for.
 	for _, name := range []string{"whale.yaml", "ca.crt"} {
 		file := filepath.Join(dir, name)
 		good := content(file)
 		must(t, os.WriteFile(file, []byte("schema: 2\nhub: [\n"), 0600))
-		if e := daemonIn(ctx, dir, d.exe, false); e == nil {
+		if e := agent.DaemonIn(ctx, dir, d.exe, false); e == nil {
 			t.Fatalf("读不了 %s 的程序不应启动", name)
 		}
-		if st = readUpdate(dir); st.Pending == nil || st.Pending.Starts != 1 {
+		if st = agent.ReadUpdate(dir); st.Pending == nil || st.Pending.Starts != 1 {
 			t.Fatalf("读不了 %s 的那次启动应当算数：%+v", name, st)
 		}
 		must(t, os.WriteFile(file, []byte(good), 0600))
-		must(t, updateState{Pending: &updatePending{From: "0.2.9", To: version.Current}}.save(dir))
+		must(t, agent.UpdateState{Pending: &agent.UpdatePending{From: "0.2.9", To: version.Current}}.Save(dir))
 	}
 	stopped, cancel := context.WithCancel(ctx)
 	ended := make(chan error, 1)
-	go func() { ended <- daemonIn(stopped, dir, d.exe, false) }()
-	eventually(t, func() bool { st := readUpdate(dir); return st.Pending != nil && st.Pending.Starts == 1 })
+	go func() { ended <- agent.DaemonIn(stopped, dir, d.exe, false) }()
+	eventually(t, func() bool { st := agent.ReadUpdate(dir); return st.Pending != nil && st.Pending.Starts == 1 })
 	cancel()
 	if e := <-ended; e != nil {
 		t.Fatalf("后台服务应当正常停下：%v", e)
 	}
-	if st = readUpdate(dir); st.Pending == nil || st.Pending.Starts != 0 || !platform.Exists(previousOf(d.exe)) {
+	if st = agent.ReadUpdate(dir); st.Pending == nil || st.Pending.Starts != 0 || !platform.Exists(agent.PreviousOf(d.exe)) {
 		t.Fatalf("被停掉的那次启动不应算数：%+v", st)
 	}
 	// Left running, it reaches the relay: the update is confirmed, and the
 	// program kept for going back is deleted.
 	d.serve(r)
 	for until := time.Now().Add(20 * time.Second); ; time.Sleep(50 * time.Millisecond) {
-		if st = readUpdate(dir); st.Pending == nil && !platform.Exists(previousOf(d.exe)) {
+		if st = agent.ReadUpdate(dir); st.Pending == nil && !platform.Exists(agent.PreviousOf(d.exe)) {
 			break
 		}
 		if time.Now().After(until) {
@@ -412,30 +414,30 @@ func TestNewVersionGivesUpAStartThatLeadsNowhere(t *testing.T) {
 	minute := func(n int) time.Time { return start.Add(time.Duration(n) * time.Minute) }
 	// trial is this program as a new version in its first start, with a relay
 	// that never has it.
-	trial := func() *keeper {
+	trial := func() *agent.Keeper {
 		t.Helper()
-		must(t, updateState{Pending: &updatePending{From: "0.2.9", To: version.Current, Starts: 1}}.save(dir))
+		must(t, agent.UpdateState{Pending: &agent.UpdatePending{From: "0.2.9", To: version.Current, Starts: 1}}.Save(dir))
 		k := keeps(t, m, d.exe, false)
-		k.update, k.pending = start.Add(24*time.Hour), true
+		k.Update, k.Pending = start.Add(24*time.Hour), true
 		return k
 	}
-	unsettled := func(k *keeper, why string, at ...int) {
+	unsettled := func(k *agent.Keeper, why string, at ...int) {
 		t.Helper()
 		for _, n := range at {
-			if k.tick(ctx, minute(n)) || k.failed != "" || !k.pending {
+			if k.Tick(ctx, minute(n)) || k.Failed != "" || !k.Pending {
 				t.Fatalf("%s（第 %d 分钟）", why, n)
 			}
 		}
-		if st := readUpdate(dir); st.Pending == nil || st.Pending.Starts != 1 || st.Skip != "" || st.Doubts != 0 {
+		if st := agent.ReadUpdate(dir); st.Pending == nil || st.Pending.Starts != 1 || st.Skip != "" || st.Doubts != 0 {
 			t.Fatalf("%s：这次启动不应有结论：%+v", why, st)
 		}
 	}
-	givenUp := func(k *keeper, why string, at int) {
+	givenUp := func(k *agent.Keeper, why string, at int) {
 		t.Helper()
-		if !k.tick(ctx, minute(at)) || k.failed == "" {
+		if !k.Tick(ctx, minute(at)) || k.Failed == "" {
 			t.Fatalf("%s（第 %d 分钟）", why, at)
 		}
-		if st := readUpdate(dir); st.Pending == nil || st.Pending.Starts != 1 {
+		if st := agent.ReadUpdate(dir); st.Pending == nil || st.Pending.Starts != 1 {
 			t.Fatalf("这次启动应当算数：%+v", st)
 		}
 	}
@@ -450,7 +452,7 @@ func TestNewVersionGivesUpAStartThatLeadsNowhere(t *testing.T) {
 	}
 	pause := func(paused bool) {
 		t.Helper()
-		if code := r.do(alice, "PATCH", "/api/v1/services/"+m.state.Services[0].ID, map[string]bool{"paused": paused}, nil); code != 200 {
+		if code := r.do(alice, "PATCH", "/api/v1/services/"+m.State.Services[0].ID, map[string]bool{"paused": paused}, nil); code != 200 {
 			t.Fatalf("暂停或恢复服务返回 %d", code)
 		}
 	}
@@ -469,8 +471,8 @@ func TestNewVersionGivesUpAStartThatLeadsNowhere(t *testing.T) {
 	account(true)
 	k = trial()
 	unsettled(k, "账号被停用时不应把连不上算在新版本头上", 0, 2, 7, 12, 17, 30, 120, 600)
-	if k.told != "account_disabled" {
-		t.Fatalf("账号被停用应当记进日志：%q", k.told)
+	if k.Told != "account_disabled" {
+		t.Fatalf("账号被停用应当记进日志：%q", k.Told)
 	}
 	// Switched on again, the ten minutes begin there, not when the process
 	// started: the computer gets its time to come back.
@@ -502,22 +504,22 @@ func TestNewVersionGivesUpAStartThatLeadsNowhere(t *testing.T) {
 	dead := httptest.NewServer(http.NotFoundHandler())
 	dead.Close()
 	k = trial()
-	hub := m.hub
-	m.hub, _ = newPortal(dead.URL)
+	hub := m.Hub
+	m.Hub, _ = agent.NewPortal(dead.URL)
 	unsettled(k, "没有网络时不应把连不上算在新版本头上", 0, 2, 7, 12, 17, 30, 120)
 	// Something answers that is not a hub: that settles as little.
 	lost := httptest.NewServer(http.NotFoundHandler())
 	t.Cleanup(lost.Close)
 	k = trial()
-	m.hub, _ = newPortal(lost.URL)
+	m.Hub, _ = agent.NewPortal(lost.URL)
 	unsettled(k, "门户的回答看不懂时不应把连不上算在新版本头上", 0, 2, 7, 12, 17, 30, 120)
-	m.hub = hub
+	m.Hub = hub
 
 	// A version that is not on trial is never given up this way.
 	k = keeps(t, m, d.exe, false)
-	k.update = start.Add(24 * time.Hour)
+	k.Update = start.Add(24 * time.Hour)
 	for _, n := range []int{0, 2, 7, 12, 17, 30} {
-		if k.tick(ctx, minute(n)) || k.failed != "" {
+		if k.Tick(ctx, minute(n)) || k.Failed != "" {
 			t.Fatalf("不在确认期的程序不应因为连不上而退出（第 %d 分钟）", n)
 		}
 	}
@@ -526,25 +528,25 @@ func TestNewVersionGivesUpAStartThatLeadsNowhere(t *testing.T) {
 	// off the new version is neither confirmed nor put back, and once it is
 	// switched on again the computer is let in and the update is done.
 	account(true)
-	must(t, os.WriteFile(previousOf(d.exe), []byte("the one before"), 0755))
-	must(t, updateState{Pending: &updatePending{From: "0.2.9", To: version.Current}}.save(dir))
+	must(t, os.WriteFile(agent.PreviousOf(d.exe), []byte("the one before"), 0755))
+	must(t, agent.UpdateState{Pending: &agent.UpdatePending{From: "0.2.9", To: version.Current}}.Save(dir))
 	program := content(d.exe)
 	d.serve(r)
-	eventually(t, func() bool { st := readUpdate(dir); return st.Pending != nil && st.Pending.Starts == 1 })
+	eventually(t, func() bool { st := agent.ReadUpdate(dir); return st.Pending != nil && st.Pending.Starts == 1 })
 	time.Sleep(time.Second)
-	if st := readUpdate(dir); st.Pending == nil || st.Pending.Starts != 1 || st.Skip != "" || !platform.Exists(previousOf(d.exe)) || content(d.exe) != program {
+	if st := agent.ReadUpdate(dir); st.Pending == nil || st.Pending.Starts != 1 || st.Skip != "" || !platform.Exists(agent.PreviousOf(d.exe)) || content(d.exe) != program {
 		t.Fatalf("账号被停用期间，新版本应当一直等着：%+v", st)
 	}
-	if now := survey(ctx, dir); now.Online || now.Reason != "account_disabled" {
+	if now := agent.Survey(ctx, dir); now.Online || now.Reason != "account_disabled" {
 		t.Fatalf("账号被停用时这台电脑不应在线：%s", asText(now))
 	}
 	account(false)
 	for until := time.Now().Add(20 * time.Second); ; time.Sleep(50 * time.Millisecond) {
-		if st := readUpdate(dir); st.Pending == nil && !platform.Exists(previousOf(d.exe)) {
+		if st := agent.ReadUpdate(dir); st.Pending == nil && !platform.Exists(agent.PreviousOf(d.exe)) {
 			break
 		}
 		if time.Now().After(until) {
-			t.Fatalf("账号恢复、连上服务器后应当确认更新并删除上一版：%+v", readUpdate(dir))
+			t.Fatalf("账号恢复、连上服务器后应当确认更新并删除上一版：%+v", agent.ReadUpdate(dir))
 		}
 	}
 	if content(d.exe) != program {
@@ -559,19 +561,19 @@ func TestNewVersionProvesItselfWhileServicesArePaused(t *testing.T) {
 	d, dir, m := enrolDesk(t, r, "mini")
 	alice := browser()
 	r.signIn(alice, 2001, "alice", "")
-	if code := r.do(alice, "PATCH", "/api/v1/services/"+m.state.Services[0].ID, map[string]bool{"paused": true}, nil); code != 200 {
+	if code := r.do(alice, "PATCH", "/api/v1/services/"+m.State.Services[0].ID, map[string]bool{"paused": true}, nil); code != 200 {
 		t.Fatalf("暂停服务返回 %d", code)
 	}
 	brisk(t)
-	must(t, os.WriteFile(previousOf(d.exe), []byte("the one before"), 0755))
-	must(t, updateState{Pending: &updatePending{From: "0.2.9", To: version.Current}}.save(dir))
+	must(t, os.WriteFile(agent.PreviousOf(d.exe), []byte("the one before"), 0755))
+	must(t, agent.UpdateState{Pending: &agent.UpdatePending{From: "0.2.9", To: version.Current}}.Save(dir))
 	program := content(d.exe)
 	d.serve(r)
-	eventually(t, func() bool { return readUpdate(dir).Pending == nil && !platform.Exists(previousOf(d.exe)) })
-	if st := readUpdate(dir); st.Skip != "" || content(d.exe) != program {
+	eventually(t, func() bool { return agent.ReadUpdate(dir).Pending == nil && !platform.Exists(agent.PreviousOf(d.exe)) })
+	if st := agent.ReadUpdate(dir); st.Skip != "" || content(d.exe) != program {
 		t.Fatalf("服务被暂停不应让新版本被放弃：%+v", st)
 	}
-	if now := survey(context.Background(), dir); !now.Online || now.Services[0].State != "paused" {
+	if now := agent.Survey(context.Background(), dir); !now.Online || now.Services[0].State != "paused" {
 		t.Fatalf("服务暂停时设备应当照样在线：%s", asText(now))
 	}
 }
@@ -593,27 +595,27 @@ func TestUpdateWhileTheAccountIsSwitchedOff(t *testing.T) {
 	// The new program is told the same as the running one.
 	old, fresh := content(d.exe), pretend("9.9.9", "hub account_disabled", 1)
 	shop.publish("9.9.9", fresh)
-	if line := refresh(ctx, dir, d.exe); !strings.Contains(line, "已下载并校验新版本 9.9.9") {
+	if line := agent.Refresh(ctx, dir, d.exe); !strings.Contains(line, "已下载并校验新版本 9.9.9") {
 		t.Fatalf("账号被停用不是新版本的问题，应当照常采用：%q", line)
 	}
-	st := readUpdate(dir)
-	if content(d.exe) != fresh || content(previousOf(d.exe)) != old || st.Pending == nil || st.Pending.To != "9.9.9" || st.Skip != "" || st.Doubts != 0 {
+	st := agent.ReadUpdate(dir)
+	if content(d.exe) != fresh || content(agent.PreviousOf(d.exe)) != old || st.Pending == nil || st.Pending.To != "9.9.9" || st.Skip != "" || st.Doubts != 0 {
 		t.Fatalf("采用新版本时应当留下上一版和待确认的记录：%+v", st)
 	}
 	// Its first start, and a long time with the account still off.
-	proving, reverted, _ := settleUpdate(dir, d.exe, "9.9.9")
+	proving, reverted, _ := agent.SettleUpdate(dir, d.exe, "9.9.9")
 	if !proving || reverted {
 		t.Fatal("新版本的第一次启动应当进入确认期")
 	}
 	start := time.Now()
 	k := keeps(t, m, d.exe, false)
-	k.update, k.pending = start.Add(240*time.Hour), true
+	k.Update, k.Pending = start.Add(240*time.Hour), true
 	for _, minute := range []int{0, 2, 7, 12, 17, 60, 600, 6000} {
-		if k.tick(ctx, start.Add(time.Duration(minute)*time.Minute)) || k.failed != "" || !k.pending {
+		if k.Tick(ctx, start.Add(time.Duration(minute)*time.Minute)) || k.Failed != "" || !k.Pending {
 			t.Fatalf("账号被停用期间新版本应当一直等着（第 %d 分钟）", minute)
 		}
 	}
-	if st = readUpdate(dir); st.Pending == nil || st.Pending.Starts != 1 || st.Skip != "" || content(d.exe) != fresh || content(previousOf(d.exe)) != old {
+	if st = agent.ReadUpdate(dir); st.Pending == nil || st.Pending.Starts != 1 || st.Skip != "" || content(d.exe) != fresh || content(agent.PreviousOf(d.exe)) != old {
 		t.Fatalf("账号被停用期间不应换回上一版，也不应跳过这个版本：%+v", st)
 	}
 }
@@ -629,16 +631,16 @@ func TestUpdateDoesNotHoldUpTheService(t *testing.T) {
 		<-q.Context().Done()
 	}))
 	t.Cleanup(slow.Close)
-	m.state.Hub = slow.URL
-	must(t, m.state.save(dir))
+	m.State.Hub = slow.URL
+	must(t, m.State.Save(dir))
 	m = mustOpen(t, dir)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	k := keeps(t, m, d.exe, false)
 	start := time.Now()
-	k.update = start
+	k.Update = start
 	began := time.Now()
-	if k.tick(ctx, start) || k.job == nil {
+	if k.Tick(ctx, start) || k.Job == nil {
 		t.Fatal("到了检查更新的时候应当开始检查")
 	}
 	select {
@@ -647,7 +649,7 @@ func TestUpdateDoesNotHoldUpTheService(t *testing.T) {
 		t.Fatal("没有向门户询问新版本")
 	}
 	for i := 1; i <= 3; i++ {
-		if k.tick(ctx, start.Add(time.Duration(i)*3*time.Second)) || k.job == nil {
+		if k.Tick(ctx, start.Add(time.Duration(i)*3*time.Second)) || k.Job == nil {
 			t.Fatal("下载还没结束时循环应当照常进行")
 		}
 	}
@@ -656,8 +658,8 @@ func TestUpdateDoesNotHoldUpTheService(t *testing.T) {
 	}
 	cancel()
 	began = time.Now()
-	k.finish()
-	if took := time.Since(began); took > 3*time.Second || k.job != nil {
+	k.Finish()
+	if took := time.Since(began); took > 3*time.Second || k.Job != nil {
 		t.Fatalf("服务停下时下载应当随之结束：用了 %v", took)
 	}
 	if left, _ := filepath.Glob(filepath.Join(filepath.Dir(d.exe), ".whale-*")); len(left) != 0 {
@@ -686,35 +688,35 @@ func TestReplacingInTwoSteps(t *testing.T) {
 	}
 	fill()
 	must(t, os.WriteFile(previous, []byte("older"), 0755))
-	if e := swap(staged, exe, previous, true, true, os.Rename); e != nil || content(exe) != "new" || content(previous) != "old" || platform.Exists(staged) {
+	if e := agent.Swap(staged, exe, previous, true, true, os.Rename); e != nil || content(exe) != "new" || content(previous) != "old" || platform.Exists(staged) {
 		t.Fatalf("两步替换：%v", e)
 	}
 	fill()
-	if e := swap(staged, exe, previous, true, true, failing(2)); e == nil || !strings.Contains(e.Error(), "原来的程序已经放回") || content(exe) != "old" || platform.Exists(previous) || content(staged) != "new" {
+	if e := agent.Swap(staged, exe, previous, true, true, failing(2)); e == nil || !strings.Contains(e.Error(), "原来的程序已经放回") || content(exe) != "old" || platform.Exists(previous) || content(staged) != "new" {
 		t.Fatalf("第二步失败时应当把原来的程序放回去：%v", e)
 	}
 	fill()
-	if e := swap(staged, exe, previous, true, true, failing(1)); e == nil || content(exe) != "old" || platform.Exists(previous) {
+	if e := agent.Swap(staged, exe, previous, true, true, failing(1)); e == nil || content(exe) != "old" || platform.Exists(previous) {
 		t.Fatalf("第一步失败时什么都不应改动：%v", e)
 	}
 	fill()
-	if e := swap(staged, exe, previous, true, true, failing(2, 3)); e == nil || !strings.Contains(e.Error(), "改名为 whale.exe") || content(previous) != "old" {
+	if e := agent.Swap(staged, exe, previous, true, true, failing(2, 3)); e == nil || !strings.Contains(e.Error(), "改名为 whale.exe") || content(previous) != "old" {
 		t.Fatalf("放不回去时应当说明怎么手动恢复：%v", e)
 	}
 	// One step, as everywhere else: the old program is kept only when asked
 	// for, and not left lying about when the new one does not get in.
 	other := filepath.Join(dir, ".whale-previous")
 	fill()
-	if e := swap(staged, exe, other, true, false, os.Rename); e != nil || content(exe) != "new" || content(other) != "old" {
+	if e := agent.Swap(staged, exe, other, true, false, os.Rename); e != nil || content(exe) != "new" || content(other) != "old" {
 		t.Fatalf("一步替换并保留上一版：%v", e)
 	}
 	fill()
 	os.Remove(other)
-	if e := swap(staged, exe, other, false, false, os.Rename); e != nil || content(exe) != "new" || platform.Exists(other) {
+	if e := agent.Swap(staged, exe, other, false, false, os.Rename); e != nil || content(exe) != "new" || platform.Exists(other) {
 		t.Fatalf("一步替换、不保留：%v", e)
 	}
 	fill()
-	if e := swap(staged, exe, other, true, false, failing(1)); e == nil || content(exe) != "old" || platform.Exists(other) {
+	if e := agent.Swap(staged, exe, other, true, false, failing(1)); e == nil || content(exe) != "old" || platform.Exists(other) {
 		t.Fatalf("没换成时不应留下备用的那一份：%v", e)
 	}
 }
@@ -726,12 +728,12 @@ func TestCheckOfANewProgram(t *testing.T) {
 	r := hubStage(t, nil)
 	_, dir, m := enrolDesk(t, r, "mini")
 	ctx := context.Background()
-	wait := knockWait
-	t.Cleanup(func() { knockWait = wait })
-	knockWait = 200 * time.Millisecond
+	wait := agent.KnockWait
+	t.Cleanup(func() { agent.KnockWait = wait })
+	agent.KnockWait = 200 * time.Millisecond
 	verdict := func() (string, error) {
 		var e error
-		out := printed(t, func() { e = selfCheck(ctx) })
+		out := printed(t, func() { e = agent.SelfCheck(ctx) })
 		lines := strings.Split(strings.TrimSpace(out), "\n")
 		return lines[len(lines)-1], e
 	}
@@ -750,11 +752,11 @@ func TestCheckOfANewProgram(t *testing.T) {
 	good := content(path)
 	gone, e := net.Listen("tcp", "127.0.0.1:0")
 	must(t, e)
-	elsewhere, e := readState(dir)
+	elsewhere, e := agent.ReadState(dir)
 	must(t, e)
 	elsewhere.Relay = gone.Addr().String()
 	gone.Close()
-	must(t, elsewhere.save(dir))
+	must(t, elsewhere.Save(dir))
 	if line, e := verdict(); !errors.Is(e, exit.ErrSaid) || line != "whale-check: relay" {
 		t.Fatalf("连不上中继时应当这样报告：%q %v", line, e)
 	}
@@ -792,7 +794,7 @@ func TestCheckOfANewProgram(t *testing.T) {
 	// The hub no longer knows the computer: that is said as the hub said it.
 	owner := browser()
 	r.signIn(owner, 2001, "alice", "")
-	device := "/api/v1/devices/" + m.state.Device.ID
+	device := "/api/v1/devices/" + m.State.Device.ID
 	if code := r.do(owner, "DELETE", device+"/key", nil, nil); code/100 != 2 {
 		t.Fatalf("面板里吊销密钥返回 %d", code)
 	}
@@ -859,9 +861,9 @@ func TestKnock(t *testing.T) {
 			}()
 		}
 	}()
-	wait := knockWait
-	t.Cleanup(func() { knockWait = wait })
-	knockWait = 300 * time.Millisecond
+	wait := agent.KnockWait
+	t.Cleanup(func() { agent.KnockWait = wait })
+	agent.KnockWait = 300 * time.Millisecond
 	calling := func(cert tls.Certificate) *tunnel.Settings {
 		s := &tunnel.Settings{Config: tunnel.Defaults()}
 		s.Server, s.Role = relay.Addr().String(), "device"
@@ -869,15 +871,15 @@ func TestKnock(t *testing.T) {
 		return s
 	}
 	ctx := context.Background()
-	if e := tryRelay(ctx, calling(issue(known, knownKey, "device", x509.ExtKeyUsageClientAuth))); e != nil {
+	if e := agent.TryRelay(ctx, calling(issue(known, knownKey, "device", x509.ExtKeyUsageClientAuth))); e != nil {
 		t.Fatalf("中继认得的证书应当敲得开门：%v", e)
 	}
-	if e := tryRelay(ctx, calling(issue(other, otherKey, "device", x509.ExtKeyUsageClientAuth))); e == nil || !strings.Contains(e.Error(), "不接受这台电脑的证书") {
+	if e := agent.TryRelay(ctx, calling(issue(other, otherKey, "device", x509.ExtKeyUsageClientAuth))); e == nil || !strings.Contains(e.Error(), "不接受这台电脑的证书") {
 		t.Fatalf("中继不认的证书应当被发现：%v", e)
 	}
 	stranger := calling(issue(known, knownKey, "device", x509.ExtKeyUsageClientAuth))
 	stranger.TLS.RootCAs = pool(other)
-	if e := tryRelay(ctx, stranger); e == nil || !strings.Contains(e.Error(), "握手没有成功") {
+	if e := agent.TryRelay(ctx, stranger); e == nil || !strings.Contains(e.Error(), "握手没有成功") {
 		t.Fatalf("中继的证书不可信时握手应当失败：%v", e)
 	}
 	nobody := calling(issue(known, knownKey, "device", x509.ExtKeyUsageClientAuth))
@@ -885,7 +887,7 @@ func TestKnock(t *testing.T) {
 	must(t, e)
 	nobody.Server, nobody.Dial = closed.Addr().String(), time.Second
 	closed.Close()
-	if e := tryRelay(ctx, nobody); e == nil || !strings.Contains(e.Error(), "连不上中继") {
+	if e := agent.TryRelay(ctx, nobody); e == nil || !strings.Contains(e.Error(), "连不上中继") {
 		t.Fatalf("中继不在时应当报告连不上：%v", e)
 	}
 }

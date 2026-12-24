@@ -17,6 +17,8 @@ import (
 	"whalebridge/internal/platform"
 
 	"whalebridge/internal/hub"
+
+	"whalebridge/internal/agent"
 )
 
 // fetch requests a path of the hub without following redirects.
@@ -235,7 +237,7 @@ func TestInstallScript(t *testing.T) {
 		return string(out)
 	}
 	out = install()
-	block := "\n" + profileBegin + "\nexport PATH=\"$HOME/.local/bin:$PATH\"\n" + profileEnd + "\n"
+	block := "\n" + agent.ProfileBegin + "\nexport PATH=\"$HOME/.local/bin:$PATH\"\n" + agent.ProfileEnd + "\n"
 	if text, _ := os.ReadFile(rc); string(text) != "alias ll='ls -l'\n"+block || !strings.Contains(out, home+"/.local/bin/whale up") {
 		t.Fatalf("PATH 应当只加一小段：%q\n%s", text, out)
 	}
@@ -243,7 +245,7 @@ func TestInstallScript(t *testing.T) {
 	if text, _ := os.ReadFile(rc); string(text) != "alias ll='ls -l'\n"+block {
 		t.Fatalf("重复安装不应再加一段：%q", text)
 	}
-	if !unprofile(rc) {
+	if !agent.Unprofile(rc) {
 		t.Fatal("卸载应当认得安装时加的那一段")
 	}
 	if text, _ := os.ReadFile(rc); string(text) != "alias ll='ls -l'\n" {
@@ -287,7 +289,7 @@ func TestInstallScript(t *testing.T) {
 		install("SHELL=/bin/bash")
 		var holding []string
 		for _, name := range leftovers(home) {
-			if text, _ := os.ReadFile(filepath.Join(home, name)); strings.Contains(string(text), profileBegin) {
+			if text, _ := os.ReadFile(filepath.Join(home, name)); strings.Contains(string(text), agent.ProfileBegin) {
 				holding = append(holding, name)
 			}
 		}
@@ -310,10 +312,10 @@ func TestInstallScript(t *testing.T) {
 		}
 		// Uninstalling finds the block wherever the script put it.
 		found := false
-		for _, f := range profiles(home) {
-			found = unprofile(f) || found
+		for _, f := range agent.Profiles(home) {
+			found = agent.Unprofile(f) || found
 		}
-		if text, _ := os.ReadFile(filepath.Join(home, want)); !found || strings.Contains(string(text), profileBegin) {
+		if text, _ := os.ReadFile(filepath.Join(home, want)); !found || strings.Contains(string(text), agent.ProfileBegin) {
 			t.Fatalf("卸载应当从 %s 里去掉那一段：%q", want, text)
 		}
 	}

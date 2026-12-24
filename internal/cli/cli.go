@@ -24,6 +24,8 @@ import (
 	"whalebridge/internal/templates"
 
 	"whalebridge/internal/platform"
+
+	"whalebridge/internal/agent"
 )
 
 // The command line of a signed-in computer. Every command here does what its
@@ -37,8 +39,8 @@ import (
 // process. Asking for help is not a failure.
 func exitStatus(e error) int {
 	var use *exit.UsageError
-	var fail *apiError
-	var off *offlineError
+	var fail *agent.APIError
+	var off *agent.OfflineError
 	var denied *platform.DeniedError
 	switch {
 	case e == nil, errors.Is(e, flag.ErrHelp):
@@ -47,12 +49,12 @@ func exitStatus(e error) int {
 		return exit.Usage
 	case errors.As(e, &denied):
 		return exit.Denied
-	case errors.Is(e, errNotEnrolled), errors.Is(e, errLoggedOut):
+	case errors.Is(e, agent.ErrNotEnrolled), errors.Is(e, agent.ErrLoggedOut):
 		return exit.SignedOut
 	case errors.As(e, &off):
 		return exit.Offline
 	case errors.As(e, &fail):
-		switch fail.status {
+		switch fail.Status {
 		case 401, 403:
 			return exit.Denied
 		case 404, 410:
@@ -208,7 +210,7 @@ func emit(v any) error { return json.NewEncoder(os.Stdout).Encode(v) }
 // there is nobody to ask, the answer is no and the caller says which option
 // would have said yes.
 func confirm(question string) bool {
-	if !interactive() {
+	if !agent.Interactive() {
 		return false
 	}
 	fmt.Print(question + " [y/N] ")
@@ -218,12 +220,12 @@ func confirm(question string) bool {
 }
 
 // signedIn opens this computer for a command that needs it signed in.
-func signedIn() (*machine, error) {
+func signedIn() (*agent.Machine, error) {
 	dir, e := platform.StateDir()
 	if e != nil {
 		return nil, e
 	}
-	return openMachine(dir)
+	return agent.OpenMachine(dir)
 }
 
 // verb is one command: it is given what stands after its name.
@@ -242,12 +244,12 @@ func verbs() map[string]verb {
 			// Not among the commands a person is shown: the running version asks
 			// a new one this before it lets itself be replaced.
 			if len(args) == 1 && args[0] == "--check" {
-				return selfCheck(ctx)
+				return agent.SelfCheck(ctx)
 			}
 			if e := parse(flag.NewFlagSet("daemon", flag.ContinueOnError), args); e != nil {
 				return e
 			}
-			return daemon(ctx)
+			return agent.Daemon(ctx)
 		},
 		"device list": cmdDeviceList, "device info": cmdDeviceInfo, "device rename": cmdDeviceRename, "device revoke": cmdDeviceRevoke,
 		"service add": cmdServiceAdd, "service list": cmdServiceList, "service info": cmdServiceInfo, "service update": cmdServiceUpdate,
@@ -297,38 +299,38 @@ func command(args []string) error {
 
 // --- signing in and out ---------------------------------------------------------------------
 
-func loginFlags(f *flag.FlagSet, o *loginOptions) (asJSON *bool) {
-	f.StringVar(&o.name, "name", "", "这台设备在账号里叫什么，默认取电脑名")
-	f.BoolVar(&o.replace, "replace", false, "接替账号里同名的那台设备：它原来的密钥立刻失效，服务和地址不变")
-	f.StringVar(&o.hub, "hub", "", "门户地址，默认 "+officialHub+"（也可以用环境变量 WHALE_HUB）")
-	f.BoolVar(&o.foreground, "no-service", false, "只登录，不安装后台服务；之后自行运行 whale daemon")
-	f.BoolVar(&o.sleep, "allow-sleep", false, "macOS：接着电源时也允许这台电脑闲置睡眠（睡着后连不上）")
+func loginFlags(f *flag.FlagSet, o *agent.LoginOptions) (asJSON *bool) {
+	f.StringVar(&o.Name, "name", "", "这台设备在账号里叫什么，默认取电脑名")
+	f.BoolVar(&o.Replace, "replace", false, "接替账号里同名的那台设备：它原来的密钥立刻失效，服务和地址不变")
+	f.StringVar(&o.Hub, "hub", "", "门户地址，默认 "+agent.OfficialHub+"（也可以用环境变量 WHALE_HUB）")
+	f.BoolVar(&o.Foreground, "no-service", false, "只登录，不安装后台服务；之后自行运行 whale daemon")
+	f.BoolVar(&o.Sleep, "allow-sleep", false, "macOS：接着电源时也允许这台电脑闲置睡眠（睡着后连不上）")
 	return f.Bool("json", false, "以 JSON 输出结果")
 }
 
-func runLogin(ctx context.Context, f *flag.FlagSet, o loginOptions, asJSON bool) (*standing, error) {
-	f.Visit(func(given *flag.Flag) { o.sleepGiven = o.sleepGiven || given.Name == "allow-sleep" })
-	o.say = func(format string, a ...any) { fmt.Printf(format+"\n", a...) }
+func runLogin(ctx context.Context, f *flag.FlagSet, o agent.LoginOptions, asJSON bool) (*agent.Standing, error) {
+	f.Visit(func(given *flag.Flag) { o.SleepGiven = o.SleepGiven || given.Name == "allow-sleep" })
+	o.Say = func(format string, a ...any) { fmt.Printf(format+"\n", a...) }
 	if asJSON {
-		o.say = func(format string, a ...any) { fmt.Fprintf(os.Stderr, format+"\n", a...) }
+		o.Say = func(format string, a ...any) { fmt.Fprintf(os.Stderr, format+"\n", a...) }
 	}
-	return login(ctx, o)
+	return agent.Login(ctx, o)
 }
 
-func afterLogin(now *standing, o loginOptions) {
+func afterLogin(now *agent.Standing, o agent.LoginOptions) {
 	fmt.Println()
-	now.print(os.Stdout)
-	if o.foreground && now.Agent.Installed {
+	now.Print(os.Stdout)
+	if o.Foreground && now.Agent.Installed {
 		fmt.Println("\n注意：后台服务是之前装上的，--no-service 不会把它卸掉。要停掉它，请运行 whale stop")
 	}
-	self := invocation()
-	if o.foreground && !now.Online {
+	self := agent.Invocation()
+	if o.Foreground && !now.Online {
 		fmt.Printf("\n下一步：让下面这条命令一直运行，这台设备才在线\n  %s daemon\n", self)
 	}
 }
 
 func cmdLogin(ctx context.Context, args []string) error {
-	var o loginOptions
+	var o agent.LoginOptions
 	f := flag.NewFlagSet("login", flag.ContinueOnError)
 	asJSON := loginFlags(f, &o)
 	rest, e := scan(f, args)
@@ -347,13 +349,13 @@ func cmdLogin(ctx context.Context, args []string) error {
 	}
 	afterLogin(now, o)
 	if len(now.Services) == 0 {
-		fmt.Printf("\n下一步：把这台电脑上的一个服务接出去\n  %s service add ssh          SSH\n  %s service add web 3000     本机 3000 端口上的网页\n  %s service templates        全部模板\n", invocation(), invocation(), invocation())
+		fmt.Printf("\n下一步：把这台电脑上的一个服务接出去\n  %s service add ssh          SSH\n  %s service add web 3000     本机 3000 端口上的网页\n  %s service templates        全部模板\n", agent.Invocation(), agent.Invocation(), agent.Invocation())
 	}
 	return nil
 }
 
 func cmdUp(ctx context.Context, args []string) error {
-	var o loginOptions
+	var o agent.LoginOptions
 	f := flag.NewFlagSet("up", flag.ContinueOnError)
 	asJSON := loginFlags(f, &o)
 	rest, e := scan(f, args)
@@ -393,7 +395,7 @@ func cmdUp(ctx context.Context, args []string) error {
 				return e
 			}
 			dir, _ := platform.StateDir()
-			now = survey(ctx, dir)
+			now = agent.Survey(ctx, dir)
 		}
 	}
 	if *asJSON {
@@ -408,7 +410,7 @@ func cmdUp(ctx context.Context, args []string) error {
 			fmt.Printf("\n下一步：%s\n", t.Hint(t.Name, now.Name))
 		}
 	} else if len(now.Services) == 0 {
-		fmt.Printf("\n下一步：把这台电脑上的一个服务接出去，例如\n  %s service add ssh\n", invocation())
+		fmt.Printf("\n下一步：把这台电脑上的一个服务接出去，例如\n  %s service add ssh\n", agent.Invocation())
 	}
 	return nil
 }
@@ -423,7 +425,7 @@ func cmdLogout(ctx context.Context, args []string) error {
 	if len(rest) != 0 {
 		return exit.Misuse("多余参数，请查看 whale logout -h")
 	}
-	done, e := logout(ctx, *force)
+	done, e := agent.Logout(ctx, *force)
 	for _, line := range done {
 		fmt.Println(line)
 	}
@@ -444,11 +446,11 @@ func cmdStatus(ctx context.Context, args []string) error {
 	if e != nil {
 		return e
 	}
-	now := survey(ctx, dir)
+	now := agent.Survey(ctx, dir)
 	if *asJSON {
 		return emit(now)
 	}
-	now.print(os.Stdout)
+	now.Print(os.Stdout)
 	return nil
 }
 
@@ -488,14 +490,14 @@ func cmdUninstall(ctx context.Context, args []string) error {
 		return exit.Misuse("多余参数，请查看 whale uninstall -h")
 	}
 	if !*yes {
-		if !interactive() {
+		if !agent.Interactive() {
 			return exit.Misuse("卸载会把这台设备从账号里移除，它提供的服务和地址全部作废。确认要继续，请加 --yes")
 		}
 		if !confirm("这会把这台设备从账号里移除（它提供的服务和地址全部作废），并删除本程序的全部文件。继续吗？") {
 			return errors.New("已取消，什么都没有改动")
 		}
 	}
-	done, trouble, next := purge(ctx, false)
+	done, trouble, next := agent.Purge(ctx, false)
 	for _, line := range done {
 		fmt.Println(line)
 	}
@@ -527,7 +529,7 @@ func cmdSetup(ctx context.Context, args []string) error {
 	if len(rest) != 0 {
 		return exit.Misuse("多余参数，请查看 whale setup -h")
 	}
-	if !interactive() {
+	if !agent.Interactive() {
 		return exit.Misuse("whale setup 需要在终端里一步一步回答。脚本里请直接用 whale login 和 whale service add")
 	}
 	in := bufio.NewReader(os.Stdin)
@@ -548,11 +550,11 @@ func cmdSetup(ctx context.Context, args []string) error {
 		return e
 	}
 	fmt.Println("第 1 步：登录这台电脑。")
-	if _, e = openMachine(dir); e != nil {
-		if !errors.Is(e, errNotEnrolled) && !errors.Is(e, errLoggedOut) {
+	if _, e = agent.OpenMachine(dir); e != nil {
+		if !errors.Is(e, agent.ErrNotEnrolled) && !errors.Is(e, agent.ErrLoggedOut) {
 			return e
 		}
-		if _, e = login(ctx, loginOptions{say: func(format string, a ...any) { fmt.Printf(format+"\n", a...) }}); e != nil {
+		if _, e = agent.Login(ctx, agent.LoginOptions{Say: func(format string, a ...any) { fmt.Printf(format+"\n", a...) }}); e != nil {
 			return e
 		}
 	} else {
@@ -600,18 +602,18 @@ func cmdStart(ctx context.Context, args []string) error {
 	if e != nil {
 		return e
 	}
-	m, e := openMachine(dir)
+	m, e := agent.OpenMachine(dir)
 	if e != nil {
 		return e
 	}
-	if e = certified(ctx, m, func(format string, a ...any) { fmt.Printf(format+"\n", a...) }); e != nil {
+	if e = agent.Certified(ctx, m, func(format string, a ...any) { fmt.Printf(format+"\n", a...) }); e != nil {
 		return e
 	}
 	b, e := platform.NewBackground()
 	if e != nil {
 		return e
 	}
-	park(dir, "")
+	agent.Park(dir, "")
 	if e = b.Ensure(); e != nil {
 		if errors.Is(e, platform.ErrNoService) {
 			return fmt.Errorf("%w。\n请让下面这条命令一直运行（例如放进你自己的服务管理器）：\n  %s daemon", e, platform.Quoted(b.Exe))
@@ -633,8 +635,8 @@ func cmdStop(_ context.Context, args []string) error {
 	}
 	// Remembered, so that a later command does not start it again.
 	dir, _ := platform.StateDir()
-	if dir != "" && (platform.Exists(filepath.Join(dir, stateName)) || platform.Exists(filepath.Join(dir, "join.json"))) {
-		park(dir, parkedStopped)
+	if dir != "" && (platform.Exists(filepath.Join(dir, agent.StateName)) || platform.Exists(filepath.Join(dir, "join.json"))) {
+		agent.Park(dir, agent.ParkedStopped)
 	}
 	// A whale daemon somebody runs by hand is not this command's to stop, and
 	// the computer stays connected through it. That is said, and is not passed
@@ -653,14 +655,14 @@ func cmdStop(_ context.Context, args []string) error {
 		return fmt.Errorf("后台服务没有完全停止：\n%w", e)
 	}
 	if !installed && !running {
-		if working(dir) {
+		if agent.Working(dir) {
 			return errors.New("这台电脑没有装后台服务，没有需要停止的。" + byHand)
 		}
 		fmt.Println("后台服务本来就没有安装，没有需要停止的。登录还在，whale start 随时恢复。")
 		return nil
 	}
 	fmt.Println("已停止后台服务，并取消登录时自动启动。登录还在，whale start 随时恢复。")
-	if working(dir) {
+	if agent.Working(dir) {
 		return errors.New(byHand)
 	}
 	return nil
@@ -681,7 +683,7 @@ func cmdRestart(ctx context.Context, args []string) error {
 		return e
 	}
 	dir, _ := platform.StateDir()
-	park(dir, "")
+	agent.Park(dir, "")
 	fmt.Println("后台服务已经重新启动。")
 	return nil
 }
@@ -816,16 +818,16 @@ func updateCommand(ctx context.Context, f *flag.FlagSet, args []string) error {
 	}
 	// A computer that signed out still knows its hub and keeps its settings,
 	// and is updated like any other.
-	var known *localState
-	m, e := openMachine(dir)
+	var known *agent.LocalState
+	m, e := agent.OpenMachine(dir)
 	switch {
 	case e == nil:
-		known = m.state
-	case errors.Is(e, errLoggedOut):
-		if known, e = readState(dir); e != nil {
+		known = m.State
+	case errors.Is(e, agent.ErrLoggedOut):
+		if known, e = agent.ReadState(dir); e != nil {
 			return e
 		}
-	case !errors.Is(e, errNotEnrolled):
+	case !errors.Is(e, agent.ErrNotEnrolled):
 		return e
 	}
 	exe, brewed, e := platform.Program()
@@ -834,13 +836,13 @@ func updateCommand(ctx context.Context, f *flag.FlagSet, args []string) error {
 	}
 	if *auto != "" {
 		if known == nil {
-			return errNotEnrolled
+			return agent.ErrNotEnrolled
 		}
 		want := ""
 		if *auto == "off" {
 			want = "off"
 		}
-		if e = amend(dir, func(st *localState) (bool, error) {
+		if e = agent.Amend(dir, func(st *agent.LocalState) (bool, error) {
 			changed := st.Update != want
 			st.Update = want
 			return changed, nil
@@ -857,24 +859,24 @@ func updateCommand(ctx context.Context, f *flag.FlagSet, args []string) error {
 		}
 		return nil
 	}
-	var p *portal
+	var p *agent.Portal
 	if m != nil {
-		p = m.hub
+		p = m.Hub
 	} else {
 		address := os.Getenv("WHALE_HUB")
 		if known != nil {
 			address = known.Hub
 		}
 		if address == "" {
-			address = officialHub
+			address = agent.OfficialHub
 		}
-		if p, e = newPortal(address); e != nil {
+		if p, e = agent.NewPortal(address); e != nil {
 			return e
 		}
 	}
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Minute)
 	defer cancel()
-	r, e := latest(ctx, p)
+	r, e := agent.Latest(ctx, p)
 	if e != nil {
 		return e
 	}
@@ -886,7 +888,7 @@ func updateCommand(ctx context.Context, f *flag.FlagSet, args []string) error {
 	case *only:
 		fmt.Printf("有新版本 %s（现在是 %s）。运行 whale update 安装。\n", r.Version, version.Current)
 	default:
-		note, e := upgrade(ctx, p, r, exe, dir, false)
+		note, e := agent.Upgrade(ctx, p, r, exe, dir, false)
 		if e != nil {
 			return e
 		}

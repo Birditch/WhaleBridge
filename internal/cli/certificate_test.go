@@ -24,6 +24,8 @@ import (
 	"whalebridge/internal/tunnel"
 
 	"whalebridge/internal/platform"
+
+	"whalebridge/internal/agent"
 )
 
 const day = 24 * time.Hour
@@ -43,12 +45,12 @@ func (r *hubRig) reissueAs(dir string, from, until time.Time, ca *tunnel.Authori
 	m := mustOpen(r.t, dir)
 	serial, e := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 100))
 	must(r.t, e)
-	tmpl := &x509.Certificate{SerialNumber: serial, Subject: pkix.Name{CommonName: m.state.Device.ID}, NotBefore: from, NotAfter: until,
+	tmpl := &x509.Certificate{SerialNumber: serial, Subject: pkix.Name{CommonName: m.State.Device.ID}, NotBefore: from, NotAfter: until,
 		BasicConstraintsValid: true, KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}
 	if ca == nil {
-		ca = &tunnel.Authority{Cert: tmpl, Key: m.key}
+		ca = &tunnel.Authority{Cert: tmpl, Key: m.Key}
 	}
-	der, e := x509.CreateCertificate(rand.Reader, tmpl, ca.Cert, m.key.Public(), ca.Key)
+	der, e := x509.CreateCertificate(rand.Reader, tmpl, ca.Cert, m.Key.Public(), ca.Key)
 	must(r.t, e)
 	must(r.t, os.WriteFile(filepath.Join(dir, "identity.crt"), tunnel.Encode("CERTIFICATE", der), 0600))
 }
@@ -115,9 +117,9 @@ func overhear(t *testing.T) *transcript {
 // brisk has the service look around, and try a renewal again, as often as a
 // test can wait for.
 func brisk(t *testing.T) {
-	every, retry, most := loopEvery, renewRetry, renewRetryMax
-	t.Cleanup(func() { loopEvery, renewRetry, renewRetryMax = every, retry, most })
-	loopEvery, renewRetry, renewRetryMax = 40*time.Millisecond, 40*time.Millisecond, 200*time.Millisecond
+	every, retry, most := agent.LoopEvery, agent.RenewRetry, agent.RenewRetryMax
+	t.Cleanup(func() { agent.LoopEvery, agent.RenewRetry, agent.RenewRetryMax = every, retry, most })
+	agent.LoopEvery, agent.RenewRetry, agent.RenewRetryMax = 40*time.Millisecond, 40*time.Millisecond, 200*time.Millisecond
 }
 
 // A computer that was away for longer than its certificate lasts comes back
@@ -130,23 +132,23 @@ func TestServiceRenewsACertificateThatRanOut(t *testing.T) {
 	ctx := context.Background()
 	brisk(t)
 	d.tune()
-	online := func() bool { return survey(ctx, dir).Online }
-	left := func() time.Duration { return time.Until(mustOpen(t, dir).leaf.NotAfter) }
+	online := func() bool { return agent.Survey(ctx, dir).Online }
+	left := func() time.Duration { return time.Until(mustOpen(t, dir).Leaf.NotAfter) }
 	now := time.Now()
 
 	// With time left it starts as it always did: the hub is not asked for
 	// anything first.
-	before := tunnel.Pin(mustOpen(t, dir).leaf)
+	before := tunnel.Pin(mustOpen(t, dir).Leaf)
 	s := d.start()
 	eventually(t, online)
-	if e := s.stop(); e != nil || net.renewals.Load() != 0 || tunnel.Pin(mustOpen(t, dir).leaf) != before {
+	if e := s.stop(); e != nil || net.renewals.Load() != 0 || tunnel.Pin(mustOpen(t, dir).Leaf) != before {
 		t.Fatalf("证书还有效时启动不应去续期：%v，问了 %d 次", e, net.renewals.Load())
 	}
 
 	// Run out a month ago. Before, the service ended on that and was started
 	// again every few seconds, for good.
 	r.reissue(dir, now.Add(-400*day), now.Add(-35*day))
-	if left() > 0 || mustOpen(t, dir).usable(now) {
+	if left() > 0 || mustOpen(t, dir).Usable(now) {
 		t.Fatal("这张证书应当已经过期，中继也不会接纳它")
 	}
 	s = d.start()
@@ -177,7 +179,7 @@ func TestServiceRenewsACertificateThatRanOut(t *testing.T) {
 	if s.exited() || left() > 0 {
 		t.Fatal("证书过期而门户连不上时，后台服务应当留在原地重试，不应退出")
 	}
-	waiting := survey(ctx, dir)
+	waiting := agent.Survey(ctx, dir)
 	if waiting.Online || !waiting.Expired || waiting.Reason != "unreachable" || !strings.Contains(asText(waiting), `"certificateExpired":true`) {
 		t.Fatalf("状态里应当写明证书已经过期：%s", asText(waiting))
 	}
@@ -187,7 +189,7 @@ func TestServiceRenewsACertificateThatRanOut(t *testing.T) {
 	if left() < 300*day || s.exited() {
 		t.Fatalf("门户恢复后应当续上证书并接上：还剩 %v", left())
 	}
-	now2 := survey(ctx, dir)
+	now2 := agent.Survey(ctx, dir)
 	if now2.Expired || strings.Contains(asText(now2), "certificateExpired") {
 		t.Fatalf("续期之后状态里不应再说证书过期：%s", asText(now2))
 	}
@@ -199,7 +201,7 @@ func TestServiceRenewsACertificateThatRanOut(t *testing.T) {
 	r.reissue(dir, now.Add(day), now.Add(300*day))
 	asked := net.renewals.Load()
 	s = d.start()
-	time.Sleep(10 * loopEvery)
+	time.Sleep(10 * agent.LoopEvery)
 	if s.exited() || net.renewals.Load() != asked {
 		t.Fatalf("证书还没生效时后台服务应当等着，既不退出也不去续期：问了 %d 次", net.renewals.Load()-asked)
 	}
@@ -221,9 +223,9 @@ func TestRenewalPressesWhenTheCertificateRunsOut(t *testing.T) {
 	ctx := context.Background()
 	start := time.Now()
 	minute := func(n int) time.Time { return start.Add(time.Duration(n) * time.Minute) }
-	keeper := func() *keeper {
+	keeper := func() *agent.Keeper {
 		k := keeps(t, mustOpen(t, dir), d.exe, false)
-		k.update, k.renewal = start.Add(240*time.Hour), start
+		k.Update, k.Renewal = start.Add(240*time.Hour), start
 		return k
 	}
 	captain := browser()
@@ -240,11 +242,11 @@ func TestRenewalPressesWhenTheCertificateRunsOut(t *testing.T) {
 	r.reissue(dir, start.Add(-340*day), start.Add(20*day))
 	net.all.Store(true)
 	k := keeper()
-	if k.tick(ctx, minute(0)); net.renewals.Load() != 0 {
+	if k.Tick(ctx, minute(0)); net.renewals.Load() != 0 {
 		t.Fatal("还有几周才到期时，不空闲就不必续期")
 	}
-	if k.tick(ctx, minute(2)); net.renewals.Load() != 1 || k.renewal != minute(2).Add(updateEvery) {
-		t.Fatalf("还有几周才到期时，续期失败等下一轮再试：%v", k.renewal.Sub(minute(2)))
+	if k.Tick(ctx, minute(2)); net.renewals.Load() != 1 || k.Renewal != minute(2).Add(agent.UpdateEvery) {
+		t.Fatalf("还有几周才到期时，续期失败等下一轮再试：%v", k.Renewal.Sub(minute(2)))
 	}
 
 	// Run out: tried again after seconds, then minutes, and never further
@@ -254,35 +256,35 @@ func TestRenewalPressesWhenTheCertificateRunsOut(t *testing.T) {
 	at := minute(0)
 	for i, want := range []time.Duration{5 * time.Second, 10 * time.Second, 20 * time.Second, 40 * time.Second, 80 * time.Second, 160 * time.Second, 5 * time.Minute, 5 * time.Minute} {
 		asked := net.renewals.Load()
-		if k.tick(ctx, at) || net.renewals.Load() != asked+1 || k.renewal.Sub(at) != want {
-			t.Fatalf("证书过期后第 %d 次续期失败，应当 %v 后再试：%v", i+1, want, k.renewal.Sub(at))
+		if k.Tick(ctx, at) || net.renewals.Load() != asked+1 || k.Renewal.Sub(at) != want {
+			t.Fatalf("证书过期后第 %d 次续期失败，应当 %v 后再试：%v", i+1, want, k.Renewal.Sub(at))
 		}
 		// Not before its time.
-		if k.tick(ctx, at.Add(want-time.Second)); net.renewals.Load() != asked+1 {
+		if k.Tick(ctx, at.Add(want-time.Second)); net.renewals.Load() != asked+1 {
 			t.Fatalf("第 %d 次之后不应提前再试", i+1)
 		}
 		at = at.Add(want)
 	}
-	if n := said.count("证书续期没有成功"); n != 2 || k.refused == "" {
+	if n := said.count("证书续期没有成功"); n != 2 || k.Refused == "" {
 		t.Fatalf("同一个原因只写一次日志：前后两台各一行，一共 %d 行", n)
 	}
 	// The account is switched off. Asking more often would change nothing.
 	net.all.Store(false)
 	account(true)
-	if k.tick(ctx, at); k.renewal.Sub(at) != askEvery || k.retry != 0 || reasonOf(k.m.renew(ctx)) != "account_disabled" {
-		t.Fatalf("账号被停用时续期应当隔几分钟再试：%v", k.renewal.Sub(at))
+	if k.Tick(ctx, at); k.Renewal.Sub(at) != agent.AskEvery || k.Retry != 0 || agent.ReasonOf(k.Machine.Renew(ctx)) != "account_disabled" {
+		t.Fatalf("账号被停用时续期应当隔几分钟再试：%v", k.Renewal.Sub(at))
 	}
 	if !platform.Exists(filepath.Join(dir, "whale.yaml")) || said.count("证书续期没有成功") != 3 {
 		t.Fatalf("续期被拒绝不应清理登记，换了原因写一行日志：%d 行", said.count("证书续期没有成功"))
 	}
 	// Switched on again: renewed, and from then on there is nothing pressing.
 	account(false)
-	at = at.Add(askEvery)
-	if k.tick(ctx, at); time.Until(k.m.leaf.NotAfter) < 300*day || k.renewal != at.Add(updateEvery) || k.retry != 0 || k.refused != "" || said.count("证书已续期") != 1 {
-		t.Fatalf("账号恢复后应当续上证书：还剩 %v", time.Until(k.m.leaf.NotAfter))
+	at = at.Add(agent.AskEvery)
+	if k.Tick(ctx, at); time.Until(k.Machine.Leaf.NotAfter) < 300*day || k.Renewal != at.Add(agent.UpdateEvery) || k.Retry != 0 || k.Refused != "" || said.count("证书已续期") != 1 {
+		t.Fatalf("账号恢复后应当续上证书：还剩 %v", time.Until(k.Machine.Leaf.NotAfter))
 	}
 	asked := net.renewals.Load()
-	if k.tick(ctx, at.Add(24*time.Hour)); net.renewals.Load() != asked {
+	if k.Tick(ctx, at.Add(24*time.Hour)); net.renewals.Load() != asked {
 		t.Fatal("证书续上之后不应再去续期")
 	}
 
@@ -291,27 +293,27 @@ func TestRenewalPressesWhenTheCertificateRunsOut(t *testing.T) {
 	// the certificate is good, the ten minutes begin.
 	r.reissue(dir, start.Add(-400*day), start.Add(-35*day))
 	net.renewal.Store(true)
-	must(t, updateState{Pending: &updatePending{From: "0.2.9", To: version.Current, Starts: 1}}.save(dir))
+	must(t, agent.UpdateState{Pending: &agent.UpdatePending{From: "0.2.9", To: version.Current, Starts: 1}}.Save(dir))
 	k = keeper()
-	k.pending = true
+	k.Pending = true
 	for _, n := range []int{0, 2, 7, 12, 17, 60} {
-		if k.tick(ctx, minute(n)) || k.failed != "" || !k.pending {
+		if k.Tick(ctx, minute(n)) || k.Failed != "" || !k.Pending {
 			t.Fatalf("证书过期时不应把连不上算在新版本头上（第 %d 分钟）", n)
 		}
 	}
 	net.renewal.Store(false)
 	for _, n := range []int{65, 70, 75, 79} {
-		if k.tick(ctx, minute(n)) || k.failed != "" {
+		if k.Tick(ctx, minute(n)) || k.Failed != "" {
 			t.Fatalf("证书续上之后新版本应当重新有十分钟（第 %d 分钟）", n)
 		}
 	}
-	if time.Until(k.m.leaf.NotAfter) < 300*day {
+	if time.Until(k.Machine.Leaf.NotAfter) < 300*day {
 		t.Fatal("证书应当已经续上")
 	}
-	if !k.tick(ctx, minute(80)) || k.failed == "" {
+	if !k.Tick(ctx, minute(80)) || k.Failed == "" {
 		t.Fatal("证书续上之后门户一直说没有问题而仍然连不上，才应当结束这次启动")
 	}
-	must(t, updateState{}.save(dir))
+	must(t, agent.UpdateState{}.Save(dir))
 
 	// Removed in the panel while the certificate had run out. The renewal is
 	// turned down for it at once, but one answer ends nothing: the same three
@@ -319,19 +321,19 @@ func TestRenewalPressesWhenTheCertificateRunsOut(t *testing.T) {
 	r.reissue(dir, start.Add(-400*day), start.Add(-35*day))
 	alice := browser()
 	r.signIn(alice, 2001, "alice", "")
-	if code := r.do(alice, "DELETE", "/api/v1/devices/"+mustOpen(t, dir).state.Device.ID, nil, nil); code != 204 {
+	if code := r.do(alice, "DELETE", "/api/v1/devices/"+mustOpen(t, dir).State.Device.ID, nil, nil); code != 204 {
 		t.Fatalf("面板里移除返回 %d", code)
 	}
 	k = keeper()
 	for _, n := range []int{0, 2, 7, 11} {
-		if k.tick(ctx, minute(n)) || !platform.Exists(filepath.Join(dir, "whale.yaml")) {
-			t.Fatalf("门户只说了 %d 次已移除时不应清理登记（第 %d 分钟）", k.denied, n)
+		if k.Tick(ctx, minute(n)) || !platform.Exists(filepath.Join(dir, "whale.yaml")) {
+			t.Fatalf("门户只说了 %d 次已移除时不应清理登记（第 %d 分钟）", k.Denied, n)
 		}
 	}
-	if k.denied != 2 || !forgotten(k.m.renew(ctx)) {
-		t.Fatalf("续期被拒绝不算进确认的次数：%d", k.denied)
+	if k.Denied != 2 || !agent.Forgotten(k.Machine.Renew(ctx)) {
+		t.Fatalf("续期被拒绝不算进确认的次数：%d", k.Denied)
 	}
-	if !k.tick(ctx, minute(12)) || platform.Exists(filepath.Join(dir, "whale.yaml")) {
+	if !k.Tick(ctx, minute(12)) || platform.Exists(filepath.Join(dir, "whale.yaml")) {
 		t.Fatal("门户十分钟里三次都说已移除，才清理登记")
 	}
 }
@@ -343,11 +345,11 @@ func TestLoginRenewsACertificateThatRanOut(t *testing.T) {
 	net := wire(t)
 	r := hubStage(t, nil)
 	d, dir, m := enrolDesk(t, r, "mini")
-	wait := reachWait
-	t.Cleanup(func() { reachWait = wait })
-	reachWait = 100 * time.Millisecond
+	wait := agent.ReachWait
+	t.Cleanup(func() { agent.ReachWait = wait })
+	agent.ReachWait = 100 * time.Millisecond
 	now := time.Now()
-	left := func() time.Duration { return time.Until(mustOpen(t, dir).leaf.NotAfter) }
+	left := func() time.Duration { return time.Until(mustOpen(t, dir).Leaf.NotAfter) }
 	expire := func() { r.reissue(dir, now.Add(-400*day), now.Add(-35*day)) }
 	captain := browser()
 	r.signIn(captain, 1, "captain", "")
@@ -380,7 +382,7 @@ func TestLoginRenewsACertificateThatRanOut(t *testing.T) {
 			t.Fatalf("应当说明证书过期、为什么续不上、接下来怎么办，缺少 %q：%q", want, said)
 		}
 	}
-	if now := mustOpen(t, dir); now.state.Device.ID != m.state.Device.ID || !now.key.Equal(m.key) || parked(dir) != parkedStopped {
+	if now := mustOpen(t, dir); now.State.Device.ID != m.State.Device.ID || !now.Key.Equal(m.Key) || agent.Parked(dir) != agent.ParkedStopped {
 		t.Fatal("续不上证书时登记和之前的选择都不应改动")
 	}
 	if code, out, _ = typed(t, "status"); code != 0 || !strings.Contains(out, "已经过期") || !strings.Contains(out, "whale login") {
@@ -458,14 +460,14 @@ func TestCheckWithACertificateThatRanOut(t *testing.T) {
 	now := time.Now()
 	r.reissue(dir, now.Add(-400*day), now.Add(-35*day))
 	var e error
-	out := printed(t, func() { e = selfCheck(context.Background()) })
+	out := printed(t, func() { e = agent.SelfCheck(context.Background()) })
 	lines := strings.Split(strings.TrimSpace(out), "\n")
 	if line := lines[len(lines)-1]; !errors.Is(e, exit.ErrSaid) || line != "whale-check: relay" {
 		t.Fatalf("证书过期时应当报告连不上中继，而不是读不了本机的登记：%q %v", line, e)
 	}
 	// Which is no reason to give a version up, while the service at work is
 	// not connected either.
-	if judge("relay", "", false, "") != checkUnsure {
+	if agent.Judge("relay", "", false, "") != agent.CheckUnsure {
 		t.Fatal("后台服务自己也没连上时，这样的结果不应算在新版本头上")
 	}
 }

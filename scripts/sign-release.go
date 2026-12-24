@@ -14,7 +14,7 @@
 //	go run scripts/sign-release.go -unsigned -dir dist -version 0.3.0
 //
 // The private key stays with the maintainer. Only its public half, which -new
-// prints, goes into update.go. -unsigned writes the manifest alone, for a build
+// prints, goes into internal/agent/update.go. -unsigned writes the manifest alone, for a build
 // that is signed elsewhere: the signature is plain Ed25519 over the file's
 // bytes, which openssl pkeyutl -sign -rawin produces as well, and SHA256SUMS.sig
 // is what ssh-keygen -Y sign -n whalebridge-release writes with the same key.

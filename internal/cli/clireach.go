@@ -21,6 +21,8 @@ import (
 	"whalebridge/internal/tunnel"
 
 	"whalebridge/internal/platform"
+
+	"whalebridge/internal/agent"
 )
 
 // Reaching a service, and finding out why one cannot be reached.
@@ -49,8 +51,8 @@ func ms(d time.Duration) float64 {
 
 // measureRelay connects to the relay once the way a tunnel would, with this
 // computer's certificate, and says how far it got and how long each step took.
-func measureRelay(ctx context.Context, m *machine) (r relayCheck) {
-	r.Address = m.state.Relay
+func measureRelay(ctx context.Context, m *agent.Machine) (r relayCheck) {
+	r.Address = m.State.Relay
 	host, _, _ := net.SplitHostPort(r.Address)
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
@@ -62,11 +64,11 @@ func measureRelay(ctx context.Context, m *machine) (r relayCheck) {
 		}
 		r.Resolved = found
 	}
-	if !m.usable(time.Now()) {
+	if !m.Usable(time.Now()) {
 		r.Error = "这台电脑的证书不在有效期内，中继不会接纳它。后台服务会自动续期；也可以运行 whale login"
 		return r
 	}
-	secure, e := m.secure()
+	secure, e := m.Secure()
 	if e != nil {
 		r.Error = e.Error()
 		return r
@@ -94,7 +96,7 @@ func measureRelay(ctx context.Context, m *machine) (r relayCheck) {
 	// A relay that does not accept the certificate says so only after the
 	// handshake has ended on this side. Silence means it is waiting to hear
 	// who is calling.
-	_ = c.SetDeadline(time.Now().Add(knockWait))
+	_ = c.SetDeadline(time.Now().Add(agent.KnockWait))
 	var first [1]byte
 	_, e = c.Read(first[:])
 	var op *net.OpError
@@ -128,27 +130,27 @@ func (r relayCheck) print(w io.Writer) {
 
 // accessTo makes the access side of one route with this computer's
 // certificate. local is where it would listen; a probe never does.
-func accessTo(m *machine, route, local string) (*tunnel.Settings, error) {
-	secure, e := m.secure()
+func accessTo(m *agent.Machine, route, local string) (*tunnel.Settings, error) {
+	secure, e := m.Secure()
 	if e != nil {
 		return nil, e
 	}
 	if local == "" {
 		local = "127.0.0.1:1"
 	}
-	return m.settingsFor(secure, "access", tunnel.Route{Name: route, Local: local}, 1)
+	return m.SettingsFor(secure, "access", tunnel.Route{Name: route, Local: local}, 1)
 }
 
 // resolved asks the hub where a service is reached from this device.
-func resolved(ctx context.Context, m *machine, ref string) (*serviceSeen, error) {
-	var s serviceSeen
-	if e := m.call(ctx, "/api/v1/device/resolve", map[string]string{"service": ref}, &s); e != nil {
+func resolved(ctx context.Context, m *agent.Machine, ref string) (*agent.ServiceSeen, error) {
+	var s agent.ServiceSeen
+	if e := m.Call(ctx, "/api/v1/device/resolve", map[string]string{"service": ref}, &s); e != nil {
 		return nil, e
 	}
 	if !tunnel.ValidID.MatchString(s.Route) {
 		return nil, errors.New("门户的回答格式不对，请确认两边版本一致")
 	}
-	if s.Server != "" && s.Server != m.state.Relay {
+	if s.Server != "" && s.Server != m.State.Relay {
 		return nil, fmt.Errorf("服务 %s 在另一台中继上（%s），这个版本还不能跨中继连接", s.Name, s.Server)
 	}
 	return &s, nil
@@ -163,13 +165,13 @@ func probeRoute(ctx context.Context, cfg *tunnel.Settings) (time.Duration, error
 	start := time.Now()
 	raw, e := g.DialTCP(ctx, g.Server)
 	if e != nil {
-		return 0, &offlineError{"连不上中继 " + g.Server}
+		return 0, &agent.OfflineError{Text: "连不上中继 " + g.Server}
 	}
 	c := tls.Client(raw, g.TLS)
 	defer c.Close()
 	tunnel.Timeout(c, g.Handshake)
 	if e = c.HandshakeContext(ctx); e != nil {
-		return 0, &offlineError{"和中继 " + g.Server + " 的握手没有成功"}
+		return 0, &agent.OfflineError{Text: "和中继 " + g.Server + " 的握手没有成功"}
 	}
 	tunnel.Timeout(c, cfg.Wait+cfg.Dial+cfg.Handshake)
 	_, e = c.Write(tunnel.Preface(tunnel.RoleProbe, cfg.Routes[0].Name))
@@ -179,7 +181,7 @@ func probeRoute(ctx context.Context, cfg *tunnel.Settings) (time.Duration, error
 	}
 	switch {
 	case e != nil:
-		return 0, &apiError{403, "forbidden", "中继没有受理：这台设备不在这个服务的允许名单里，或者服务刚被移除"}
+		return 0, &agent.APIError{Status: 403, Code: "forbidden", Message: "中继没有受理：这台设备不在这个服务的允许名单里，或者服务刚被移除"}
 	case b != tunnel.CtlReady:
 		return 0, errors.New(tunnel.Reason(b))
 	}
@@ -201,7 +203,7 @@ func cmdPing(ctx context.Context, args []string) error {
 	if e != nil {
 		return e
 	}
-	defer m.hub.client.CloseIdleConnections()
+	defer m.Hub.Client.CloseIdleConnections()
 	list, e := devicesOf(ctx, m)
 	if e != nil {
 		return e
@@ -232,7 +234,7 @@ func cmdPing(ctx context.Context, args []string) error {
 		if i > 0 {
 			select {
 			case <-ctx.Done():
-				return errStopped
+				return agent.ErrStopped
 			case <-time.After(time.Second):
 			}
 		}
@@ -240,8 +242,8 @@ func cmdPing(ctx context.Context, args []string) error {
 		if d.Self {
 			// This device offers it: the relay asks for the connection, and the
 			// answer comes back through the hub.
-			var p probeSeen
-			if e = m.call(ctx, "/api/v1/device/probe", map[string]string{"service": s.ID}, &p); e != nil {
+			var p agent.ProbeSeen
+			if e = m.Call(ctx, "/api/v1/device/probe", map[string]string{"service": s.ID}, &p); e != nil {
 				return e
 			}
 			t = try{OK: p.State == "ok", Ms: p.Ms, Error: platform.Plain(p.Error)}
@@ -281,7 +283,7 @@ func cmdPing(ctx context.Context, args []string) error {
 	}
 	if failed > 0 {
 		if failed == len(tries) && last != nil {
-			var off *offlineError
+			var off *agent.OfflineError
 			if errors.As(last, &off) {
 				return exit.SaidAs(exit.Offline)
 			}
@@ -315,7 +317,7 @@ func cmdConnect(ctx context.Context, args []string) error {
 		return e
 	}
 	where, e := resolved(ctx, m, rest[0])
-	m.hub.client.CloseIdleConnections()
+	m.Hub.Client.CloseIdleConnections()
 	if e != nil {
 		return e
 	}
@@ -353,7 +355,7 @@ func cmdConnect(ctx context.Context, args []string) error {
 
 // connectStdio carries one connection between this process's standard input
 // and output and the service. Nothing but the stream goes to standard output.
-func connectStdio(ctx context.Context, m *machine, where *serviceSeen) error {
+func connectStdio(ctx context.Context, m *agent.Machine, where *agent.ServiceSeen) error {
 	tunnel.LogTo(io.Discard) // standard error belongs to whoever started this
 	cfg, e := accessTo(m, where.Route, "")
 	if e != nil {
@@ -424,21 +426,21 @@ func cmdNetcheck(ctx context.Context, args []string) error {
 	if e != nil {
 		return e
 	}
-	m, opened := openMachine(dir)
+	m, opened := agent.OpenMachine(dir)
 	address := os.Getenv("WHALE_HUB")
-	if s, e := readState(dir); e == nil {
+	if s, e := agent.ReadState(dir); e == nil {
 		address = s.Hub
 	}
 	if address == "" {
-		address = officialHub
+		address = agent.OfficialHub
 	}
-	p, e := newPortal(address)
+	p, e := agent.NewPortal(address)
 	if e != nil {
 		return e
 	}
-	defer p.client.CloseIdleConnections()
-	r.Hub.Address = p.base
-	if u, e := url.Parse(p.base); e == nil && net.ParseIP(u.Hostname()) == nil {
+	defer p.Client.CloseIdleConnections()
+	r.Hub.Address = p.Base
+	if u, e := url.Parse(p.Base); e == nil && net.ParseIP(u.Hostname()) == nil {
 		look, cancel := context.WithTimeout(ctx, 8*time.Second)
 		r.Hub.Resolved, _ = net.DefaultResolver.LookupHost(look, u.Hostname())
 		cancel()
@@ -453,13 +455,13 @@ func cmdNetcheck(ctx context.Context, args []string) error {
 	for _, k := range []string{"HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"} {
 		r.Proxied = r.Proxied || os.Getenv(k) != ""
 	}
-	req, _ := http.NewRequestWithContext(ctx, "GET", p.base+"/healthz", nil)
+	req, _ := http.NewRequestWithContext(ctx, "GET", p.Base+"/healthz", nil)
 	req.Header.Set("User-Agent", "whale/"+version.Current)
 	start := time.Now()
-	res, e := p.client.Do(req)
+	res, e := p.Client.Do(req)
 	switch {
 	case e != nil:
-		r.Hub.Error = "连不上门户 " + p.base + "，请检查网络和 DNS"
+		r.Hub.Error = "连不上门户 " + p.Base + "，请检查网络和 DNS"
 	case res.StatusCode != 200:
 		_ = res.Body.Close()
 		r.Hub.Error = fmt.Sprintf("门户返回 HTTP %d：这个地址上的可能不是鲸桥门户", res.StatusCode)
@@ -497,7 +499,7 @@ func cmdNetcheck(ctx context.Context, args []string) error {
 		switch {
 		case r.Relay != nil:
 			r.Relay.print(os.Stdout)
-		case errors.Is(opened, errNotEnrolled) || errors.Is(opened, errLoggedOut):
+		case errors.Is(opened, agent.ErrNotEnrolled) || errors.Is(opened, agent.ErrLoggedOut):
 			fmt.Println("中继\n  这台电脑还没有登录，登录后才知道它用哪台中继、才有证书可以握手。")
 		default:
 			fmt.Println("中继\n  ✗ " + opened.Error())
@@ -564,27 +566,27 @@ func examineAll(ctx context.Context) (list []finding) {
 		add("状态目录", false, e.Error(), "")
 		return list
 	}
-	m, e := openMachine(dir)
+	m, e := agent.OpenMachine(dir)
 	if e != nil {
 		add("登录", false, e.Error(), "whale login")
 		return list
 	}
-	defer m.hub.client.CloseIdleConnections()
-	add("登录", true, "已登录为 "+platform.Plain(m.state.Device.Name)+"，门户 "+m.state.Hub, "")
-	if keys := m.state.unknown(); len(keys) > 0 {
-		add("状态文件", true, stateName+" 里有这个版本不认识的设置（原样保留，不起作用）："+platform.Plain(strings.Join(keys, "、")), "")
+	defer m.Hub.Client.CloseIdleConnections()
+	add("登录", true, "已登录为 "+platform.Plain(m.State.Device.Name)+"，门户 "+m.State.Hub, "")
+	if keys := m.State.Unknown(); len(keys) > 0 {
+		add("状态文件", true, agent.StateName+" 里有这个版本不认识的设置（原样保留，不起作用）："+platform.Plain(strings.Join(keys, "、")), "")
 	}
 	now := time.Now()
 	switch {
-	case now.Before(m.leaf.NotBefore):
-		add("证书", false, "证书从 "+m.leaf.NotBefore.Local().Format("2006-01-02")+" 起才有效，系统时间多半不对", "校准系统时间")
-	case !now.Before(m.leaf.NotAfter):
-		add("证书", false, "证书已于 "+m.leaf.NotAfter.UTC().Format("2006-01-02")+" 过期", "后台服务会自动续期；也可以运行 whale login")
+	case now.Before(m.Leaf.NotBefore):
+		add("证书", false, "证书从 "+m.Leaf.NotBefore.Local().Format("2006-01-02")+" 起才有效，系统时间多半不对", "校准系统时间")
+	case !now.Before(m.Leaf.NotAfter):
+		add("证书", false, "证书已于 "+m.Leaf.NotAfter.UTC().Format("2006-01-02")+" 过期", "后台服务会自动续期；也可以运行 whale login")
 	default:
-		add("证书", true, m.leaf.NotAfter.UTC().Format("2006-01-02")+" 到期", "")
+		add("证书", true, m.Leaf.NotAfter.UTC().Format("2006-01-02")+" 到期", "")
 	}
 	installed, running, pid := agentState()
-	byHand := !running && working(dir)
+	byHand := !running && agent.Working(dir)
 	switch {
 	case running:
 		add("后台服务", true, fmt.Sprintf("运行中（进程 %d）", pid), "")
@@ -595,10 +597,10 @@ func examineAll(ctx context.Context) (list []finding) {
 	default:
 		add("后台服务", false, "没有在运行", "whale start")
 	}
-	v, e := m.status(ctx)
+	v, e := m.Status(ctx)
 	if e != nil {
 		fix := ""
-		switch reasonOf(e) {
+		switch agent.ReasonOf(e) {
 		case "unreachable":
 			fix = "检查网络；whale netcheck 看卡在哪里"
 		case "device_removed", "device_revoked":
@@ -627,7 +629,7 @@ func examineAll(ctx context.Context) (list []finding) {
 	}
 	for _, r := range v.Device.Services {
 		what := "服务 " + platform.Plain(r.Name)
-		l := m.state.find(r.ID)
+		l := m.State.Find(r.ID)
 		switch {
 		case l == nil || l.Target == "":
 			add(what, false, "这台电脑没有记着它接到哪里", "whale service update "+r.Name+" --target 主机:端口")
@@ -639,7 +641,7 @@ func examineAll(ctx context.Context) (list []finding) {
 			add(what, false, "账号本月的流量额度已经用完", "下个月自动恢复")
 			continue
 		}
-		if answers(*l) != "reachable" {
+		if agent.Answers(*l) != "reachable" {
 			add(what, false, "目标 "+l.Target+" 连不上：那个程序没有在运行，或者不在这个端口上", "启动它，或 whale service update "+r.Name+" --target 改到对的端口")
 			continue
 		}
@@ -649,8 +651,8 @@ func examineAll(ctx context.Context) (list []finding) {
 		}
 		// The whole way: the relay asks this device for a connection to the
 		// target, as it would for a visitor.
-		var p probeSeen
-		if e = m.call(ctx, "/api/v1/device/probe", map[string]string{"service": r.ID}, &p); e != nil {
+		var p agent.ProbeSeen
+		if e = m.Call(ctx, "/api/v1/device/probe", map[string]string{"service": r.ID}, &p); e != nil {
 			add(what, false, "没能发起端到端探测："+e.Error(), "")
 			continue
 		}

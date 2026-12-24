@@ -12,6 +12,8 @@ import (
 	"whalebridge/internal/hubapi"
 
 	"whalebridge/internal/platform"
+
+	"whalebridge/internal/agent"
 )
 
 // The Orca adapter. Everything this program knows about Orca is in this file
@@ -72,17 +74,17 @@ func pair(ctx context.Context, mobile bool, extra []string) error {
 	if e != nil {
 		return e
 	}
-	if _, e = openMachine(dir); e != nil {
-		if errors.Is(e, errNotEnrolled) {
+	if _, e = agent.OpenMachine(dir); e != nil {
+		if errors.Is(e, agent.ErrNotEnrolled) {
 			return fmt.Errorf("%w\n登录后接出 Orca：whale up orca", e)
 		}
 		return e
 	}
-	now := survey(ctx, dir)
+	now := agent.Survey(ctx, dir)
 	if now.Problem != "" {
 		return errors.New("暂时无法从门户取得这台电脑的地址：" + now.Problem)
 	}
-	var svc *offered
+	var svc *agent.Offered
 	for i := range now.Services {
 		if v := &now.Services[i]; v.Template == "orca" && (svc == nil || v.Name == "orca") {
 			svc = v
@@ -104,9 +106,9 @@ func pair(ctx context.Context, mobile bool, extra []string) error {
 	}
 	switch {
 	case now.Online:
-	case now.manual:
+	case now.Manual:
 		say("注意：这台电脑现在没有连上中继。后台服务由你自己运行：请让 whale daemon 一直开着，链接才打得开。\n")
-	case now.stopped || !now.Agent.Running:
+	case now.Stopped || !now.Agent.Running:
 		say("注意：后台服务没有在运行，这台电脑现在连不上。链接照常生成，但要等你运行 whale start 之后才打得开。\n")
 	default:
 		say("注意：这台电脑还没有连上中继，后台服务正在重试。连上之后链接才打得开。\n")

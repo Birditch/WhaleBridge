@@ -20,6 +20,8 @@ import (
 	"time"
 
 	"whalebridge/internal/hub"
+
+	"whalebridge/internal/agent"
 )
 
 // webRig is a hub that gives web services names of their own, with one device
@@ -30,7 +32,7 @@ type webRig struct {
 	site  *httptest.Server
 	owner *http.Client // the browser the account was made in
 	key   string
-	home  *machine
+	home  *agent.Machine
 
 	mu      sync.Mutex
 	asked   []string      // the paths that reached the site
@@ -187,7 +189,7 @@ func (w *webRig) walk(b *http.Client, address string) (res *http.Response, body 
 
 // web offers the site as a web service in the given way and waits until it
 // can be reached. It returns the address and the label in it.
-func (w *webRig) web(m *machine, name, mode string) (address, label string) {
+func (w *webRig) web(m *agent.Machine, name, mode string) (address, label string) {
 	w.t.Helper()
 	a, e := w.offer(m, "web", name, mode)
 	must(w.t, e)
@@ -574,7 +576,7 @@ func TestWebServiceCarriesHTTP(t *testing.T) {
 	})
 
 	// Taken back from the web by the device: the name leads nowhere.
-	must(t, w.home.call(context.Background(), "/api/v1/device/service/edit", map[string]any{"service": id, "mode": "private"}, nil))
+	must(t, w.home.Call(context.Background(), "/api/v1/device/service/edit", map[string]any{"service": id, "mode": "private"}, nil))
 	if res, _ := w.ask(b, "GET", at+"/", nil); res.StatusCode != 404 {
 		t.Fatalf("改回私有之后，原来的域名还能打开：%d", res.StatusCode)
 	}

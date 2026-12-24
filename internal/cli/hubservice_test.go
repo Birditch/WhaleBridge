@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"slices"
 	"testing"
+
+	"whalebridge/internal/agent"
 )
 
 // TestHubOnlyTheDeviceOpensItsService: what a service lets in is widened by a
@@ -27,9 +29,9 @@ func TestHubOnlyTheDeviceOpensItsService(t *testing.T) {
 	if added.seen.Mode != "private" || added.seen.Address != "" || len(added.seen.Allow) != 0 {
 		t.Fatalf("服务应当从私有开始：%+v", added.seen)
 	}
-	asDevice := func(m *machine, change map[string]any) error {
+	asDevice := func(m *agent.Machine, change map[string]any) error {
 		change["service"] = id
-		return m.call(ctx, "/api/v1/device/service/edit", change, nil)
+		return m.Call(ctx, "/api/v1/device/service/edit", change, nil)
 	}
 	// turned checks that nobody but the device can make this change.
 	turned := func(change map[string]any) {
@@ -41,7 +43,7 @@ func TestHubOnlyTheDeviceOpensItsService(t *testing.T) {
 		}
 		refused(t, asDevice(laptop, change), 403, "forbidden")
 	}
-	now := func() serviceSeen {
+	now := func() agent.ServiceSeen {
 		t.Helper()
 		s, code := r.serviceOf(owner, id)
 		if code != 200 {
@@ -114,11 +116,11 @@ func TestHubListOutlivesItsDevices(t *testing.T) {
 	added, e := r.offer(home, "tcp", "echo", "")
 	must(t, e)
 	id := added.seen.ID
-	must(t, home.call(context.Background(), "/api/v1/device/service/edit", map[string]any{"service": id, "allow": []string{"laptop"}}, nil))
+	must(t, home.Call(context.Background(), "/api/v1/device/service/edit", map[string]any{"service": id, "allow": []string{"laptop"}}, nil))
 	if !r.admitted(laptop, id, false) || r.admitted(tablet, id, false) {
 		t.Fatal("名单应当只放行 laptop")
 	}
-	if code := r.do(owner, "DELETE", "/api/v1/devices/"+laptop.state.Device.ID, nil, nil); code != 204 {
+	if code := r.do(owner, "DELETE", "/api/v1/devices/"+laptop.State.Device.ID, nil, nil); code != 204 {
 		t.Fatalf("移除设备返回 %d", code)
 	}
 	shut := func(when string) {
@@ -130,7 +132,7 @@ func TestHubListOutlivesItsDevices(t *testing.T) {
 			t.Fatalf("%s：提供服务的设备应当仍能提供它", when)
 		}
 		s, _ := r.serviceOf(owner, id)
-		if len(s.Allow) == 0 || slices.Contains(s.Allow, tablet.state.Device.ID) {
+		if len(s.Allow) == 0 || slices.Contains(s.Allow, tablet.State.Device.ID) {
 			t.Fatalf("%s：名单不应变成空的（空名单等于全部放行）：%v", when, s.Allow)
 		}
 	}

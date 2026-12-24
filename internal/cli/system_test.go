@@ -12,6 +12,8 @@ import (
 	"whalebridge/internal/exit"
 
 	"whalebridge/internal/platform"
+
+	"whalebridge/internal/agent"
 )
 
 // scoped sets what --system or --user would have said, for one test.
@@ -144,7 +146,7 @@ func TestServiceOfTheMachineStopsWithNothingToRun(t *testing.T) {
 	t.Cleanup(func() { platform.Tool = was })
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	e := daemonIn(ctx, dir, filepath.Join(dir, "whale"), true)
+	e := agent.DaemonIn(ctx, dir, filepath.Join(dir, "whale"), true)
 	var told *exit.Said
 	if !errors.As(e, &told) || told.Status != exit.Idle || exit.Idle != 78 {
 		t.Fatalf("没有登录的系统级服务应当以 78 结束：%v", e)

@@ -22,6 +22,8 @@ import (
 	"whalebridge/internal/tunnel"
 
 	"whalebridge/internal/hub"
+
+	"whalebridge/internal/agent"
 )
 
 // webTarget stands in for the service a device offers: an HTTP server that
@@ -122,7 +124,7 @@ func (r *hubRig) within(address string) string {
 
 // linked signs a computer in, has it offer r.target as a service with an
 // address, keeps it connected and waits until the service can be reached.
-func (r *hubRig) linked(key, name string) (*machine, serviceSeen) {
+func (r *hubRig) linked(key, name string) (*agent.Machine, agent.ServiceSeen) {
 	r.t.Helper()
 	m, e := r.device(key, name, false)
 	must(r.t, e)
@@ -192,7 +194,7 @@ func TestHubLink(t *testing.T) {
 	must(t, e)
 	for path, ask := range map[string]any{"/api/v1/device/devices": nil, "/api/v1/device/resolve": map[string]string{"service": b.ID}} {
 		var told map[string]any
-		must(t, beside.call(context.Background(), path, ask, &told))
+		must(t, beside.Call(context.Background(), path, ask, &told))
 		if !strings.Contains(jsonText(told), b.ID) || strings.Contains(jsonText(told), link) {
 			t.Fatalf("%s 不应把地址告诉另一台设备：%v", path, told)
 		}
@@ -297,7 +299,7 @@ func TestHubLink(t *testing.T) {
 	if code := r.do(key, "POST", "/api/v1/services/"+b.ID+"/address", nil, nil); code != 403 {
 		t.Fatalf("密钥不应能更换地址，得到 %d", code)
 	}
-	var moved serviceSeen
+	var moved agent.ServiceSeen
 	if code := r.do(owner, "POST", "/api/v1/services/"+b.ID+"/address", nil, &moved); code != 200 || moved.Address == "" || moved.Address == address {
 		t.Fatalf("更换地址失败：%d %+v", code, moved)
 	}
@@ -317,7 +319,7 @@ func TestHubLink(t *testing.T) {
 	eventually(t, func() bool {
 		return r.status(r.within(moved.Address)) == 502
 	})
-	r.fleets[0].close()
+	r.fleets[0].Close()
 	r.fleets = nil
 	eventually(t, func() bool {
 		return r.status(r.within(moved.Address)) == 503
@@ -350,7 +352,7 @@ func TestListsShutOutEnrolledComputers(t *testing.T) {
 	// Both the device itself and what it offers are let in, or neither is.
 	admitted := func() bool {
 		t.Helper()
-		itself, offered := r.admitted(home, home.state.Device.ID, true), r.admitted(home, b.ID, true)
+		itself, offered := r.admitted(home, home.State.Device.ID, true), r.admitted(home, b.ID, true)
 		if itself != offered {
 			t.Fatalf("设备和它的服务应当一起被接纳或拒绝：%v %v", itself, offered)
 		}
@@ -399,7 +401,7 @@ func TestListsShutOutEnrolledComputers(t *testing.T) {
 	// What was connected through the address is closed, and the computer is
 	// not let back in while the list names its account.
 	expectClosed(t, c, br)
-	eventually(t, func() bool { return !online(b.ID) && !online(home.state.Device.ID) })
+	eventually(t, func() bool { return !online(b.ID) && !online(home.State.Device.ID) })
 	if r.hub.Refusal(b.ID) != tunnel.WhyPaused {
 		t.Fatal("账号被名单拒绝后，它的服务应算作已暂停")
 	}
@@ -412,7 +414,7 @@ func TestListsShutOutEnrolledComputers(t *testing.T) {
 	if route, off := r.hub.Behind(key); route != b.ID || off != tunnel.WhyPaused {
 		t.Fatalf("门户应当自己认出被名单拒绝的账号的地址：%q %v", route, off)
 	}
-	if admitted() || online(b.ID) || online(home.state.Device.ID) {
+	if admitted() || online(b.ID) || online(home.State.Device.ID) {
 		t.Fatal("被名单拒绝的账号的电脑不应再被中继接纳")
 	}
 	if n := r.relay.Journal.Count("accounts_barred"); n != 1 {
@@ -580,7 +582,7 @@ func TestLinkGateHoldsAfterRegistering(t *testing.T) {
 		})
 	}
 	time.Sleep(20 * time.Millisecond)
-	var moved serviceSeen
+	var moved agent.ServiceSeen
 	if code := r.do(owner, "POST", "/api/v1/services/"+b.ID+"/address", nil, &moved); code != 200 || moved.Address == "" || moved.Address == address {
 		t.Fatalf("更换地址失败：%d %+v", code, moved)
 	}

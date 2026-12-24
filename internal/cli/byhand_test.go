@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"whalebridge/internal/platform"
+
+	"whalebridge/internal/agent"
 )
 
 // A whale daemon somebody runs by hand is not the background service. stop
@@ -15,19 +17,19 @@ func TestDaemonRunByHand(t *testing.T) {
 	r := hubStage(t, nil)
 	d, dir, _ := enrolDesk(t, r, "mini")
 	ctx := context.Background()
-	online := func() bool { return survey(ctx, dir).Online }
-	if working(dir) || platform.Exists(filepath.Join(dir, "daemon.lock")) {
+	online := func() bool { return agent.Survey(ctx, dir).Online }
+	if agent.Working(dir) || platform.Exists(filepath.Join(dir, "daemon.lock")) {
 		t.Fatal("还没有人运行过后台服务，询问也不应留下锁文件")
 	}
 	d.tune()
 	s := d.start()
 	eventually(t, online)
-	if !working(dir) {
+	if !agent.Working(dir) {
 		t.Fatal("手动运行的 whale daemon 应当看得出来")
 	}
 	// status knows it is there: nothing is asked to be started, and the
 	// service is not said to be missing.
-	now := survey(ctx, dir)
+	now := agent.Survey(ctx, dir)
 	if !now.Agent.ByHand || now.Agent.Running || !strings.Contains(asText(now), `"byHand":true`) {
 		t.Fatalf("状态里应当有手动运行的 whale daemon：%s", asText(now))
 	}
@@ -38,7 +40,7 @@ func TestDaemonRunByHand(t *testing.T) {
 	waiting := *now
 	waiting.Online = false
 	told := &strings.Builder{}
-	if waiting.print(told); !strings.Contains(told.String(), "没有连上中继") || !strings.Contains(told.String(), "正在重试") || strings.Contains(told.String(), "等你运行 whale daemon") {
+	if waiting.Print(told); !strings.Contains(told.String(), "没有连上中继") || !strings.Contains(told.String(), "正在重试") || strings.Contains(told.String(), "等你运行 whale daemon") {
 		t.Fatalf("手动运行的 whale daemon 还没连上时，不应再叫人去运行它：%q", told)
 	}
 	code, out, said := typed(t, "stop")
@@ -57,13 +59,13 @@ func TestDaemonRunByHand(t *testing.T) {
 	// Ended by the person: there is nothing left to stop, and nothing to say
 	// about a daemon.
 	must(t, s.stop())
-	if working(dir) {
+	if agent.Working(dir) {
 		t.Fatal("whale daemon 结束后不应再被当作在运行")
 	}
 	if code, out, said = typed(t, "stop"); code != 0 || said != "" || !strings.Contains(out, "本来就没有安装") {
 		t.Fatalf("没有后台服务也没有手动运行的 whale daemon：%d %q %q", code, out, said)
 	}
-	if _, out, _ = typed(t, "status"); strings.Contains(out, "手动运行中") || strings.Contains(asText(survey(ctx, dir)), "byHand") {
+	if _, out, _ = typed(t, "status"); strings.Contains(out, "手动运行中") || strings.Contains(asText(agent.Survey(ctx, dir)), "byHand") {
 		t.Fatalf("whale daemon 结束后状态里不应再说它在运行：%q", out)
 	}
 	// The service the system keeps holds the same lock, and is not taken for
@@ -71,7 +73,7 @@ func TestDaemonRunByHand(t *testing.T) {
 	d.start()
 	eventually(t, online)
 	d.live = true
-	if now = survey(ctx, dir); now.Agent.ByHand || !now.Agent.Running {
+	if now = agent.Survey(ctx, dir); now.Agent.ByHand || !now.Agent.Running {
 		t.Fatalf("系统管理的后台服务在运行时不应被当作手动运行：%s", asText(now))
 	}
 }

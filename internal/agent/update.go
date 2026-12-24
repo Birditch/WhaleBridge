@@ -1,4 +1,4 @@
-package cli
+package agent
 
 import (
 	"context"
@@ -37,11 +37,11 @@ import (
 // nobody signed, an older version, or a file whose digest differs is left
 // alone.
 
-// releaseKeys are the Ed25519 public keys that may sign a release manifest.
+// ReleaseKeys are the Ed25519 public keys that may sign a release manifest.
 // A second key is listed for a while when the first is being replaced.
-var releaseKeys = []string{"W0pNnr7t/dPO/ZMRtpBn9revPPmwTM17Zl053u7vzjU="}
+var ReleaseKeys = []string{"W0pNnr7t/dPO/ZMRtpBn9revPPmwTM17Zl053u7vzjU="}
 
-func assetName() string {
+func AssetName() string {
 	name := "whalebridge-" + runtime.GOOS + "-" + runtime.GOARCH
 	if runtime.GOOS == "windows" {
 		name += ".exe"
@@ -51,15 +51,15 @@ func assetName() string {
 
 // fetch downloads one of the hub's files into w, following the hub's pointer
 // to the release page when it has no copy of its own.
-func (p *portal) fetch(ctx context.Context, path string, limit int64, w io.Writer) error {
+func (p *Portal) fetch(ctx context.Context, path string, limit int64, w io.Writer) error {
 	client := &http.Client{Timeout: 15 * time.Minute, CheckRedirect: func(req *http.Request, via []*http.Request) error {
-		if len(via) >= 6 || strings.HasPrefix(p.base, "https://") && req.URL.Scheme != "https" {
+		if len(via) >= 6 || strings.HasPrefix(p.Base, "https://") && req.URL.Scheme != "https" {
 			return errors.New("下载被引到了不安全的地址")
 		}
 		return nil
 	}}
 	defer client.CloseIdleConnections()
-	req, e := http.NewRequestWithContext(ctx, "GET", p.base+path, nil)
+	req, e := http.NewRequestWithContext(ctx, "GET", p.Base+path, nil)
 	if e != nil {
 		return e
 	}
@@ -86,9 +86,9 @@ type buffer struct{ b []byte }
 
 func (b *buffer) Write(p []byte) (int, error) { b.b = append(b.b, p...); return len(p), nil }
 
-// latest reads the manifest of the newest published version and checks who
+// Latest reads the manifest of the newest published version and checks who
 // signed it.
-func latest(ctx context.Context, p *portal) (*hubapi.Manifest, error) {
+func Latest(ctx context.Context, p *Portal) (*hubapi.Manifest, error) {
 	var text, sig buffer
 	if e := p.fetch(ctx, "/dl/RELEASE.json", 1<<20, &text); e != nil {
 		return nil, e
@@ -98,7 +98,7 @@ func latest(ctx context.Context, p *portal) (*hubapi.Manifest, error) {
 	}
 	raw, e := base64.StdEncoding.DecodeString(strings.TrimSpace(string(sig.b)))
 	signed := false
-	for _, k := range releaseKeys {
+	for _, k := range ReleaseKeys {
 		pub, ke := base64.StdEncoding.DecodeString(k)
 		signed = signed || e == nil && ke == nil && len(pub) == ed25519.PublicKeySize && ed25519.Verify(pub, text.b, raw)
 	}
@@ -119,34 +119,34 @@ func latest(ctx context.Context, p *portal) (*hubapi.Manifest, error) {
 // it has. A version that fails is put aside and not tried again by itself.
 
 const (
-	startLimit   = 3                // a new version gets this many starts to reach the relay
+	StartLimit   = 3                // a new version gets this many starts to reach the relay
 	doubtLimit   = 2                // a version is given up when its check fails this often beside a working service
 	provingLimit = 10 * time.Minute // how long one start of a new version may go on without the relay, while the hub finds nothing wrong with the computer
 )
 
-// updateState is what this computer remembers about updating itself. It is
+// UpdateState is what this computer remembers about updating itself. It is
 // kept in update.json in the state directory.
-type updateState struct {
+type UpdateState struct {
 	Skip    string         `json:"skip,omitempty"`    // a version that failed here: not taken by itself again
 	Doubted string         `json:"doubted,omitempty"` // a version whose check failed while the running one was fine
 	Doubts  int            `json:"doubts,omitempty"`  // and how often
-	Pending *updatePending `json:"pending,omitempty"` // a version that is in place and has not proved itself yet
+	Pending *UpdatePending `json:"pending,omitempty"` // a version that is in place and has not proved itself yet
 }
 
-// updatePending is the note left when a new version is put in place.
-type updatePending struct {
+// UpdatePending is the note left when a new version is put in place.
+type UpdatePending struct {
 	From   string    `json:"from"`
 	To     string    `json:"to"`
 	At     time.Time `json:"at"`
 	Starts int       `json:"starts"` // how often the service has started with it
 }
 
-// readUpdate reads that state. A file that is missing or damaged counts as
+// ReadUpdate reads that state. A file that is missing or damaged counts as
 // nothing remembered.
-func readUpdate(dir string) (s updateState) {
+func ReadUpdate(dir string) (s UpdateState) {
 	raw, e := os.ReadFile(filepath.Join(dir, "update.json"))
 	if e != nil || json.Unmarshal(raw, &s) != nil {
-		return updateState{}
+		return UpdateState{}
 	}
 	if !version.Valid.MatchString(s.Skip) {
 		s.Skip = ""
@@ -160,7 +160,7 @@ func readUpdate(dir string) (s updateState) {
 	return s
 }
 
-func (s updateState) save(dir string) error {
+func (s UpdateState) Save(dir string) error {
 	path := filepath.Join(dir, "update.json")
 	if s.Skip == "" && s.Doubted == "" && s.Pending == nil {
 		if e := os.Remove(path); e != nil && !errors.Is(e, os.ErrNotExist) {
@@ -175,9 +175,9 @@ func (s updateState) save(dir string) error {
 	return platform.WriteFile(path, append(text, '\n'), 0600)
 }
 
-// previousOf is where the program that was replaced is kept until its
+// PreviousOf is where the program that was replaced is kept until its
 // successor has proved itself.
-func previousOf(exe string) string {
+func PreviousOf(exe string) string {
 	if runtime.GOOS == "windows" {
 		return exe + ".old"
 	}
@@ -186,16 +186,16 @@ func previousOf(exe string) string {
 
 // What a check of a new program comes to.
 const (
-	checkPassed = iota
-	checkUnsure // nothing can be concluded: what failed fails for the running program as well
-	checkFailed // it failed where the running program works
-	checkBroken // it cannot run this computer at all
+	CheckPassed = iota
+	CheckUnsure // nothing can be concluded: what failed fails for the running program as well
+	CheckFailed // it failed where the running program works
+	CheckBroken // it cannot run this computer at all
 )
 
-// examine asks the program at path whether it could run the computer
+// Examine asks the program at path whether it could run the computer
 // enrolled in dir, and returns the stage it got to: ok, state, relay or hub,
 // with the hub's reason, or none when it gave no verdict.
-func examine(ctx context.Context, path, dir string) (stage, reason string) {
+func Examine(ctx context.Context, path, dir string) (stage, reason string) {
 	check, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(check, path, "daemon", "--check")
@@ -211,7 +211,7 @@ func examine(ctx context.Context, path, dir string) (stage, reason string) {
 		return stage, ""
 	case stage == "hub":
 		// One of the words reasonOf knows, or nothing.
-		if reason != reasonOf(&apiError{0, reason, ""}) && reason != "unreachable" {
+		if reason != ReasonOf(&APIError{0, reason, ""}) && reason != "unreachable" {
 			reason = "error"
 		}
 		return stage, reason
@@ -219,34 +219,34 @@ func examine(ctx context.Context, path, dir string) (stage, reason string) {
 	return "none", ""
 }
 
-// judge decides what a check means. online and baseline are how the running
+// Judge decides what a check means. online and baseline are how the running
 // program is doing at the same moment: whether the relay has it, and what the
 // hub answered it. Only where the running program works is a failure of the
 // new one held against it.
-func judge(stage, reason string, online bool, baseline string) int {
+func Judge(stage, reason string, online bool, baseline string) int {
 	switch stage {
 	case "ok":
-		return checkPassed
+		return CheckPassed
 	case "relay":
 		if online {
-			return checkFailed
+			return CheckFailed
 		}
-		return checkUnsure
+		return CheckUnsure
 	case "hub":
 		switch reason {
 		case "device_removed", "device_revoked", "account_disabled":
 			// The hub understood the request. What it says is about the
 			// account, not about the program.
-			return checkPassed
+			return CheckPassed
 		case "unreachable", "rate_limited", "busy", "unavailable":
-			return checkUnsure
+			return CheckUnsure
 		}
 		if baseline == "" {
-			return checkFailed
+			return CheckFailed
 		}
-		return checkUnsure
+		return CheckUnsure
 	}
-	return checkBroken
+	return CheckBroken
 }
 
 // told says in a few words where a check ended.
@@ -267,36 +267,36 @@ func told(stage, reason string) string {
 // is remembered, and not tried again once it is given up. A person who asked
 // for the update is told instead, and gets it when the check could merely not
 // be finished.
-func vet(ctx context.Context, m *machine, staged, dir, to string, auto bool) (note string, err error) {
-	v, e := m.status(ctx)
-	baseline, online := reasonOf(e), v != nil && v.Device.Online
-	stage, reason := examine(ctx, staged, dir)
+func vet(ctx context.Context, m *Machine, staged, dir, to string, auto bool) (note string, err error) {
+	v, e := m.Status(ctx)
+	baseline, online := ReasonOf(e), v != nil && v.Device.Online
+	stage, reason := Examine(ctx, staged, dir)
 	if ctx.Err() != nil {
-		return "", errStopped
+		return "", ErrStopped
 	}
-	verdict, why := judge(stage, reason, online, baseline), told(stage, reason)
+	verdict, why := Judge(stage, reason, online, baseline), told(stage, reason)
 	switch {
-	case verdict == checkPassed:
+	case verdict == CheckPassed:
 		return "", nil
-	case verdict == checkUnsure && auto:
+	case verdict == CheckUnsure && auto:
 		return "", fmt.Errorf("新版本 %s 的预检没能完成（%s），这次不更新，稍后再试", to, why)
-	case verdict == checkUnsure:
+	case verdict == CheckUnsure:
 		return fmt.Sprintf("注意：新版本的预检没能完成（%s）。已按你的要求更新；它连不上服务器的话，后台服务会自动换回 %s。", why, version.Current), nil
 	case !auto:
 		return "", fmt.Errorf("新版本 %s 没有通过预检（%s），没有采用。现在的 %s 没有改动", to, why, version.Current)
 	}
-	st := readUpdate(dir)
-	if verdict == checkFailed {
+	st := ReadUpdate(dir)
+	if verdict == CheckFailed {
 		if st.Doubted != to {
 			st.Doubted, st.Doubts = to, 0
 		}
 		if st.Doubts++; st.Doubts < doubtLimit {
-			_ = st.save(dir)
+			_ = st.Save(dir)
 			return "", fmt.Errorf("新版本 %s 没有通过预检（%s），没有采用。下次再检查一遍", to, why)
 		}
 	}
 	st.Skip, st.Doubted, st.Doubts = to, "", 0
-	_ = st.save(dir)
+	_ = st.Save(dir)
 	return "", fmt.Errorf("新版本 %s 没有通过预检（%s），没有采用，也不再自动尝试这个版本。需要时可以手动运行 whale update", to, why)
 }
 
@@ -320,12 +320,12 @@ func copyFile(from, to string) error {
 	return e
 }
 
-// swap puts the new program at staged in the place of exe. With keep the
+// Swap puts the new program at staged in the place of exe. With keep the
 // program it replaces stays at previous. twoStep is the way of Windows, where
 // a running program cannot be overwritten but can be moved aside; when the
 // second step fails there, the first is undone, so that the computer is not
 // left without a program. rename is os.Rename, which tests replace.
-func swap(staged, exe, previous string, keep, twoStep bool, rename func(from, to string) error) error {
+func Swap(staged, exe, previous string, keep, twoStep bool, rename func(from, to string) error) error {
 	if twoStep {
 		_ = os.Remove(previous)
 		if e := rename(exe, previous); e != nil {
@@ -379,15 +379,15 @@ func putBack(previous, exe string) error {
 	return os.Rename(previous, exe)
 }
 
-// settleUpdate is the first thing a service does once it is the one at work:
+// SettleUpdate is the first thing a service does once it is the one at work:
 // it reads the note an update left. A version that has had its starts without
 // ever reaching the relay is replaced by the one before it, and given up.
 // running is the version of this process. It reports whether this process is
 // a new version still to prove itself, whether the program was just put back,
 // in which case this process, which is the one that failed, has to end, and a
 // line for the log.
-func settleUpdate(dir, exe, running string) (proving, reverted bool, note string) {
-	st, previous := readUpdate(dir), previousOf(exe)
+func SettleUpdate(dir, exe, running string) (proving, reverted bool, note string) {
+	st, previous := ReadUpdate(dir), PreviousOf(exe)
 	p := st.Pending
 	switch {
 	case p == nil:
@@ -401,28 +401,28 @@ func settleUpdate(dir, exe, running string) (proving, reverted bool, note string
 	case p.To != running:
 		// The program was replaced again, by hand or by another update.
 		st.Pending = nil
-		_ = st.save(dir)
+		_ = st.Save(dir)
 		_ = os.Remove(previous)
 		return false, false, ""
-	case p.Starts < startLimit:
+	case p.Starts < StartLimit:
 		p.Starts++
-		_ = st.save(dir)
-		return true, false, fmt.Sprintf("这是更新到 %s 之后的第 %d 次启动。连上服务器才算更新成功，%d 次都连不上就换回 %s", p.To, p.Starts, startLimit, p.From)
+		_ = st.Save(dir)
+		return true, false, fmt.Sprintf("这是更新到 %s 之后的第 %d 次启动。连上服务器才算更新成功，%d 次都连不上就换回 %s", p.To, p.Starts, StartLimit, p.From)
 	}
 	st.Pending = nil
 	if e := putBack(previous, exe); e != nil {
-		_ = st.save(dir)
-		return false, false, fmt.Sprintf("新版本 %s 启动 %d 次都没有连上服务器，但上一版程序已经不在，无法换回：继续使用 %s", p.To, startLimit, p.To)
+		_ = st.Save(dir)
+		return false, false, fmt.Sprintf("新版本 %s 启动 %d 次都没有连上服务器，但上一版程序已经不在，无法换回：继续使用 %s", p.To, StartLimit, p.To)
 	}
 	st.Skip = p.To
-	_ = st.save(dir)
-	return false, true, fmt.Sprintf("新版本 %s 启动 %d 次都没有连上服务器：已换回 %s，并且不再自动尝试 %s", p.To, startLimit, p.From, p.To)
+	_ = st.Save(dir)
+	return false, true, fmt.Sprintf("新版本 %s 启动 %d 次都没有连上服务器：已换回 %s，并且不再自动尝试 %s", p.To, StartLimit, p.From, p.To)
 }
 
 // confirmUpdate ends the trial of a new version that has reached the relay.
 // The program it replaced is no longer needed. It returns the version.
 func confirmUpdate(dir, exe string) string {
-	st := readUpdate(dir)
+	st := ReadUpdate(dir)
 	if st.Pending == nil {
 		return ""
 	}
@@ -431,31 +431,31 @@ func confirmUpdate(dir, exe string) string {
 	if st.Doubted == to {
 		st.Doubted, st.Doubts = "", 0
 	}
-	_ = st.save(dir)
-	_ = os.Remove(previousOf(exe))
+	_ = st.Save(dir)
+	_ = os.Remove(PreviousOf(exe))
 	return to
 }
 
-// uncountStart takes back the start that settleUpdate counted. A start that
+// UncountStart takes back the start that settleUpdate counted. A start that
 // was ended from outside, by a shutdown or a restart for another reason, says
 // nothing about the new version.
-func uncountStart(dir string) {
-	st := readUpdate(dir)
+func UncountStart(dir string) {
+	st := ReadUpdate(dir)
 	if st.Pending != nil && st.Pending.Starts > 0 {
 		st.Pending.Starts--
-		_ = st.save(dir)
+		_ = st.Save(dir)
 	}
 }
 
-// upgrade replaces the program file with the version a signed manifest
+// Upgrade replaces the program file with the version a signed manifest
 // describes. The new program is checked against the manifest, run once, and
 // asked whether it could run the computer enrolled in dir, before it takes
 // the place of the old one in a single step. The old one is kept beside it,
 // with a note in dir, until the new one has reached the relay. With auto set
 // the caller is the service updating itself. note is something the person
 // who asked should be told when the update went ahead.
-func upgrade(ctx context.Context, p *portal, r *hubapi.Manifest, exe, dir string, auto bool) (note string, err error) {
-	f, ok := r.Files[assetName()]
+func Upgrade(ctx context.Context, p *Portal, r *hubapi.Manifest, exe, dir string, auto bool) (note string, err error) {
+	f, ok := r.Files[AssetName()]
 	want, e := hex.DecodeString(f.SHA256)
 	if !ok || e != nil || len(want) != sha256.Size || f.Size < 1 || f.Size > 256<<20 {
 		return "", errors.New("这个版本没有适用于本机系统的程序")
@@ -467,7 +467,7 @@ func upgrade(ctx context.Context, p *portal, r *hubapi.Manifest, exe, dir string
 	staged := tmp.Name()
 	defer func() { _ = os.Remove(staged) }()
 	sum := sha256.New()
-	e = p.fetch(ctx, "/dl/"+assetName()+"?v="+r.Version, f.Size, io.MultiWriter(tmp, sum))
+	e = p.fetch(ctx, "/dl/"+AssetName()+"?v="+r.Version, f.Size, io.MultiWriter(tmp, sum))
 	size, _ := tmp.Seek(0, io.SeekCurrent)
 	if e == nil {
 		e = tmp.Sync()
@@ -492,14 +492,14 @@ func upgrade(ctx context.Context, p *portal, r *hubapi.Manifest, exe, dir string
 	}
 	// A computer that is not enrolled has nothing a new program could fail at,
 	// and no service to notice that it did.
-	m, _ := openMachine(dir)
+	m, _ := OpenMachine(dir)
 	if m != nil {
-		defer m.hub.client.CloseIdleConnections()
+		defer m.Hub.Client.CloseIdleConnections()
 		if note, err = vet(ctx, m, staged, dir, r.Version, auto); err != nil {
 			return "", err
 		}
 	}
-	st, previous := readUpdate(dir), previousOf(exe)
+	st, previous := ReadUpdate(dir), PreviousOf(exe)
 	was := st
 	// An earlier update that has not proved itself yet is replaced in turn.
 	// What is kept to go back to stays the program from before both.
@@ -509,44 +509,44 @@ func upgrade(ctx context.Context, p *portal, r *hubapi.Manifest, exe, dir string
 		if again {
 			from = st.Pending.From
 		}
-		st.Pending = &updatePending{From: from, To: r.Version, At: time.Now().UTC().Truncate(time.Second)}
+		st.Pending = &UpdatePending{From: from, To: r.Version, At: time.Now().UTC().Truncate(time.Second)}
 		if !auto && st.Skip == r.Version {
 			st.Skip = ""
 		}
 		// The note is written first. Should this process end before the
 		// program is in place, the note names a version that is not running,
 		// and is dropped.
-		if e = st.save(dir); e != nil {
+		if e = st.Save(dir); e != nil {
 			return "", errors.New("没能在 " + dir + " 里记下这次更新。为了出问题时能退回，这次不更新")
 		}
 	}
-	if e = swap(staged, exe, previous, m != nil && !again, runtime.GOOS == "windows", os.Rename); e != nil {
+	if e = Swap(staged, exe, previous, m != nil && !again, runtime.GOOS == "windows", os.Rename); e != nil {
 		if m != nil {
-			_ = was.save(dir)
+			_ = was.Save(dir)
 		}
 		return "", e
 	}
 	return note, nil
 }
 
-// refresh looks for a newer version and takes it. The service runs it beside
+// Refresh looks for a newer version and takes it. The service runs it beside
 // its loop, which a download must not hold up. It returns a line for the log,
 // or nothing when there was nothing to do.
-func refresh(ctx context.Context, dir, exe string) string {
-	m, e := openMachine(dir)
+func Refresh(ctx context.Context, dir, exe string) string {
+	m, e := OpenMachine(dir)
 	if e != nil {
 		return ""
 	}
-	defer m.hub.client.CloseIdleConnections()
-	r, e := latest(ctx, m.hub)
+	defer m.Hub.Client.CloseIdleConnections()
+	r, e := Latest(ctx, m.Hub)
 	if e != nil || !version.Newer(r.Version, version.Current) {
 		return ""
 	}
-	if st := readUpdate(dir); st.Skip == r.Version || st.Pending != nil {
+	if st := ReadUpdate(dir); st.Skip == r.Version || st.Pending != nil {
 		return ""
 	}
-	if _, e = upgrade(ctx, m.hub, r, exe, dir, true); e != nil {
-		if ctx.Err() != nil || errors.Is(e, errStopped) {
+	if _, e = Upgrade(ctx, m.Hub, r, exe, dir, true); e != nil {
+		if ctx.Err() != nil || errors.Is(e, ErrStopped) {
 			return ""
 		}
 		return "自动更新到 " + r.Version + " 没有成功：" + e.Error()
@@ -554,15 +554,15 @@ func refresh(ctx context.Context, dir, exe string) string {
 	return "已下载并校验新版本 " + r.Version
 }
 
-// knockWait is how long a relay gets to turn this computer's certificate down
+// KnockWait is how long a relay gets to turn this computer's certificate down
 // after the handshake. Tests shorten it.
-var knockWait = time.Second
+var KnockWait = time.Second
 
-// tryRelay opens a connection to the relay the way the service does, as far as
+// TryRelay opens a connection to the relay the way the service does, as far as
 // both sides having shown their certificates, and closes it again. No role
 // is announced, so the relay has nothing to act on and the service at work
 // keeps its place.
-func tryRelay(ctx context.Context, cfg *tunnel.Settings) error {
+func TryRelay(ctx context.Context, cfg *tunnel.Settings) error {
 	g := tunnel.NewEngine(cfg)
 	defer g.Cancel()
 	defer g.Kill()
@@ -579,7 +579,7 @@ func tryRelay(ctx context.Context, cfg *tunnel.Settings) error {
 	// A relay that does not accept the certificate says so only after the
 	// handshake has ended on this side. Silence means it is waiting to hear
 	// who is calling.
-	tunnel.Timeout(c, knockWait)
+	tunnel.Timeout(c, KnockWait)
 	var first [1]byte
 	_, e = c.Read(first[:])
 	var op *net.OpError
@@ -589,7 +589,7 @@ func tryRelay(ctx context.Context, cfg *tunnel.Settings) error {
 	return nil
 }
 
-// selfCheck is what a program is asked before it takes the place of the one
+// SelfCheck is what a program is asked before it takes the place of the one
 // that runs this computer: can it read the enrolment and the configuration,
 // reach the relay with this computer's certificate, and have the hub accept
 // a request it signs. It changes nothing, here or anywhere else. Its last
@@ -600,7 +600,7 @@ func tryRelay(ctx context.Context, cfg *tunnel.Settings) error {
 //
 // Every later version has to keep the command and that line: the version in
 // the field decides by them whether it lets itself be replaced.
-func selfCheck(ctx context.Context) error {
+func SelfCheck(ctx context.Context) error {
 	fail := func(stage string, e error) error {
 		fmt.Fprintln(os.Stderr, e)
 		fmt.Println("whale-check: " + stage)
@@ -611,38 +611,38 @@ func selfCheck(ctx context.Context) error {
 		return fail("state", e)
 	}
 	// Without a credential there is nothing a new program could fail at.
-	m, e := openMachine(dir)
-	if errors.Is(e, errNotEnrolled) || errors.Is(e, errLoggedOut) {
+	m, e := OpenMachine(dir)
+	if errors.Is(e, ErrNotEnrolled) || errors.Is(e, ErrLoggedOut) {
 		fmt.Println("whale-check: ok")
 		return nil
 	}
 	if e != nil {
 		return fail("state", e)
 	}
-	defer m.hub.client.CloseIdleConnections()
+	defer m.Hub.Client.CloseIdleConnections()
 	// A certificate that has run out is nothing this program could do better
 	// with than the one at work: the relay takes it from neither, and the
 	// configuration loads for neither. That is no verdict on the program, so
 	// it is reported as the relay being out of reach, which is held against a
 	// new version only while the running one is connected.
-	if !m.usable(time.Now()) {
+	if !m.Usable(time.Now()) {
 		return fail("relay", errors.New("这台电脑的证书不在有效期内，中继不会接纳它。等后台服务续期之后再检查"))
 	}
-	secure, e := m.secure()
+	secure, e := m.Secure()
 	var cfg *tunnel.Settings
 	if e == nil {
-		cfg, e = m.settingsFor(secure, "device", tunnel.Route{Name: m.state.Device.ID}, 1)
+		cfg, e = m.SettingsFor(secure, "device", tunnel.Route{Name: m.State.Device.ID}, 1)
 	}
 	if e != nil {
 		return fail("state", e)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
-	if e = tryRelay(ctx, cfg); e != nil {
+	if e = TryRelay(ctx, cfg); e != nil {
 		return fail("relay", e)
 	}
-	if _, e = m.status(ctx); e != nil {
-		return fail("hub "+reasonOf(e), e)
+	if _, e = m.Status(ctx); e != nil {
+		return fail("hub "+ReasonOf(e), e)
 	}
 	fmt.Println("whale-check: ok")
 	return nil

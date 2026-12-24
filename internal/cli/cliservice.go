@@ -20,6 +20,8 @@ import (
 	"whalebridge/internal/templates"
 
 	"whalebridge/internal/platform"
+
+	"whalebridge/internal/agent"
 )
 
 // The commands about services and devices. Each change is made at the hub
@@ -37,7 +39,7 @@ type addOptions struct {
 
 // addition is a service that has just been added.
 type addition struct {
-	seen   serviceSeen
+	seen   agent.ServiceSeen
 	target string
 	lan    bool
 	tmpl   templates.Template
@@ -52,7 +54,7 @@ func consent(yes bool) error {
 	if yes {
 		return nil
 	}
-	if !interactive() {
+	if !agent.Interactive() {
 		return exit.Misuse("%s\n确认要公开，请加 --yes", publicWarning)
 	}
 	fmt.Println(publicWarning)
@@ -64,7 +66,7 @@ func consent(yes bool) error {
 
 // addService offers one more service of this computer. The hub is asked
 // first; what it made is taken back when it cannot be written down here.
-func addService(ctx context.Context, m *machine, o addOptions) (*addition, error) {
+func addService(ctx context.Context, m *agent.Machine, o addOptions) (*addition, error) {
 	if why, ok := templates.Planned[o.template]; ok {
 		return nil, exit.Misuse("%s", why)
 	}
@@ -76,8 +78,8 @@ func addService(ctx context.Context, m *machine, o addOptions) (*addition, error
 	if e != nil {
 		return nil, e
 	}
-	v := localService{Target: target, Template: t.Name, Pool: o.pool, LAN: o.lan, Proto: t.Proto}
-	if e = tunnel.Permitted(target, v.scope()); e != nil {
+	v := agent.LocalService{Target: target, Template: t.Name, Pool: o.pool, LAN: o.lan, Proto: t.Proto}
+	if e = tunnel.Permitted(target, v.Scope()); e != nil {
 		return nil, exit.Misuse("%s", e.Error())
 	}
 	if o.pool < 0 || o.pool > 64 {
@@ -95,31 +97,31 @@ func addService(ctx context.Context, m *machine, o addOptions) (*addition, error
 			return nil, e
 		}
 	}
-	out := &addition{target: target, lan: o.lan, tmpl: t, device: m.state.Device.Name}
+	out := &addition{target: target, lan: o.lan, tmpl: t, device: m.State.Device.Name}
 	ask := map[string]string{"name": name, "proto": t.Proto, "mode": mode}
-	e = m.call(ctx, "/api/v1/device/service/add", ask, &out.seen)
-	if fail := (*apiError)(nil); errors.As(e, &fail) && fail.code == "unsupported" && o.mode == "" && mode != "private" {
+	e = m.Call(ctx, "/api/v1/device/service/add", ask, &out.seen)
+	if fail := (*agent.APIError)(nil); errors.As(e, &fail) && fail.Code == "unsupported" && o.mode == "" && mode != "private" {
 		// The template would have given it an address, and this relay has
 		// none to give. The service is still worth having, privately.
 		out.note = "这台中继没有给网页服务配置域名，所以先按私有方式接出：同账号的设备用 whale connect 访问。"
 		ask["mode"] = "private"
-		e = m.call(ctx, "/api/v1/device/service/add", ask, &out.seen)
+		e = m.Call(ctx, "/api/v1/device/service/add", ask, &out.seen)
 	}
 	if e != nil {
 		return nil, e
 	}
 	v.ID, v.Name = out.seen.ID, out.seen.Name
-	e = amend(m.dir, func(s *localState) (bool, error) {
-		if s.Device.ID != m.state.Device.ID {
+	e = agent.Amend(m.Dir, func(s *agent.LocalState) (bool, error) {
+		if s.Device.ID != m.State.Device.ID {
 			return false, errors.New("这台电脑的登录在这条命令运行期间换过了，请重试")
 		}
-		s.Services = append(slices.DeleteFunc(s.Services, func(l localService) bool { return l.ID == v.ID }), v)
+		s.Services = append(slices.DeleteFunc(s.Services, func(l agent.LocalService) bool { return l.ID == v.ID }), v)
 		return true, nil
 	})
 	if e != nil {
 		undo, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 		defer cancel()
-		if m.call(undo, "/api/v1/device/service/remove", map[string]string{"service": v.ID}, nil) != nil {
+		if m.Call(undo, "/api/v1/device/service/remove", map[string]string{"service": v.ID}, nil) != nil {
 			return nil, fmt.Errorf("%w\n服务已经在门户上登记，却没能记在这台电脑上。请运行 whale service remove %s 后重试", e, name)
 		}
 		return nil, e
@@ -129,7 +131,7 @@ func addService(ctx context.Context, m *machine, o addOptions) (*addition, error
 
 // reaching says how a service is reached, for whoever has just made or
 // changed it.
-func reaching(w io.Writer, s serviceSeen, t templates.Template, device string) {
+func reaching(w io.Writer, s agent.ServiceSeen, t templates.Template, device string) {
 	if s.Address != "" {
 		_, _ = fmt.Fprintf(w, "  地址  %s\n", platform.Plain(s.Address))
 	}
@@ -157,7 +159,7 @@ func (a *addition) print(w io.Writer) {
 	if a.lan {
 		to += "（局域网目标）"
 	}
-	_, _ = fmt.Fprintf(w, "已接出服务 %s（%s，%s）→ %s\n", a.seen.Name, a.seen.Proto, modeText(a.seen.Mode), to)
+	_, _ = fmt.Fprintf(w, "已接出服务 %s（%s，%s）→ %s\n", a.seen.Name, a.seen.Proto, agent.ModeText(a.seen.Mode), to)
 	if a.note != "" {
 		_, _ = fmt.Fprintln(w, a.note)
 	}
@@ -187,7 +189,7 @@ func cmdServiceAdd(ctx context.Context, args []string) error {
 	if e != nil {
 		return e
 	}
-	defer m.hub.client.CloseIdleConnections()
+	defer m.Hub.Client.CloseIdleConnections()
 	added, e := addService(ctx, m, o)
 	if e != nil {
 		return e
@@ -197,7 +199,7 @@ func cmdServiceAdd(ctx context.Context, args []string) error {
 			"address": added.seen.Address, "target": added.target, "allowLan": added.lan, "template": added.tmpl.Name, "note": added.note})
 	}
 	added.print(os.Stdout)
-	if _, running, _ := agentState(); !running && !working(m.dir) {
+	if _, running, _ := agentState(); !running && !agent.Working(m.Dir) {
 		fmt.Println("\n注意：后台服务没有在运行，这个服务现在还接不上。运行 whale start")
 	}
 	return nil
@@ -214,11 +216,11 @@ func agentState() (installed, running bool, pid int) {
 // --- looking -----------------------------------------------------------------------------------
 
 // devicesOf asks the hub for every device of the account.
-func devicesOf(ctx context.Context, m *machine) ([]deviceSeen, error) {
+func devicesOf(ctx context.Context, m *agent.Machine) ([]agent.DeviceSeen, error) {
 	var out struct {
-		Devices []deviceSeen `json:"devices"`
+		Devices []agent.DeviceSeen `json:"devices"`
 	}
-	if e := m.call(ctx, "/api/v1/device/devices", nil, &out); e != nil {
+	if e := m.Call(ctx, "/api/v1/device/devices", nil, &out); e != nil {
 		return nil, e
 	}
 	return out.Devices, nil
@@ -227,11 +229,11 @@ func devicesOf(ctx context.Context, m *machine) ([]deviceSeen, error) {
 // lookup finds a service of the account by what a person wrote: its id, its
 // name, or device/name. A name alone means the one this device offers when it
 // offers one of that name.
-func lookup(list []deviceSeen, ref string) (*serviceSeen, *deviceSeen, error) {
+func lookup(list []agent.DeviceSeen, ref string) (*agent.ServiceSeen, *agent.DeviceSeen, error) {
 	ref = strings.TrimSpace(ref)
 	var found []struct {
-		s *serviceSeen
-		d *deviceSeen
+		s *agent.ServiceSeen
+		d *agent.DeviceSeen
 	}
 	dev, name, split := strings.Cut(ref, "/")
 	for i := range list {
@@ -247,15 +249,15 @@ func lookup(list []deviceSeen, ref string) (*serviceSeen, *deviceSeen, error) {
 				return s, d, nil
 			case !split && s.Name == ref:
 				found = append(found, struct {
-					s *serviceSeen
-					d *deviceSeen
+					s *agent.ServiceSeen
+					d *agent.DeviceSeen
 				}{s, d})
 			}
 		}
 	}
 	switch len(found) {
 	case 0:
-		return nil, nil, &apiError{404, "not_found", "找不到服务“" + platform.Plain(ref) + "”。whale service list --all 列出账号里的全部服务"}
+		return nil, nil, &agent.APIError{Status: 404, Code: "not_found", Message: "找不到服务“" + platform.Plain(ref) + "”。whale service list --all 列出账号里的全部服务"}
 	case 1:
 		return found[0].s, found[0].d, nil
 	}
@@ -264,7 +266,7 @@ func lookup(list []deviceSeen, ref string) (*serviceSeen, *deviceSeen, error) {
 		where = append(where, f.d.Name+"/"+f.s.Name)
 	}
 	slices.Sort(where)
-	return nil, nil, &apiError{409, "ambiguous", "有不止一台设备提供叫 " + platform.Plain(ref) + " 的服务，请写明是哪一台：" + strings.Join(where, "、")}
+	return nil, nil, &agent.APIError{Status: 409, Code: "ambiguous", Message: "有不止一台设备提供叫 " + platform.Plain(ref) + " 的服务，请写明是哪一台：" + strings.Join(where, "、")}
 }
 
 func cmdServiceList(ctx context.Context, args []string) error {
@@ -282,9 +284,9 @@ func cmdServiceList(ctx context.Context, args []string) error {
 	if e != nil {
 		return e
 	}
-	defer m.hub.client.CloseIdleConnections()
+	defer m.Hub.Client.CloseIdleConnections()
 	if !*all {
-		now := survey(ctx, m.dir)
+		now := agent.Survey(ctx, m.Dir)
 		if now.Problem != "" && len(now.Services) == 0 {
 			return failure(now)
 		}
@@ -327,14 +329,14 @@ func cmdServiceList(ctx context.Context, args []string) error {
 }
 
 // failure turns a status that could not be had into the error it was.
-func failure(now *standing) error {
+func failure(now *agent.Standing) error {
 	switch now.Reason {
 	case "unreachable":
-		return &offlineError{now.Problem}
+		return &agent.OfflineError{Text: now.Problem}
 	case "device_removed", "device_revoked":
-		return &apiError{410, now.Reason, now.Problem}
+		return &agent.APIError{Status: 410, Code: now.Reason, Message: now.Problem}
 	case "account_disabled":
-		return &apiError{403, now.Reason, now.Problem}
+		return &agent.APIError{Status: 403, Code: now.Reason, Message: now.Problem}
 	}
 	return errors.New(now.Problem)
 }
@@ -375,8 +377,8 @@ func stateWord(state string) string {
 	return state
 }
 
-func printOffered(w io.Writer, v offered) {
-	_, _ = fmt.Fprintf(w, "%s（%s，%s）\n  状态  %s\n", v.Name, v.Proto, modeText(v.Mode), stateText(v))
+func printOffered(w io.Writer, v agent.Offered) {
+	_, _ = fmt.Fprintf(w, "%s（%s，%s）\n  状态  %s\n", v.Name, v.Proto, agent.ModeText(v.Mode), agent.StateText(v))
 	if v.Target != "" {
 		to := v.Target
 		if v.AllowLAN {
@@ -394,7 +396,7 @@ func printOffered(w io.Writer, v offered) {
 		_, _ = fmt.Fprintf(w, "  最近  %s\n", v.Trouble)
 	}
 	if v.Streams > 0 || v.Up+v.Down > 0 {
-		_, _ = fmt.Fprintf(w, "  流量  收 %s，发 %s，共 %d 次连接\n", size(v.Up), size(v.Down), v.Streams)
+		_, _ = fmt.Fprintf(w, "  流量  收 %s，发 %s，共 %d 次连接\n", agent.Size(v.Up), agent.Size(v.Down), v.Streams)
 	}
 }
 
@@ -412,7 +414,7 @@ func cmdServiceInfo(ctx context.Context, args []string) error {
 	if e != nil {
 		return e
 	}
-	defer m.hub.client.CloseIdleConnections()
+	defer m.Hub.Client.CloseIdleConnections()
 	list, e := devicesOf(ctx, m)
 	if e != nil {
 		return e
@@ -423,7 +425,7 @@ func cmdServiceInfo(ctx context.Context, args []string) error {
 	}
 	if d.Self {
 		// This computer's own: what the hub says, and where it leads.
-		now := survey(ctx, m.dir)
+		now := agent.Survey(ctx, m.Dir)
 		for _, v := range now.Services {
 			if v.ID == s.ID {
 				if *asJSON {
@@ -437,7 +439,7 @@ func cmdServiceInfo(ctx context.Context, args []string) error {
 	if *asJSON {
 		return emit(s)
 	}
-	fmt.Printf("%s/%s（%s，%s）\n  状态  %s\n", d.Name, s.Name, s.Proto, modeText(s.Mode), stateWord(s.State))
+	fmt.Printf("%s/%s（%s，%s）\n  状态  %s\n", d.Name, s.Name, s.Proto, agent.ModeText(s.Mode), stateWord(s.State))
 	fmt.Println("  它由另一台设备提供：接到哪里、地址是什么，只有那台设备知道。")
 	if s.Mode == "private" {
 		fmt.Printf("  从这台电脑访问：whale connect %s/%s\n", d.Name, s.Name)
@@ -478,7 +480,7 @@ func cmdServiceTemplates(_ context.Context, args []string) error {
 // --- changing ----------------------------------------------------------------------------------
 
 // mine finds a service this device offers, for a command that changes it.
-func mine(ctx context.Context, m *machine, ref string) (*serviceSeen, error) {
+func mine(ctx context.Context, m *agent.Machine, ref string) (*agent.ServiceSeen, error) {
 	list, e := devicesOf(ctx, m)
 	if e != nil {
 		return nil, e
@@ -488,7 +490,7 @@ func mine(ctx context.Context, m *machine, ref string) (*serviceSeen, error) {
 		return nil, e
 	}
 	if !d.Self {
-		return nil, &apiError{403, "forbidden", "服务 " + d.Name + "/" + s.Name + " 是另一台设备提供的，只有那台设备自己能改动它。暂停、改名和移除也可以在控制台里做"}
+		return nil, &agent.APIError{Status: 403, Code: "forbidden", Message: "服务 " + d.Name + "/" + s.Name + " 是另一台设备提供的，只有那台设备自己能改动它。暂停、改名和移除也可以在控制台里做"}
 	}
 	return s, nil
 }
@@ -522,15 +524,15 @@ func cmdServiceUpdate(ctx context.Context, args []string) error {
 	if e != nil {
 		return e
 	}
-	defer m.hub.client.CloseIdleConnections()
+	defer m.Hub.Client.CloseIdleConnections()
 	s, e := mine(ctx, m, rest[0])
 	if e != nil {
 		return e
 	}
 	// What is kept on this computer is checked before the hub is asked for
 	// anything, so that a command which cannot be carried out changes nothing.
-	local := m.state.find(s.ID)
-	next := localService{ID: s.ID, Name: s.Name, Proto: s.Proto}
+	local := m.State.Find(s.ID)
+	next := agent.LocalService{ID: s.ID, Name: s.Name, Proto: s.Proto}
 	if local != nil {
 		next = *local
 	}
@@ -546,7 +548,7 @@ func cmdServiceUpdate(ctx context.Context, args []string) error {
 		}
 	}
 	if next.Target != "" {
-		if e = tunnel.Permitted(next.Target, next.scope()); e != nil {
+		if e = tunnel.Permitted(next.Target, next.Scope()); e != nil {
 			return exit.Misuse("%s", e.Error())
 		}
 	}
@@ -575,11 +577,11 @@ func cmdServiceUpdate(ctx context.Context, args []string) error {
 	}
 	seen := *s
 	if len(edit) > 1 {
-		if e = m.call(ctx, "/api/v1/device/service/edit", edit, &seen); e != nil {
+		if e = m.Call(ctx, "/api/v1/device/service/edit", edit, &seen); e != nil {
 			return e
 		}
 	}
-	e = amend(m.dir, func(st *localState) (bool, error) {
+	e = agent.Amend(m.Dir, func(st *agent.LocalState) (bool, error) {
 		next.Name, next.Proto = seen.Name, seen.Proto
 		for i := range st.Services {
 			if st.Services[i].ID == next.ID {
@@ -597,7 +599,7 @@ func cmdServiceUpdate(ctx context.Context, args []string) error {
 		return emit(map[string]any{"id": seen.ID, "name": seen.Name, "proto": seen.Proto, "mode": seen.Mode, "paused": seen.Paused,
 			"address": seen.Address, "allow": seen.Allow, "target": next.Target, "allowLan": next.LAN})
 	}
-	fmt.Printf("已更新服务 %s（%s，%s）", seen.Name, seen.Proto, modeText(seen.Mode))
+	fmt.Printf("已更新服务 %s（%s，%s）", seen.Name, seen.Proto, agent.ModeText(seen.Mode))
 	if next.Target != "" {
 		fmt.Printf(" → %s", next.Target)
 	}
@@ -610,7 +612,7 @@ func cmdServiceUpdate(ctx context.Context, args []string) error {
 		}
 	}
 	if given["mode"] || given["name"] {
-		reaching(os.Stdout, seen, templates.Of(next.Template), m.state.Device.Name)
+		reaching(os.Stdout, seen, templates.Of(next.Template), m.State.Device.Name)
 	}
 	if given["target"] || given["allow-lan"] || given["pool"] {
 		fmt.Println("后台服务几秒内自己换用新的设置，这个服务上进行中的连接会断开一次。")
@@ -631,13 +633,13 @@ func cmdServicePause(ctx context.Context, cmd string, args []string, paused bool
 	if e != nil {
 		return e
 	}
-	defer m.hub.client.CloseIdleConnections()
+	defer m.Hub.Client.CloseIdleConnections()
 	s, e := mine(ctx, m, rest[0])
 	if e != nil {
 		return e
 	}
-	var seen serviceSeen
-	if e = m.call(ctx, "/api/v1/device/service/edit", map[string]any{"service": s.ID, "paused": paused}, &seen); e != nil {
+	var seen agent.ServiceSeen
+	if e = m.Call(ctx, "/api/v1/device/service/edit", map[string]any{"service": s.ID, "paused": paused}, &seen); e != nil {
 		return e
 	}
 	if paused {
@@ -662,25 +664,25 @@ func cmdServiceRemove(ctx context.Context, args []string) error {
 	if e != nil {
 		return e
 	}
-	defer m.hub.client.CloseIdleConnections()
+	defer m.Hub.Client.CloseIdleConnections()
 	s, e := mine(ctx, m, rest[0])
 	if e != nil {
 		return e
 	}
 	if !*yes {
-		if !interactive() {
+		if !agent.Interactive() {
 			return exit.Misuse("移除服务 %s 会让它的地址永久作废。确认要继续，请加 --yes", s.Name)
 		}
 		if !confirm("移除服务 " + s.Name + "？它的地址会永久作废，进行中的连接立刻断开。") {
 			return errors.New("已取消，什么都没有改动")
 		}
 	}
-	if e = m.call(ctx, "/api/v1/device/service/remove", map[string]string{"service": s.ID}, nil); e != nil {
+	if e = m.Call(ctx, "/api/v1/device/service/remove", map[string]string{"service": s.ID}, nil); e != nil {
 		return e
 	}
-	e = amend(m.dir, func(st *localState) (bool, error) {
+	e = agent.Amend(m.Dir, func(st *agent.LocalState) (bool, error) {
 		n := len(st.Services)
-		st.Services = slices.DeleteFunc(st.Services, func(l localService) bool { return l.ID == s.ID })
+		st.Services = slices.DeleteFunc(st.Services, func(l agent.LocalService) bool { return l.ID == s.ID })
 		return len(st.Services) != n, nil
 	})
 	if e != nil {
@@ -706,7 +708,7 @@ func cmdServiceAddress(ctx context.Context, args []string) error {
 	if e != nil {
 		return e
 	}
-	defer m.hub.client.CloseIdleConnections()
+	defer m.Hub.Client.CloseIdleConnections()
 	s, e := mine(ctx, m, rest[0])
 	if e != nil {
 		return e
@@ -717,14 +719,14 @@ func cmdServiceAddress(ctx context.Context, args []string) error {
 			return exit.Misuse("服务 %s 是私有的，没有地址：同账号的设备用 whale connect 访问", s.Name)
 		}
 		if !*yes {
-			if !interactive() {
+			if !agent.Interactive() {
 				return exit.Misuse("换地址会让旧地址立刻作废，用它连着的连接全部断开。确认要继续，请加 --yes")
 			}
 			if !confirm("给服务 " + s.Name + " 换一个新地址？旧地址立刻作废。") {
 				return errors.New("已取消，什么都没有改动")
 			}
 		}
-		if e = m.call(ctx, "/api/v1/device/service/address", map[string]string{"service": s.ID}, &seen); e != nil {
+		if e = m.Call(ctx, "/api/v1/device/service/address", map[string]string{"service": s.ID}, &seen); e != nil {
 			return e
 		}
 	}
@@ -732,7 +734,7 @@ func cmdServiceAddress(ctx context.Context, args []string) error {
 		return emit(map[string]any{"id": seen.ID, "name": seen.Name, "mode": seen.Mode, "address": seen.Address})
 	}
 	if seen.Address == "" {
-		fmt.Printf("服务 %s 是私有的，没有地址。同账号的设备这样访问：\n  whale connect %s/%s\n", seen.Name, m.state.Device.Name, seen.Name)
+		fmt.Printf("服务 %s 是私有的，没有地址。同账号的设备这样访问：\n  whale connect %s/%s\n", seen.Name, m.State.Device.Name, seen.Name)
 		return nil
 	}
 	fmt.Println(platform.Plain(seen.Address))
@@ -757,7 +759,7 @@ func ago(t *time.Time) string {
 	}
 }
 
-func deviceLine(d deviceSeen) string {
+func deviceLine(d agent.DeviceSeen) string {
 	state := "离线，最后在线 " + ago(d.Seen)
 	switch {
 	case d.Vacant:
@@ -793,7 +795,7 @@ func cmdDeviceList(ctx context.Context, args []string) error {
 	if e != nil {
 		return e
 	}
-	defer m.hub.client.CloseIdleConnections()
+	defer m.Hub.Client.CloseIdleConnections()
 	list, e := devicesOf(ctx, m)
 	if e != nil {
 		return e
@@ -809,13 +811,13 @@ func cmdDeviceList(ctx context.Context, args []string) error {
 
 // deviceBy finds a device of the account by its name or id; none written
 // means this one.
-func deviceBy(list []deviceSeen, ref string) (*deviceSeen, error) {
+func deviceBy(list []agent.DeviceSeen, ref string) (*agent.DeviceSeen, error) {
 	for i := range list {
 		if d := &list[i]; ref == "" && d.Self || ref != "" && (d.ID == ref || d.Name == ref) {
 			return d, nil
 		}
 	}
-	return nil, &apiError{404, "not_found", "账号里没有叫“" + platform.Plain(ref) + "”的设备。whale device list 列出全部"}
+	return nil, &agent.APIError{Status: 404, Code: "not_found", Message: "账号里没有叫“" + platform.Plain(ref) + "”的设备。whale device list 列出全部"}
 }
 
 func cmdDeviceInfo(ctx context.Context, args []string) error {
@@ -832,7 +834,7 @@ func cmdDeviceInfo(ctx context.Context, args []string) error {
 	if e != nil {
 		return e
 	}
-	defer m.hub.client.CloseIdleConnections()
+	defer m.Hub.Client.CloseIdleConnections()
 	list, e := devicesOf(ctx, m)
 	if e != nil {
 		return e
@@ -877,12 +879,12 @@ func cmdDeviceRename(ctx context.Context, args []string) error {
 	if e != nil {
 		return e
 	}
-	defer m.hub.client.CloseIdleConnections()
-	var seen deviceSeen
-	if e = m.call(ctx, "/api/v1/device/rename", map[string]string{"name": rest[0]}, &seen); e != nil {
+	defer m.Hub.Client.CloseIdleConnections()
+	var seen agent.DeviceSeen
+	if e = m.Call(ctx, "/api/v1/device/rename", map[string]string{"name": rest[0]}, &seen); e != nil {
 		return e
 	}
-	if e = amend(m.dir, func(s *localState) (bool, error) {
+	if e = agent.Amend(m.Dir, func(s *agent.LocalState) (bool, error) {
 		changed := s.Device.Name != seen.Name
 		s.Device.Name = seen.Name
 		return changed, nil
@@ -907,7 +909,7 @@ func cmdDeviceRevoke(ctx context.Context, args []string) error {
 	if e != nil {
 		return e
 	}
-	defer m.hub.client.CloseIdleConnections()
+	defer m.Hub.Client.CloseIdleConnections()
 	list, e := devicesOf(ctx, m)
 	if e != nil {
 		return e
@@ -917,7 +919,7 @@ func cmdDeviceRevoke(ctx context.Context, args []string) error {
 		return e
 	}
 	if !*yes {
-		if !interactive() {
+		if !agent.Interactive() {
 			return exit.Misuse("吊销会让设备 %s 立刻断开，直到它重新登录。确认要继续，请加 --yes", d.Name)
 		}
 		if !confirm("吊销设备 " + d.Name + " 的密钥？它立刻断开，重新登录后才能再用。") {
@@ -925,7 +927,7 @@ func cmdDeviceRevoke(ctx context.Context, args []string) error {
 		}
 	}
 	if d.Self {
-		done, e := logout(ctx, false)
+		done, e := agent.Logout(ctx, false)
 		for _, line := range done {
 			fmt.Println(line)
 		}
@@ -935,9 +937,9 @@ func cmdDeviceRevoke(ctx context.Context, args []string) error {
 	// owner of the account wants: this takes the account's own credential.
 	key := strings.TrimSpace(os.Getenv("WHALE_KEY"))
 	if !hubapi.ValidKey.MatchString(key) {
-		return &apiError{403, "forbidden", "吊销另一台设备需要账号的凭据。请把带 manage 权限的 API 密钥放进环境变量 WHALE_KEY 再运行，或到 " + m.state.Hub + "/app 操作"}
+		return &agent.APIError{Status: 403, Code: "forbidden", Message: "吊销另一台设备需要账号的凭据。请把带 manage 权限的 API 密钥放进环境变量 WHALE_KEY 再运行，或到 " + m.State.Hub + "/app 操作"}
 	}
-	if e = m.hub.do(ctx, "DELETE", "/api/v1/devices/"+d.ID+"/key", map[string]string{"Authorization": "Bearer " + key}, nil, nil); e != nil {
+	if e = m.Hub.Do(ctx, "DELETE", "/api/v1/devices/"+d.ID+"/key", map[string]string{"Authorization": "Bearer " + key}, nil, nil); e != nil {
 		return e
 	}
 	fmt.Printf("已吊销设备 %s 的密钥。它和它的服务留在账号里，在那台电脑上运行 whale login 即可重新接上。\n", platform.Plain(d.Name))
@@ -969,11 +971,11 @@ func cmdRelayList(ctx context.Context, args []string) error {
 	if e != nil {
 		return e
 	}
-	defer m.hub.client.CloseIdleConnections()
+	defer m.Hub.Client.CloseIdleConnections()
 	var out struct {
 		Relays []relaySeen `json:"relays"`
 	}
-	if e = m.call(ctx, "/api/v1/device/relays", nil, &out); e != nil {
+	if e = m.Call(ctx, "/api/v1/device/relays", nil, &out); e != nil {
 		return e
 	}
 	if *asJSON {
@@ -985,7 +987,7 @@ func cmdRelayList(ctx context.Context, args []string) error {
 			region = platform.Plain(*r.Region)
 		}
 		mark := ""
-		if r.Address == m.state.Relay {
+		if r.Address == m.State.Relay {
 			mark = "  ← 这台设备在用"
 		}
 		fmt.Printf("%s  %s  %s  whale %s%s\n", r.ID, r.Address, region, platform.Plain(r.Version), mark)
@@ -1019,7 +1021,7 @@ func cmdRelayStatus(ctx context.Context, args []string) error {
 		if *asJSON {
 			return exit.ErrSaid
 		}
-		return &offlineError{r.Error}
+		return &agent.OfflineError{Text: r.Error}
 	}
 	return nil
 }

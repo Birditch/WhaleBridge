@@ -20,6 +20,8 @@ import (
 	"whalebridge/internal/tunnel"
 
 	"whalebridge/internal/hub"
+
+	"whalebridge/internal/agent"
 )
 
 // TestPreview serves the hub's pages with something in them, for a person or
@@ -122,12 +124,12 @@ func TestPreview(t *testing.T) {
 	enter("captain")
 	mia, quinn := enter("mia"), enter("quinn")
 	key := r.newKey(mia, "enroll")
-	device := func(key, name string) *machine {
+	device := func(key, name string) *agent.Machine {
 		m, e := r.device(key, name, false)
 		must(t, e)
 		return m
 	}
-	offer := func(m *machine, target, template, name, mode string) string {
+	offer := func(m *agent.Machine, target, template, name, mode string) string {
 		r.target = target
 		a, e := r.offer(m, template, name, mode)
 		must(t, e)
@@ -152,11 +154,11 @@ func TestPreview(t *testing.T) {
 	offer(office, nobody, "api", "", "")
 	offer(office, "", "tcp", "game", "")
 	unserved := offer(office, "", "tcp", "backup", "")
-	change(mia, "PATCH", "/api/v1/services/"+db, map[string]any{"allow": []string{laptop.state.Device.ID}})
-	f, e := newFleet(office, tunnel.NewJournal())
+	change(mia, "PATCH", "/api/v1/services/"+db, map[string]any{"allow": []string{laptop.State.Device.ID}})
+	f, e := agent.NewFleet(office, tunnel.NewJournal())
 	must(t, e)
 	r.fleets = append(r.fleets, f)
-	f.apply(office.state.Services, map[string]bool{unserved: true})
+	f.Apply(office.State.Services, map[string]bool{unserved: true})
 	r.run(laptop)
 	for _, name := range []string{"ssh", "web", "docs", "events", "db", "game"} {
 		r.ready(office, name)
@@ -179,18 +181,18 @@ func TestPreview(t *testing.T) {
 	// One that was connected and is not any more.
 	nas := device(key, "书房 NAS")
 	offer(nas, web, "nas", "", "")
-	gone, e := newFleet(nas, tunnel.NewJournal())
+	gone, e := agent.NewFleet(nas, tunnel.NewJournal())
 	must(t, e)
-	gone.apply(nas.state.Services, nil)
+	gone.Apply(nas.State.Services, nil)
 	r.ready(nas, "nas")
 	r.hub.Settle(r.relay.Engine(), false)
-	gone.close()
+	gone.Close()
 
 	// One whose key was taken away, and one with a name out to do harm.
 	old := device(key, "old-laptop")
 	offer(old, "", "rdp", "", "")
 	offer(old, "", "ws", "notes", "link")
-	change(mia, "DELETE", "/api/v1/devices/"+old.state.Device.ID+"/key", nil)
+	change(mia, "DELETE", "/api/v1/devices/"+old.State.Device.ID+"/key", nil)
 	hostile := device(key, "<img src=x onerror=alert(1)>")
 	offer(hostile, "", "tcp", "x", "")
 	change(mia, "POST", "/api/v1/keys", map[string]any{"name": "<img src=x onerror=alert(2)>", "ttl": 3600, "scopes": []string{"read"}})

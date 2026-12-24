@@ -1,4 +1,4 @@
-package cli
+package agent
 
 import (
 	"context"
@@ -41,100 +41,100 @@ const (
 	renewForce   = 7 * 24 * time.Hour  // and without waiting for an idle moment this close to it
 	logLimit     = 4 << 20             // the log is cut back when it grows past this
 	logKeep      = 512 << 10           // and this much of its end is kept
-	updateEvery  = 6 * time.Hour
-	removedAsks  = 3                // how often in a row the hub has to say the computer was removed
-	removedSpan  = 10 * time.Minute // and how far apart the first and the last of those have to be
+	UpdateEvery  = 6 * time.Hour
+	RemovedAsks  = 3                // how often in a row the hub has to say the computer was removed
+	RemovedSpan  = 10 * time.Minute // and how far apart the first and the last of those have to be
 )
 
 // How often the hub is asked what it has of this device. Tests shorten them.
 var (
-	askEvery    = 5 * time.Minute  // while the relay turns the device away
-	haltedEvery = time.Minute      // while something is halted there, or a service does not come up
-	syncEvery   = 15 * time.Minute // while all is well
-	troubleWait = 10 * time.Second // how long a service may take to come up before the hub is asked about it
+	AskEvery    = 5 * time.Minute  // while the relay turns the device away
+	HaltedEvery = time.Minute      // while something is halted there, or a service does not come up
+	SyncEvery   = 15 * time.Minute // while all is well
+	TroubleWait = 10 * time.Second // how long a service may take to come up before the hub is asked about it
 )
 
-// placeRetry is how long the service waits before it gives the system
+// PlaceRetry is how long the service waits before it gives the system
 // another go at starting it, when the place of its state is missing.
-var placeRetry = 30 * time.Second
+var PlaceRetry = 30 * time.Second
 
-// loopEvery is how often the service looks around: at its configuration, at
+// LoopEvery is how often the service looks around: at its configuration, at
 // its program, at what is due. Tests shorten it.
-var loopEvery = 3 * time.Second
+var LoopEvery = 3 * time.Second
 
-// caffeine holds one of the system's power assertions. Tests replace it.
-var caffeine = tunnel.Caffeinate
+// Caffeine holds one of the system's power assertions. Tests replace it.
+var Caffeine = tunnel.Caffeinate
 
 // renewRetry is how soon a renewal that failed is tried again once the
 // certificate has run out, or is about to: the time doubles from here up to
 // renewRetryMax. Tests shorten it.
-var renewRetry, renewRetryMax = 5 * time.Second, 5 * time.Minute
+var RenewRetry, RenewRetryMax = 5 * time.Second, 5 * time.Minute
 
-type keeper struct {
-	m      *machine
-	fleet  *fleet // nil while this computer has no certificate the relay takes
-	exe    string
-	brewed bool
-	sleep  bool        // the configuration lets the computer sleep
-	born   os.FileInfo // the program file as it was when this process started
+type Keeper struct {
+	Machine *Machine
+	Fleet   *Fleet // nil while this computer has no certificate the relay takes
+	Exe     string
+	brewed  bool
+	Sleep   bool        // the configuration lets the computer sleep
+	born    os.FileInfo // the program file as it was when this process started
 
 	offline  time.Time         // since when the relay has not had this device
 	sync     time.Time         // next time the hub is asked what it has of this device
-	halted   map[string]bool   // services the hub has halted: paused, or the allowance is used up
+	Halted   map[string]bool   // services the hub has halted: paused, or the allowance is used up
 	dirty    bool              // the hub has just been heard: what is served is looked over again
 	said     map[string]string // what was last written to the log about a service the hub halted
 	lagging  time.Time         // since when a service has not come up
 	out      bool              // the hub says this computer's key is no longer its device's
-	denied   int               // how often in a row it said the computer was removed
+	Denied   int               // how often in a row it said the computer was removed
 	deniedAt time.Time         // when it first said so
-	told     string            // what the hub last said that was worth a line in the log
+	Told     string            // what the hub last said that was worth a line in the log
 	absent   time.Time         // since when the program file has been missing
 	quiet    time.Time         // since when no stream has been active
-	wanted   time.Time         // since when a restart has been due
-	look     time.Time         // next look at the program file and the log
-	renewal  time.Time         // next attempt to renew the certificate
-	update   time.Time         // next look for a new version
-	awake    func()            // set while streams hold the computer awake
-	mains    func()            // set while the computer is kept from idle sleep on mains power
+	Wanted   time.Time         // since when a restart has been due
+	Look     time.Time         // next look at the program file and the log
+	Renewal  time.Time         // next attempt to renew the certificate
+	Update   time.Time         // next look for a new version
+	Awake    func()            // set while streams hold the computer awake
+	Mains    func()            // set while the computer is kept from idle sleep on mains power
 
-	job     chan string // set while a new version is being fetched beside the loop; its outcome arrives here
-	pending bool        // this process is a new version that has not reached the relay yet
+	Job     chan string // set while a new version is being fetched beside the loop; its outcome arrives here
+	Pending bool        // this process is a new version that has not reached the relay yet
 	fine    time.Time   // since when the hub has said, every time it was asked, that nothing is wrong with this computer
-	failed  string      // why this start of a new version is given up
+	Failed  string      // why this start of a new version is given up
 
-	retry   time.Duration // how long the last renewal that failed is waited out before the next
-	refused string        // what stood in the way of that renewal, as it was last written to the log
+	Retry   time.Duration // how long the last renewal that failed is waited out before the next
+	Refused string        // what stood in the way of that renewal, as it was last written to the log
 }
 
-func newKeeper(m *machine, sleep bool, exe string, brewed bool) *keeper {
-	k := &keeper{m: m, sleep: sleep, exe: exe, brewed: brewed, halted: map[string]bool{}, said: map[string]string{}}
-	k.born, _ = os.Stat(k.exe)
+func NewKeeper(m *Machine, sleep bool, exe string, brewed bool) *Keeper {
+	k := &Keeper{Machine: m, Sleep: sleep, Exe: exe, brewed: brewed, Halted: map[string]bool{}, said: map[string]string{}}
+	k.born, _ = os.Stat(k.Exe)
 	now := time.Now()
-	k.update = now.Add(2*time.Minute + time.Duration(rand.Int64N(int64(3*time.Minute))))
-	k.renewal = now.Add(time.Minute)
+	k.Update = now.Add(2*time.Minute + time.Duration(rand.Int64N(int64(3*time.Minute))))
+	k.Renewal = now.Add(time.Minute)
 	return k
 }
 
-// power follows what the configuration says about sleep, which may change
+// Power follows what the configuration says about sleep, which may change
 // while the service runs. On mains power the computer stays reachable, unless
 // its owner allows it to sleep. On battery it sleeps as it always did, unless
 // someone is connected.
-func (k *keeper) power(allow bool) {
+func (k *Keeper) Power(allow bool) {
 	switch {
-	case !allow && k.mains == nil:
-		if release, ok := caffeine("-s"); ok {
-			k.mains = release
+	case !allow && k.Mains == nil:
+		if release, ok := Caffeine("-s"); ok {
+			k.Mains = release
 		}
 	case allow:
 		// Nothing is held any longer, what a connection asked for included.
-		for _, held := range []*func(){&k.mains, &k.awake} {
+		for _, held := range []*func(){&k.Mains, &k.Awake} {
 			if *held != nil {
 				(*held)()
 				*held = nil
 			}
 		}
 	}
-	k.sleep = allow
+	k.Sleep = allow
 }
 
 // recertify asks the hub for a new certificate and decides when it is asked
@@ -143,30 +143,30 @@ func (k *keeper) power(allow bool) {
 // pass by itself is tried again after seconds and then minutes, and one that
 // somebody has to do something about every few minutes. The log gets a line
 // when what stands in the way changes, not one for every try.
-func (k *keeper) recertify(ctx context.Context, now time.Time) (renewed bool) {
-	pressing := k.m.leaf.NotAfter.Sub(now) < renewForce
-	e := k.m.renew(ctx)
+func (k *Keeper) recertify(ctx context.Context, now time.Time) (renewed bool) {
+	pressing := k.Machine.Leaf.NotAfter.Sub(now) < renewForce
+	e := k.Machine.Renew(ctx)
 	switch {
 	case e == nil:
-		k.renewal, k.retry, k.refused = now.Add(updateEvery), 0, ""
-		log.Print("证书已续期，到期 ", k.m.leaf.NotAfter.UTC().Format("2006-01-02"))
+		k.Renewal, k.Retry, k.Refused = now.Add(UpdateEvery), 0, ""
+		log.Print("证书已续期，到期 ", k.Machine.Leaf.NotAfter.UTC().Format("2006-01-02"))
 		return true
-	case errors.Is(e, errStopped):
+	case errors.Is(e, ErrStopped):
 		return false
 	}
-	pause := updateEvery
+	pause := UpdateEvery
 	if pressing {
-		switch reasonOf(e) {
+		switch ReasonOf(e) {
 		case "device_removed", "device_revoked", "account_disabled", "unverified", "clock":
-			pause, k.retry = askEvery, 0
+			pause, k.Retry = AskEvery, 0
 		default:
-			k.retry = min(max(2*k.retry, renewRetry), renewRetryMax)
-			pause = k.retry
+			k.Retry = min(max(2*k.Retry, RenewRetry), RenewRetryMax)
+			pause = k.Retry
 		}
 	}
-	k.renewal = now.Add(pause)
-	if said := e.Error(); said != k.refused {
-		k.refused = said
+	k.Renewal = now.Add(pause)
+	if said := e.Error(); said != k.Refused {
+		k.Refused = said
 		log.Print("证书续期没有成功，稍后再试：", e)
 	}
 	return false
@@ -212,18 +212,18 @@ const (
 // deleted takes the service along and nothing else. Where the whole place is
 // gone a disk is merely not mounted, and while Homebrew still has a keg of
 // the formula it is in the middle of an upgrade.
-func (k *keeper) missing() int {
+func (k *Keeper) missing() int {
 	folder := func(path string) bool {
 		st, e := os.Stat(path)
 		return e == nil && st.IsDir()
 	}
 	if !k.brewed {
-		if folder(filepath.Dir(k.exe)) {
+		if folder(filepath.Dir(k.Exe)) {
 			return missingDeleted
 		}
 		return missingUnknown
 	}
-	prefix, formula, ok := platform.BrewPlace(k.exe)
+	prefix, formula, ok := platform.BrewPlace(k.Exe)
 	if !ok || !folder(prefix) || platform.Exists(filepath.Join(prefix, "Cellar", formula)) || platform.Exists(filepath.Join(prefix, "opt", formula)) {
 		return missingUnknown
 	}
@@ -233,37 +233,37 @@ func (k *keeper) missing() int {
 // current reports whether what is on disk is still the enrolment this process
 // was started with: the same device of the same hub, with the same key. And
 // whether that could be told at all.
-func (k *keeper) current() (same, sure bool) {
-	s, e := readState(k.m.dir)
+func (k *Keeper) current() (same, sure bool) {
+	s, e := ReadState(k.Machine.Dir)
 	switch {
-	case errors.Is(e, errNotEnrolled):
+	case errors.Is(e, ErrNotEnrolled):
 		return false, true
 	case e != nil:
 		return false, false
-	case s.Device.ID != k.m.state.Device.ID || s.Hub != k.m.state.Hub:
+	case s.Device.ID != k.Machine.State.Device.ID || s.Hub != k.Machine.State.Hub:
 		return false, true
 	}
-	der := pemBlock(k.m.dir, "identity.crt")
+	der := pemBlock(k.Machine.Dir, "identity.crt")
 	if der == nil {
 		// Signed out: the key and the certificate went together.
-		return false, !platform.Exists(filepath.Join(k.m.dir, "identity.crt")) && !platform.Exists(filepath.Join(k.m.dir, "identity.key"))
+		return false, !platform.Exists(filepath.Join(k.Machine.Dir, "identity.crt")) && !platform.Exists(filepath.Join(k.Machine.Dir, "identity.key"))
 	}
 	leaf, e := x509.ParseCertificate(der)
 	if e != nil {
 		return false, false
 	}
 	pub, ok := leaf.PublicKey.(ed25519.PublicKey)
-	return ok && pub.Equal(k.m.key.Public()), true
+	return ok && pub.Equal(k.Machine.Key.Public()), true
 }
 
 // explain writes one line when the hub starts saying something about this
 // computer that its owner can act on.
-func (k *keeper) explain(e error) {
-	why := reasonOf(e)
-	if why == k.told {
+func (k *Keeper) explain(e error) {
+	why := ReasonOf(e)
+	if why == k.Told {
 		return
 	}
-	switch k.told = why; why {
+	switch k.Told = why; why {
 	case "account_disabled":
 		log.Print("门户说这个账号已被停用。登记保留，恢复后自动接上")
 	case "unverified":
@@ -276,7 +276,7 @@ func (k *keeper) explain(e error) {
 }
 
 // automatic reports whether this computer updates itself.
-func (k *keeper) automatic() bool { return !k.brewed && k.m.state.Update != "off" }
+func (k *Keeper) automatic() bool { return !k.brewed && k.Machine.State.Update != "off" }
 
 // reconcile brings this computer in step with what the hub has of it. A
 // service the hub no longer has is no longer offered here and goes from
@@ -286,8 +286,8 @@ func (k *keeper) automatic() bool { return !k.brewed && k.m.state.Update != "off
 // state the hub was asked about: only what was in it is ever taken out, so
 // that a service somebody added while the hub was being asked is not mistaken
 // for one that was removed.
-func (k *keeper) reconcile(v *statusSeen, was *localState) {
-	remote := map[string]*serviceSeen{}
+func (k *Keeper) reconcile(v *StatusSeen, was *LocalState) {
+	remote := map[string]*ServiceSeen{}
 	for i := range v.Device.Services {
 		remote[v.Device.Services[i].ID] = &v.Device.Services[i]
 	}
@@ -324,16 +324,16 @@ func (k *keeper) reconcile(v *statusSeen, was *localState) {
 			log.Print(why)
 		}
 	}
-	k.halted, k.dirty = halted, true
+	k.Halted, k.dirty = halted, true
 	if len(gone) == 0 && !stale {
 		return
 	}
-	e := amend(k.m.dir, func(s *localState) (bool, error) {
+	e := Amend(k.Machine.Dir, func(s *LocalState) (bool, error) {
 		if s.Device.ID != was.Device.ID || s.Hub != was.Hub {
 			return false, nil // a new enrolment: this answer is not about it
 		}
 		changed := false
-		s.Services = slices.DeleteFunc(s.Services, func(l localService) bool {
+		s.Services = slices.DeleteFunc(s.Services, func(l LocalService) bool {
 			drop := slices.Contains(gone, l.ID)
 			changed = changed || drop
 			return drop
@@ -364,12 +364,12 @@ func (k *keeper) reconcile(v *statusSeen, was *localState) {
 	}
 }
 
-// consult asks the hub what it has of this device and acts on the answer. It
+// Consult asks the hub what it has of this device and acts on the answer. It
 // reports whether the hub vouched for the computer, and whether the process
 // should end.
-func (k *keeper) consult(ctx context.Context, now time.Time, online bool) (vouched, stop bool) {
-	was := k.m.state
-	v, e := k.m.status(ctx)
+func (k *Keeper) Consult(ctx context.Context, now time.Time, online bool) (vouched, stop bool) {
+	was := k.Machine.State
+	v, e := k.Machine.Status(ctx)
 	// Does the hub explain why the relay does not have this device? An
 	// account that is switched off, a device that is removed and a request
 	// the hub would not check all do, and a hub that cannot be asked settles
@@ -377,7 +377,7 @@ func (k *keeper) consult(ctx context.Context, now time.Time, online bool) (vouch
 	// run out. Only when the hub knows the device and has nothing against it
 	// is the relay's silence left for the program to answer for.
 	switch {
-	case e != nil || !k.m.usable(now):
+	case e != nil || !k.Machine.Usable(now):
 		k.fine = time.Time{}
 	case k.fine.IsZero():
 		k.fine = now
@@ -385,43 +385,43 @@ func (k *keeper) consult(ctx context.Context, now time.Time, online bool) (vouch
 	vouched = !k.fine.IsZero()
 	switch {
 	case e == nil:
-		k.denied, k.deniedAt, k.out = 0, time.Time{}, false
+		k.Denied, k.deniedAt, k.out = 0, time.Time{}, false
 		k.explain(nil)
 		k.reconcile(v, was)
-		tunnel.Debugf("已向门户对账：账号里这台设备有 %d 个服务，本机在跑 %d 个，其中 %d 个被停用", len(v.Device.Services), len(k.m.state.Services), len(k.halted))
+		tunnel.Debugf("已向门户对账：账号里这台设备有 %d 个服务，本机在跑 %d 个，其中 %d 个被停用", len(v.Device.Services), len(k.Machine.State.Services), len(k.Halted))
 		return vouched, false
-	case revoked(e):
-		k.denied, k.deniedAt = 0, time.Time{}
+	case Revoked(e):
+		k.Denied, k.deniedAt = 0, time.Time{}
 		if !k.out {
 			k.out = true
 			log.Print("门户说这台电脑的密钥已经不是它那台设备的了：在控制台里被退出登录，或被另一台电脑接替。设备和它的服务都还在账号里，运行 whale login 重新登录即可接上")
-			k.fleet.close()
-			k.fleet = nil
+			k.Fleet.Close()
+			k.Fleet = nil
 		}
 		return false, false
-	case !forgotten(e):
-		k.denied, k.deniedAt = 0, time.Time{}
+	case !Forgotten(e):
+		k.Denied, k.deniedAt = 0, time.Time{}
 		k.explain(e)
 		return false, false
 	}
-	if k.denied++; k.denied == 1 {
+	if k.Denied++; k.Denied == 1 {
 		k.deniedAt = now
 		log.Print("门户说这台电脑的登记已被移除。再确认几次，属实就清理本机的登记")
 	}
-	if k.denied < removedAsks || now.Sub(k.deniedAt) < removedSpan {
+	if k.Denied < RemovedAsks || now.Sub(k.deniedAt) < RemovedSpan {
 		return false, false
 	}
 	// What is on disk may be a newer enrolment than the one this process was
 	// started with. That one is not this process's to throw away.
 	switch same, sure := k.current(); {
 	case !sure:
-		k.denied, k.deniedAt = 0, time.Time{}
+		k.Denied, k.deniedAt = 0, time.Time{}
 		return false, false
 	case !same:
 		log.Print("本机的登记已经换成新的，重新启动以换用")
 	default:
 		log.Print("门户确认这台电脑已经从账号里移除：删除本机的登记并停止后台服务。需要时重新运行 whale login")
-		clearState(k.m.dir)
+		ClearState(k.Machine.Dir)
 		if b, e := platform.NewBackground(); e == nil {
 			_, _ = b.Remove(true)
 		}
@@ -429,10 +429,10 @@ func (k *keeper) consult(ctx context.Context, now time.Time, online bool) (vouch
 	return false, true
 }
 
-// tick does whatever is due and reports whether the process should end, to be
+// Tick does whatever is due and reports whether the process should end, to be
 // started again by the system or because it has just removed itself.
-func (k *keeper) tick(ctx context.Context, now time.Time) (stop bool) {
-	busy := k.fleet.active() > 0
+func (k *Keeper) Tick(ctx context.Context, now time.Time) (stop bool) {
+	busy := k.Fleet.active() > 0
 	switch {
 	case busy:
 		k.quiet = time.Time{}
@@ -442,13 +442,13 @@ func (k *keeper) tick(ctx context.Context, now time.Time) (stop bool) {
 	idle := !k.quiet.IsZero() && now.Sub(k.quiet) >= idleBefore
 	// Someone is working on this computer from afar: it does not doze off
 	// under them, on battery either.
-	if busy && k.awake == nil && !k.sleep {
-		if release, ok := caffeine("-i"); ok {
-			k.awake = release
+	if busy && k.Awake == nil && !k.Sleep {
+		if release, ok := Caffeine("-i"); ok {
+			k.Awake = release
 		}
-	} else if idle && k.awake != nil {
-		k.awake()
-		k.awake = nil
+	} else if idle && k.Awake != nil {
+		k.Awake()
+		k.Awake = nil
 	}
 	// The hub is asked what it has of this device when the computer starts,
 	// when something was changed here, every quarter of an hour, and sooner
@@ -458,36 +458,36 @@ func (k *keeper) tick(ctx context.Context, now time.Time) (stop bool) {
 	// saying so counts for that, and it has to say so several times over ten
 	// minutes; then this computer stops trying and forgets its enrolment. The
 	// program stays.
-	online := k.fleet.online()
+	online := k.Fleet.Online()
 	switch {
 	case online:
-		k.offline, k.denied, k.deniedAt, k.fine = time.Time{}, 0, time.Time{}, time.Time{}
+		k.offline, k.Denied, k.deniedAt, k.fine = time.Time{}, 0, time.Time{}, time.Time{}
 	case k.offline.IsZero():
 		k.offline = now
 	}
-	if late := len(k.fleet.lagging()) > 0; !late {
+	if late := len(k.Fleet.Lagging()) > 0; !late {
 		k.lagging = time.Time{}
 	} else if k.lagging.IsZero() {
 		k.lagging = now
-		if soon := now.Add(troubleWait); online && soon.Before(k.sync) {
+		if soon := now.Add(TroubleWait); online && soon.Before(k.sync) {
 			k.sync = soon
 		}
 	}
 	vouched := false // the hub has just said that nothing is wrong with this computer
-	if !now.Before(k.sync) && (online || k.offline.IsZero() || now.Sub(k.offline) >= time.Minute || k.fleet == nil) {
-		pause := syncEvery
+	if !now.Before(k.sync) && (online || k.offline.IsZero() || now.Sub(k.offline) >= time.Minute || k.Fleet == nil) {
+		pause := SyncEvery
 		switch {
 		case !online:
-			pause = askEvery
-		case len(k.halted) > 0 || !k.lagging.IsZero():
-			pause = haltedEvery
+			pause = AskEvery
+		case len(k.Halted) > 0 || !k.lagging.IsZero():
+			pause = HaltedEvery
 		}
 		k.sync = now.Add(pause)
-		if vouched, stop = k.consult(ctx, now, online); stop {
+		if vouched, stop = k.Consult(ctx, now, online); stop {
 			return true
 		}
-		if len(k.halted) > 0 && k.sync.After(now.Add(haltedEvery)) {
-			k.sync = now.Add(haltedEvery)
+		if len(k.Halted) > 0 && k.sync.After(now.Add(HaltedEvery)) {
+			k.sync = now.Add(HaltedEvery)
 		}
 	}
 	// A new version has proved itself once the relay has this device. One
@@ -497,21 +497,21 @@ func (k *keeper) tick(ctx context.Context, now time.Time) (stop bool) {
 	// last the old program is put back. Where the hub explains the relay's
 	// silence, or cannot be asked, nothing is concluded however long that
 	// lasts. The new version stays on trial until the device is let in again.
-	if k.pending {
+	if k.Pending {
 		switch {
 		case online:
-			k.pending = false
-			if to := confirmUpdate(k.m.dir, k.exe); to != "" {
+			k.Pending = false
+			if to := confirmUpdate(k.Machine.Dir, k.Exe); to != "" {
 				log.Print("新版本 ", to, " 已经连上服务器，更新完成")
 			}
 		case vouched && now.Sub(k.fine) >= provingLimit:
-			k.failed = "更新后的程序一直连不上服务器，而门户这十分钟里每次都说这台电脑没有问题：结束这次启动"
+			k.Failed = "更新后的程序一直连不上服务器，而门户这十分钟里每次都说这台电脑没有问题：结束这次启动"
 			return true
 		}
 	}
-	if !now.Before(k.look) {
-		k.look = now.Add(20 * time.Second)
-		trimLog(platform.LogPathFor(k.m.dir))
+	if !now.Before(k.Look) {
+		k.Look = now.Add(20 * time.Second)
+		trimLog(platform.LogPathFor(k.Machine.Dir))
 		// Someone signed this computer in again, or out, while this process
 		// was running: it starts over with what is on disk now. Where a
 		// command only renewed the certificate, that one is taken up as it is.
@@ -519,7 +519,7 @@ func (k *keeper) tick(ctx context.Context, now time.Time) (stop bool) {
 			log.Print("本机的登记有变化，重新启动以换用")
 			return true
 		}
-		switch st, e := os.Stat(k.exe); {
+		switch st, e := os.Stat(k.Exe); {
 		case errors.Is(e, os.ErrNotExist):
 			if k.absent.IsZero() {
 				k.absent = now
@@ -530,10 +530,10 @@ func (k *keeper) tick(ctx context.Context, now time.Time) (stop bool) {
 			switch k.missing() {
 			case missingUninstalled:
 				log.Print("本程序已由 Homebrew 卸载：注销这台电脑并清理全部文件")
-				purge(ctx, true)
+				Purge(ctx, true)
 				return true
 			case missingDeleted:
-				log.Print("程序文件 ", k.exe, " 不见了。这台电脑的登记和密钥都保留，后台服务停止并取消自动启动。重新安装后运行 whale start 即可恢复")
+				log.Print("程序文件 ", k.Exe, " 不见了。这台电脑的登记和密钥都保留，后台服务停止并取消自动启动。重新安装后运行 whale start 即可恢复")
 				if b, e := platform.NewBackground(); e == nil {
 					_, _ = b.Remove(true)
 				}
@@ -541,65 +541,65 @@ func (k *keeper) tick(ctx context.Context, now time.Time) (stop bool) {
 			}
 		case e == nil:
 			k.absent = time.Time{}
-			if k.wanted.IsZero() && k.born != nil && (!os.SameFile(st, k.born) || st.Size() != k.born.Size() || !st.ModTime().Equal(k.born.ModTime())) {
-				k.wanted = now
+			if k.Wanted.IsZero() && k.born != nil && (!os.SameFile(st, k.born) || st.Size() != k.born.Size() || !st.ModTime().Equal(k.born.ModTime())) {
+				k.Wanted = now
 				log.Print("程序文件已更新，空闲时换用新版本")
 			}
 		}
 	}
-	if !k.wanted.IsZero() && (idle || now.Sub(k.wanted) >= restartLimit) {
+	if !k.Wanted.IsZero() && (idle || now.Sub(k.Wanted) >= restartLimit) {
 		log.Print("重新启动以换用新版本")
 		return true
 	}
-	if left := k.m.leaf.NotAfter.Sub(now); !k.out && !now.Before(k.renewal) && left < renewBefore && (idle || left < renewForce) {
+	if left := k.Machine.Leaf.NotAfter.Sub(now); !k.out && !now.Before(k.Renewal) && left < renewBefore && (idle || left < renewForce) {
 		k.recertify(ctx, now)
 	}
 	// A new version is fetched and checked beside this loop: a download may
 	// take minutes, and the loop is what notices everything else.
-	if k.job != nil {
+	if k.Job != nil {
 		select {
-		case line := <-k.job:
-			k.job = nil
+		case line := <-k.Job:
+			k.Job = nil
 			if line != "" {
 				log.Print(line)
 			}
-			k.look = now
+			k.Look = now
 		default:
 		}
 	}
-	if !now.Before(k.update) && k.job == nil {
-		k.update = now.Add(updateEvery + time.Duration(rand.Int64N(int64(time.Hour))))
-		if k.automatic() && k.wanted.IsZero() && !k.pending {
-			done, dir, exe := make(chan string, 1), k.m.dir, k.exe
-			k.job = done
-			go func() { done <- refresh(ctx, dir, exe) }()
+	if !now.Before(k.Update) && k.Job == nil {
+		k.Update = now.Add(UpdateEvery + time.Duration(rand.Int64N(int64(time.Hour))))
+		if k.automatic() && k.Wanted.IsZero() && !k.Pending {
+			done, dir, exe := make(chan string, 1), k.Machine.Dir, k.Exe
+			k.Job = done
+			go func() { done <- Refresh(ctx, dir, exe) }()
 		}
 	}
 	return false
 }
 
-// finish waits a moment for a fetch that is still going on. Its context has
+// Finish waits a moment for a fetch that is still going on. Its context has
 // ended by then, so it is on its way out.
-func (k *keeper) finish() {
-	if k.job == nil {
+func (k *Keeper) Finish() {
+	if k.Job == nil {
 		return
 	}
 	select {
-	case <-k.job:
+	case <-k.Job:
 	case <-time.After(5 * time.Second):
 	}
-	k.job = nil
+	k.Job = nil
 }
 
-// lockRetry is how often a service that found another one at work looks
+// LockRetry is how often a service that found another one at work looks
 // whether it is its turn. Tests shorten it.
-var lockRetry = 2 * time.Second
+var LockRetry = 2 * time.Second
 
-// alone waits until this process is the only service of the computer
+// Alone waits until this process is the only service of the computer
 // enrolled in dir. Two sessions of one user may each start the service; the
 // second does not give up, to be started again and again, but waits its
 // turn.
-func alone(ctx context.Context, dir string) (release func(), err error) {
+func Alone(ctx context.Context, dir string) (release func(), err error) {
 	path := filepath.Join(dir, "daemon.lock")
 	for waiting := false; ; {
 		release, ok, e := platform.Hold(path)
@@ -614,17 +614,17 @@ func alone(ctx context.Context, dir string) (release func(), err error) {
 		}
 		select {
 		case <-ctx.Done():
-			return nil, errStopped
-		case <-time.After(lockRetry):
+			return nil, ErrStopped
+		case <-time.After(LockRetry):
 		}
 	}
 }
 
-// working reports whether a service is at work for the computer enrolled in
+// Working reports whether a service is at work for the computer enrolled in
 // dir, whoever started it: somebody holds the lock a service keeps for as
 // long as it runs. Asking takes the lock for an instant when nobody has it;
 // a service that starts in that instant waits its turn and tries again.
-func working(dir string) bool {
+func Working(dir string) bool {
 	path := filepath.Join(dir, "daemon.lock")
 	if dir == "" || !platform.Exists(path) {
 		return false
@@ -636,7 +636,7 @@ func working(dir string) bool {
 	return !ok && e == nil
 }
 
-func daemon(ctx context.Context) error {
+func Daemon(ctx context.Context) error {
 	dir, e := platform.StateDir()
 	if e != nil {
 		return e
@@ -645,39 +645,39 @@ func daemon(ctx context.Context) error {
 	if e != nil {
 		return e
 	}
-	return platform.UnderManager(ctx, func(ctx context.Context) error { return daemonIn(ctx, dir, exe, brewed) })
+	return platform.UnderManager(ctx, func(ctx context.Context) error { return DaemonIn(ctx, dir, exe, brewed) })
 }
 
 // stateDigest names what whale.yaml says right now, so that a change is
 // noticed without reading into it.
 func stateDigest(dir string) (sum [32]byte) {
-	raw, e := os.ReadFile(filepath.Join(dir, stateName))
+	raw, e := os.ReadFile(filepath.Join(dir, StateName))
 	if e != nil {
 		return sum
 	}
 	return sha256.Sum256(raw)
 }
 
-// daemonIn runs the service of the computer signed in in dir, for the program
+// DaemonIn runs the service of the computer signed in in dir, for the program
 // at exe.
-func daemonIn(ctx context.Context, dir, exe string, brewed bool) error {
+func DaemonIn(ctx context.Context, dir, exe string, brewed bool) error {
 	// First of all, so that a service which ends at once, over and over, does
 	// not fill the disk with what it says each time.
 	trimLog(platform.LogPathFor(dir))
-	enrolled := platform.Exists(filepath.Join(dir, stateName)) || platform.Exists(filepath.Join(dir, "join.json"))
+	enrolled := platform.Exists(filepath.Join(dir, StateName)) || platform.Exists(filepath.Join(dir, "join.json"))
 	if !enrolled && !platform.Exists(filepath.Dir(dir)) {
 		// The place the enrolment is kept in is not there at all: a disk that
 		// is not mounted yet. Nothing is concluded from that.
 		select {
 		case <-ctx.Done():
-		case <-time.After(placeRetry):
+		case <-time.After(PlaceRetry):
 		}
 		return fmt.Errorf("状态目录 %s 所在的位置不存在（磁盘可能还没有挂载），稍后重试", dir)
 	}
 	proving := false
 	if enrolled {
-		release, held := alone(ctx, dir)
-		if errors.Is(held, errStopped) {
+		release, held := Alone(ctx, dir)
+		if errors.Is(held, ErrStopped) {
 			return nil
 		}
 		if held != nil {
@@ -688,7 +688,7 @@ func daemonIn(ctx context.Context, dir, exe string, brewed bool) error {
 		// that has failed to come up before.
 		var reverted bool
 		var note string
-		if proving, reverted, note = settleUpdate(dir, exe, version.Current); note != "" {
+		if proving, reverted, note = SettleUpdate(dir, exe, version.Current); note != "" {
 			log.Print(note)
 		}
 		if reverted {
@@ -697,8 +697,8 @@ func daemonIn(ctx context.Context, dir, exe string, brewed bool) error {
 	}
 	// While this process waited its turn, the enrolment may have been replaced
 	// or removed.
-	m, e := openMachine(dir)
-	if errors.Is(e, errNotEnrolled) || errors.Is(e, errLoggedOut) {
+	m, e := OpenMachine(dir)
+	if errors.Is(e, ErrNotEnrolled) || errors.Is(e, ErrLoggedOut) {
 		// Started by the system with nothing to run. The registration goes, so
 		// that it is not started over and over.
 		if platform.SystemScope() {
@@ -708,7 +708,7 @@ func daemonIn(ctx context.Context, dir, exe string, brewed bool) error {
 			log.Print("这台机器还没有登录，后台服务没有可以运行的，先停下。管理员运行 whale login 之后它会自己启动")
 			return exit.SaidAs(exit.Idle)
 		}
-		if errors.Is(e, errLoggedOut) {
+		if errors.Is(e, ErrLoggedOut) {
 			log.Print("这台电脑已经退出登录，后台服务自行移除。运行 whale login 重新登录")
 		} else {
 			log.Print("这台电脑没有登录，后台服务自行移除。需要时运行 whale login")
@@ -724,55 +724,55 @@ func daemonIn(ctx context.Context, dir, exe string, brewed bool) error {
 	// A computer that was enrolled by whale 0.3 gets its state in the layout
 	// of today. What 0.3 kept stays where it is, for the day somebody puts
 	// that version back.
-	if m.state.legacy {
-		if e = amend(dir, func(*localState) (bool, error) { return true, nil }); e != nil {
+	if m.State.Legacy {
+		if e = Amend(dir, func(*LocalState) (bool, error) { return true, nil }); e != nil {
 			return e
 		}
-		log.Print("已把 0.3 留下的登记换成新的格式（", stateName, "）。原来的 join.json 和 bridge.yaml 没有改动")
-		if m.state.remark != "" {
-			log.Print(m.state.remark)
+		log.Print("已把 0.3 留下的登记换成新的格式（", StateName, "）。原来的 join.json 和 bridge.yaml 没有改动")
+		if m.State.Remark != "" {
+			log.Print(m.State.Remark)
 		}
-		if m, e = openMachine(dir); e != nil {
+		if m, e = OpenMachine(dir); e != nil {
 			return e
 		}
 	}
-	if keys := m.state.unknown(); len(keys) > 0 {
-		log.Print(stateName, " 里有这个版本不认识的设置，原样保留、不起作用：", platform.Plain(strings.Join(keys, "、")))
+	if keys := m.State.Unknown(); len(keys) > 0 {
+		log.Print(StateName, " 里有这个版本不认识的设置，原样保留、不起作用：", platform.Plain(strings.Join(keys, "、")))
 	}
 	// The keeper comes first and the tunnels second: a computer whose
 	// certificate has run out has things to see to before it can have any.
-	k := newKeeper(m, true, exe, brewed)
-	k.pending = proving
+	k := NewKeeper(m, true, exe, brewed)
+	k.Pending = proving
 	journal := tunnel.NewJournal()
-	defer func() { k.fleet.close() }()
-	defer k.power(true)
+	defer func() { k.Fleet.Close() }()
+	defer k.Power(true)
 	// What the keeper starts beside the loop ends with the loop.
 	work, cancel := context.WithCancel(ctx)
 	broken := false // this start ends because the program cannot run this computer
 	defer func() {
 		cancel()
-		k.finish()
+		k.Finish()
 		// A start that was ended from outside says nothing about a new version.
-		if k.pending && k.failed == "" && !broken {
-			uncountStart(dir)
+		if k.Pending && k.Failed == "" && !broken {
+			UncountStart(dir)
 		}
 	}()
 	seen := stateDigest(dir)
 	// begin connects the device with what is on disk. What it offers follows
 	// as soon as the hub has been asked what it has of it.
 	begin := func() error {
-		for _, path := range sweep(dir, exe, brewed, staleAfter) {
+		for _, path := range Sweep(dir, exe, brewed, StaleAfter) {
 			log.Print("清理了上次中断时留下的 ", path)
 		}
-		f, e := newFleet(m, journal)
+		f, e := NewFleet(m, journal)
 		if e != nil {
 			broken = true
 			return e
 		}
-		k.fleet = f
-		k.power(m.state.AllowSleep)
-		log.Printf("%s 已启动：%s，%d 个服务", version.Banner(), platform.Plain(m.state.Device.Name), len(m.state.Services))
-		for _, note := range f.apply(m.state.Services, k.halted) {
+		k.Fleet = f
+		k.Power(m.State.AllowSleep)
+		log.Printf("%s 已启动：%s，%d 个服务", version.Banner(), platform.Plain(m.State.Device.Name), len(m.State.Services))
+		for _, note := range f.Apply(m.State.Services, k.Halted) {
 			log.Print(note)
 		}
 		return nil
@@ -784,25 +784,25 @@ func daemonIn(ctx context.Context, dir, exe string, brewed bool) error {
 	// only have the system start it again every few seconds, with nothing
 	// changed. A certificate with time left is not looked at here, and costs a
 	// start nothing.
-	if now := time.Now(); m.leaf.NotAfter.Sub(now) < renewForce {
+	if now := time.Now(); m.Leaf.NotAfter.Sub(now) < renewForce {
 		k.recertify(work, now)
 	}
 	switch now := time.Now(); {
 	case ctx.Err() != nil:
 		return nil
-	case m.usable(now):
+	case m.Usable(now):
 		if e = begin(); e != nil {
 			return e
 		}
-	case now.Before(m.leaf.NotBefore):
-		log.Printf("%s：这台电脑的证书从 %s 起才有效，系统时间多半不对。时间校准后自动接上，登记没有改动", version.Banner(), m.leaf.NotBefore.Local().Format("2006-01-02"))
+	case now.Before(m.Leaf.NotBefore):
+		log.Printf("%s：这台电脑的证书从 %s 起才有效，系统时间多半不对。时间校准后自动接上，登记没有改动", version.Banner(), m.Leaf.NotBefore.Local().Format("2006-01-02"))
 	default:
-		log.Printf("%s：这台电脑的证书已于 %s 过期，中继不会接纳它。向门户续期成功后自动接上，登记没有改动", version.Banner(), m.leaf.NotAfter.UTC().Format("2006-01-02"))
+		log.Printf("%s：这台电脑的证书已于 %s 过期，中继不会接纳它。向门户续期成功后自动接上，登记没有改动", version.Banner(), m.Leaf.NotAfter.UTC().Format("2006-01-02"))
 	}
-	tick := time.NewTicker(loopEvery)
+	tick := time.NewTicker(LoopEvery)
 	defer tick.Stop()
 	failed := false
-	started := m.leaf
+	started := m.Leaf
 	for {
 		select {
 		case <-ctx.Done():
@@ -811,48 +811,48 @@ func daemonIn(ctx context.Context, dir, exe string, brewed bool) error {
 			// A later certificate for the same key, from this process or from a
 			// command, is taken up: the engines are started again with it.
 			m.reread()
-			if k.fleet != nil && m.leaf != started && k.fleet.active() == 0 {
-				k.fleet.close()
-				k.fleet = nil
+			if k.Fleet != nil && m.Leaf != started && k.Fleet.active() == 0 {
+				k.Fleet.Close()
+				k.Fleet = nil
 			}
-			if k.fleet == nil && !k.out && m.usable(now) {
+			if k.Fleet == nil && !k.out && m.Usable(now) {
 				if e := begin(); e != nil {
 					return e
 				}
-				started = m.leaf
+				started = m.Leaf
 			}
 			// What was changed on this computer since the last look.
 			if sum := stateDigest(dir); sum != seen {
-				s, e := readState(dir)
+				s, e := ReadState(dir)
 				switch {
-				case errors.Is(e, errNotEnrolled):
+				case errors.Is(e, ErrNotEnrolled):
 					// Gone: the next look at the enrolment ends this process.
-					k.look = now
+					k.Look = now
 				case e != nil && !failed:
 					log.Print("状态文件没有通过校验，保留上一份：", e)
-				case e == nil && (s.Device.ID != m.state.Device.ID || s.Hub != m.state.Hub):
-					k.look = now
+				case e == nil && (s.Device.ID != m.State.Device.ID || s.Hub != m.State.Hub):
+					k.Look = now
 				case e == nil:
 					if failed {
 						log.Print("状态文件校验已恢复")
 					}
-					seen, m.state = sum, s
-					if k.fleet != nil && k.fleet.relay != s.Relay {
-						k.fleet.close()
-						k.fleet = nil
-						if m.usable(now) {
+					seen, m.State = sum, s
+					if k.Fleet != nil && k.Fleet.Relay != s.Relay {
+						k.Fleet.Close()
+						k.Fleet = nil
+						if m.Usable(now) {
 							if e := begin(); e != nil {
 								return e
 							}
 						}
 					}
-					if k.fleet != nil {
-						for _, note := range k.fleet.apply(s.Services, k.halted) {
+					if k.Fleet != nil {
+						for _, note := range k.Fleet.Apply(s.Services, k.Halted) {
 							log.Print(note)
 						}
 					}
-					if s.AllowSleep != k.sleep {
-						if k.power(s.AllowSleep); s.AllowSleep {
+					if s.AllowSleep != k.Sleep {
+						if k.Power(s.AllowSleep); s.AllowSleep {
 							log.Print("已改为允许闲置睡眠，不再让这台电脑保持唤醒")
 						} else {
 							log.Print("已改为不闲置睡眠：接着电源时让这台电脑保持唤醒")
@@ -862,23 +862,23 @@ func daemonIn(ctx context.Context, dir, exe string, brewed bool) error {
 					// there first.
 					k.sync = now
 				}
-				failed = e != nil && !errors.Is(e, errNotEnrolled)
+				failed = e != nil && !errors.Is(e, ErrNotEnrolled)
 			}
-			if k.tick(work, now) {
-				if k.failed != "" {
-					return errors.New(k.failed)
+			if k.Tick(work, now) {
+				if k.Failed != "" {
+					return errors.New(k.Failed)
 				}
 				return nil
 			}
 			// What the hub has just said may have changed what is to be served,
 			// and whale.yaml with it.
 			if sum := stateDigest(dir); sum != seen {
-				if s, e := readState(dir); e == nil && s.Device.ID == m.state.Device.ID && s.Hub == m.state.Hub {
-					seen, m.state = sum, s
+				if s, e := ReadState(dir); e == nil && s.Device.ID == m.State.Device.ID && s.Hub == m.State.Hub {
+					seen, m.State = sum, s
 				}
 			}
-			if k.fleet != nil && k.dirty {
-				for _, note := range k.fleet.apply(m.state.Services, k.halted) {
+			if k.Fleet != nil && k.dirty {
+				for _, note := range k.Fleet.Apply(m.State.Services, k.Halted) {
 					log.Print(note)
 				}
 			}

@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"whalebridge/internal/platform"
+
+	"whalebridge/internal/agent"
 )
 
 // A shell file that is a link stays one. What it points to is edited, in
@@ -20,7 +22,7 @@ func TestProfileThatIsALink(t *testing.T) {
 	must(t, os.MkdirAll(dotfiles, 0755))
 	must(t, os.Chmod(dotfiles, 0755))
 	real, link := filepath.Join(dotfiles, "zshrc"), filepath.Join(home, ".zshrc")
-	text := "alias ll='ls -l'\n\n" + profileBegin + "\nexport PATH=\"$HOME/.local/bin:$PATH\"\n" + profileEnd + "\nexport EDITOR=vi\n"
+	text := "alias ll='ls -l'\n\n" + agent.ProfileBegin + "\nexport PATH=\"$HOME/.local/bin:$PATH\"\n" + agent.ProfileEnd + "\nexport EDITOR=vi\n"
 	const want = "alias ll='ls -l'\nexport EDITOR=vi\n"
 	fill := func() {
 		t.Helper()
@@ -34,7 +36,7 @@ func TestProfileThatIsALink(t *testing.T) {
 		fill()
 		os.Remove(link)
 		must(t, os.Symlink(target, link))
-		if !unprofile(link) {
+		if !agent.Unprofile(link) {
 			t.Fatalf("应当找到安装时加的那一段（链接指向 %s）", target)
 		}
 		if st, e := os.Lstat(link); e != nil || st.Mode()&os.ModeSymlink == 0 {
@@ -61,7 +63,7 @@ func TestProfileThatIsALink(t *testing.T) {
 		fill()
 		must(t, os.Chmod(dotfiles, 0555))
 		t.Cleanup(func() { os.Chmod(dotfiles, 0755) })
-		if !unprofile(link) || content(real) != want {
+		if !agent.Unprofile(link) || content(real) != want {
 			t.Fatalf("目录不可写时应当直接改写文件：%q", content(real))
 		}
 		if st, e := os.Lstat(link); e != nil || st.Mode()&os.ModeSymlink == 0 {
@@ -71,7 +73,7 @@ func TestProfileThatIsALink(t *testing.T) {
 	}
 	// A link that leads nowhere is left alone.
 	must(t, os.Remove(real))
-	if unprofile(link) {
+	if agent.Unprofile(link) {
 		t.Fatal("指向不存在文件的链接没有可改的")
 	}
 	if _, e := os.Lstat(link); e != nil {
@@ -79,7 +81,7 @@ func TestProfileThatIsALink(t *testing.T) {
 	}
 	// The files a login shell of bash reads on a Mac are looked into as well.
 	for _, name := range []string{".zshrc", ".bash_profile", ".bash_login", ".profile", ".bashrc"} {
-		if !slices.Contains(profiles(home), filepath.Join(home, name)) {
+		if !slices.Contains(agent.Profiles(home), filepath.Join(home, name)) {
 			t.Fatalf("卸载时应当查看 %s", name)
 		}
 	}
@@ -107,7 +109,7 @@ func TestUninstallTakesTheLinksAlong(t *testing.T) {
 	if e != nil || exe != real {
 		t.Fatalf("程序的位置应当是链接指向的文件：%s %v", exe, e)
 	}
-	done, trouble, _ := purge(ctx, false)
+	done, trouble, _ := agent.Purge(ctx, false)
 	said := strings.Join(done, "\n")
 	if len(trouble) != 0 || platform.Exists(real) || platform.Exists(between) || platform.Exists(d.exe) {
 		t.Fatalf("程序和通向它的链接都应当删除：%v / %v", done, trouble)
@@ -129,7 +131,7 @@ func TestUninstallTakesTheLinksAlong(t *testing.T) {
 	named := d.exe
 	d.exe = real
 	t.Setenv("PATH", filepath.Dir(named)+string(os.PathListSeparator)+os.Getenv("PATH"))
-	if done, trouble, _ = purge(ctx, false); len(trouble) != 0 || platform.Exists(real) || platform.Exists(named) {
+	if done, trouble, _ = agent.Purge(ctx, false); len(trouble) != 0 || platform.Exists(real) || platform.Exists(named) {
 		t.Fatalf("按名字找得到的链接也应当删除：%v / %v", done, trouble)
 	}
 }

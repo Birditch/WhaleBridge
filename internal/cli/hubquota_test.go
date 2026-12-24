@@ -23,16 +23,18 @@ import (
 	"whalebridge/internal/tunnel"
 
 	"whalebridge/internal/hub"
+
+	"whalebridge/internal/agent"
 )
 
 // knocked goes to the relay with a machine's certificate and asks for a route
 // in a role, as a program of its own making would. It returns the connection
 // and the relay's first byte, zero when it hung up without one.
-func (r *hubRig) knocked(m *machine, route string, role byte) (*tls.Conn, byte) {
+func (r *hubRig) knocked(m *agent.Machine, route string, role byte) (*tls.Conn, byte) {
 	r.t.Helper()
-	secure, e := m.secure()
+	secure, e := m.Secure()
 	must(r.t, e)
-	c, e := tls.DialWithDialer(&net.Dialer{Timeout: 2 * time.Second}, "tcp", m.state.Relay, secure)
+	c, e := tls.DialWithDialer(&net.Dialer{Timeout: 2 * time.Second}, "tcp", m.State.Relay, secure)
 	must(r.t, e)
 	r.t.Cleanup(func() { c.Close() })
 	tunnel.Timeout(c, 4*time.Second)
@@ -248,7 +250,7 @@ func TestQuotaShutsEveryWayIn(t *testing.T) {
 
 // said checks what the relay answers a machine that asks for a route the ways
 // a visitor can.
-func (r *hubRig) said(m *machine, route string, want byte) {
+func (r *hubRig) said(m *agent.Machine, route string, want byte) {
 	r.t.Helper()
 	for _, role := range []byte{tunnel.RoleVisitor, tunnel.RoleStandby, tunnel.RoleProbe} {
 		if _, b := r.knocked(m, route, role); b != want {
@@ -294,7 +296,7 @@ func (w *webRig) publicly() {
 			if token == "" && res.StatusCode != 401 || token != "" && res.StatusCode != 200 {
 				w.t.Fatalf("%s 的应答不对：%d", path, res.StatusCode)
 			}
-			for _, private := range []string{"alice", "bob", "3001", w.home.state.Device.ID, "quota"} {
+			for _, private := range []string{"alice", "bob", "3001", w.home.State.Device.ID, "quota"} {
 				if bytes.Contains(body, []byte(private)) {
 					w.t.Fatalf("%s 里出现了 %q：\n%s", path, private, body)
 				}
@@ -401,7 +403,7 @@ func TestQuotaCountsWhatIsRemoved(t *testing.T) {
 		must(t, call(local, payload))
 		path := "/api/v1/services/" + added.seen.ID
 		if what == "device" {
-			path = "/api/v1/devices/" + home.state.Device.ID
+			path = "/api/v1/devices/" + home.State.Device.ID
 		}
 		if code := r.do(alice, "DELETE", path, nil, nil); code != 204 {
 			t.Fatalf("移除返回 %d", code)
@@ -556,11 +558,11 @@ func TestClosedWhileAtTheDoor(t *testing.T) {
 	} {
 		for _, role := range []byte{tunnel.RoleVisitor, tunnel.RoleStandby, tunnel.RoleProbe} {
 			set := func(closed bool) { h.Mu.Lock(); c.flip(closed); h.Mu.Unlock() }
-			secure, e := laptop.secure()
+			secure, e := laptop.Secure()
 			must(t, e)
 			// Registering waits for this lock, and the first question comes before.
 			m.Mu.Lock()
-			conn, e := tls.Dial("tcp", laptop.state.Relay, secure)
+			conn, e := tls.Dial("tcp", laptop.State.Relay, secure)
 			if e == nil {
 				_, e = conn.Write(tunnel.Preface(role, id))
 			}

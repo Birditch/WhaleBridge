@@ -9,24 +9,26 @@ import (
 	"time"
 
 	"whalebridge/internal/platform"
+
+	"whalebridge/internal/agent"
 )
 
 // Two sessions of one user may each start the service. One of them runs it;
 // the other waits its turn instead of ending and being started again.
 func TestOnlyOneServicePerComputer(t *testing.T) {
-	old := lockRetry
-	lockRetry = 10 * time.Millisecond
-	t.Cleanup(func() { lockRetry = old })
+	old := agent.LockRetry
+	agent.LockRetry = 10 * time.Millisecond
+	t.Cleanup(func() { agent.LockRetry = old })
 	dir := t.TempDir()
 	ctx := context.Background()
-	first, e := alone(ctx, dir)
+	first, e := agent.Alone(ctx, dir)
 	must(t, e)
 	if _, ok, e := platform.Hold(filepath.Join(dir, "daemon.lock")); ok || e != nil {
 		t.Fatalf("已经有服务在运行时，锁不应再给出去：%v %v", ok, e)
 	}
 	turn := make(chan error, 1)
 	go func() {
-		release, e := alone(ctx, dir)
+		release, e := agent.Alone(ctx, dir)
 		if e == nil {
 			release()
 		}
@@ -46,23 +48,23 @@ func TestOnlyOneServicePerComputer(t *testing.T) {
 	}
 
 	// Told to stop while waiting, it stops.
-	first, e = alone(ctx, dir)
+	first, e = agent.Alone(ctx, dir)
 	must(t, e)
 	short, cancel := context.WithCancel(ctx)
 	go func() {
-		_, e := alone(short, dir)
+		_, e := agent.Alone(short, dir)
 		turn <- e
 	}()
 	cancel()
-	if e := <-turn; !errors.Is(e, errStopped) {
+	if e := <-turn; !errors.Is(e, agent.ErrStopped) {
 		t.Fatalf("等待中被叫停应当直接结束：%v", e)
 	}
 	first()
 	// The lock is one of this program's own files and goes with the rest.
-	if gone, left := clearState(dir); !gone || len(left) != 0 || platform.Exists(dir) {
+	if gone, left := agent.ClearState(dir); !gone || len(left) != 0 || platform.Exists(dir) {
 		t.Fatalf("锁文件应当随状态目录一起清掉：%v %v", gone, left)
 	}
-	if _, e := alone(ctx, filepath.Join(dir, "missing")); e == nil {
+	if _, e := agent.Alone(ctx, filepath.Join(dir, "missing")); e == nil {
 		t.Fatal("目录不存在时不能假装拿到了锁")
 	}
 }
@@ -72,9 +74,9 @@ func TestOnlyOneServicePerComputer(t *testing.T) {
 func TestServiceHoldsTheLock(t *testing.T) {
 	r := hubStage(t, nil)
 	d, dir, _ := enrolDesk(t, r, "mini")
-	old := lockRetry
-	lockRetry = 20 * time.Millisecond
-	t.Cleanup(func() { lockRetry = old })
+	old := agent.LockRetry
+	agent.LockRetry = 20 * time.Millisecond
+	t.Cleanup(func() { agent.LockRetry = old })
 	d.tune()
 
 	one, stopOne := context.WithCancel(context.Background())
@@ -82,13 +84,13 @@ func TestServiceHoldsTheLock(t *testing.T) {
 	defer stopOne()
 	defer stopTwo()
 	ended := make(chan int, 2)
-	go func() { daemonIn(one, dir, d.exe, false); ended <- 1 }()
-	online := func() bool { return survey(context.Background(), dir).Online }
+	go func() { agent.DaemonIn(one, dir, d.exe, false); ended <- 1 }()
+	online := func() bool { return agent.Survey(context.Background(), dir).Online }
 	eventually(t, online)
 	if _, ok, _ := platform.Hold(filepath.Join(dir, "daemon.lock")); ok {
 		t.Fatal("服务运行期间应当一直持有锁")
 	}
-	go func() { daemonIn(two, dir, d.exe, false); ended <- 2 }()
+	go func() { agent.DaemonIn(two, dir, d.exe, false); ended <- 2 }()
 	select {
 	case who := <-ended:
 		t.Fatalf("两个服务应当一个运行、一个等待，%d 却结束了", who)

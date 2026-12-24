@@ -12,6 +12,8 @@ import (
 	"whalebridge/internal/exit"
 
 	"whalebridge/internal/platform"
+
+	"whalebridge/internal/agent"
 )
 
 // printed runs f and returns what it wrote to standard output.
@@ -84,44 +86,44 @@ func TestStatusSaysWhatTheHubSaid(t *testing.T) {
 		"unreachable":      "连不上门户 https://bridge.example",
 		"busy":             "暂时无法从门户取得状态：门户繁忙",
 	} {
-		o := &standing{Version: version.Current, Enrolled: true, Name: "mini", Hub: "https://bridge.example", Problem: "门户繁忙", Reason: reason, Certificate: "2027-01-01"}
+		o := &agent.Standing{Version: version.Current, Enrolled: true, Name: "mini", Hub: "https://bridge.example", Problem: "门户繁忙", Reason: reason, Certificate: "2027-01-01"}
 		var said bytes.Buffer
-		if o.print(&said); !strings.Contains(said.String(), want) {
+		if o.Print(&said); !strings.Contains(said.String(), want) {
 			t.Fatalf("%s 时的状态应当提到“%s”：\n%s", reason, want, said.String())
 		}
 	}
 	for want, e := range map[string]error{
 		"":                 nil,
-		"unreachable":      &offlineError{"连不上"},
-		"device_removed":   &apiError{410, "device_removed", "x"},
-		"device_revoked":   &apiError{410, "device_revoked", "x"},
-		"upgrade_required": &apiError{426, "upgrade_required", "x"},
-		"account_disabled": &apiError{403, "account_disabled", "x"},
-		"unverified":       &apiError{401, "unverified", "x"},
-		"clock":            &apiError{401, "clock", "x"},
-		"error":            &apiError{418, "something\nelse", "x"},
+		"unreachable":      &agent.OfflineError{Text: "连不上"},
+		"device_removed":   &agent.APIError{Status: 410, Code: "device_removed", Message: "x"},
+		"device_revoked":   &agent.APIError{Status: 410, Code: "device_revoked", Message: "x"},
+		"upgrade_required": &agent.APIError{Status: 426, Code: "upgrade_required", Message: "x"},
+		"account_disabled": &agent.APIError{Status: 403, Code: "account_disabled", Message: "x"},
+		"unverified":       &agent.APIError{Status: 401, Code: "unverified", Message: "x"},
+		"clock":            &agent.APIError{Status: 401, Code: "clock", Message: "x"},
+		"error":            &agent.APIError{Status: 418, Code: "something\nelse", Message: "x"},
 	} {
-		if got := reasonOf(e); got != want {
+		if got := agent.ReasonOf(e); got != want {
 			t.Fatalf("%v 应当归为 %q，得到 %q", e, want, got)
 		}
 	}
 	// A hub that has not been updated yet says the same in its own word.
-	if got := reasonOf(&apiError{410, "machine_removed", "x"}); got != "device_removed" {
+	if got := agent.ReasonOf(&agent.APIError{Status: 410, Code: "machine_removed", Message: "x"}); got != "device_removed" {
 		t.Fatalf("旧门户说的 machine_removed 应当归为 device_removed，得到 %q", got)
 	}
 	// Only the hub saying the computer was removed ends an enrolment.
-	for _, e := range []error{&apiError{401, "device_removed", "x"}, &apiError{410, "gone", "x"}, &apiError{410, "device_revoked", "x"}, &apiError{403, "account_disabled", "x"}, &offlineError{"x"}, errStopped, nil} {
-		if forgotten(e) {
+	for _, e := range []error{&agent.APIError{Status: 401, Code: "device_removed", Message: "x"}, &agent.APIError{Status: 410, Code: "gone", Message: "x"}, &agent.APIError{Status: 410, Code: "device_revoked", Message: "x"}, &agent.APIError{Status: 403, Code: "account_disabled", Message: "x"}, &agent.OfflineError{Text: "x"}, agent.ErrStopped, nil} {
+		if agent.Forgotten(e) {
 			t.Fatalf("%v 不应被当作“已移除”", e)
 		}
 	}
 	for _, code := range []string{"device_removed", "machine_removed"} {
-		if e := (&apiError{410, code, "x"}); !forgotten(e) || revoked(e) {
+		if e := (&agent.APIError{Status: 410, Code: code, Message: "x"}); !agent.Forgotten(e) || agent.Revoked(e) {
 			t.Fatalf("410 %s 才是“已移除”", code)
 		}
 	}
 	// A key that was taken away is not a device that was removed.
-	if !revoked(&apiError{410, "device_revoked", "x"}) || revoked(&apiError{401, "device_revoked", "x"}) || revoked(nil) {
+	if !agent.Revoked(&agent.APIError{Status: 410, Code: "device_revoked", Message: "x"}) || agent.Revoked(&agent.APIError{Status: 401, Code: "device_revoked", Message: "x"}) || agent.Revoked(nil) {
 		t.Fatal("只有 410 device_revoked 是“密钥被吊销”")
 	}
 }
@@ -229,8 +231,8 @@ func TestExitStatuses(t *testing.T) {
 	_, dir, m = enrolDesk(t, r, "另一台")
 	gone := listener(t)
 	gone.Close()
-	m.state.Hub = "http://" + gone.Addr().String()
-	must(t, m.state.save(dir))
+	m.State.Hub = "http://" + gone.Addr().String()
+	must(t, m.State.Save(dir))
 	for _, args := range [][]string{{"service", "add", "ssh"}, {"device", "list"}} {
 		if code := status(args...); code != exit.Offline {
 			t.Fatalf("连不上门户时 whale %s 应当以 %d 结束，得到 %d", strings.Join(args, " "), exit.Offline, code)

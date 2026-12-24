@@ -31,11 +31,13 @@ import (
 	"whalebridge/internal/platform"
 
 	"whalebridge/internal/hub"
+
+	"whalebridge/internal/agent"
 )
 
 // ownedDevice is a device as the console and API keys see it.
 type ownedDevice struct {
-	deviceSeen
+	agent.DeviceSeen
 	Owner *struct {
 		ID    int64
 		Login string
@@ -60,7 +62,7 @@ func (r *hubRig) deviceOf(who any, id string) (d ownedDevice, code int) {
 }
 
 // serviceOf reads one service through the console's API.
-func (r *hubRig) serviceOf(who any, id string) (s serviceSeen, code int) {
+func (r *hubRig) serviceOf(who any, id string) (s agent.ServiceSeen, code int) {
 	r.t.Helper()
 	code = r.do(who, "GET", "/api/v1/services/"+id, nil, &s)
 	return s, code
@@ -68,23 +70,23 @@ func (r *hubRig) serviceOf(who any, id string) (s serviceSeen, code int) {
 
 // newcomer signs a machine in under a name, in a directory that has nothing
 // to do with any machine that had the name before.
-func (r *hubRig) newcomer(key, dir, name string, replace bool) (*machine, error) {
+func (r *hubRig) newcomer(key, dir, name string, replace bool) (*agent.Machine, error) {
 	r.t.Helper()
 	r.t.Setenv("WHALE_KEY", key)
-	return enlist(context.Background(), filepath.Join(r.root, dir), loginOptions{hub: r.base, name: name, replace: replace}, nil, func(string, ...any) {})
+	return agent.Enlist(context.Background(), filepath.Join(r.root, dir), agent.LoginOptions{Hub: r.base, Name: name, Replace: replace}, nil, func(string, ...any) {})
 }
 
 // admitted asks the hub what the relay asks it about a machine: may it be on
 // this route, as the device that serves it or as one that reaches it.
-func (r *hubRig) admitted(m *machine, route string, device bool) bool {
-	return r.hub.Admits(route, m.state.Device.ID, tunnel.Pin(m.leaf), tunnel.KeyPin(m.leaf), device)
+func (r *hubRig) admitted(m *agent.Machine, route string, device bool) bool {
+	return r.hub.Admits(route, m.State.Device.ID, tunnel.Pin(m.Leaf), tunnel.KeyPin(m.Leaf), device)
 }
 
 // refused checks that the hub turned a request down with this status and code.
 func refused(t *testing.T, e error, status int, code string) {
 	t.Helper()
-	var fail *apiError
-	if !errors.As(e, &fail) || fail.status != status || fail.code != code {
+	var fail *agent.APIError
+	if !errors.As(e, &fail) || fail.Status != status || fail.Code != code {
 		t.Fatalf("应当被拒绝为 %d %s，得到 %v", status, code, e)
 	}
 }
@@ -139,13 +141,13 @@ func TestHubEndToEnd(t *testing.T) {
 	r.run(laptop)
 	// The machine holds its own key; the hub's authority is stored apart from
 	// the root that verifies the relay.
-	for _, m := range []*machine{home, laptop} {
-		root, _ := os.ReadFile(filepath.Join(m.dir, "ca.crt"))
-		issuer, _ := os.ReadFile(filepath.Join(m.dir, "issuer.crt"))
+	for _, m := range []*agent.Machine{home, laptop} {
+		root, _ := os.ReadFile(filepath.Join(m.Dir, "ca.crt"))
+		issuer, _ := os.ReadFile(filepath.Join(m.Dir, "issuer.crt"))
 		if len(root) == 0 || len(issuer) == 0 || bytes.Contains(root, bytes.TrimSpace(issuer)) {
 			t.Fatal("登记 CA 不应出现在验证中继用的 ca.crt 里")
 		}
-		if info, e := os.Stat(filepath.Join(m.dir, "identity.key")); e != nil || info.Mode().Perm() != 0600 {
+		if info, e := os.Stat(filepath.Join(m.Dir, "identity.key")); e != nil || info.Mode().Perm() != 0600 {
 			t.Fatalf("私钥权限不对：%v", e)
 		}
 	}
@@ -162,12 +164,12 @@ func TestHubEndToEnd(t *testing.T) {
 	payload := bytes.Repeat([]byte("whale"), 4000)
 	eventually(t, func() bool { return call(local, payload) == nil })
 	got, _ := r.serviceOf(key, id)
-	if got.Name != "echo" || got.Device.ID != home.state.Device.ID || got.Device.Name != "东京 Mac mini" || !got.Online || got.Target != "reachable" ||
+	if got.Name != "echo" || got.Device.ID != home.State.Device.ID || got.Device.Name != "东京 Mac mini" || !got.Online || got.Target != "reachable" ||
 		got.Traffic.Streams < 1 || got.Traffic.Up < int64(len(payload)) || got.Traffic.Down < int64(len(payload)) {
 		t.Fatalf("服务详情不对：%+v", got)
 	}
-	for _, m := range []*machine{home, laptop} {
-		eventually(t, func() bool { got, _ := r.deviceOf(b, m.state.Device.ID); return got.Online })
+	for _, m := range []*agent.Machine{home, laptop} {
+		eventually(t, func() bool { got, _ := r.deviceOf(b, m.State.Device.ID); return got.Online })
 	}
 
 	var probe struct {
@@ -205,7 +207,7 @@ func TestHubEndToEnd(t *testing.T) {
 		t.Fatalf("恢复失败：%d %+v", code, got)
 	}
 	var called ownedDevice
-	if code := r.do(b, "PATCH", "/api/v1/devices/"+home.state.Device.ID, map[string]any{"name": "改过的名字"}, &called); code != 200 || called.Name != "改过的名字" {
+	if code := r.do(b, "PATCH", "/api/v1/devices/"+home.State.Device.ID, map[string]any{"name": "改过的名字"}, &called); code != 200 || called.Name != "改过的名字" {
 		t.Fatalf("设备改名失败：%d %+v", code, called)
 	}
 	eventually(t, func() bool { return call(local, payload) == nil })
@@ -220,7 +222,7 @@ func TestHubEndToEnd(t *testing.T) {
 	stream.SetReadDeadline(time.Now().Add(3 * time.Second))
 	_, e = io.ReadFull(stream, hold)
 	must(t, e)
-	if code := r.do(b, "DELETE", "/api/v1/devices/"+laptop.state.Device.ID+"/key", nil, nil); code != 204 {
+	if code := r.do(b, "DELETE", "/api/v1/devices/"+laptop.State.Device.ID+"/key", nil, nil); code != 204 {
 		t.Fatalf("吊销返回 %d", code)
 	}
 	stream.SetReadDeadline(time.Now().Add(3 * time.Second))
@@ -231,29 +233,29 @@ func TestHubEndToEnd(t *testing.T) {
 	if call(local, []byte("x")) == nil {
 		t.Fatal("吊销后的设备仍然可以通过")
 	}
-	if r.admitted(laptop, id, false) || r.admitted(laptop, laptop.state.Device.ID, true) {
+	if r.admitted(laptop, id, false) || r.admitted(laptop, laptop.State.Device.ID, true) {
 		t.Fatal("吊销后的设备仍被接纳")
 	}
-	_, e = laptop.status(context.Background())
+	_, e = laptop.Status(context.Background())
 	refused(t, e, 410, "device_revoked")
-	if got, code := r.deviceOf(b, laptop.state.Device.ID); code != 200 || !got.Vacant || got.Online {
+	if got, code := r.deviceOf(b, laptop.State.Device.ID); code != 200 || !got.Vacant || got.Online {
 		t.Fatalf("吊销后设备的位置应当留着，并且是空的：%d %+v", code, got)
 	}
 
 	// Deleting the device disconnects it and forgets its routes, while the site
 	// totals keep what they carried.
 	before := r.hub.Summarize(r.hub.Cfg.Load()).Bytes
-	if code := r.do(b, "DELETE", "/api/v1/devices/"+home.state.Device.ID, nil, nil); code != 204 {
+	if code := r.do(b, "DELETE", "/api/v1/devices/"+home.State.Device.ID, nil, nil); code != 204 {
 		t.Fatalf("删除返回 %d", code)
 	}
-	if _, code := r.deviceOf(b, home.state.Device.ID); code != 404 {
+	if _, code := r.deviceOf(b, home.State.Device.ID); code != 404 {
 		t.Fatalf("删除后仍能读到设备：%d", code)
 	}
 	if _, code := r.serviceOf(b, id); code != 404 {
 		t.Fatalf("删除设备后仍能读到它的服务：%d", code)
 	}
 	forgotten := func() bool {
-		return r.relay.Engine().Peek(id) == nil && r.relay.Engine().Peek(home.state.Device.ID) == nil
+		return r.relay.Engine().Peek(id) == nil && r.relay.Engine().Peek(home.State.Device.ID) == nil
 	}
 	if !forgotten() {
 		t.Fatal("删除后中继仍保留这台设备的状态")
@@ -263,10 +265,10 @@ func TestHubEndToEnd(t *testing.T) {
 		t.Fatalf("删除设备后全站累计不对：%d → %+v", before, after)
 	}
 	time.Sleep(500 * time.Millisecond)
-	if r.admitted(home, id, true) || r.admitted(home, home.state.Device.ID, true) || !forgotten() {
+	if r.admitted(home, id, true) || r.admitted(home, home.State.Device.ID, true) || !forgotten() {
 		t.Fatal("被删除的设备又被重新接纳")
 	}
-	_, e = home.status(context.Background())
+	_, e = home.Status(context.Background())
 	refused(t, e, 410, "device_removed")
 }
 
@@ -284,7 +286,7 @@ func TestHubIsolation(t *testing.T) {
 	must(t, e)
 	r.run(mini)
 	r.run(laptop)
-	id, device := added.seen.ID, mini.state.Device.ID
+	id, device := added.seen.ID, mini.State.Device.ID
 	r.ready(mini, "echo")
 	local, e := r.reach(laptop, "alice-mini/echo")
 	must(t, e)
@@ -295,7 +297,7 @@ func TestHubIsolation(t *testing.T) {
 		if list := r.devicesOf(who); len(list) != 0 {
 			t.Fatalf("bob 看到了别人的设备：%+v", list)
 		}
-		var services struct{ Services []serviceSeen }
+		var services struct{ Services []agent.ServiceSeen }
 		if code := r.do(who, "GET", "/api/v1/services", nil, &services); code != 200 || len(services.Services) != 0 {
 			t.Fatalf("bob 看到了别人的服务：%d %+v", code, services)
 		}
@@ -335,20 +337,20 @@ func TestHubIsolation(t *testing.T) {
 	// and so does asking to come back as one that waits for its machine.
 	theirs, e := r.device(bobKey, device, false)
 	must(t, e)
-	if theirs.state.Device.ID == device || theirs.state.Device.Name != device {
-		t.Fatalf("bob 的登记落到了别处：%+v", theirs.state.Device)
+	if theirs.State.Device.ID == device || theirs.State.Device.Name != device {
+		t.Fatalf("bob 的登记落到了别处：%+v", theirs.State.Device)
 	}
 	old, e := r.device(aliceKey, "alice-old", false)
 	must(t, e)
-	must(t, old.call(context.Background(), "/api/v1/device/logout", nil, nil))
-	var made struct{ Device deviceSeen }
-	if code := r.do(bobKey, "POST", "/api/v1/enroll", map[string]any{"name": "alice-old", "resume": old.state.Device.ID, "replace": true, "csr": requestFor(t)}, &made); code != 201 || made.Device.ID == old.state.Device.ID {
+	must(t, old.Call(context.Background(), "/api/v1/device/logout", nil, nil))
+	var made struct{ Device agent.DeviceSeen }
+	if code := r.do(bobKey, "POST", "/api/v1/enroll", map[string]any{"name": "alice-old", "resume": old.State.Device.ID, "replace": true, "csr": requestFor(t)}, &made); code != 201 || made.Device.ID == old.State.Device.ID {
 		t.Fatalf("别的账号不应能接着用 alice 空出来的设备：%d %+v", code, made)
 	}
 	if list := r.devicesOf(bob); len(list) != 2 {
 		t.Fatalf("bob 应有 2 台自己的设备：%+v", list)
 	}
-	if got, _ := r.deviceOf(alice, old.state.Device.ID); !got.Vacant {
+	if got, _ := r.deviceOf(alice, old.State.Device.ID); !got.Vacant {
 		t.Fatalf("alice 空出来的设备被别人占了：%+v", got)
 	}
 	if got, _ := r.deviceOf(alice, device); got.Name != "alice-mini" || got.Vacant || !got.Online {
@@ -358,14 +360,14 @@ func TestHubIsolation(t *testing.T) {
 	// A valid certificate for one account opens nothing of another: bob's
 	// machine, pointed at alice's routes, is turned away without an answer.
 	intruder := r.run(theirs)
-	intruder.apply([]localService{{ID: id, Target: r.echo.Addr().String()}, {ID: device, Target: r.echo.Addr().String()}}, nil)
-	if len(intruder.served) != 2 {
-		t.Fatalf("冒名的线路没有开起来，这个测试什么也没证明：%v", intruder.failed)
+	intruder.Apply([]agent.LocalService{{ID: id, Target: r.echo.Addr().String()}, {ID: device, Target: r.echo.Addr().String()}}, nil)
+	if len(intruder.Served) != 2 {
+		t.Fatalf("冒名的线路没有开起来，这个测试什么也没证明：%v", intruder.Failed)
 	}
-	eventually(t, intruder.online)
+	eventually(t, intruder.Online)
 	time.Sleep(600 * time.Millisecond)
-	for route, s := range intruder.served {
-		if st := s.g.ByRoute[route].Snapshot(); st.Online || st.Spare != 0 {
+	for route, s := range intruder.Served {
+		if st := s.Engine.ByRoute[route].Snapshot(); st.Online || st.Spare != 0 {
 			t.Fatalf("别的账号的设备接上了 %s：%+v", route, st)
 		}
 	}
@@ -404,7 +406,7 @@ func TestHubIsolation(t *testing.T) {
 	if _, code := r.serviceOf(aliceKey, id); code != 401 {
 		t.Fatalf("停用后密钥应失效，得到 %d", code)
 	}
-	_, e = mini.status(context.Background())
+	_, e = mini.Status(context.Background())
 	refused(t, e, 403, "account_disabled")
 	time.Sleep(600 * time.Millisecond)
 	if call(local, []byte("x")) == nil {
@@ -433,9 +435,9 @@ func TestHubSessionRules(t *testing.T) {
 	}
 	r.signIn(b, 3001, "carol", "")
 	full, readOnly, manage := r.newKey(b), r.newKey(b, "read"), r.newKey(b, "manage")
-	enroll := func(who any, name string) (d deviceSeen, code int) {
+	enroll := func(who any, name string) (d agent.DeviceSeen, code int) {
 		t.Helper()
-		var out struct{ Device deviceSeen }
+		var out struct{ Device agent.DeviceSeen }
 		code = r.do(who, "POST", "/api/v1/enroll", map[string]any{"name": name, "csr": requestFor(t)}, &out)
 		return out.Device, code
 	}
@@ -599,7 +601,7 @@ func TestHubQuotaAndReplace(t *testing.T) {
 	if !strings.Contains(e.Error(), "最多 2 个服务") {
 		t.Fatalf("超出服务配额应说明上限：%v", e)
 	}
-	id, place := added.seen.ID, first.state.Device.ID
+	id, place := added.seen.ID, first.State.Device.ID
 	gone := r.run(first)
 	r.ready(first, "echo")
 
@@ -619,38 +621,38 @@ func TestHubQuotaAndReplace(t *testing.T) {
 	}
 	second, e := r.newcomer(key, "second", "书房", true)
 	must(t, e)
-	if second.state.Device.ID != place {
-		t.Fatalf("接替之后应当还是同一台设备：%s → %s", place, second.state.Device.ID)
+	if second.State.Device.ID != place {
+		t.Fatalf("接替之后应当还是同一台设备：%s → %s", place, second.State.Device.ID)
 	}
 	if r.admitted(first, id, true) || r.admitted(first, place, true) {
 		t.Fatal("被替换的机器仍被接纳")
 	}
-	_, e = first.status(context.Background())
+	_, e = first.Status(context.Background())
 	refused(t, e, 410, "device_revoked")
-	eventually(t, func() bool { return !gone.online() && len(gone.lagging()) == 2 })
+	eventually(t, func() bool { return !gone.Online() && len(gone.Lagging()) == 2 })
 	// The machine that took the place serves what the place offers, once it
 	// has been told where that leads.
-	second.state.Services = []localService{{ID: id, Name: "echo", Proto: "tcp", Target: r.echo.Addr().String()}}
+	second.State.Services = []agent.LocalService{{ID: id, Name: "echo", Proto: "tcp", Target: r.echo.Addr().String()}}
 	r.run(second)
 	if s := r.ready(second, "echo"); s.ID != id {
 		t.Fatalf("接替之后服务应当还是原来那个：%+v", s)
 	}
-	if !r.admitted(second, id, true) || gone.online() {
+	if !r.admitted(second, id, true) || gone.Online() {
 		t.Fatal("接替的机器应当在线，被接替的不应回来")
 	}
 
 	// Signing in again on a machine that is signed in already changes nothing.
-	t.Setenv("WHALE_HOME", laptop.dir)
+	t.Setenv("WHALE_HOME", laptop.Dir)
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("WHALE_KEY", key)
 	real := platform.Tool
 	t.Cleanup(func() { platform.Tool = real })
 	platform.Tool = func(string, ...string) (string, error) { return "", errors.New("not available in tests") }
-	before, e := os.ReadFile(filepath.Join(laptop.dir, "identity.crt"))
+	before, e := os.ReadFile(filepath.Join(laptop.Dir, "identity.crt"))
 	must(t, e)
-	_, e = login(context.Background(), loginOptions{hub: r.base, foreground: true})
+	_, e = agent.Login(context.Background(), agent.LoginOptions{Hub: r.base, Foreground: true})
 	must(t, e)
-	if after, _ := os.ReadFile(filepath.Join(laptop.dir, "identity.crt")); !bytes.Equal(before, after) {
+	if after, _ := os.ReadFile(filepath.Join(laptop.Dir, "identity.crt")); !bytes.Equal(before, after) {
 		t.Fatal("重复登录改动了已有的证书")
 	}
 	if list := r.devicesOf(b); len(list) != 2 {

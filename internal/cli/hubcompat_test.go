@@ -26,6 +26,8 @@ import (
 	"whalebridge/internal/platform"
 
 	"whalebridge/internal/hub"
+
+	"whalebridge/internal/agent"
 )
 
 // view03 is what whale 0.3 reads the hub's answer into, copied from there.
@@ -42,23 +44,23 @@ type view03 struct {
 
 // head03 signs a request the way whale 0.3 does. What is signed is written
 // out here rather than taken from the program, which may change its own.
-func head03(m *machine, path string, at time.Time, body []byte) map[string]string {
+func head03(m *agent.Machine, path string, at time.Time, body []byte) map[string]string {
 	sec, nonce, sum := strconv.FormatInt(at.Unix(), 10), hubapi.Token(16), sha256.Sum256(body)
-	sig := ed25519.Sign(m.key, []byte("whale-machine-v1\n"+m.hub.base+"\nPOST\n"+path+"\n"+sec+"\n"+nonce+"\n"+hex.EncodeToString(sum[:])))
-	return map[string]string{"User-Agent": "whale/0.3.0", "X-Whale-Machine": m.state.Device.ID, "X-Whale-Time": sec, "X-Whale-Nonce": nonce,
-		"X-Whale-Certificate": base64.StdEncoding.EncodeToString(m.leaf.Raw), "X-Whale-Signature": base64.StdEncoding.EncodeToString(sig)}
+	sig := ed25519.Sign(m.Key, []byte("whale-machine-v1\n"+m.Hub.Base+"\nPOST\n"+path+"\n"+sec+"\n"+nonce+"\n"+hex.EncodeToString(sum[:])))
+	return map[string]string{"User-Agent": "whale/0.3.0", "X-Whale-Machine": m.State.Device.ID, "X-Whale-Time": sec, "X-Whale-Nonce": nonce,
+		"X-Whale-Certificate": base64.StdEncoding.EncodeToString(m.Leaf.Raw), "X-Whale-Signature": base64.StdEncoding.EncodeToString(sig)}
 }
 
-func ask03(m *machine, what string, in, out any) error {
+func ask03(m *agent.Machine, what string, in, out any) error {
 	body := []byte("{}")
 	if in != nil {
 		body, _ = json.Marshal(in)
 	}
 	path := "/api/v1/machine/" + what
-	return m.hub.ask(context.Background(), path, head03(m, path, time.Now(), body), body, out)
+	return m.Hub.Ask(context.Background(), path, head03(m, path, time.Now(), body), body, out)
 }
 
-func status03(t *testing.T, m *machine) (v view03) {
+func status03(t *testing.T, m *agent.Machine) (v view03) {
 	t.Helper()
 	var raw json.RawMessage
 	must(t, ask03(m, "status", nil, &raw))
@@ -75,8 +77,8 @@ func status03(t *testing.T, m *machine) (v view03) {
 }
 
 // renew03 is how whale 0.3 renews, with the checks it makes of the answer.
-func renew03(m *machine) (*x509.Certificate, error) {
-	csr, e := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{Subject: pkix.Name{CommonName: "whalebridge"}}, m.key)
+func renew03(m *agent.Machine) (*x509.Certificate, error) {
+	csr, e := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{Subject: pkix.Name{CommonName: "whalebridge"}}, m.Key)
 	if e != nil {
 		return nil, e
 	}
@@ -92,7 +94,7 @@ func renew03(m *machine) (*x509.Certificate, error) {
 	if e != nil {
 		return nil, e
 	}
-	if pub, ok := leaf.PublicKey.(ed25519.PublicKey); !ok || !pub.Equal(m.key.Public()) || !leaf.NotAfter.After(m.leaf.NotAfter) {
+	if pub, ok := leaf.PublicKey.(ed25519.PublicKey); !ok || !pub.Equal(m.Key.Public()) || !leaf.NotAfter.After(m.Leaf.NotAfter) {
 		return nil, errors.New("证书不属于这台电脑")
 	}
 	return leaf, nil
@@ -100,15 +102,15 @@ func renew03(m *machine) (*x509.Certificate, error) {
 
 // expiring replaces a machine's certificate by one for the same key that ends
 // at the given moment. It begins no earlier than the authority itself did.
-func (r *hubRig) expiring(m *machine, at time.Time) {
+func (r *hubRig) expiring(m *agent.Machine, at time.Time) {
 	r.t.Helper()
-	cert := &x509.Certificate{SerialNumber: big.NewInt(time.Now().UnixNano()), Subject: pkix.Name{CommonName: m.state.Device.ID}, NotBefore: time.Now().Add(-4 * time.Minute), NotAfter: at,
+	cert := &x509.Certificate{SerialNumber: big.NewInt(time.Now().UnixNano()), Subject: pkix.Name{CommonName: m.State.Device.ID}, NotBefore: time.Now().Add(-4 * time.Minute), NotAfter: at,
 		BasicConstraintsValid: true, KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}
-	der, e := x509.CreateCertificate(rand.Reader, cert, r.hub.CA.Cert, m.key.Public(), r.hub.CA.Key)
+	der, e := x509.CreateCertificate(rand.Reader, cert, r.hub.CA.Cert, m.Key.Public(), r.hub.CA.Key)
 	must(r.t, e)
-	m.leaf, e = x509.ParseCertificate(der)
+	m.Leaf, e = x509.ParseCertificate(der)
 	must(r.t, e)
-	must(r.t, platform.WriteFile(filepath.Join(m.dir, "identity.crt"), tunnel.Encode("CERTIFICATE", der), 0600))
+	must(r.t, platform.WriteFile(filepath.Join(m.Dir, "identity.crt"), tunnel.Encode("CERTIFICATE", der), 0600))
 }
 
 // TestMachineOf03KeepsWorking: whale 0.3 on a machine that came through the
@@ -120,10 +122,10 @@ func TestMachineOf03KeepsWorking(t *testing.T) {
 	r.expiring(away, time.Now().Add(-time.Minute))
 	r.from03(func(d records) {
 		d.bridge03("b-desk", 2001, "书房", 1750000010, 0, linkA)
-		d.identity03(desk, "b-desk", "device", "书房", tunnel.KeyPin(desk.leaf), 1750000011)
-		d.identity03(visitor, "b-desk", "access", "笔记本", tunnel.KeyPin(visitor.leaf), 1750000012)
+		d.identity03(desk, "b-desk", "device", "书房", tunnel.KeyPin(desk.Leaf), 1750000011)
+		d.identity03(visitor, "b-desk", "access", "笔记本", tunnel.KeyPin(visitor.Leaf), 1750000012)
 		d.bridge03("b-away", 2001, "外面", 1750000020, 1, linkB)
-		d.identity03(away, "b-away", "device", "外面", tunnel.Pin(away.leaf), 1750000021) // pinned as one certificate
+		d.identity03(away, "b-away", "device", "外面", tunnel.Pin(away.Leaf), 1750000021) // pinned as one certificate
 		d.exec("INSERT INTO wb_totals VALUES ('b-desk', 1000, 2000, 3)")
 	})
 	alice := browser()
@@ -157,8 +159,8 @@ func TestMachineOf03KeepsWorking(t *testing.T) {
 	if leaf.Subject.CommonName != "h-away" || time.Until(leaf.NotAfter) < 300*24*time.Hour {
 		t.Fatalf("续期得到的证书不对：%s %s", leaf.Subject.CommonName, leaf.NotAfter)
 	}
-	old := away.leaf
-	away.leaf = leaf
+	old := away.Leaf
+	away.Leaf = leaf
 	if code := r.do(alice, "PATCH", "/api/v1/services/b-away", map[string]any{"paused": false}, nil); code != 200 {
 		t.Fatalf("恢复返回 %d", code)
 	}
@@ -168,17 +170,17 @@ func TestMachineOf03KeepsWorking(t *testing.T) {
 	eventually(t, func() bool { return status03(t, away).State == "ready" })
 	// The answer to a renewal may get lost: the certificate before it is still
 	// good for asking again.
-	kept := away.leaf
-	away.leaf = old
+	kept := away.Leaf
+	away.Leaf = old
 	if _, e = renew03(away); e != nil {
 		t.Fatalf("续期的回答丢了之后应当能用原来的证书再要一次：%v", e)
 	}
-	away.leaf = kept
+	away.Leaf = kept
 	// Another key is not signed by asking to renew.
 	theirs := *desk
-	_, theirs.key, e = ed25519.GenerateKey(rand.Reader)
+	_, theirs.Key, e = ed25519.GenerateKey(rand.Reader)
 	must(t, e)
-	csr, e := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{}, theirs.key)
+	csr, e := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{}, theirs.Key)
 	must(t, e)
 	refused(t, ask03(desk, "renew", map[string]string{"csr": string(tunnel.Encode("CERTIFICATE REQUEST", csr))}, nil), 422, "invalid")
 	refused(t, ask03(&theirs, "status", nil, nil), 401, "unverified")
@@ -214,9 +216,9 @@ func TestMachineOf03IsToldWhy(t *testing.T) {
 	desk, spare := r.enrolled03("h-desk"), r.enrolled03("h-spare")
 	r.from03(func(d records) {
 		d.bridge03("b-desk", 2001, "书房", 1750000010, 0, linkA)
-		d.identity03(desk, "b-desk", "device", "书房", tunnel.KeyPin(desk.leaf), 1750000011)
+		d.identity03(desk, "b-desk", "device", "书房", tunnel.KeyPin(desk.Leaf), 1750000011)
 		d.bridge03("b-spare", 2001, "备用", 1750000020, 0, linkB)
-		d.identity03(spare, "b-spare", "device", "备用", tunnel.KeyPin(spare.leaf), 1750000021)
+		d.identity03(spare, "b-spare", "device", "备用", tunnel.KeyPin(spare.Leaf), 1750000021)
 	})
 	alice, captain := browser(), browser()
 	r.signIn(captain, 1001, "captain", "")
@@ -224,12 +226,12 @@ func TestMachineOf03IsToldWhy(t *testing.T) {
 	// A request is good once, for one path, while it is fresh.
 	ctx, body, path := context.Background(), []byte("{}"), "/api/v1/machine/status"
 	head := head03(desk, path, time.Now(), body)
-	refused(t, desk.hub.ask(ctx, "/api/v1/machine/leave", head, body, nil), 401, "unverified")
-	refused(t, desk.hub.ask(ctx, path, head, []byte(`{"x":1}`), nil), 401, "unverified")
-	must(t, desk.hub.ask(ctx, path, head, body, nil))
-	refused(t, desk.hub.ask(ctx, path, head, body, nil), 401, "unverified")
+	refused(t, desk.Hub.Ask(ctx, "/api/v1/machine/leave", head, body, nil), 401, "unverified")
+	refused(t, desk.Hub.Ask(ctx, path, head, []byte(`{"x":1}`), nil), 401, "unverified")
+	must(t, desk.Hub.Ask(ctx, path, head, body, nil))
+	refused(t, desk.Hub.Ask(ctx, path, head, body, nil), 401, "unverified")
 	for _, off := range []time.Duration{-time.Hour, time.Hour} {
-		refused(t, desk.hub.ask(ctx, path, head03(desk, path, time.Now().Add(off), body), body, nil), 401, "clock")
+		refused(t, desk.Hub.Ask(ctx, path, head03(desk, path, time.Now().Add(off), body), body, nil), 401, "clock")
 	}
 	// A certificate of its own making is none.
 	forged := *desk
@@ -237,7 +239,7 @@ func TestMachineOf03IsToldWhy(t *testing.T) {
 	var e error
 	other.hub.CA, _, e = hub.OpenCA(t.TempDir())
 	must(t, e)
-	forged.dir = t.TempDir()
+	forged.Dir = t.TempDir()
 	other.expiring(&forged, time.Now().Add(time.Hour))
 	refused(t, ask03(&forged, "leave", nil, nil), 401, "unverified")
 
@@ -265,7 +267,7 @@ func TestMachineOf03IsToldWhy(t *testing.T) {
 	}
 	_, e = renew03(desk)
 	refused(t, e, 410, "machine_removed")
-	refused(t, desk.call(ctx, "/api/v1/device/status", nil, nil), 410, "device_revoked")
+	refused(t, desk.Call(ctx, "/api/v1/device/status", nil, nil), 410, "device_revoked")
 	if s, code := r.serviceOf(alice, "b-desk"); code != 200 || !strings.HasSuffix(s.Address, linkA) {
 		t.Fatalf("被吊销的电脑不应能带走它的位置：%d %+v", code, s)
 	}

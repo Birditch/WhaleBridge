@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"whalebridge/internal/platform"
+
+	"whalebridge/internal/agent"
 )
 
 func names(t *testing.T, dir string) (list []string) {
@@ -37,8 +39,8 @@ func TestOnlyOwnFilesAreTouched(t *testing.T) {
 	must(t, os.WriteFile(filepath.Join(dir, "logs", "app.log"), []byte("mine"), 0644))
 	must(t, os.WriteFile(filepath.Join(dir, ".DS_Store"), []byte("finder"), 0644))
 	t.Setenv("WHALE_KEY", r.newKey(alice))
-	o := loginOptions{hub: r.base, foreground: true, say: d.say}
-	if _, e := login(ctx, o); e == nil || !strings.Contains(e.Error(), "notes.txt") || !strings.Contains(e.Error(), "logs/app.log") || !strings.Contains(e.Error(), "WHALE_HOME") {
+	o := agent.LoginOptions{Hub: r.base, Foreground: true, Say: d.say}
+	if _, e := agent.Login(ctx, o); e == nil || !strings.Contains(e.Error(), "notes.txt") || !strings.Contains(e.Error(), "logs/app.log") || !strings.Contains(e.Error(), "WHALE_HOME") {
 		t.Fatalf("目录里有别人的文件时应当先说明：%v", e)
 	}
 	if len(r.roster(alice)) != 0 {
@@ -51,7 +53,7 @@ func TestOnlyOwnFilesAreTouched(t *testing.T) {
 	// Finder's note about the directory is in nobody's way.
 	must(t, os.Remove(filepath.Join(dir, "notes.txt")))
 	must(t, os.RemoveAll(filepath.Join(dir, "logs")))
-	now, e := login(ctx, o)
+	now, e := agent.Login(ctx, o)
 	must(t, e)
 	if !now.Enrolled || len(r.roster(alice)) != 1 {
 		t.Fatalf("只有 .DS_Store 的目录应当可以登记：%+v", now)
@@ -64,7 +66,7 @@ func TestOnlyOwnFilesAreTouched(t *testing.T) {
 	must(t, os.WriteFile(filepath.Join(dir, "logs", "whale.log"), []byte("ours"), 0600))
 	must(t, os.WriteFile(filepath.Join(dir, "logs", "whale.log.1"), []byte("ours"), 0600))
 	must(t, os.WriteFile(filepath.Join(dir, ".DS_Store"), []byte("finder"), 0644))
-	done, trouble, _ := purge(ctx, false)
+	done, trouble, _ := agent.Purge(ctx, false)
 	if got := names(t, dir); !slices.Equal(got, []string{".DS_Store", "logs", "notes.txt"}) {
 		t.Fatalf("卸载后应当只剩别人的文件：%v", got)
 	}
@@ -84,10 +86,10 @@ func TestOnlyOwnFilesAreTouched(t *testing.T) {
 	for _, name := range []string{"join.json", "bridge.yaml", "whale.yaml", "state.lock"} {
 		must(t, os.WriteFile(filepath.Join(dir, name), []byte("{}"), 0600))
 	}
-	if gone, left := clearState(dir); !gone || len(left) != 0 || platform.Exists(dir) {
+	if gone, left := agent.ClearState(dir); !gone || len(left) != 0 || platform.Exists(dir) {
 		t.Fatalf("只剩自己的文件时目录应当一并删除：%v %v", gone, left)
 	}
-	if gone, left := clearState(dir); gone || len(left) != 0 {
+	if gone, left := agent.ClearState(dir); gone || len(left) != 0 {
 		t.Fatal("不存在的目录没有可清理的")
 	}
 }
@@ -107,7 +109,7 @@ func TestEnrolmentThatCannotBeKeptIsWithdrawn(t *testing.T) {
 		os.WriteFile(filepath.Join(dir, "notes.txt"), []byte("mine"), 0644)
 		approve(link)
 	}
-	_, e := login(context.Background(), loginOptions{hub: r.base, foreground: true, say: d.say})
+	_, e := agent.Login(context.Background(), agent.LoginOptions{Hub: r.base, Foreground: true, Say: d.say})
 	if e == nil || !strings.Contains(e.Error(), "已经撤销") {
 		t.Fatalf("存不下的登记应当撤销并说明：%v", e)
 	}
@@ -171,7 +173,7 @@ func TestSweepTakesOnlyWhatInterruptedRunsLeft(t *testing.T) {
 		must(t, os.Chtimes(path, long, long))
 	}
 
-	gone := sweep(dir, d.exe, false, staleAfter)
+	gone := agent.Sweep(dir, d.exe, false, agent.StaleAfter)
 	for _, path := range slices.Concat(stale, []string{half, filepath.Join(bin, ".whale-install.Ab12Cd")}) {
 		if platform.Exists(path) || !slices.Contains(gone, path) {
 			t.Fatalf("%s 是中断后留下的，应当清掉：%v", path, gone)
@@ -185,11 +187,11 @@ func TestSweepTakesOnlyWhatInterruptedRunsLeft(t *testing.T) {
 	// A package manager's program is not this program's to tidy around.
 	must(t, os.WriteFile(filepath.Join(bin, ".whale-update-88"), []byte("x"), 0600))
 	must(t, os.Chtimes(filepath.Join(bin, ".whale-update-88"), long, long))
-	if sweep(dir, d.exe, true, staleAfter); !platform.Exists(filepath.Join(bin, ".whale-update-88")) {
+	if agent.Sweep(dir, d.exe, true, agent.StaleAfter); !platform.Exists(filepath.Join(bin, ".whale-update-88")) {
 		t.Fatal("由包管理器管理的程序旁边不应动")
 	}
 	// On uninstalling nothing waits to grow old.
-	if sweep(dir, d.exe, false, 0); platform.Exists(fresh) || platform.Exists(filepath.Join(bin, ".whale-update-88")) || !platform.Exists(foreign) {
+	if agent.Sweep(dir, d.exe, false, 0); platform.Exists(fresh) || platform.Exists(filepath.Join(bin, ".whale-update-88")) || !platform.Exists(foreign) {
 		t.Fatal("卸载时刚留下的也应当清掉，别人的仍然不动")
 	}
 }
@@ -198,11 +200,11 @@ func TestSweepTakesOnlyWhatInterruptedRunsLeft(t *testing.T) {
 // service waits, it does not conclude that it was uninstalled.
 func TestServiceWaitsForItsPlace(t *testing.T) {
 	d := sit(t, "mini")
-	old := placeRetry
-	placeRetry = 10 * time.Millisecond
-	t.Cleanup(func() { placeRetry = old })
+	old := agent.PlaceRetry
+	agent.PlaceRetry = 10 * time.Millisecond
+	t.Cleanup(func() { agent.PlaceRetry = old })
 	missing := filepath.Join(d.home, "volume-not-mounted", "state")
-	e := daemonIn(context.Background(), missing, d.exe, false)
+	e := agent.DaemonIn(context.Background(), missing, d.exe, false)
 	if e == nil || !strings.Contains(e.Error(), "稍后重试") || d.ran("launchctl") != 0 {
 		t.Fatalf("状态目录所在的位置不存在时应当等待，不动后台服务：%v %v", e, d.calls)
 	}
@@ -210,7 +212,7 @@ func TestServiceWaitsForItsPlace(t *testing.T) {
 	// run and takes its registration away.
 	must(t, os.MkdirAll(filepath.Dir((&platform.Background{Home: d.home}).Plist()), 0755))
 	must(t, os.WriteFile((&platform.Background{Home: d.home}).Plist(), []byte("x"), 0644))
-	if e = daemonIn(context.Background(), filepath.Join(d.home, "state"), d.exe, false); e != nil {
+	if e = agent.DaemonIn(context.Background(), filepath.Join(d.home, "state"), d.exe, false); e != nil {
 		t.Fatalf("没有登记时应当安静地结束：%v", e)
 	}
 	if platform.Exists((&platform.Background{Home: d.home}).Plist()) {

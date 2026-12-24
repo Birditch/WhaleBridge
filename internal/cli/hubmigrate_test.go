@@ -16,6 +16,8 @@ import (
 	"whalebridge/internal/tunnel"
 
 	"whalebridge/internal/hub"
+
+	"whalebridge/internal/agent"
 )
 
 // schema03 is the layout as the hub of 0.3 created it, copied from that
@@ -82,10 +84,10 @@ func (d records) bridge03(id string, uid int64, name string, created, paused int
 	d.exec("INSERT INTO wb_bridges (id, uid, name, created, paused, link) VALUES (?, ?, ?, ?, ?, ?)", id, uid, name, created, paused, link)
 }
 
-func (d records) identity03(m *machine, bridge, role, label, fingerprint string, created int64) {
+func (d records) identity03(m *agent.Machine, bridge, role, label, fingerprint string, created int64) {
 	d.t.Helper()
 	d.exec("INSERT INTO wb_identities (id, bridge, role, label, fingerprint, created, expires) VALUES (?, ?, ?, ?, ?, ?, ?)",
-		m.state.Device.ID, bridge, role, label, fingerprint, created, m.leaf.NotAfter.Unix())
+		m.State.Device.ID, bridge, role, label, fingerprint, created, m.Leaf.NotAfter.Unix())
 }
 
 // file is where the hub keeps its SQLite database.
@@ -128,7 +130,7 @@ func stage03(t *testing.T, tune func(*hub.Config)) *hubRig {
 
 // enrolled03 is a machine as the hub of 0.3 enrolled it: a key of its own and
 // a certificate with the identity "h-…" as its name.
-func (r *hubRig) enrolled03(id string) *machine {
+func (r *hubRig) enrolled03(id string) *agent.Machine {
 	r.t.Helper()
 	pub, key, e := ed25519.GenerateKey(rand.Reader)
 	must(r.t, e)
@@ -137,24 +139,24 @@ func (r *hubRig) enrolled03(id string) *machine {
 	block, _ := pem.Decode(cert)
 	leaf, e := x509.ParseCertificate(block.Bytes)
 	must(r.t, e)
-	m := &machine{dir: filepath.Join(r.root, "old-"+id), key: key, leaf: leaf, state: &localState{Schema: stateSchema, Hub: r.base, Relay: r.hub.Cfg.Load().Relay}}
-	m.state.Device.ID = id
-	m.hub, e = newPortal(r.base)
+	m := &agent.Machine{Dir: filepath.Join(r.root, "old-"+id), Key: key, Leaf: leaf, State: &agent.LocalState{Schema: agent.StateSchema, Hub: r.base, Relay: r.hub.Cfg.Load().Relay}}
+	m.State.Device.ID = id
+	m.Hub, e = agent.NewPortal(r.base)
 	must(r.t, e)
-	must(r.t, os.MkdirAll(m.dir, 0700))
+	must(r.t, os.MkdirAll(m.Dir, 0700))
 	for name, data := range map[string][]byte{"ca.crt": r.hub.Root, "issuer.crt": r.hub.Issuer, "identity.crt": cert} {
-		must(r.t, os.WriteFile(filepath.Join(m.dir, name), data, 0600))
+		must(r.t, os.WriteFile(filepath.Join(m.Dir, name), data, 0600))
 	}
 	return m
 }
 
 // serve03 keeps a machine connected the way whale 0.3 did: one engine on the
 // route of its bridge, and none on a route of its own.
-func (r *hubRig) serve03(m *machine, bridge, target string) *tunnel.Engine {
+func (r *hubRig) serve03(m *agent.Machine, bridge, target string) *tunnel.Engine {
 	r.t.Helper()
-	secure, e := m.secure()
+	secure, e := m.Secure()
 	must(r.t, e)
-	cfg, e := m.settingsFor(secure, "device", tunnel.Route{Name: bridge, Target: target}, 4)
+	cfg, e := m.SettingsFor(secure, "device", tunnel.Route{Name: bridge, Target: target}, 4)
 	must(r.t, e)
 	g := tunnel.NewEngine(cfg)
 	g.Log = tunnel.NewJournal()
@@ -189,16 +191,16 @@ func TestMigrationKeepsMachinesConnected(t *testing.T) {
 	r.from03(func(d records) {
 		d.exec("INSERT INTO wb_keys VALUES ('oldkey00', 2001, '旧密钥', ?, 'enroll,read', 1750000003, 0, 0, 7)", hub.Digest(secret))
 		d.bridge03("b-desk", 2001, "书房", 1750000010, 0, linkA)
-		d.identity03(desk, "b-desk", "device", "书房", tunnel.KeyPin(desk.leaf), 1750000011)
-		d.identity03(laptop, "b-desk", "access", "笔记本", tunnel.KeyPin(laptop.leaf), 1750000012)
+		d.identity03(desk, "b-desk", "device", "书房", tunnel.KeyPin(desk.Leaf), 1750000011)
+		d.identity03(laptop, "b-desk", "access", "笔记本", tunnel.KeyPin(laptop.Leaf), 1750000012)
 		// Before keys were pinned an identity was one certificate.
-		d.identity03(pinned, "b-desk", "access", "旧平板", tunnel.Pin(pinned.leaf), 1750000013)
+		d.identity03(pinned, "b-desk", "access", "旧平板", tunnel.Pin(pinned.Leaf), 1750000013)
 		d.bridge03("b-resting", 2001, "停着的", 1750000020, 1, linkB)
-		d.identity03(resting, "b-resting", "device", "停着的", tunnel.KeyPin(resting.leaf), 1750000021)
+		d.identity03(resting, "b-resting", "device", "停着的", tunnel.KeyPin(resting.Leaf), 1750000021)
 		d.bridge03("b-empty", 2001, "空位", 1750000030, 0, linkC)
 		d.bridge03("b-theirs", 2002, "书房", 1750000040, 0, linkD) // the same name, in another account
-		d.identity03(theirs, "b-theirs", "device", "书房", tunnel.KeyPin(theirs.leaf), 1750000041)
-		d.identity03(stray, "b-gone", "device", "没有主的", tunnel.KeyPin(stray.leaf), 1750000050) // its bridge is no more
+		d.identity03(theirs, "b-theirs", "device", "书房", tunnel.KeyPin(theirs.Leaf), 1750000041)
+		d.identity03(stray, "b-gone", "device", "没有主的", tunnel.KeyPin(stray.Leaf), 1750000050) // its bridge is no more
 		d.exec("INSERT INTO wb_totals VALUES ('b-desk', 1000, 2000, 3), ('', 50, 60, 7)")
 		d.exec("INSERT INTO wb_audit VALUES (1, 2001, 'bridge.create', 'b-desk', '127.0.0.1')")
 		before = d.dump(oldLayout)
@@ -273,18 +275,18 @@ func TestMigrationKeepsMachinesConnected(t *testing.T) {
 		t.Fatalf("只在自己那条线路上的 0.3 电脑也应当显示在线：%+v", d)
 	}
 	// So does whoever reached it privately; nobody else does.
-	for _, m := range []*machine{laptop, pinned} {
+	for _, m := range []*agent.Machine{laptop, pinned} {
 		cfg, e := accessTo(m, "b-desk", "")
 		must(t, e)
 		if _, e = probeRoute(context.Background(), cfg); e != nil {
-			t.Fatalf("原来的接入端 %s 应当仍能访问：%v", m.state.Device.ID, e)
+			t.Fatalf("原来的接入端 %s 应当仍能访问：%v", m.State.Device.ID, e)
 		}
 	}
-	for _, m := range []*machine{resting, theirs, stray} {
+	for _, m := range []*agent.Machine{resting, theirs, stray} {
 		cfg, e := accessTo(m, "b-desk", "")
 		must(t, e)
 		if _, e = probeRoute(context.Background(), cfg); e == nil {
-			t.Fatalf("%s 原来进不来，现在也不应进得来", m.state.Device.ID)
+			t.Fatalf("%s 原来进不来，现在也不应进得来", m.State.Device.ID)
 		}
 	}
 	if r.admitted(stray, "b-gone", true) || r.admitted(laptop, "b-desk", true) {
@@ -346,9 +348,9 @@ func TestMigrationIsOneChange(t *testing.T) {
 	var before []string
 	r.rewind(func(d records) {
 		d.bridge03("b-one", 2001, "一", 1750000010, 0, linkA)
-		d.identity03(one, "b-one", "device", "一", tunnel.KeyPin(one.leaf), 1750000011)
+		d.identity03(one, "b-one", "device", "一", tunnel.KeyPin(one.Leaf), 1750000011)
 		d.bridge03("b-two", 2001, "二", 1750000020, 0, linkB)
-		d.identity03(two, "b-two", "device", "二", tunnel.KeyPin(two.leaf), 1750000021)
+		d.identity03(two, "b-two", "device", "二", tunnel.KeyPin(two.Leaf), 1750000021)
 		before = d.dump(oldLayout)
 		// The first bridge goes through and the second does not.
 		for _, stmt := range strings.Split(hub.Schema, ";\n") {
@@ -399,15 +401,15 @@ func TestMigrationNames(t *testing.T) {
 	a, b, c, d1, e1 := r.enrolled03("h-a"), r.enrolled03("h-b"), r.enrolled03("h-c"), r.enrolled03("h-d"), r.enrolled03("h-e")
 	r.from03(func(d records) {
 		d.bridge03("b-one", 2001, "mini", 1750000010, 0, linkA)
-		d.identity03(a, "b-one", "device", "mini", tunnel.KeyPin(a.leaf), 1750000010)
-		d.identity03(b, "b-one", "access", "laptop", tunnel.KeyPin(b.leaf), 1750000011)
-		d.identity03(c, "b-one", "access", long, tunnel.KeyPin(c.leaf), 1750000012)
+		d.identity03(a, "b-one", "device", "mini", tunnel.KeyPin(a.Leaf), 1750000010)
+		d.identity03(b, "b-one", "access", "laptop", tunnel.KeyPin(b.Leaf), 1750000011)
+		d.identity03(c, "b-one", "access", long, tunnel.KeyPin(c.Leaf), 1750000012)
 		// Made later, and called what somebody labelled a visitor before.
 		d.bridge03("b-two", 2001, "laptop", 1750000020, 0, linkB)
-		d.identity03(d1, "b-two", "device", "laptop", tunnel.KeyPin(d1.leaf), 1750000020)
+		d.identity03(d1, "b-two", "device", "laptop", tunnel.KeyPin(d1.Leaf), 1750000020)
 		d.bridge03("b-three", 2001, long, 1750000030, 0, linkC)
 		d.bridge03("b-four", 2001, "work/mac", 1750000040, 0, linkD)
-		d.identity03(e1, "b-four", "device", "work/mac", tunnel.KeyPin(e1.leaf), 1750000040)
+		d.identity03(e1, "b-four", "device", "work/mac", tunnel.KeyPin(e1.Leaf), 1750000040)
 	})
 	names := map[string]bool{}
 	for _, d := range r.hub.Devices {
@@ -460,17 +462,17 @@ func TestMigrationLetsNobodyElseIn(t *testing.T) {
 	one, two, visitor := r.enrolled03("h-one"), r.enrolled03("h-two"), r.enrolled03("h-visitor")
 	r.from03(func(d records) {
 		d.bridge03("b-one", 2001, "一", 1750000010, 0, linkA)
-		d.identity03(one, "b-one", "device", "一", tunnel.KeyPin(one.leaf), 1750000011)
-		d.identity03(visitor, "b-one", "access", "访客", tunnel.KeyPin(visitor.leaf), 1750000012)
+		d.identity03(one, "b-one", "device", "一", tunnel.KeyPin(one.Leaf), 1750000011)
+		d.identity03(visitor, "b-one", "access", "访客", tunnel.KeyPin(visitor.Leaf), 1750000012)
 		d.bridge03("b-two", 2001, "二", 1750000020, 0, linkB)
-		d.identity03(two, "b-two", "device", "二", tunnel.KeyPin(two.leaf), 1750000021)
+		d.identity03(two, "b-two", "device", "二", tunnel.KeyPin(two.Leaf), 1750000021)
 	})
 	if !r.admitted(visitor, "b-one", false) || r.admitted(two, "b-one", false) {
 		t.Fatal("有名单的那一个应当照旧")
 	}
-	for _, m := range []*machine{visitor, one} {
+	for _, m := range []*agent.Machine{visitor, one} {
 		if r.admitted(m, "b-two", false) {
-			t.Errorf("%s 在 0.3 里到不了 b-two，迁移之后可以了", m.state.Device.ID)
+			t.Errorf("%s 在 0.3 里到不了 b-two，迁移之后可以了", m.State.Device.ID)
 		}
 	}
 }
@@ -483,7 +485,7 @@ func TestUpgradeAfterGoingBack(t *testing.T) {
 	desk := r.enrolled03("h-desk")
 	r.from03(func(d records) {
 		d.bridge03("b-desk", 2001, "书房", 1750000010, 0, linkA)
-		d.identity03(desk, "b-desk", "device", "书房", tunnel.KeyPin(desk.leaf), 1750000011)
+		d.identity03(desk, "b-desk", "device", "书房", tunnel.KeyPin(desk.Leaf), 1750000011)
 	})
 	r.relay.Close()
 	r.relay = nil

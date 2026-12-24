@@ -411,21 +411,21 @@ class PackageTests(unittest.TestCase):
             self.assertIn(command, text)
 
     def test_signers_are_read_from_the_source(self):
-        self.write({"update.go": "package main\n"})
-        self.assertIn("update.go 中没有找到", self.run_script("signers", ok=False))
-        self.write({"update.go": 'package main\n\nvar releaseKeys = []string{"' + "A" * 43 + '=", "' + "B" * 43 + '="}\n'})
+        self.write({"internal/agent/update.go": "package agent\n"})
+        self.assertIn("internal/agent/update.go 中没有找到", self.run_script("signers", ok=False))
+        self.write({"internal/agent/update.go": 'package agent\n\nvar ReleaseKeys = []string{"' + "A" * 43 + '=", "' + "B" * 43 + '="}\n'})
         self.assertEqual(self.run_script("signers"), "A" * 43 + "=\n" + "B" * 43 + "=\n")
 
     def test_the_key_people_check_with_is_the_one_of_the_program(self):
         line = 'whalebridge-release namespaces="whalebridge-release" ssh-ed25519 {}\n'
         key = "A" * 43 + "="
-        self.write({"update.go": f'package main\n\nvar releaseKeys = []string{{"{key}"}}\n',
+        self.write({"internal/agent/update.go": f'package agent\n\nvar ReleaseKeys = []string{{"{key}"}}\n',
                     "packaging/allowed_signers": line.format(package.ssh_key(key)), "install.sh": line.format(package.ssh_key(key))})
         self.run_script("audit")
         self.write({"install.sh": line.format(package.ssh_key("B" * 42 + "A="))})
-        self.assertIn("install.sh: 发布公钥与 update.go", self.run_script("audit", ok=False))
+        self.assertIn("install.sh: 发布公钥与 internal/agent/update.go", self.run_script("audit", ok=False))
         self.write({"install.sh": "no key\n"})
-        self.assertIn("install.sh: 发布公钥与 update.go", self.run_script("audit", ok=False))
+        self.assertIn("install.sh: 发布公钥与 internal/agent/update.go", self.run_script("audit", ok=False))
         self.assertEqual(package.ssh_key("W0pNnr7t/dPO/ZMRtpBn9revPPmwTM17Zl053u7vzjU="),
                          "AAAAC3NzaC1lZDI1NTE5AAAAIFtKTZ6+7f3Tzv2TEbaQZ/a3rzz5sEzNe2ZdOd7u7841")
 

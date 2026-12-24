@@ -23,6 +23,8 @@ import (
 	"whalebridge/internal/tunnel"
 
 	"whalebridge/internal/hub"
+
+	"whalebridge/internal/agent"
 )
 
 type pendingSignIn struct{ Secret, Code, URL string }
@@ -271,7 +273,7 @@ func TestApprovalNamesThePlace(t *testing.T) {
 		code := r.do(alice, "POST", "/api/v1/cli/approve", map[string]any{"code": s.Code, "allow": true, "confirm": confirm}, &out)
 		return code, jsonText(out)
 	}
-	type landed struct{ Device deviceSeen }
+	type landed struct{ Device agent.DeviceSeen }
 	enrol := func(s pendingSignIn, csr string) (int, landed, string) {
 		t.Helper()
 		code, state, ticket := r.ask(s)

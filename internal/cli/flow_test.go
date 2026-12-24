@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"testing"
+
+	"whalebridge/internal/agent"
 )
 
 // The whole way once: two computers of one account sign in, one offers a
@@ -25,8 +27,8 @@ func TestDeviceOffersAndAnotherReaches(t *testing.T) {
 	if added.seen.Mode != "private" || added.seen.Proto != "tcp" || added.seen.Address != "" {
 		t.Fatalf("TCP 服务应当是私有的、没有地址：%+v", added.seen)
 	}
-	if got := home.state.find("echo"); got == nil || got.Target != r.echo.Addr().String() || got.ID != added.seen.ID {
-		t.Fatalf("目标应当只记在本机：%+v", home.state.Services)
+	if got := home.State.Find("echo"); got == nil || got.Target != r.echo.Addr().String() || got.ID != added.seen.ID {
+		t.Fatalf("目标应当只记在本机：%+v", home.State.Services)
 	}
 	r.run(home)
 	r.run(office)
@@ -47,8 +49,8 @@ func TestDeviceOffersAndAnotherReaches(t *testing.T) {
 	r.run(stranger)
 	for _, ref := range []string{"home/echo", "echo", added.seen.ID} {
 		_, e := resolved(context.Background(), stranger, ref)
-		var fail *apiError
-		if !errors.As(e, &fail) || fail.status != 404 {
+		var fail *agent.APIError
+		if !errors.As(e, &fail) || fail.Status != 404 {
 			t.Fatalf("别的账号不应当找得到 %s：%v", ref, e)
 		}
 	}
@@ -59,8 +61,8 @@ func TestDeviceOffersAndAnotherReaches(t *testing.T) {
 		t.Fatal("别的账号的设备不应当能占用这条路由")
 	}
 	// The device that offers it asks the relay to try the whole way.
-	var p probeSeen
-	must(t, home.call(context.Background(), "/api/v1/device/probe", map[string]string{"service": "echo"}, &p))
+	var p agent.ProbeSeen
+	must(t, home.Call(context.Background(), "/api/v1/device/probe", map[string]string{"service": "echo"}, &p))
 	if p.State != "ok" {
 		t.Fatalf("端到端探测应当通过：%+v", p)
 	}

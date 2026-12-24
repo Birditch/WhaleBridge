@@ -19,7 +19,7 @@ func TestAwayDeviceIsNotWaitedFor(t *testing.T) {
 	_, b := r.linked(r.newKey(owner), "书房的 Mac")
 	path := r.within(b.Address)
 	route := r.relay.Engine().Peek(b.ID)
-	r.fleets[0].close()
+	r.fleets[0].Close()
 	r.fleets = nil
 	eventually(t, func() bool { return !route.Snapshot().Online })
 
@@ -61,7 +61,7 @@ func TestVisitorWaitsThroughRelayRestart(t *testing.T) {
 	home, b := r.linked(r.newKey(owner), "书房的 Mac")
 
 	// Both go down; the relay comes back first, with room to wait in.
-	r.fleets[0].close()
+	r.fleets[0].Close()
 	r.fleets = nil
 	r.restart(func(c *tunnel.Config) { c.Wait = 8 * time.Second })
 	if r.relay.Engine().Peek(b.ID) != nil {

@@ -60,7 +60,7 @@ ssh-keygen -Y verify -f packaging/allowed_signers -I whalebridge-release \
 
 | 一半 | 在哪里 |
 |---|---|
-| 公钥 | `update.go` 的 `releaseKeys`（编译进每个程序）；`packaging/allowed_signers`、`install.sh`、`install.ps1` 里各有一份，`package.py audit <标签>` 核对它们与程序内置的一致 |
+| 公钥 | `internal/agent/update.go` 的 `ReleaseKeys`（编译进每个程序）；`packaging/allowed_signers`、`install.sh`、`install.ps1` 里各有一份，`package.py audit <标签>` 核对它们与程序内置的一致 |
 | 私钥 | 只由所有者保管，离线。**不在仓库、镜像和门户服务器上** |
 
 已安装的程序自动更新时，只采用同时满足下面各条的版本：清单带有内置公钥之一的有效签名；版本更高；大小与 SHA-256 一致；试运行 `version` 成功；在这台设备上的预检通过。因此发布页、门户服务器或线路被攻破，都不足以让设备运行被篡改的程序。能做到这一点的只有这把私钥。
@@ -93,9 +93,9 @@ go run scripts/sign-release.go -new release.key
 
 ### 轮换
 
-`releaseKeys` 可以同时列两把公钥。轮换分三次发布完成：
+`ReleaseKeys` 可以同时列两把公钥。轮换分三次发布完成：
 
-| 发布 | `releaseKeys` | 用哪把私钥签 | 目的 |
+| 发布 | `ReleaseKeys` | 用哪把私钥签 | 目的 |
 |---|---|---|---|
 | N | 旧 + 新 | 旧 | 现有程序认旧钥，升级后开始同时认新钥 |
 | N+1 及以后 | 旧 + 新 | 新 | 已升级到 N 的程序都能验证 |
@@ -188,7 +188,7 @@ go run scripts/sign-release.go -key <发布签名私钥> -dir dist -version 0.4.
 - 导出的目录里没有 Git 仓库，所以**必须**给 `REVISION`，否则部署脚本读不出正确的修订。
 - `dist/` 里得到六个程序、`SHA256SUMS`、`SHA256SUMS.sig`、`RELEASE.json`、`RELEASE.json.sig`，可以直接交给 `deploy-hub.sh`。
 - `-version` 必须等于程序的版本，部署脚本会核对。
-- 用自己的密钥时，先把公钥写进 `update.go` 的 `releaseKeys` 再构建，否则设备不认这份签名。
+- 用自己的密钥时，先把公钥写进 `internal/agent/update.go` 的 `ReleaseKeys` 再构建，否则设备不认这份签名。
 
 完整演练一遍发布资产（需要 Docker 与 buildx，并联网下载固定版本的工具）：
 

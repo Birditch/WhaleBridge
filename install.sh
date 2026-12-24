@@ -34,7 +34,7 @@
 #               the main branch, and whoever can change that can change the key.
 #               To be independent of it, compare the key with one obtained some
 #               other way (packaging/allowed_signers of a tagged source tree, or
-#               the releaseKeys inside a program that is already installed).
+#               the keys inside a program that is already installed).
 #   Version     The program says it is the version that was asked for. Together
 #               with the signature this catches an old, genuinely signed release
 #               being passed off as a new one.

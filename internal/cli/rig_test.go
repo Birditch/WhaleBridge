@@ -27,6 +27,8 @@ import (
 	"whalebridge/internal/tunnel"
 
 	"whalebridge/internal/hub"
+
+	"whalebridge/internal/agent"
 )
 
 // hubRig is a relay with a hub, a stand-in for GitHub and helpers that act
@@ -44,7 +46,7 @@ type hubRig struct {
 	mu         sync.Mutex
 	challenges map[string]string // state → PKCE challenge seen at the authorize step
 	services   []*tunnel.Service
-	fleets     []*fleet
+	fleets     []*agent.Fleet
 }
 
 const hubTestSecret = "0123456789abcdef0123456789abcdef01234567"
@@ -123,11 +125,11 @@ func hubStage(t *testing.T, tune func(*hub.Config)) *hubRig {
 	relay.Close()
 	admin.Close()
 	web.Close()
-	adjust = quicken
+	agent.Adjust = quicken
 	t.Cleanup(func() {
-		adjust = nil
+		agent.Adjust = nil
 		for _, f := range r.fleets {
-			f.close()
+			f.Close()
 		}
 		for i := len(r.services) - 1; i >= 0; i-- {
 			r.services[i].Close()
@@ -274,24 +276,24 @@ func quicken(c *tunnel.Config) {
 
 // device signs a computer in with an API key, the way "whale login" does
 // where WHALE_KEY is set, into a state directory of its own.
-func (r *hubRig) device(key, name string, replace bool) (*machine, error) {
+func (r *hubRig) device(key, name string, replace bool) (*agent.Machine, error) {
 	r.t.Helper()
 	r.t.Setenv("WHALE_KEY", key)
 	dir := filepath.Join(r.root, "state-"+name)
-	var prior *localState
-	if _, e := openMachine(dir); e != nil && !isNotEnrolled(e) {
-		if prior, e = readState(dir); e != nil {
+	var prior *agent.LocalState
+	if _, e := agent.OpenMachine(dir); e != nil && !isNotEnrolled(e) {
+		if prior, e = agent.ReadState(dir); e != nil {
 			return nil, e
 		}
 	}
-	return enlist(context.Background(), dir, loginOptions{hub: r.base, name: name, replace: replace}, prior, func(string, ...any) {})
+	return agent.Enlist(context.Background(), dir, agent.LoginOptions{Hub: r.base, Name: name, Replace: replace}, prior, func(string, ...any) {})
 }
 
-func isNotEnrolled(e error) bool { return e == errNotEnrolled }
+func isNotEnrolled(e error) bool { return e == agent.ErrNotEnrolled }
 
 // offer has a device offer the rig's echo server, or r.target when set, as a
 // service of the given template.
-func (r *hubRig) offer(m *machine, template, name, mode string) (*addition, error) {
+func (r *hubRig) offer(m *agent.Machine, template, name, mode string) (*addition, error) {
 	r.t.Helper()
 	target := r.target
 	if target == "" {
@@ -301,35 +303,35 @@ func (r *hubRig) offer(m *machine, template, name, mode string) (*addition, erro
 	if e != nil {
 		return nil, e
 	}
-	s, e := readState(m.dir)
+	s, e := agent.ReadState(m.Dir)
 	must(r.t, e)
-	m.state = s
+	m.State = s
 	return a, nil
 }
 
 // run keeps a device connected the way its background service would, without
 // the housekeeping: one engine for the device and one for each service.
-func (r *hubRig) run(m *machine) *fleet {
+func (r *hubRig) run(m *agent.Machine) *agent.Fleet {
 	r.t.Helper()
-	f, e := newFleet(m, tunnel.NewJournal())
+	f, e := agent.NewFleet(m, tunnel.NewJournal())
 	must(r.t, e)
-	f.apply(m.state.Services, nil)
+	f.Apply(m.State.Services, nil)
 	r.fleets = append(r.fleets, f)
 	return f
 }
 
 // seen asks the hub, as the device, what it has of it.
-func (r *hubRig) seen(m *machine) *statusSeen {
+func (r *hubRig) seen(m *agent.Machine) *agent.StatusSeen {
 	r.t.Helper()
-	v, e := m.status(context.Background())
+	v, e := m.Status(context.Background())
 	must(r.t, e)
 	return v
 }
 
 // ready waits until the hub says a service of the device can be reached.
-func (r *hubRig) ready(m *machine, name string) serviceSeen {
+func (r *hubRig) ready(m *agent.Machine, name string) agent.ServiceSeen {
 	r.t.Helper()
-	var last serviceSeen
+	var last agent.ServiceSeen
 	for end := time.Now().Add(8 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
 		for _, s := range r.seen(m).Device.Services {
 			if s.Name == name {
@@ -345,7 +347,7 @@ func (r *hubRig) ready(m *machine, name string) serviceSeen {
 
 // reach opens the access side of a service on a device, as "whale connect"
 // does, and returns the loopback address that leads to it.
-func (r *hubRig) reach(m *machine, ref string) (local string, e error) {
+func (r *hubRig) reach(m *agent.Machine, ref string) (local string, e error) {
 	r.t.Helper()
 	where, e := resolved(context.Background(), m, ref)
 	if e != nil {
