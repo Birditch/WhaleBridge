@@ -1,0 +1,182 @@
+'use client'
+// The pieces both consoles are made of.
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { onServer } from '@/lib/api'
+import { time } from '@/lib/format'
+import type { Tone } from '@/lib/meaning'
+import { copy, poll, useHub, useSlot } from './store'
+
+export const On = ({ tone, children }: { tone: Tone; children: ReactNode }) => (
+  <span className="on" data-s={tone}>
+    {children}
+  </span>
+)
+
+export function Command({ text, label = '命令', focus }: { text: string; label?: string; focus?: boolean }) {
+  const pre = useRef<HTMLPreElement>(null)
+  const button = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (focus) button.current?.focus()
+  }, [focus])
+  return (
+    <div className="cmd">
+      <pre tabIndex={0} ref={pre}>
+        {text}
+      </pre>
+      <button
+        type="button"
+        ref={button}
+        aria-label={`复制${label}：${text}`}
+        onClick={() => copy(text, label + '已复制', { pre: () => pre.current })}
+      >
+        复制
+      </button>
+    </div>
+  )
+}
+
+/** A button that cannot be pressed again while what it does is under way. */
+export function Act({ run, disabled, ...rest }: { run: () => Promise<void> } & React.ComponentProps<'button'>) {
+  const [busy, setBusy] = useState(false)
+  return (
+    <button
+      type="button"
+      {...rest}
+      disabled={busy || disabled}
+      onClick={async () => {
+        setBusy(true)
+        try {
+          await run()
+        } finally {
+          setBusy(false)
+        }
+      }}
+    />
+  )
+}
+
+export const Back = ({ href, children }: { href: string; children: ReactNode }) => (
+  <a className="back" href={href}>
+    ← {children}
+  </a>
+)
+
+export const Title = ({ sub, acts, children }: { sub?: ReactNode; acts?: ReactNode; children: ReactNode }) => (
+  <div className="title">
+    <div>
+      <h1>{children}</h1>
+      {sub && <p>{sub}</p>}
+    </div>
+    {acts && <div className="acts">{acts}</div>}
+  </div>
+)
+
+export const Fact = ({ k, more, tone, children }: { k: string; more?: ReactNode; tone?: Tone; children: ReactNode }) => (
+  <div>
+    <dt>{k}</dt>
+    <dd data-s={tone}>
+      {children}
+      {more && <small>{more}</small>}
+    </dd>
+  </div>
+)
+
+export const Blank = ({ title, text, children }: { title: string; text: string; children?: ReactNode }) => (
+  <div className="card blank">
+    <h2>{title}</h2>
+    <p>{text}</p>
+    {children}
+  </div>
+)
+
+const Retry = () => (
+  <button type="button" onClick={() => void poll()}>
+    立即重试
+  </button>
+)
+
+/** Says that what is shown is not the latest, when one of these could not be read again. */
+export function Stale({ paths }: { paths: string[] }) {
+  const { slots } = useHub()
+  const s = paths.map((p) => slots[p]).find((s) => s?.error && s.data)
+  return (
+    s && (
+      <div className="note warn line" role="status">
+        <div>
+          <b>没有读到最新数据</b>
+          {`${s.error}下面是 ${time(onServer(s.at))} 的内容，稍后自动重试。`}
+        </div>
+        <Retry />
+      </div>
+    )
+  )
+}
+
+/** What stands where an answer has not arrived yet. */
+export function Pending({ path }: { path: string }) {
+  const { error } = useSlot(path)
+  return error ? (
+    <Blank title="暂时读取不到" text={error}>
+      <Retry />
+    </Blank>
+  ) : (
+    <p role="status">正在读取…</p>
+  )
+}
+
+export interface Row {
+  key: string | number
+  cells: ReactNode[]
+}
+
+/**
+ * A table on a wide screen, a list of cards on a narrow one. The roles are
+ * written out because display:block takes them away.
+ */
+export const Table = ({ name, heads, rows, num }: { name: string; heads: string[]; rows: Row[]; num?: number }) => (
+  <table className={name} role="table">
+    <thead role="rowgroup">
+      <tr role="row">
+        {heads.map((t) => (
+          <th key={t} scope="col" role="columnheader">
+            {t}
+          </th>
+        ))}
+      </tr>
+    </thead>
+    <tbody role="rowgroup">
+      {rows.map(({ key, cells: [head, ...cells] }) => (
+        <tr key={key} role="row">
+          <th scope="row" role="rowheader">
+            {head}
+          </th>
+          {cells.map((c, i) => (
+            <td key={i} role="cell" className={i + 1 === num ? 'n' : undefined} data-l={heads[i + 1]}>
+              <div>{c}</div>
+            </td>
+          ))}
+        </tr>
+      ))}
+    </tbody>
+  </table>
+)
+
+export const Points = ({ of }: { of: ReactNode[] }) => (
+  <ul>
+    {of.map((x, i) => (
+      <li key={i}>
+        {x}
+      </li>
+    ))}
+  </ul>
+)
+
+export const Field = ({ label, note, value = '' }: { label: string; note: string; value?: string }) => (
+  <label className="f">
+    {label}
+    <small>{note}</small>
+    <input name="name" defaultValue={value} autoComplete="off" maxLength={96} />
+  </label>
+)
+
+export const typed = (f: FormData): string => String(f.get('name') ?? '')

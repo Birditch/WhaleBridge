@@ -1,0 +1,56 @@
+# 鲸桥门户的网页
+
+门户的四个页面：首页 `/`、控制台 `/app`、批准设备登录 `/link`、中继管理 `/admin`。用 Next.js 写，构建成**静态文件**，由门户（Go 程序）内嵌并直接提供。运行门户的机器上没有 Node.js，自建门户仍然只部署一个程序。
+
+页面里的数字和状态全部来自门户的 `/api/v1`。
+
+## 开发
+
+需要 Node.js 22.18 或更新：测试直接运行 TypeScript 文件。
+
+```sh
+npm ci
+WHALE_DEV_HUB=http://127.0.0.1:端口 npm run dev
+```
+
+然后打开 `http://127.0.0.1:3000`。请用 `127.0.0.1`，不要用 `localhost`：登录状态由本机门户设置在 `127.0.0.1` 上。不是页面的地址（`/api`、`/auth`、`/dl` 等）会转给 `WHALE_DEV_HUB`。
+
+门户只接受来自自己网址的改动。`npm run dev` 转发时不改 `Origin`，所以门户配置的网址不是 `http://127.0.0.1:3000` 时，读取正常，改名、暂停这类操作会得到 403 `csrf`。要试这些操作，用下面的 `npm run preview`。
+
+## 检查和构建
+
+| 命令 | 作用 |
+|---|---|
+| `npm run lint`、`npm run typecheck`、`npm test` | 静态检查和纯逻辑的测试 |
+| `npm run build` | 导出到 `out/`，检查导出的文件，再复制到 `../internal/webui/dist/` 供 Go 内嵌 |
+| `npm run check:export` | 只做导出检查 |
+| `npm run preview` | 在 `127.0.0.1:3000` 上按门户的安全策略提供 `out/`，其余转给 `WHALE_DEV_HUB`。只用于本机查看 |
+
+构建之后，页面就在 Go 程序里了。要看门户真正提供出来的样子（带数据、带登录），在仓库根目录运行：
+
+```sh
+WHALE_PREVIEW=1 go test ./internal/integration -run TestPreview -timeout 60m -count=1 -v
+```
+
+它在本机起一个装好示例数据的门户并打印地址。Go 一侧怎样提供这些文件见 `internal/webui`。
+
+## 代码在哪里
+
+- `src/app/`：每个网址一个目录，只放标题、样式和入口。
+- `src/home/`、`src/approve/`、`src/account/`、`src/operator/`：四个页面各自的内容。首页的安装步骤和平台表在 `src/home/content.tsx`。
+- `src/hub/`：控制台和中继管理共用的部分：登录状态、每 10 秒读取、对话框、提示。
+- `src/lib/`：不依赖界面的逻辑，测试在 `test/`。
+
+## 必须遵守的约束
+
+门户给每个页面发送严格的内容安全策略（CSP），违反的内容浏览器不会执行。
+
+- **不写内联样式。** 不用 `style` 属性，也不生成 `<style>`。样式写在 CSS 文件里；运行时才知道的数值用 `<meter>`，或者一种状态一个类名。原因：策略是 `style-src 'self'`。
+- **内联脚本只能在构建时产生。** 门户启动时给导出文件里的每段内联脚本计算哈希并放行。运行时加入的脚本必须来自 `/_next/`。不用 `eval`，不用 worker。
+- **不连接别的主机。** 没有外部字体、统计和图片服务。唯一的例外是 `avatars.githubusercontent.com` 的头像。
+- **接口返回的内容只当文本。** 设备名、服务名和 GitHub 账号都由别人决定。不要把它们交给 `dangerouslySetInnerHTML`；做成链接、头像或命令之前，先经过 `src/lib/safe.ts`。
+- **改动类请求带 `X-Whale-Hub: 1`**，读取不带。统一走 `src/lib/api.ts`。
+- **页面之间用普通的 `<a href>`。** 每个页面单独加载，前一个账号看到的内容随页面一起消失。页面内部用 `#` 后面的地址。
+- **`/app` 不含中继管理的代码，也不请求 `/api/v1/admin/*`。** `/admin` 先确认当前账号是管理员，再读取别的内容。
+- **密钥和地址不落盘。** 新建的 API 密钥只在对话框里，关闭就没有了。`localStorage` 只记外观选择。
+- **只用不需要服务器的 Next.js 功能。** 重写、响应头、图片优化、Server Actions 都不行，因为导出的是文件。

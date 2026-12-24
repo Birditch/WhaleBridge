@@ -1,0 +1,14 @@
+// Pure helpers of the approval page.
+import type { Request } from './types.ts'
+
+/** A code as people type it: any case, with or without the dash. */
+export const tidy = (v: string): string => {
+  const c = v.toUpperCase().replace(/[\s-]/g, '')
+  return c.length === 8 ? c.slice(0, 4) + '-' + c.slice(4) : c
+}
+
+/** Whether approving means the same thing in both answers. */
+export const same = (a: Request, b: Request): boolean => {
+  const f = (q: Request) => JSON.stringify([q.blocked, q.place?.kind, q.place?.name, q.place?.services])
+  return f(a) === f(b)
+}

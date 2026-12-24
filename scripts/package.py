@@ -44,7 +44,13 @@ DIRS = r"(?:[\w.-]+/)*"
 ALLOW = re.compile("|".join(f"(?:{rule})" for rule in (
     rf"(?:(?:cmd|internal)/{DIRS})?[\w-]+\.go",
     r"go\.(?:mod|sum)",
-    rf"internal/{DIRS}[\w-]+\.(?:html|md)",  # embedded: the pages and the guide the program serves
+    rf"internal/{DIRS}[\w-]+\.(?:html|md)",  # embedded: the relay's own page and the guide a hub serves
+    # The hub's pages: the Next.js application they are built from. What the build leaves in
+    # internal/webui/dist is made anew for every release and is not in git, except the one
+    # file that keeps the directory there for the compiler.
+    r"web/(?:package(?:-lock)?\.json|tsconfig\.json|next\.config\.ts|eslint\.config\.mjs|go\.mod|README\.md)",
+    rf"web/(?:src|test|scripts)/{DIRS}[\w.-]+\.(?:tsx?|css|mjs)",
+    r"internal/webui/dist/\.keep",
     r"embed\.go|install\.sh",  # the installer a hub hands out, and what embeds it from the root
     r"install\.ps1",
     r"(?:README|SETUP|RELEASE|CHANGELOG|SECURITY|SUPPORT|CONTRIBUTING|CODE_OF_CONDUCT)\.md|LICENSE|NOTICE",
