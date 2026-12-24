@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"testing"
 	"time"
 
 	"whalebridge/internal/platform"
@@ -95,6 +96,19 @@ func (p *Portal) Send(path string, head map[string]string, body []byte, out any)
 
 // OfficialHub is where a freshly installed program signs in.
 var OfficialHub = "https://bridge.birditch.net"
+
+// NoHub stands in for the official hub inside a test: an address on this
+// computer that nothing answers at.
+const NoHub = "http://127.0.0.1:1"
+
+// A command that is given no hub goes to the official one, and a test that
+// forgets to give one would send what it made up to the real hub. Inside a
+// test there is no official hub: the default leads nowhere.
+func init() {
+	if testing.Testing() {
+		OfficialHub = NoHub
+	}
+}
 
 // Ask posts one request like send does, and gives up as soon as ctx ends: a
 // service that is told to stop does not sit out a slow answer.
