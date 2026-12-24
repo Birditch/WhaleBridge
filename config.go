@@ -26,6 +26,10 @@ type Route struct {
 	Access []string `yaml:",omitempty"`
 	Target string   `yaml:",omitempty"`
 	Local  string   `yaml:",omitempty"`
+
+	// scope limits where the target of a managed device's route may lead, see
+	// scope.go. A configuration file cannot set it.
+	scope int
 }
 
 type Config struct {

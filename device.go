@@ -97,7 +97,7 @@ func (g *engine) probeTarget(t *tunnel) byte {
 	if at := t.reached.Load(); at != 0 && g.now()-at < int64(g.Heartbeat) {
 		return ctlReady
 	}
-	c, e := (&net.Dialer{Timeout: g.Dial}).DialContext(g.ctx, "tcp", t.Target)
+	c, e := t.reach(g.ctx, g.Dial)
 	now := time.Now().UTC()
 	if e != nil {
 		if g.ctx.Err() == nil {
@@ -302,7 +302,7 @@ func (g *engine) hold(t *tunnel, c *tls.Conn) (verdict byte, err error) {
 // graceful stop: the relay has already promised this slot to a client.
 func (g *engine) openTarget(t *tunnel, c *tls.Conn) {
 	c.SetDeadline(time.Now().Add(g.Dial + g.Pong))
-	target, e := (&net.Dialer{Timeout: g.Dial}).DialContext(g.life, "tcp", t.Target)
+	target, e := t.reach(g.life, g.Dial)
 	now := time.Now().UTC()
 	if e != nil {
 		_ = send(c, ctlFailed) // a relay that does not hear it gives up on this slot by itself
