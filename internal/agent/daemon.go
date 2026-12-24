@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"whalebridge/internal/exit"
+	"whalebridge/internal/logs"
 	"whalebridge/internal/platform"
 	"whalebridge/internal/tunnel"
 	"whalebridge/internal/version"
@@ -385,7 +386,7 @@ func (k *Keeper) Consult(ctx context.Context, now time.Time, online bool) (vouch
 		k.Denied, k.deniedAt, k.out = 0, time.Time{}, false
 		k.explain(nil)
 		k.reconcile(v, was)
-		tunnel.Debugf("已向门户对账：账号里这台设备有 %d 个服务，本机在跑 %d 个，其中 %d 个被停用", len(v.Device.Services), len(k.Machine.State.Services), len(k.Halted))
+		logs.Debugf("已向门户对账：账号里这台设备有 %d 个服务，本机在跑 %d 个，其中 %d 个被停用", len(v.Device.Services), len(k.Machine.State.Services), len(k.Halted))
 		return vouched, false
 	case Revoked(e):
 		k.Denied, k.deniedAt = 0, time.Time{}
@@ -740,7 +741,7 @@ func DaemonIn(ctx context.Context, dir, exe string, brewed bool) error {
 	// certificate has run out has things to see to before it can have any.
 	k := NewKeeper(m, true, exe, brewed)
 	k.Pending = proving
-	journal := tunnel.NewJournal()
+	journal := logs.NewJournal()
 	defer func() { k.Fleet.Close() }()
 	defer k.Power(true)
 	// What the keeper starts beside the loop ends with the loop.

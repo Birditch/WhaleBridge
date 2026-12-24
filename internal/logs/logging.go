@@ -1,4 +1,4 @@
-package tunnel
+package logs
 
 import (
 	"encoding/json"
@@ -11,19 +11,6 @@ import (
 	"time"
 )
 
-// What the program says while it runs goes to its log: a file the system
-// appends to on macOS and Windows, the journal on Linux. Two settings of the
-// environment change how it is written.
-//
-//	WHALE_LOG_LEVEL   debug, info (when unset), warn or error. What is less
-//	                  important than that is left out.
-//	WHALE_LOG_FORMAT  text (when unset) or json. With json every line is one
-//	                  object with time, level and msg, and for the events of
-//	                  a connection code, route and peer as well.
-//
-// Whatever the setting, the log names routes and devices by their ids and
-// never an address somebody connected from, a key, or what was carried.
-
 const (
 	levelDebug = iota
 	levelInfo
@@ -33,33 +20,33 @@ const (
 
 var levelNames = []string{"debug", "info", "warn", "error"}
 
-// logWriter stands between the standard logger and the place the log goes.
+// writer stands between the standard logger and the place the log goes.
 // Every line reaches it whole and without a time, which it adds itself.
-type logWriter struct {
+type writer struct {
 	mu     sync.Mutex
 	to     io.Writer
 	least  int
 	asJSON bool
-	ready  bool // setupLog has run: the standard logger writes through here
+	ready  bool // Setup has run: the standard logger writes through here
 }
 
-var logs = &logWriter{to: os.Stderr, least: levelInfo}
+var sink = &writer{to: os.Stderr, least: levelInfo}
 
-// SetupLog reads the two settings and puts logWriter in place. A setting
+// Setup reads the two settings and puts the writer in place. A setting
 // nobody understands is said once and left at its default: a service does
 // not refuse to start over how it logs.
-func SetupLog() {
+func Setup() {
 	level, format := strings.ToLower(os.Getenv("WHALE_LOG_LEVEL")), strings.ToLower(os.Getenv("WHALE_LOG_FORMAT"))
-	logs.least, logs.asJSON = levelInfo, format == "json"
+	sink.least, sink.asJSON = levelInfo, format == "json"
 	known := level == ""
 	for i, name := range levelNames {
 		if level == name {
-			logs.least, known = i, true
+			sink.least, known = i, true
 		}
 	}
 	log.SetFlags(0)
-	log.SetOutput(logs)
-	logs.ready = true
+	log.SetOutput(sink)
+	sink.ready = true
 	if !known {
 		log.Print("[warn] 环境变量 WHALE_LOG_LEVEL 请填 debug、info、warn 或 error，现在按 info 处理")
 	}
@@ -68,12 +55,12 @@ func SetupLog() {
 	}
 }
 
-// LogTo sends the log somewhere else than standard error.
-func LogTo(w io.Writer) {
-	logs.mu.Lock()
-	logs.to = w
-	logs.mu.Unlock()
-	if !logs.ready {
+// SendTo sends the log somewhere else than standard error.
+func SendTo(w io.Writer) {
+	sink.mu.Lock()
+	sink.to = w
+	sink.mu.Unlock()
+	if !sink.ready {
 		log.SetOutput(w)
 	}
 }
@@ -91,7 +78,7 @@ func levelOf(line string) (int, string) {
 	return levelInfo, line
 }
 
-func (w *logWriter) Write(p []byte) (int, error) {
+func (w *writer) Write(p []byte) (int, error) {
 	level, text := levelOf(strings.TrimRight(string(p), "\n"))
 	w.put(time.Now(), level, text, nil)
 	return len(p), nil
@@ -99,7 +86,7 @@ func (w *logWriter) Write(p []byte) (int, error) {
 
 // put writes one line. In text it reads as it always has: the time, the level
 // where the line named one, and what is said.
-func (w *logWriter) put(at time.Time, level int, text string, e *Event) {
+func (w *writer) put(at time.Time, level int, text string, e *Event) {
 	if level < w.least {
 		return
 	}
@@ -131,7 +118,7 @@ func (w *logWriter) put(at time.Time, level int, text string, e *Event) {
 
 // event writes an event of the journal, with what it is about kept apart
 // where the format has a place for that.
-func (w *logWriter) event(e Event, skipped int) {
+func (w *writer) event(e Event, skipped int) {
 	level := levelInfo
 	for i, name := range levelNames {
 		if e.Level == name {
@@ -169,7 +156,7 @@ func (w *logWriter) event(e Event, skipped int) {
 
 // Debugf says what only somebody looking for a fault wants to read.
 func Debugf(format string, a ...any) {
-	if logs.least <= levelDebug {
+	if sink.least <= levelDebug {
 		log.Printf("[debug] "+format, a...)
 	}
 }

@@ -1346,7 +1346,7 @@ func Purge(ctx context.Context, self bool) (done, trouble, next []string) {
 			trouble = append(trouble, e.Error())
 		}
 	}
-	logs := filepath.Dir(platform.LogPathFor(dir))
+	logDir := filepath.Dir(platform.LogPathFor(dir))
 	// What an interrupted run left lying about goes as well, however new.
 	Sweep(dir, exe, brewed, 0)
 	gone, left := ClearState(dir)
@@ -1358,11 +1358,11 @@ func Purge(ctx context.Context, self bool) (done, trouble, next []string) {
 	} else if platform.Exists(dir) {
 		trouble = append(trouble, "目录 "+dir+" 没能删除，请手动删除")
 	}
-	if gone, left = clearDir(logs, logFiles, nil); gone {
-		done = append(done, "已删除日志 "+logs)
+	if gone, left = clearDir(logDir, logFiles, nil); gone {
+		done = append(done, "已删除日志 "+logDir)
 	}
 	if len(left) > 0 {
-		trouble = append(trouble, "目录 "+logs+" 里还有不属于本程序的文件（"+platform.Plain(strings.Join(left, "、"))+"），没有删除")
+		trouble = append(trouble, "目录 "+logDir+" 里还有不属于本程序的文件（"+platform.Plain(strings.Join(left, "、"))+"），没有删除")
 	}
 	if home, e := os.UserHomeDir(); e == nil {
 		for _, f := range Profiles(home) {

@@ -29,6 +29,7 @@ import (
 	"whalebridge/internal/agent"
 	"whalebridge/internal/cli"
 	"whalebridge/internal/hub"
+	"whalebridge/internal/logs"
 	"whalebridge/internal/platform"
 	"whalebridge/internal/tunnel"
 )
@@ -839,8 +840,8 @@ func TestHubAdminsByNumber(t *testing.T) {
 	if n := r.relay.Journal.Count("admin_by_name"); n != 1 {
 		t.Fatalf("按用户名写的管理员应有一条提醒，记了 %d 条", n)
 	}
-	events := r.relay.Journal.Recent(tunnel.JournalSize)
-	at := slices.IndexFunc(events, func(e tunnel.Event) bool { return e.Code == "admin_by_name" })
+	events := r.relay.Journal.Recent(logs.JournalSize)
+	at := slices.IndexFunc(events, func(e logs.Event) bool { return e.Code == "admin_by_name" })
 	if text := events[at].Text; !strings.Contains(text, "captain") || strings.Contains(text, "1001") || !strings.Contains(text, "数字 ID") {
 		t.Fatalf("提醒没有说清是谁、该怎么改：%s", text)
 	}

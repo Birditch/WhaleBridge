@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"whalebridge/internal/logs"
 	"whalebridge/internal/version"
 )
 
@@ -27,7 +28,7 @@ type Service struct {
 	http       *http.Server
 	bad        bool
 	management *management
-	Journal    *Journal
+	Journal    *logs.Journal
 	Hub        Control
 }
 
@@ -169,7 +170,7 @@ func endpoints(c Config) map[string]string {
 	return m
 }
 func Serve(cfg *Settings, container bool) (*Service, error) {
-	s := &Service{current: NewEngine(cfg), Journal: NewJournal()}
+	s := &Service{current: NewEngine(cfg), Journal: logs.NewJournal()}
 	s.current.Log = s.Journal
 	if cfg.Role == "relay" {
 		// Fully loaded, every device slot and every visitor holds a file.

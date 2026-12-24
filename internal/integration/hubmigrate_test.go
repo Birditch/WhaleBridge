@@ -16,6 +16,7 @@ import (
 	"whalebridge/internal/agent"
 	"whalebridge/internal/cli"
 	"whalebridge/internal/hub"
+	"whalebridge/internal/logs"
 	"whalebridge/internal/tunnel"
 )
 
@@ -158,7 +159,7 @@ func (r *hubRig) serve03(m *agent.Machine, bridge, target string) *tunnel.Engine
 	cfg, e := m.SettingsFor(secure, "device", tunnel.Route{Name: bridge, Target: target}, 4)
 	must(r.t, e)
 	g := tunnel.NewEngine(cfg)
-	g.Log = tunnel.NewJournal()
+	g.Log = logs.NewJournal()
 	g.Start()
 	r.t.Cleanup(func() { g.Stop(false) })
 	return g

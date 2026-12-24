@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 
 	_ "modernc.org/sqlite"
@@ -235,4 +236,12 @@ func (s *Service) admin(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.NotFound(w, r)
 	}
+}
+
+// Stamp renders a time for the API: RFC 3339 in UTC, or null when unset.
+func Stamp(t time.Time) any {
+	if t.IsZero() || t.Unix() <= 0 {
+		return nil
+	}
+	return t.UTC().Format(time.RFC3339)
 }

@@ -14,13 +14,14 @@ import (
 
 	"whalebridge/internal/exit"
 	"whalebridge/internal/hub"
+	"whalebridge/internal/logs"
 	"whalebridge/internal/platform"
 	"whalebridge/internal/tunnel"
 	"whalebridge/internal/version"
 )
 
 func Main() {
-	tunnel.SetupLog()
+	logs.Setup()
 	os.Exit(Finish(Execute(os.Args[1:]), os.Stderr))
 }
 

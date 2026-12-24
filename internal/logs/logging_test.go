@@ -1,4 +1,4 @@
-package tunnel
+package logs
 
 import (
 	"bytes"
@@ -14,12 +14,12 @@ func logged(t *testing.T, level, format string) *bytes.Buffer {
 	t.Helper()
 	t.Setenv("WHALE_LOG_LEVEL", level)
 	t.Setenv("WHALE_LOG_FORMAT", format)
-	to, least, asJSON, ready, flags, out := logs.to, logs.least, logs.asJSON, logs.ready, log.Flags(), log.Writer()
+	to, least, asJSON, ready, flags, out := sink.to, sink.least, sink.asJSON, sink.ready, log.Flags(), log.Writer()
 	var b bytes.Buffer
-	logs.to = &b
-	SetupLog()
+	sink.to = &b
+	Setup()
 	t.Cleanup(func() {
-		logs.to, logs.least, logs.asJSON, logs.ready = to, least, asJSON, ready
+		sink.to, sink.least, sink.asJSON, sink.ready = to, least, asJSON, ready
 		log.SetFlags(flags)
 		log.SetOutput(out)
 	})

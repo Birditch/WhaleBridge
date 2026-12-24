@@ -26,6 +26,7 @@ import (
 	"whalebridge/internal/cli"
 	"whalebridge/internal/hub"
 	"whalebridge/internal/hubapi"
+	"whalebridge/internal/logs"
 	"whalebridge/internal/tunnel"
 )
 
@@ -311,7 +312,7 @@ func (r *hubRig) offer(m *agent.Machine, template, name, mode string) (*cli.Addi
 // the housekeeping: one engine for the device and one for each service.
 func (r *hubRig) run(m *agent.Machine) *agent.Fleet {
 	r.t.Helper()
-	f, e := agent.NewFleet(m, tunnel.NewJournal())
+	f, e := agent.NewFleet(m, logs.NewJournal())
 	must(r.t, e)
 	f.Apply(m.State.Services, nil)
 	r.fleets = append(r.fleets, f)

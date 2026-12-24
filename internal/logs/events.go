@@ -1,4 +1,4 @@
-package tunnel
+package logs
 
 import (
 	"sync"
@@ -60,7 +60,7 @@ func (j *Journal) Add(level, route, peer, code, text string) {
 	if quiet {
 		return
 	}
-	logs.event(Event{At: now, Level: level, Route: route, Peer: peer, Code: code, Text: text}, skipped)
+	sink.event(Event{At: now, Level: level, Route: route, Peer: peer, Code: code, Text: text}, skipped)
 }
 
 // Recent returns up to limit events, newest first.
@@ -84,12 +84,4 @@ func (j *Journal) Count(code string) int64 {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	return j.counts[code]
-}
-
-// Stamp renders a time for the API: RFC 3339 in UTC, or null when unset.
-func Stamp(t time.Time) any {
-	if t.IsZero() || t.Unix() <= 0 {
-		return nil
-	}
-	return t.UTC().Format(time.RFC3339)
 }

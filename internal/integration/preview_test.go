@@ -17,7 +17,7 @@ import (
 
 	"whalebridge/internal/agent"
 	"whalebridge/internal/hub"
-	"whalebridge/internal/tunnel"
+	"whalebridge/internal/logs"
 	"whalebridge/internal/version"
 )
 
@@ -152,7 +152,7 @@ func TestPreview(t *testing.T) {
 	offer(office, "", "tcp", "game", "")
 	unserved := offer(office, "", "tcp", "backup", "")
 	change(mia, "PATCH", "/api/v1/services/"+db, map[string]any{"allow": []string{laptop.State.Device.ID}})
-	f, e := agent.NewFleet(office, tunnel.NewJournal())
+	f, e := agent.NewFleet(office, logs.NewJournal())
 	must(t, e)
 	r.fleets = append(r.fleets, f)
 	f.Apply(office.State.Services, map[string]bool{unserved: true})
@@ -178,7 +178,7 @@ func TestPreview(t *testing.T) {
 	// One that was connected and is not any more.
 	nas := device(key, "书房 NAS")
 	offer(nas, web, "nas", "", "")
-	gone, e := agent.NewFleet(nas, tunnel.NewJournal())
+	gone, e := agent.NewFleet(nas, logs.NewJournal())
 	must(t, e)
 	gone.Apply(nas.State.Services, nil)
 	r.ready(nas, "nas")

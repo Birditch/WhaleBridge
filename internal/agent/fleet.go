@@ -5,6 +5,7 @@ import (
 	"slices"
 	"sync"
 
+	"whalebridge/internal/logs"
 	"whalebridge/internal/platform"
 	"whalebridge/internal/tunnel"
 )
@@ -26,14 +27,14 @@ type Fleet struct {
 	Machine *Machine
 	Secure  *tls.Config
 	Relay   string // the relay address the engines were started with
-	Journal *tunnel.Journal
+	Journal *logs.Journal
 	Beacon  *tunnel.Engine
 	Served  map[string]*Serving
 	Failed  map[string]string // why a service could not be started, as last said
 }
 
 // NewFleet connects the device itself. What it offers follows with apply.
-func NewFleet(m *Machine, j *tunnel.Journal) (*Fleet, error) {
+func NewFleet(m *Machine, j *logs.Journal) (*Fleet, error) {
 	secure, e := m.Secure()
 	if e != nil {
 		return nil, e

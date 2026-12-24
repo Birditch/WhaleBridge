@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"whalebridge/internal/logs"
 	"whalebridge/internal/wire"
 )
 
@@ -187,7 +188,7 @@ type Engine struct {
 	Kill   context.CancelFunc
 	wg     sync.WaitGroup
 	Epoch  time.Time
-	Log    *Journal
+	Log    *logs.Journal
 	// The supplied policy can only narrow the YAML grants.
 	Management *management
 

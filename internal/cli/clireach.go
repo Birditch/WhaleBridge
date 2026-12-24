@@ -16,6 +16,7 @@ import (
 
 	"whalebridge/internal/agent"
 	"whalebridge/internal/exit"
+	"whalebridge/internal/logs"
 	"whalebridge/internal/platform"
 	"whalebridge/internal/tunnel"
 	"whalebridge/internal/version"
@@ -353,13 +354,13 @@ func cmdConnect(ctx context.Context, args []string) error {
 // connectStdio carries one connection between this process's standard input
 // and output and the service. Nothing but the stream goes to standard output.
 func connectStdio(ctx context.Context, m *agent.Machine, where *agent.ServiceSeen) error {
-	tunnel.LogTo(io.Discard) // standard error belongs to whoever started this
+	logs.SendTo(io.Discard) // standard error belongs to whoever started this
 	cfg, e := AccessTo(m, where.Route, "")
 	if e != nil {
 		return e
 	}
 	g := tunnel.NewEngine(cfg)
-	g.Log = tunnel.NewJournal()
+	g.Log = logs.NewJournal()
 	g.Start()
 	defer g.Stop(false)
 	near, far := tunnel.Duplex()

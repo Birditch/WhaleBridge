@@ -35,6 +35,7 @@ import (
 	"whalebridge/internal/cli"
 	"whalebridge/internal/hub"
 	"whalebridge/internal/hubapi"
+	"whalebridge/internal/logs"
 	"whalebridge/internal/platform"
 	"whalebridge/internal/tunnel"
 	"whalebridge/internal/version"
@@ -265,7 +266,7 @@ func away(t *testing.T, m *agent.Machine) *agent.Fleet {
 	secure := &tls.Config{MinVersion: tls.VersionTLS13}
 	cfg, e := m.SettingsFor(secure, "device", tunnel.Route{Name: m.State.Device.ID}, 1)
 	must(t, e)
-	return &agent.Fleet{Machine: m, Secure: secure, Relay: m.State.Relay, Journal: tunnel.NewJournal(), Beacon: tunnel.NewEngine(cfg), Served: map[string]*agent.Serving{}, Failed: map[string]string{}}
+	return &agent.Fleet{Machine: m, Secure: secure, Relay: m.State.Relay, Journal: logs.NewJournal(), Beacon: tunnel.NewEngine(cfg), Served: map[string]*agent.Serving{}, Failed: map[string]string{}}
 }
 
 // keeps is the housekeeping of a computer the relay does not have. It does
