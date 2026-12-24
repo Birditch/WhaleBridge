@@ -58,6 +58,7 @@ type gate struct {
 	unheard bool      // the last probe never reached the relay
 	since   time.Time // when the gate shut
 	live    int       // registered connections whose liveness is being supervised
+	first   bool      // the gate has opened and no waiting slot has gone through yet
 	wake    chan struct{}
 	poke    chan struct{}
 }
@@ -121,8 +122,14 @@ func (gt *gate) enter(lead bool) (probe, ok bool) {
 			return false, false
 		case <-wake:
 		}
-		// The path is back. Spread the returning pool over a short window.
-		if !g.pause(time.Duration(rand.Int64N(int64(min(g.RetryMin, 200*time.Millisecond)) + 1))) {
+		// The path is back. Spread the returning pool over a short window,
+		// except for one slot: on a device what opened the gate carries no
+		// stream, and service should not wait for the spread.
+		gt.mu.Lock()
+		first := gt.first
+		gt.first = false
+		gt.mu.Unlock()
+		if !first && !g.pause(time.Duration(rand.Int64N(int64(min(g.RetryMin, 200*time.Millisecond))+1))) {
 			return false, false
 		}
 	}
@@ -175,7 +182,7 @@ func (gt *gate) settle(probe, ok bool, e error, why string) {
 		gt.live++
 		if gt.shut {
 			opened = gt.fails > 0
-			gt.shut, gt.fails = false, 0
+			gt.shut, gt.fails, gt.first = false, 0, true
 			close(gt.wake)
 			gt.wake = make(chan struct{})
 		}

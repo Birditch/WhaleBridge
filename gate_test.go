@@ -259,3 +259,44 @@ func TestPoolRegistersWhileAnOlderRelayDeclinesTheMonitor(t *testing.T) {
 		t.Fatal("中继已经说 wb2，闸门仍按旧中继处理")
 	}
 }
+
+// When the gate opens, the waiting slots return spread over a short window, so
+// that many devices do not all dial the relay in the same instant. One of them
+// goes at once: on a device the connection that opened the gate carries no
+// stream, and the first slot is what brings service back.
+func TestOneWaitingSlotPassesAtOnceWhenTheGateOpens(t *testing.T) {
+	l := setup(t, 8)
+	s := loadTest(t, l.path("device"))
+	s.RetryMin, s.RetryMax = 400*time.Millisecond, 2*time.Second
+	// Without the exception a slot waits up to 200 ms, and gets through in
+	// under 40 ms one time in five: eight times in a row is one in 400,000.
+	for round := range 8 {
+		g := newEngine(s)
+		gt := g.routes["orca"].gate
+		if probe, ok := gt.enter(true); !probe || !ok {
+			t.Fatal("监测连接没有轮到探测")
+		}
+		passed := make(chan time.Time, 2)
+		for range 2 {
+			go func() {
+				if probe, ok := gt.enter(false); !probe && ok {
+					passed <- time.Now()
+				}
+			}()
+		}
+		time.Sleep(20 * time.Millisecond) // both are waiting by now
+		opened := time.Now()
+		gt.settle(true, true, nil, "")
+		if d := (<-passed).Sub(opened); d > 40*time.Millisecond {
+			t.Fatalf("第 %d 次：闸门打开后第一条通道等了 %v 才放行", round+1, d)
+		}
+		<-passed
+		gt.mu.Lock()
+		first := gt.first
+		gt.mu.Unlock()
+		if first {
+			t.Fatal("两条通道都已放行，免等的名额还在")
+		}
+		g.stop(false)
+	}
+}
