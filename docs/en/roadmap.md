@@ -34,7 +34,7 @@ What the statuses mean:
 | GitHub OAuth login, command line login, API keys | Done | |
 | Issuing, renewing, revoking and replacing device certificates | Done | |
 | Quotas, rate limits, limits on simultaneous connections, disabling accounts, audit log | Done | Quotas are settled about every 30 seconds |
-| Migration from the 0.3 database, compatibility API for 0.3 clients | Done | Verified with a hand-built 0.3 database; the migration has not been run on PostgreSQL |
+| Migration from the 0.3 database, compatibility API for 0.3 clients | Done | Verified with a hand-built 0.3 database, on SQLite and on PostgreSQL; not run on the data of a real hub |
 | User console and operator interface | Done | See the pages themselves; they only show real data returned by the API |
 | Control plane as a separate process | Planned | `directory` is the only interface between the engine and the control plane, see [architecture.md](../architecture.md) (in Chinese) |
 | Adjusting quotas per account, relay node registration and health-based scheduling | Planned | |

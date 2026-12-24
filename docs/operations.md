@@ -729,7 +729,7 @@ curl -fsS https://bridge.example.com/api/v1/public/summary
 - 0.3 的程序**不能新登录**：门户回答 426 `upgrade_required`，提示先升级。
 - 设备升级到 0.4 之后，第一次启动时把原来的登记写成新格式的 `whale.yaml`，其中有一个名叫 `orca` 的服务。原来的文件不动。目标既不在本机也不在私有网段的，不再接出，要用 `whale service update orca --target …` 重新指定。
 
-迁移有测试覆盖，但测试只在 SQLite 上跑过，**没有在 PostgreSQL 上跑过，也没有在真实的门户上做过**。用 PostgreSQL 的，请先拿备份在隔离的库上启动一次 0.4 试试。
+迁移有测试覆盖：用构造的 0.3 数据库，在 SQLite 和 PostgreSQL 18 上都跑过。**没有在真实的门户数据上做过**，升级之前请先拿备份在隔离的库上启动一次 0.4 试试。
 
 ### 回滚
 
@@ -1081,7 +1081,7 @@ docker compose -p whalebridge-device -f deploy/compose.device.yaml down
 | 0.4 的门户在公网上运行 | 没有做过。官方门户运行的是 0.3 的构建 |
 | 首次搭建清单在全新机器上逐条执行 | 未重放。0.3 时脚本和模板在官方门户上使用过 |
 | `tunnel.domain` 的泛域名证书（DNS-01），在真实浏览器里经 nginx 走完 `login` 方式的登录 | 未验证。nginx 模板本身在容器里用自签证书验证过，见[网页域名](#网页域名tunneldomain) |
-| 0.3 到 0.4 的数据库迁移 | 测试只覆盖 SQLite；PostgreSQL 与真实数据未做过 |
+| 0.3 到 0.4 的数据库迁移 | 测试用构造的 0.3 数据库，在 SQLite 和 PostgreSQL 18 上都通过；真实的门户数据未做过 |
 | 从 0.4 退回 0.3 | 按代码推导，未演练 |
 | 数据库恢复，以及恢复期间屏蔽设备接口 | 按代码推导，未演练 |
 | 登记 CA 丢失后的恢复 | 按代码推导，未演练 |
