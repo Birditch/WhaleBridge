@@ -526,9 +526,12 @@ func TestOutageCostsOneDialPerInterval(t *testing.T) {
 	before := w.dev.dials.Load()
 	time.Sleep(3 * time.Second)
 	dials := w.dev.dials.Load() - before
-	// One prober at 200 to 400 ms per attempt makes 8 to 15 attempts in 3 s.
-	// Five connections each on their own schedule would make five times that.
-	if dials > 20 {
+	// The proxy in front of the relay accepts and then closes: no answer. In
+	// the first seconds of an outage one prober rests 100 to 200 ms between
+	// such attempts, which makes 15 to 30 of them in 3 s. Five connections
+	// each on their own schedule would make five times that, and a slot
+	// dialling beside every attempt twice.
+	if dials > 31 {
 		t.Fatalf("中继不可达的 3 秒内设备拨号 %d 次，应只有单个探测者", dials)
 	}
 	t.Logf("中继不可达的 3 秒内设备共拨号 %d 次（1 条监测 + 4 条通道）", dials)
