@@ -11,13 +11,15 @@ test('a code is read however it was typed', () => {
 })
 
 test('an approval is asked again when it would mean something else', () => {
-  const place = { kind: 'fill' as const, name: 'mac', online: false, services: ['web'] }
+  const place = { kind: 'fill' as const, name: 'mac', online: false, services: ['web'], seen: '0123456789abcdef' }
   const q: Request = { code: 'A', name: 'mac', platform: 'p', version: 'v', from: '::1', same_origin: true, expires: '', place }
   assert.ok(same(q, { ...q, from: '10.0.0.1', place: { ...place, online: true } }))
   assert.ok(!same(q, { ...q, place: { ...place, kind: 'takeover' } }))
   assert.ok(!same(q, { ...q, place: { ...place, name: 'other' } }))
   assert.ok(!same(q, { ...q, place: { ...place, services: ['web', 'ssh'] } }))
   assert.ok(!same(q, { ...q, place: undefined, blocked: 'full' }))
+  // Another device that happens to look the same is another outcome: the hub names it differently.
+  assert.ok(!same(q, { ...q, place: { ...place, seen: 'fedcba9876543210' } }))
 })
 
 test('only another hub has to be named when signing in', () => {

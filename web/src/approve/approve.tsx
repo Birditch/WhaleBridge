@@ -242,13 +242,14 @@ function Review({
         const latest = await call<Request>('GET', requestAt(q.code))
         if (!same(q, latest)) return become({ at: 'review', request: latest, login, notice: CHANGED })
       }
-      await call('POST', '/api/v1/cli/approve', { code: q.code, allow, confirm: allow && takes })
+      // The hub is told which outcome this is an answer to, and refuses when it is no longer the one.
+      await call('POST', '/api/v1/cli/approve', { code: q.code, allow, confirm: allow && takes, seen: allow ? p?.seen : undefined })
       become(allow && p ? { at: 'approved', name: p.name } : { at: 'refused' })
     } catch (e) {
       const { status, code } = e instanceof HubError ? e : { status: 0, code: '' }
       if (status === 401) become({ at: 'signin' })
       else if (status === 404) become({ at: 'expired', why: messageOf(e) })
-      else if (status === 409) void again(code === 'confirm' ? CHANGED : messageOf(e))
+      else if (status === 409) void again(code === 'confirm' || code === 'changed' ? CHANGED : messageOf(e))
       else {
         setWrong(reason(e))
         setBusy(false)

@@ -9,6 +9,6 @@ export const tidy = (v: string): string => {
 
 /** Whether approving means the same thing in both answers. */
 export const same = (a: Request, b: Request): boolean => {
-  const f = (q: Request) => JSON.stringify([q.blocked, q.place?.kind, q.place?.name, q.place?.services])
+  const f = (q: Request) => JSON.stringify([q.blocked, q.place?.kind, q.place?.name, q.place?.services, q.place?.seen])
   return f(a) === f(b)
 }

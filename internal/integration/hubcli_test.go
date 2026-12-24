@@ -463,3 +463,110 @@ func TestApprovalNamesThePlace(t *testing.T) {
 		}
 	}
 }
+
+// An approval says which outcome it is an answer to. When the account changed
+// between the page being read and the answer, what would happen now is not
+// what was on the page, and the answer does not count for it.
+func TestApprovalIsForWhatWasShown(t *testing.T) {
+	r := hubStage(t, nil)
+	alice := browser()
+	r.signIn(alice, 2001, "alice", "")
+	key := r.newKey(alice, "enroll")
+	type shown struct {
+		Place *struct{ Kind, Name, Seen string }
+	}
+	view := func(s pendingSignIn) *struct{ Kind, Name, Seen string } {
+		t.Helper()
+		var v shown
+		if code := r.do(alice, "GET", "/api/v1/cli/request?code="+url.QueryEscape(s.Code), nil, &v); code != 200 || v.Place == nil || len(v.Place.Seen) != 16 {
+			t.Fatalf("读取登录请求返回 %d：%+v", code, v.Place)
+		}
+		return v.Place
+	}
+	approve := func(s pendingSignIn, seen string, confirm bool) (int, string) {
+		var out map[string]any
+		code := r.do(alice, "POST", "/api/v1/cli/approve", map[string]any{"code": s.Code, "allow": true, "confirm": confirm, "seen": seen}, &out)
+		return code, jsonText(out)
+	}
+	// machine is another computer of the account coming in with an API key.
+	machine := func(body map[string]any) string {
+		t.Helper()
+		var out struct{ Device struct{ ID, Name string } }
+		body["csr"] = requestFor(t)
+		if code := r.do(key, "POST", "/api/v1/enroll", body, &out); code != 201 {
+			t.Fatalf("用密钥登记返回 %d", code)
+		}
+		return out.Device.ID
+	}
+
+	// The page showed a new device under the name that was asked for. Before
+	// the answer, another machine takes that name.
+	first := r.begin("laptop")
+	before := view(first)
+	if before.Kind != "new" || before.Name != "laptop" {
+		t.Fatalf("应当是一台新设备：%+v", before)
+	}
+	laptop := machine(map[string]any{"name": "laptop"})
+	if code, text := approve(first, before.Seen, false); code != 409 || !strings.Contains(text, `"changed"`) {
+		t.Fatalf("结果变了的批准应被拒绝：%d %s", code, text)
+	}
+	// It is still waiting, and what would happen now has a mark of its own.
+	after := view(first)
+	if after.Kind != "new" || after.Name != "laptop-2" || after.Seen == before.Seen {
+		t.Fatalf("重新读取应当给出现在的结果：%+v（原来 %+v）", after, before)
+	}
+	if code, text := approve(first, after.Seen, false); code != 204 {
+		t.Fatalf("对着现在的结果批准应当成功：%d %s", code, text)
+	}
+
+	// The page showed a place nobody holds, to be taken up, and that was
+	// ticked. Before the answer a machine is back in it. Saying yes to an empty
+	// place is not saying yes to pushing a machine out.
+	if code := r.do(alice, "DELETE", "/api/v1/devices/"+laptop+"/key", nil, nil); code != 204 {
+		t.Fatalf("吊销返回 %d", code)
+	}
+	// This is the machine that was signed out coming back with --replace: it
+	// names the device it was.
+	code, second := r.beginFrom("", map[string]any{"name": "laptop", "platform": "darwin/arm64", "version": version.Current, "replace": true, "resume": laptop})
+	if code != 201 {
+		t.Fatalf("发起登录返回 %d", code)
+	}
+	vacant := view(second)
+	if vacant.Kind != "fill" || vacant.Name != "laptop" {
+		t.Fatalf("应当是接替一个空位：%+v", vacant)
+	}
+	if back := machine(map[string]any{"name": "laptop", "resume": laptop}); back != laptop {
+		t.Fatalf("原来的机器应当回到自己的位置：%s", back)
+	}
+	if code, text := approve(second, vacant.Seen, true); code != 409 || !strings.Contains(text, `"changed"`) {
+		t.Fatalf("空位被占之后，原来的批准不应变成取代：%d %s", code, text)
+	}
+	held := view(second)
+	if held.Kind != "takeover" || held.Seen == vacant.Seen {
+		t.Fatalf("重新读取应当说明这是取代一台现有的设备：%+v", held)
+	}
+	// What the place offers is part of the outcome too.
+	r.hub.Mu.RLock()
+	owner := r.hub.Users[2001]
+	r.hub.Mu.RUnlock()
+	if _, e := r.hub.AddService(owner, laptop, hub.ServiceAsk{Name: "orca", Proto: "ws", Mode: "link"}, ""); e != nil {
+		t.Fatal(e)
+	}
+	if code, text := approve(second, held.Seen, true); code != 409 || !strings.Contains(text, `"changed"`) {
+		t.Fatalf("那台设备多了一个服务之后，原来的批准不应连它一起交出去：%d %s", code, text)
+	}
+	// Nothing came of the first sign-in yet, so the one device is the laptop.
+	if n := len(r.devicesOf(alice)); n != 1 {
+		t.Fatalf("被拒绝的批准不应改动设备：%d 台", n)
+	}
+	if code, state, _ := r.ask(second); code != 200 || state != "waiting" {
+		t.Fatalf("被拒绝的批准不应了结这次登录：%d %s", code, state)
+	}
+	// Read once more and answered at once, it is the same outcome and goes through.
+	if code, text := approve(second, view(second).Seen, true); code != 204 {
+		t.Fatalf("对着现在的结果批准应当成功：%d %s", code, text)
+	}
+	if code, state, _ := r.ask(second); code != 200 || state != "approved" {
+		t.Fatalf("批准之后应当可以登记：%d %s", code, state)
+	}
+}

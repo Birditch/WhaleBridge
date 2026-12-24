@@ -79,6 +79,8 @@ export interface Place {
   name: string
   online: boolean
   services: string[] | null
+  /** Names this outcome. Sent back with an approval, which then holds for this outcome only. */
+  seen?: string
 }
 
 /** A machine asking to be let in, as the approval page shows it. */

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -296,7 +297,7 @@ func (c *hubCall) cliRequest() {
 		view["blocked"] = e.Text
 	} else {
 		where := c.h.lands(c.user.ID, g)
-		view["place"] = map[string]any{"kind": where.kind, "name": where.name, "online": where.online, "services": where.services}
+		view["place"] = map[string]any{"kind": where.kind, "name": where.name, "online": where.online, "services": where.services, "seen": where.mark()}
 	}
 	c.json(200, view)
 }
@@ -308,6 +309,15 @@ type landing struct {
 	name     string   // the name it would be listed under
 	online   bool     // a machine is connected there at this moment
 	services []string // what the place offers, by name
+}
+
+// mark stands for an outcome, so that an answer can say which one it is an
+// answer to: the place, the name and what comes with it. Whether a machine is
+// connected there at this moment is not part of it; that comes and goes
+// without changing what is handed over.
+func (l landing) mark() string {
+	parts := append([]string{l.kind, l.device, l.name}, slices.Sorted(slices.Values(l.services))...)
+	return Digest(strings.Join(parts, "\x00"))[:16]
 }
 
 // reachable reports whether a device is connected to the relay: on the route
@@ -364,6 +374,9 @@ func (c *hubCall) cliApprove() {
 		Code    string `json:"code"`
 		Allow   bool   `json:"allow"`
 		Confirm bool   `json:"confirm"`
+		// The outcome the person was shown, as the request named it. An
+		// approval that says which one it is for is good for that one only.
+		Seen string `json:"seen"`
 	}
 	if !c.body(&in) {
 		return
@@ -381,7 +394,12 @@ func (c *hubCall) cliApprove() {
 			c.fail(e)
 			return
 		}
-		if where = h.lands(c.user.ID, g); where.kind != "new" && !in.Confirm {
+		where = h.lands(c.user.ID, g)
+		if in.Seen != "" && in.Seen != where.mark() {
+			c.fail(refusal(409, "changed", "你查看期间，账号里的设备有了变化，现在批准的结果和页面上显示的不一样了。请重新核对后再决定。"))
+			return
+		}
+		if where.kind != "new" && !in.Confirm {
 			c.fail(refusal(409, "confirm", "这台机器会接替“"+where.name+"”：它提供的服务和这些服务现有的地址都会转到这台机器上。请在页面上勾选确认后再批准。"))
 			return
 		}
