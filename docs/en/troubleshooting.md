@@ -87,6 +87,14 @@ Errors that `whale ping` and `whale connect` report on the device you access fro
 
 When `whale connect` says `“注意：现在探测不通（…）”` (Note: the probe does not get through at the moment (…)), the port is open all the same. The reason is in the parentheses, and it works as soon as the other side has recovered.
 
+What `whale connect` says while it runs:
+
+| Output | Meaning and what to do |
+|---|---|
+| 中继未放行：隧道并发上限已满, or 中继拒绝了连接：隧道并发上限已满 (The relay did not let it through, or: the relay refused the connection: the tunnel's limit on simultaneous connections is reached) | The simultaneous connections of this service have reached the hub's limit (`limits.streams`, 32 by default), and this one was refused. Close connections that are not in use; on a hub of your own the limit can be raised |
+| 未能在中继注册（隧道并发上限已满） (Could not register with the relay (the tunnel's limit on simultaneous connections is reached)) | It did not get all the connections it keeps ready: the connections kept ready for one service are, taken together, limited to the same number, and other `whale connect` processes hold them. This does not get in the way of using it; new connections are made on the spot instead. It asks again every few seconds |
+| 未能在中继注册（中继连接数或等待队列已满） (Could not register with the relay (the relay's connections or its waiting queue are full)) | The relay's allowance of connections kept ready, for everybody together, is used up. As above, this does not get in the way of using it |
+
 **`whale ping` gets through but the application does not work**: the tunnel is fine, look at the application itself. Common cases:
 
 - SSH says that the host key has changed: `~/.ssh/known_hosts` remembers another machine of the same name. Once you have made sure that it is right, clear the old record, or use a different `Host` name in the SSH configuration.
