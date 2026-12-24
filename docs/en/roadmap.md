@@ -74,7 +74,7 @@ that will have to be added then is the reachability of UDP on real routes and ho
 
 ### 2. UDP services
 
-**Current state.** Not implemented. After logging in, running `whale service add udp` answers explicitly “还没有实现” (“not implemented yet”) and does not pretend to succeed.
+**Current state.** Not implemented. Running `whale service add udp` or `whale up udp` answers explicitly “还没有实现” (“not implemented yet”) and exits with 2, logged in or not; it does not pretend to succeed.
 
 **Assessment.** Forwarding UDP datagrams over the existing TCP channels is technically feasible (adding framing is enough). But putting unreliable, unordered datagrams into a reliable, ordered
 stream multiplies the latency when packets are lost, which is exactly the worst case for the applications that really need UDP, such as games, audio and video. For small request-response traffic such as DNS
