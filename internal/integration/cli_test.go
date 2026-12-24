@@ -237,3 +237,68 @@ func TestExitStatuses(t *testing.T) {
 		}
 	}
 }
+
+// The devices that may reach a service are read out by the names their owner
+// gave them. What a script reads keeps the ids, which do not change.
+func TestAllowListNamesDevices(t *testing.T) {
+	r := hubStage(t, nil)
+	enrolDesk(t, r, "mini")
+	alice := browser()
+	r.signIn(alice, 2001, "alice", "")
+	key := r.newKey(alice, "enroll")
+	laptop, e := r.device(key, "laptop", false)
+	must(t, e)
+	tablet, e := r.device(key, "tablet", false)
+	must(t, e)
+	t.Setenv("WHALE_KEY", "")
+	other, third := laptop.State.Device.ID, tablet.State.Device.ID
+
+	// Nobody is left out: there is nothing to read out, and nothing is asked.
+	if code, out, said := typed(t, "service", "info", "orca"); code != 0 || said != "" || strings.Contains(out, "允许") {
+		t.Fatalf("没有名单时不应有“允许”一行：%d %q %q", code, out, said)
+	}
+	code, out, said := typed(t, "service", "update", "orca", "--allow", "laptop")
+	if code != 0 || said != "" || !strings.Contains(out, "  允许  laptop\n") || strings.Contains(out, other) {
+		t.Fatalf("改名单之后应当按名字说明允许了谁：%d %q %q", code, out, said)
+	}
+	for _, args := range [][]string{{"service", "info", "orca"}, {"service", "list"}} {
+		if code, out, said = typed(t, args...); code != 0 || said != "" || !strings.Contains(out, "  允许  laptop\n") || strings.Contains(out, other) {
+			t.Fatalf("whale %s 应当按名字列出允许的设备：%d %q %q", strings.Join(args, " "), code, out, said)
+		}
+	}
+	// As data the list is what the hub keeps.
+	for _, args := range [][]string{{"service", "info", "orca", "--json"}, {"service", "list", "--json"}, {"service", "update", "orca", "--allow", "laptop", "--json"}} {
+		if code, out, said = typed(t, args...); code != 0 || said != "" || !strings.Contains(out, `"allow":["`+other+`"]`) {
+			t.Fatalf("whale %s 的 JSON 里名单应当还是设备编号：%d %q %q", strings.Join(args, " "), code, out, said)
+		}
+	}
+	// More than one. The computer that offers the service is always let in,
+	// and is not on its own list.
+	if code, out, said = typed(t, "service", "update", "orca", "--allow", "laptop, tablet,mini"); code != 0 || said != "" || !strings.Contains(out, "  允许  laptop、tablet\n") || strings.Contains(out, third) {
+		t.Fatalf("名单里有几台就列几台的名字：%d %q %q", code, out, said)
+	}
+	// A device that was renamed is read out under its new name.
+	if code := r.do(alice, "PATCH", "/api/v1/devices/"+other, map[string]any{"name": "macbook"}, nil); code != 200 {
+		t.Fatalf("改名返回 %d", code)
+	}
+	if code, out, said = typed(t, "service", "info", "orca"); code != 0 || said != "" || !strings.Contains(out, "  允许  macbook、tablet\n") {
+		t.Fatalf("设备改名之后名单里应当是新名字：%d %q %q", code, out, said)
+	}
+	// A list with nobody else on it says so, and not the name of the one
+	// computer that is always let in.
+	if code, out, said = typed(t, "service", "update", "orca", "--allow", "mini"); code != 0 || said != "" || !strings.Contains(out, "  允许  只有这台设备自己，别的设备都不能访问\n") {
+		t.Fatalf("名单里只有自己时应当说清楚：%d %q %q", code, out, said)
+	}
+	if code, out, said = typed(t, "service", "info", "orca"); code != 0 || said != "" || !strings.Contains(out, "  允许  只有这台设备自己") {
+		t.Fatalf("名单里只有自己时应当说清楚：%d %q %q", code, out, said)
+	}
+	if code, out, said = typed(t, "service", "update", "orca", "--allow", "all"); code != 0 || said != "" || !strings.Contains(out, "  允许  账号里的全部设备\n") {
+		t.Fatalf("放开名单：%d %q %q", code, out, said)
+	}
+
+	// Neither computer has had its service running: they are not passed off as
+	// having been seen at some time.
+	if code, out, said = typed(t, "device", "list"); code != 0 || said != "" || strings.Count(out, "离线，还没有上线过") != 3 || strings.Contains(out, "从未") || strings.Contains(out, "最后在线") {
+		t.Fatalf("没有上线过的设备应当照实说：%d %q %q", code, out, said)
+	}
+}

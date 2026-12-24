@@ -15,11 +15,8 @@ import (
 	"whalebridge/internal/platform"
 )
 
-func ago(t *time.Time) string {
-	if t == nil || t.IsZero() {
-		return "从未"
-	}
-	switch d := time.Since(*t); {
+func ago(t time.Time) string {
+	switch d := time.Since(t); {
 	case d < time.Minute:
 		return "刚刚"
 	case d < time.Hour:
@@ -32,12 +29,17 @@ func ago(t *time.Time) string {
 }
 
 func deviceLine(d agent.DeviceSeen) string {
-	state := "离线，最后在线 " + ago(d.Seen)
+	var state string
 	switch {
 	case d.Vacant:
 		state = "已退出登录，等待重新登录"
 	case d.Online:
 		state = "在线"
+	case d.Seen == nil || d.Seen.IsZero():
+		// Signed in, and its service has not reached the relay once.
+		state = "离线，还没有上线过"
+	default:
+		state = "离线，最后在线 " + ago(*d.Seen)
 	}
 	line := d.Name
 	if d.Self {

@@ -294,8 +294,14 @@ func cmdServiceList(ctx context.Context, args []string) error {
 			fmt.Println("这台设备还没有提供服务。添加一个：whale service add <模板> [端口]")
 			return nil
 		}
+		// Asked only when there is a list to read out. Without an answer the
+		// list is shown the way the hub keeps it.
+		var known []agent.DeviceSeen
+		if slices.ContainsFunc(now.Services, func(v agent.Offered) bool { return len(v.Allow) > 0 }) {
+			known, _ = devicesOf(ctx, m)
+		}
 		for _, v := range now.Services {
-			printOffered(os.Stdout, v)
+			printOffered(os.Stdout, v, known)
 		}
 		return nil
 	}
@@ -371,7 +377,25 @@ func stateWord(state string) string {
 	return state
 }
 
-func printOffered(w io.Writer, v agent.Offered) {
+// allowed names the devices that may reach a service of this computer the
+// way the person named them, in the order of the names. The hub keeps them by
+// id, and an id it says nothing more about stays as it is. This computer
+// itself is on the list only when nobody else is.
+func allowed(ids []string, known []agent.DeviceSeen) string {
+	names := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if i := slices.IndexFunc(known, func(d agent.DeviceSeen) bool { return d.ID == id }); i >= 0 {
+			if id = known[i].Name; known[i].Self && len(ids) == 1 {
+				return "只有这台设备自己，别的设备都不能访问"
+			}
+		}
+		names = append(names, id)
+	}
+	slices.Sort(names)
+	return platform.Plain(strings.Join(names, "、"))
+}
+
+func printOffered(w io.Writer, v agent.Offered, known []agent.DeviceSeen) {
 	_, _ = fmt.Fprintf(w, "%s（%s，%s）\n  状态  %s\n", v.Name, v.Proto, agent.ModeText(v.Mode), agent.StateText(v))
 	if v.Target != "" {
 		to := v.Target
@@ -384,7 +408,7 @@ func printOffered(w io.Writer, v agent.Offered) {
 		_, _ = fmt.Fprintf(w, "  地址  %s\n", platform.Plain(v.Address))
 	}
 	if len(v.Allow) > 0 {
-		_, _ = fmt.Fprintf(w, "  允许  %s\n", platform.Plain(strings.Join(v.Allow, "、")))
+		_, _ = fmt.Fprintf(w, "  允许  %s\n", allowed(v.Allow, known))
 	}
 	if v.Trouble != "" {
 		_, _ = fmt.Fprintf(w, "  最近  %s\n", v.Trouble)
@@ -425,7 +449,7 @@ func cmdServiceInfo(ctx context.Context, args []string) error {
 				if *asJSON {
 					return emit(v)
 				}
-				printOffered(os.Stdout, v)
+				printOffered(os.Stdout, v, list)
 				return nil
 			}
 		}
@@ -475,18 +499,24 @@ func cmdServiceTemplates(_ context.Context, args []string) error {
 
 // mine finds a service this device offers, for a command that changes it.
 func mine(ctx context.Context, m *agent.Machine, ref string) (*agent.ServiceSeen, error) {
+	s, _, e := mineAmong(ctx, m, ref)
+	return s, e
+}
+
+// mineAmong is mine, with the devices of the account it was found among.
+func mineAmong(ctx context.Context, m *agent.Machine, ref string) (*agent.ServiceSeen, []agent.DeviceSeen, error) {
 	list, e := devicesOf(ctx, m)
 	if e != nil {
-		return nil, e
+		return nil, nil, e
 	}
 	s, d, e := lookup(list, ref)
 	if e != nil {
-		return nil, e
+		return nil, nil, e
 	}
 	if !d.Self {
-		return nil, &agent.APIError{Status: 403, Code: "forbidden", Message: "服务 " + d.Name + "/" + s.Name + " 是另一台设备提供的，只有那台设备自己能改动它。暂停、改名和移除也可以在控制台里做"}
+		return nil, nil, &agent.APIError{Status: 403, Code: "forbidden", Message: "服务 " + d.Name + "/" + s.Name + " 是另一台设备提供的，只有那台设备自己能改动它。暂停、改名和移除也可以在控制台里做"}
 	}
-	return s, nil
+	return s, list, nil
 }
 
 func cmdServiceUpdate(ctx context.Context, args []string) error {
@@ -519,7 +549,7 @@ func cmdServiceUpdate(ctx context.Context, args []string) error {
 		return e
 	}
 	defer m.Hub.Client.CloseIdleConnections()
-	s, e := mine(ctx, m, rest[0])
+	s, known, e := mineAmong(ctx, m, rest[0])
 	if e != nil {
 		return e
 	}
@@ -602,7 +632,7 @@ func cmdServiceUpdate(ctx context.Context, args []string) error {
 		if len(seen.Allow) == 0 {
 			fmt.Println("  允许  账号里的全部设备")
 		} else {
-			fmt.Println("  允许  " + platform.Plain(strings.Join(seen.Allow, "、")))
+			fmt.Println("  允许  " + allowed(seen.Allow, known))
 		}
 	}
 	if given["mode"] || given["name"] {
