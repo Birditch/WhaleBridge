@@ -1455,7 +1455,5 @@ func invocation() string {
 	return quoted(exe)
 }
 
-func interactive() bool {
-	st, e := os.Stdin.Stat()
-	return e == nil && st.Mode()&os.ModeCharDevice != 0
-}
+// interactive reports whether a question on the screen would reach anybody.
+func interactive() bool { return terminal(os.Stdin) }
