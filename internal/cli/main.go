@@ -12,6 +12,7 @@ import (
 	"slices"
 	"syscall"
 
+	"whalebridge/internal/agent"
 	"whalebridge/internal/exit"
 	"whalebridge/internal/hub"
 	"whalebridge/internal/logs"
@@ -212,4 +213,39 @@ func byHand(args []string) error {
 		return tunnel.Run(ctx, s, *path, *container)
 	}
 	return exit.Misuse("%s", usageText())
+}
+
+// ExitStatus turns the outcome of a command into the exit status of the
+// process. Asking for help is not a failure.
+func ExitStatus(e error) int {
+	var use *exit.UsageError
+	var fail *agent.APIError
+	var off *agent.OfflineError
+	var denied *platform.DeniedError
+	switch {
+	case e == nil, errors.Is(e, flag.ErrHelp):
+		return 0
+	case errors.As(e, &use):
+		return exit.Usage
+	case errors.As(e, &denied):
+		return exit.Denied
+	case errors.Is(e, agent.ErrNotEnrolled), errors.Is(e, agent.ErrLoggedOut):
+		return exit.SignedOut
+	case errors.As(e, &off):
+		return exit.Offline
+	case errors.As(e, &fail):
+		switch fail.Status {
+		case 401, 403:
+			return exit.Denied
+		case 404, 410:
+			return exit.NotFound
+		case 409:
+			return exit.Conflict
+		case 422:
+			return exit.Usage
+		case 429, 502, 503, 504:
+			return exit.Offline
+		}
+	}
+	return exit.Failed
 }
