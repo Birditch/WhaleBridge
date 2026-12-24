@@ -550,6 +550,67 @@ func TestSilentPoolIsGivenUpTogether(t *testing.T) {
 	}
 }
 
+// A slot the relay welcomed after the device asked to register anew has heard
+// the relay since then. It has no ping to prove itself with: the round went
+// out before it joined the pool. It used to count as silent, so a slot that
+// was dialled at the same time as the presence connection could be given up
+// in full health, and the relay verified its whole pool once more for it. A
+// slot welcomed before that moment is in doubt, as it always was.
+func TestSlotWelcomedSinceRegistrationIsKept(t *testing.T) {
+	const late = 400 * time.Millisecond
+	// The relay must send no ping of its own while this runs.
+	w := stage(t, func(_ string, c *Config) { c.Heartbeat, c.Pong = 7*24*time.Hour, time.Minute })
+	w.device.close()
+	w.device = nil
+	within(t, 5*time.Second, "设备离线", w.gone)
+	// The slot in doubt goes first: once it is closed the relay pings what is
+	// left, and that would speak for it.
+	for _, since := range []bool{false, true} {
+		g := newEngine(loadTest(t, w.path("device")))
+		rt := g.routes["orca"]
+		rt.late.Store(int64(late))
+		if since {
+			rt.hailed = time.Now()
+		}
+		c, e := g.connect(rt, roleWorker)
+		must(t, e)
+		timeout(c, 5*time.Second)
+		if b, e := one(c); e != nil || b != ctlReady {
+			t.Fatalf("设备通道入池：期望 %q，得到 %q（%v）", byte(ctlReady), b, e)
+		}
+		ended := make(chan time.Time, 1)
+		go func() {
+			_, _ = g.hold(rt, c)
+			ended <- time.Now()
+		}()
+		within(t, 2*time.Second, "通道进入空闲池", func() bool {
+			rt.mu.Lock()
+			defer rt.mu.Unlock()
+			return len(rt.holding) == 1
+		})
+		if !since {
+			time.Sleep(5 * time.Millisecond)
+			rt.hailed = time.Now()
+		}
+		begin := time.Now()
+		rt.distrust()
+		select {
+		case at := <-ended:
+			if took := at.Sub(begin).Round(time.Millisecond); since {
+				t.Errorf("中继在重新登记之后才接纳的通道，%v 后被当成没有回音而放弃", took)
+			} else if took > late/2 {
+				t.Errorf("重新登记之前接纳、之后没有回音的通道过了 %v 才被放弃，迟到界线是 %v", took, late)
+			}
+		case <-time.After(2 * late):
+			if !since {
+				t.Errorf("重新登记之前接纳、之后没有回音的通道没有被放弃")
+			}
+		}
+		c.Close()
+		g.stop(false)
+	}
+}
+
 // A connection that registers while the pool is being re-verified is in doubt
 // but was not in the pool to be pinged. It must be pinged as it joins, not at
 // its own first beat, which may be a whole heartbeat away. The test puts the

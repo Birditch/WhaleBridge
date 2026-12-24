@@ -117,10 +117,12 @@ func (g *engine) probeTarget(t *tunnel) byte {
 //
 // That round may overtake the registration and be answered before this runs.
 // The relay cannot have sent it before it was asked to register, so a slot
-// pinged since then is left alone. An earlier ping proves nothing, however recent:
-// the path may have failed right after it. A slot that was never pinged is
-// included: replacing a healthy slot costs a handshake, keeping a dead one
-// costs a place in the pool for a whole heartbeat.
+// that has heard the relay since then is left alone. So is one that was
+// welcomed since then: the welcome came the way a ping would have, and a slot
+// that joined the pool after the round went out has no ping to wait for.
+// Giving it up would cost a handshake for nothing and make the relay verify
+// its whole pool once more. Anything heard earlier proves nothing, however
+// recent: the path may have failed right after it.
 //
 // The "late" interval leaves one slot's ping the time to be retransmitted.
 // It is not needed to tell that all of them are gone. The pings left the
@@ -140,8 +142,8 @@ func (t *tunnel) distrust() {
 	limit := now.Add(late)
 	var doubted []net.Conn
 	t.mu.Lock()
-	for c, pinged := range t.holding {
-		if pinged.Before(hailed) { // also true when never pinged
+	for c, heard := range t.holding {
+		if heard.Before(hailed) {
 			c.SetReadDeadline(limit)
 			doubted = append(doubted, c)
 		}
@@ -157,7 +159,7 @@ func (t *tunnel) distrust() {
 		t.mu.Lock()
 		defer t.mu.Unlock()
 		for _, c := range doubted {
-			if pinged, held := t.holding[c]; held && !pinged.Before(hailed) {
+			if heard, held := t.holding[c]; held && !heard.Before(hailed) {
 				return // the old paths carry packets: the silent ones keep their interval
 			}
 		}
@@ -241,7 +243,7 @@ func (g *engine) slot(t *tunnel, kind byte, vacate func()) {
 func (g *engine) hold(t *tunnel, c *tls.Conn) (verdict byte, err error) {
 	stop := context.AfterFunc(g.ctx, func() { c.NetConn().Close() })
 	t.mu.Lock()
-	t.holding[c] = time.Time{} // not pinged yet
+	t.holding[c] = time.Now() // the relay's welcome was read a moment ago
 	t.mu.Unlock()
 	defer func() {
 		t.mu.Lock()
