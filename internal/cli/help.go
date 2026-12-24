@@ -23,7 +23,7 @@ var guides = map[string]guide{
 	"ping":      {"ping <服务> [-c 次数] [--json]", "端到端探测一个服务：经过中继、对方设备，直到它的目标端口", "服务可以写名字、设备名/名字，或服务 ID。探测不传输任何业务数据。\n对自己提供的服务，由中继发起探测；对别的设备提供的服务，从这台电脑发起，和 whale connect 走同一条路。"},
 	"connect":   {"connect <服务> [--listen 地址 | --stdio]", "接上账号里另一台设备提供的私有服务", "默认在本机开一个回环端口，连它就是连那个服务：\n  whale connect db --listen 127.0.0.1:5432\n--stdio 把这一条连接接到标准输入输出，给 ssh 的 ProxyCommand 用：\n  ssh -o ProxyCommand='whale connect ssh --stdio' user@host\n只有被服务列进允许名单的设备才接得上，中继逐条连接核对。"},
 	"pair":      {"pair [--mobile] [-- 传给 orca 的选项]", "让 Orca 生成带有这台电脑地址的访问链接（Orca 模板的辅助命令）", ""},
-	"start":     {"start", "启动后台服务，并让它在登录系统时自动启动", ""},
+	"start":     {"start", "启动后台服务，并让它以后自动启动", "你自己的后台服务在你登录系统时启动，系统级的（whale --system start）在开机时启动。"},
 	"stop":      {"stop", "停止后台服务，取消自动启动（登录保留）", "whale down 是它的别名。"},
 	"restart":   {"restart", "重新启动后台服务", "进行中的连接会断开一次。"},
 	"logs":      {"logs [-n 行数] [-f]", "查看后台服务的日志", ""},

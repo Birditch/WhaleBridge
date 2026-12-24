@@ -119,8 +119,17 @@ func cmdStart(ctx context.Context, args []string) error {
 		}
 		return e
 	}
-	fmt.Println("后台服务已经在运行，登录系统时自动启动。")
+	fmt.Println("后台服务已经在运行，" + startsWhen(b) + "自动启动。")
 	return nil
+}
+
+// startsWhen names the moment a system starts this service by itself: the
+// machine's own with the machine, a person's when that person signs in.
+func startsWhen(b *platform.Background) string {
+	if b.Machine() {
+		return "开机时"
+	}
+	return "登录系统时"
 }
 
 func cmdStop(_ context.Context, args []string) error {
@@ -160,7 +169,7 @@ func cmdStop(_ context.Context, args []string) error {
 		fmt.Println("后台服务本来就没有安装，没有需要停止的。登录还在，whale start 随时恢复。")
 		return nil
 	}
-	fmt.Println("已停止后台服务，并取消登录时自动启动。登录还在，whale start 随时恢复。")
+	fmt.Println("已停止后台服务，" + startsWhen(b) + "也不再自动启动。登录还在，whale start 随时恢复。")
 	if agent.Working(dir) {
 		return errors.New(byHand)
 	}
