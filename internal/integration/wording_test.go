@@ -79,6 +79,31 @@ func TestStatusOfAnEnrolmentThatEnded(t *testing.T) {
 	}
 }
 
+// The service of a whole machine comes with the package. Stopped or switched
+// off, it is still installed: what status offers is switching it on again.
+func TestStatusOfAMachineServiceThatIsOff(t *testing.T) {
+	for _, c := range []struct {
+		scope   string
+		stopped bool
+		want    string
+	}{
+		{"system", true, "已经停掉，开机不会自动启动。whale start 会重新启用并启动"},
+		{"system", false, "没有启用（whale start 会启用并启动）"},
+		{"user", true, "已经停掉，不会自动启动。whale start 会重新安装并启动"},
+		{"user", false, "没有安装（whale start 会安装并启动）"},
+	} {
+		o := agent.Standing{Stopped: c.stopped}
+		o.Agent.Scope = c.scope
+		out := statusOf(o)
+		if !strings.Contains(out, "后台服务  "+c.want+"\n") {
+			t.Fatalf("%s 的后台服务停着时应当说“%s”：%q", c.scope, c.want, out)
+		}
+		if c.scope == "system" && strings.Contains(out, "安装") {
+			t.Fatalf("系统级服务是安装包带来的，状态里不应说要安装它：%q", out)
+		}
+	}
+}
+
 // Where a service is installed, status says where its log is, whatever state
 // the service is in: connected, not connected yet, or not running.
 func TestStatusSaysWhereTheLogIs(t *testing.T) {

@@ -303,8 +303,14 @@ func (o *Standing) Print(w io.Writer) {
 			line("后台服务", "已安装，但没有在运行。原因见日志：whale logs")
 		case o.Manual:
 			line("后台服务", "没有安装（按你的要求）")
+		// The machine's service comes with the package and stays where it is:
+		// what "whale start" does to it is switch it on, not install it.
+		case o.Stopped && o.Agent.Scope == "system":
+			line("后台服务", "已经停掉，开机不会自动启动。whale start 会重新启用并启动")
 		case o.Stopped:
 			line("后台服务", "已经停掉，不会自动启动。whale start 会重新安装并启动")
+		case o.Agent.Scope == "system":
+			line("后台服务", "没有启用（whale start 会启用并启动）")
 		default:
 			line("后台服务", "没有安装（whale start 会安装并启动）")
 		}

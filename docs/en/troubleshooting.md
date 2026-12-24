@@ -66,8 +66,10 @@ For everyday use see the [guide](guide.md), for the options of each command see 
 | 手动运行中：有一个 whale daemon 在运行，… (Run by hand: a whale daemon is running, …) | You run it yourself, or another service manager started it (for example `brew services`). When it ends, the device goes offline. To switch to the background service whale installs itself, end it first, then `whale start` |
 | 已安装，但没有在运行。原因见日志：whale logs (Installed, but not running. For the reason see the log: whale logs) | See [The background service does not start](#the-background-service-does-not-start) |
 | 已经停掉，不会自动启动。whale start 会重新安装并启动 (Stopped, will not start automatically. whale start installs and starts it again) | Somebody ran `whale stop` |
+| 已经停掉，开机不会自动启动。whale start 会重新启用并启动 (Stopped, will not start at boot. whale start enables and starts it again) | The same, said of the system-level service: it came with the package and is still installed after it was stopped |
 | 没有安装（按你的要求） (Not installed (as you asked)) | Logged in with `--no-service` |
 | 没有安装（whale start 会安装并启动） (Not installed (whale start installs and starts it)) | Run `whale start` |
+| 没有启用（whale start 会启用并启动） (Not enabled (whale start enables and starts it)) | The system-level service is not set to start at boot. Run `sudo whale start` |
 
 ## Other devices cannot connect
 
