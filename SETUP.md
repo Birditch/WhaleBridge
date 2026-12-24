@@ -622,12 +622,12 @@ whale run -config ~/.config/whalebridge/access/bridge.yaml
 
 每个 Release 附带一个完整包 `whalebridge-v<版本>.tar.gz`，里面有六个平台的程序、源码、编排文件和脚本。它用于离线安装、自建部署和隔离演练，需要 Python 3.11 或更高版本。
 
-以稳定版本 v0.3.0 为例。用户指定其他版本时，使用对应的完整标签和该版本自带的手册。下面的示例需要已经登录的 `gh`，也可以从 Release 页面下载同样的两个文件。
+以稳定版本 v0.4.0 为例。用户指定其他版本时，使用对应的完整标签和该版本自带的手册。下面的示例需要已经登录的 `gh`，也可以从 Release 页面下载同样的两个文件。
 
 ```sh
 set -eu
 umask 077
-tag=v0.3.0
+tag=v0.4.0
 pkg="whalebridge-$tag.tar.gz"
 mkdir "whalebridge-install-$tag"
 cd "whalebridge-install-$tag"

@@ -1,6 +1,6 @@
 services:
   device:
-    image: ${WB_IMAGE:-whalebridge:0.3.0}
+    image: ${WB_IMAGE:-whalebridge:0.4.0}
     user: "65532:65532"
     command: ["run","-config","/etc/whalebridge/bridge.yaml"]
     restart: unless-stopped

@@ -1,6 +1,6 @@
 services:
   relay:
-    image: ${WB_IMAGE:-whalebridge:0.3.0}
+    image: ${WB_IMAGE:-whalebridge:0.4.0}
     build: .
     user: "65532:65532"
     restart: unless-stopped

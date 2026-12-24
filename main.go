@@ -14,7 +14,7 @@ import (
 	"syscall"
 )
 
-var version = "0.3.0"
+var version = "0.4.0"
 
 // revision names the source a release was built from. The build fills it in.
 var revision = ""
