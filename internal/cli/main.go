@@ -21,12 +21,12 @@ import (
 
 func Main() {
 	tunnel.SetupLog()
-	os.Exit(finish(execute(os.Args[1:]), os.Stderr))
+	os.Exit(Finish(Execute(os.Args[1:]), os.Stderr))
 }
 
-// finish turns the outcome of a command into the exit status of the process.
+// Finish turns the outcome of a command into the exit status of the process.
 // Asking for help is not a failure. What the status means is in exit.go.
-func finish(e error, w io.Writer) int {
+func Finish(e error, w io.Writer) int {
 	var told *exit.Said
 	switch {
 	case e == nil, errors.Is(e, flag.ErrHelp):
@@ -37,7 +37,7 @@ func finish(e error, w io.Writer) int {
 		return told.Status
 	}
 	_, _ = fmt.Fprintln(w, e)
-	return exitStatus(e)
+	return ExitStatus(e)
 }
 
 // parse reads the options of a command. Asked for help it prints what the
@@ -70,7 +70,7 @@ func parse(f *flag.FlagSet, args []string) error {
 	return nil
 }
 
-func execute(args []string) error {
+func Execute(args []string) error {
 	if args = platform.TakeScope(args); len(args) == 0 {
 		return exit.Misuse("%s", usageText())
 	}
@@ -92,7 +92,7 @@ func execute(args []string) error {
 	case cmd == "help" || cmd == "--help" || cmd == "-h":
 		if len(args) > 1 {
 			// "whale help service add" is "whale service add -h".
-			return execute(append(slices.Clone(args[1:]), "-h"))
+			return Execute(append(slices.Clone(args[1:]), "-h"))
 		}
 		fmt.Println(usageText())
 		return nil

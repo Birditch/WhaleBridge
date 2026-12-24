@@ -32,9 +32,9 @@ import (
 // error. With --json the output is one JSON document. The exit status says
 // what kind of failure it was, so that a script need not read the words.
 
-// exitStatus turns the outcome of a command into the exit status of the
+// ExitStatus turns the outcome of a command into the exit status of the
 // process. Asking for help is not a failure.
-func exitStatus(e error) int {
+func ExitStatus(e error) int {
 	var use *exit.UsageError
 	var fail *agent.APIError
 	var off *agent.OfflineError
@@ -372,7 +372,7 @@ func cmdUp(ctx context.Context, args []string) error {
 	if e != nil {
 		return e
 	}
-	var added *addition
+	var added *Addition
 	if len(rest) > 0 {
 		t := templates.Of(rest[0])
 		have := false
@@ -388,7 +388,7 @@ func cmdUp(ctx context.Context, args []string) error {
 			if e != nil {
 				return e
 			}
-			if added, e = addService(ctx, m, addOptions{template: t.Name, target: written}); e != nil {
+			if added, e = AddService(ctx, m, AddOptions{Template: t.Name, Target: written}); e != nil {
 				return e
 			}
 			dir, _ := platform.StateDir()
@@ -579,7 +579,7 @@ func cmdSetup(ctx context.Context, args []string) error {
 	if e != nil {
 		return e
 	}
-	added, e := addService(ctx, m, addOptions{template: t.Name, target: target})
+	added, e := AddService(ctx, m, AddOptions{Template: t.Name, Target: target})
 	if e != nil {
 		return e
 	}

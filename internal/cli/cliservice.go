@@ -25,16 +25,16 @@ import (
 
 // --- adding -------------------------------------------------------------------------------------
 
-type addOptions struct {
-	template, target, name, mode string
-	lan                          bool
+type AddOptions struct {
+	Template, Target, Name, Mode string
+	LAN                          bool
 	pool                         int
-	yes                          bool // --yes was given: a public service is meant
+	Yes                          bool // --yes was given: a public service is meant
 }
 
-// addition is a service that has just been added.
-type addition struct {
-	seen   agent.ServiceSeen
+// Addition is a service that has just been added.
+type Addition struct {
+	Seen   agent.ServiceSeen
 	target string
 	lan    bool
 	tmpl   templates.Template
@@ -59,28 +59,28 @@ func consent(yes bool) error {
 	return nil
 }
 
-// addService offers one more service of this computer. The hub is asked
+// AddService offers one more service of this computer. The hub is asked
 // first; what it made is taken back when it cannot be written down here.
-func addService(ctx context.Context, m *agent.Machine, o addOptions) (*addition, error) {
-	if why, ok := templates.Planned[o.template]; ok {
+func AddService(ctx context.Context, m *agent.Machine, o AddOptions) (*Addition, error) {
+	if why, ok := templates.Planned[o.Template]; ok {
 		return nil, exit.Misuse("%s", why)
 	}
-	if !templates.Known(o.template) {
-		return nil, exit.Misuse("没有 %s 这个模板。可用的模板见 whale service templates", platform.Plain(o.template))
+	if !templates.Known(o.Template) {
+		return nil, exit.Misuse("没有 %s 这个模板。可用的模板见 whale service templates", platform.Plain(o.Template))
 	}
-	t := templates.Of(o.template)
-	target, e := templates.TargetFrom(o.target, t)
+	t := templates.Of(o.Template)
+	target, e := templates.TargetFrom(o.Target, t)
 	if e != nil {
 		return nil, e
 	}
-	v := agent.LocalService{Target: target, Template: t.Name, Pool: o.pool, LAN: o.lan, Proto: t.Proto}
+	v := agent.LocalService{Target: target, Template: t.Name, Pool: o.pool, LAN: o.LAN, Proto: t.Proto}
 	if e = tunnel.Permitted(target, v.Scope()); e != nil {
 		return nil, exit.Misuse("%s", e.Error())
 	}
 	if o.pool < 0 || o.pool > 64 {
 		return nil, exit.Misuse("pool 请填 1 到 64，或不填")
 	}
-	name, mode := o.name, o.mode
+	name, mode := o.Name, o.Mode
 	if name == "" {
 		name = t.Name
 	}
@@ -88,24 +88,24 @@ func addService(ctx context.Context, m *agent.Machine, o addOptions) (*addition,
 		mode = t.Mode
 	}
 	if mode == "public" {
-		if e = consent(o.yes); e != nil {
+		if e = consent(o.Yes); e != nil {
 			return nil, e
 		}
 	}
-	out := &addition{target: target, lan: o.lan, tmpl: t, device: m.State.Device.Name}
+	out := &Addition{target: target, lan: o.LAN, tmpl: t, device: m.State.Device.Name}
 	ask := map[string]string{"name": name, "proto": t.Proto, "mode": mode}
-	e = m.Call(ctx, "/api/v1/device/service/add", ask, &out.seen)
-	if fail := (*agent.APIError)(nil); errors.As(e, &fail) && fail.Code == "unsupported" && o.mode == "" && mode != "private" {
+	e = m.Call(ctx, "/api/v1/device/service/add", ask, &out.Seen)
+	if fail := (*agent.APIError)(nil); errors.As(e, &fail) && fail.Code == "unsupported" && o.Mode == "" && mode != "private" {
 		// The template would have given it an address, and this relay has
 		// none to give. The service is still worth having, privately.
 		out.note = "这台中继没有给网页服务配置域名，所以先按私有方式接出：同账号的设备用 whale connect 访问。"
 		ask["mode"] = "private"
-		e = m.Call(ctx, "/api/v1/device/service/add", ask, &out.seen)
+		e = m.Call(ctx, "/api/v1/device/service/add", ask, &out.Seen)
 	}
 	if e != nil {
 		return nil, e
 	}
-	v.ID, v.Name = out.seen.ID, out.seen.Name
+	v.ID, v.Name = out.Seen.ID, out.Seen.Name
 	e = agent.Amend(m.Dir, func(s *agent.LocalState) (bool, error) {
 		if s.Device.ID != m.State.Device.ID {
 			return false, errors.New("这台电脑的登录在这条命令运行期间换过了，请重试")
@@ -149,26 +149,26 @@ func reaching(w io.Writer, s agent.ServiceSeen, t templates.Template, device str
 	}
 }
 
-func (a *addition) print(w io.Writer) {
+func (a *Addition) print(w io.Writer) {
 	to := a.target
 	if a.lan {
 		to += "（局域网目标）"
 	}
-	_, _ = fmt.Fprintf(w, "已接出服务 %s（%s，%s）→ %s\n", a.seen.Name, a.seen.Proto, agent.ModeText(a.seen.Mode), to)
+	_, _ = fmt.Fprintf(w, "已接出服务 %s（%s，%s）→ %s\n", a.Seen.Name, a.Seen.Proto, agent.ModeText(a.Seen.Mode), to)
 	if a.note != "" {
 		_, _ = fmt.Fprintln(w, a.note)
 	}
-	reaching(w, a.seen, a.tmpl, a.device)
+	reaching(w, a.Seen, a.tmpl, a.device)
 }
 
 func cmdServiceAdd(ctx context.Context, args []string) error {
-	var o addOptions
+	var o AddOptions
 	f := flag.NewFlagSet("service add", flag.ContinueOnError)
-	f.StringVar(&o.name, "name", "", "服务的名字，默认用模板名；小写字母、数字和连字符")
-	f.StringVar(&o.mode, "mode", "", "访问方式：private、login、link 或 public，默认由模板决定")
-	f.BoolVar(&o.lan, "allow-lan", false, "允许目标是局域网里另一台设备，而不是这台电脑自己")
+	f.StringVar(&o.Name, "name", "", "服务的名字，默认用模板名；小写字母、数字和连字符")
+	f.StringVar(&o.Mode, "mode", "", "访问方式：private、login、link 或 public，默认由模板决定")
+	f.BoolVar(&o.LAN, "allow-lan", false, "允许目标是局域网里另一台设备，而不是这台电脑自己")
 	f.IntVar(&o.pool, "pool", 0, "在中继上预先保持的连接数，默认由模板决定")
-	f.BoolVar(&o.yes, "yes", false, "确认公开访问（--mode public）")
+	f.BoolVar(&o.Yes, "yes", false, "确认公开访问（--mode public）")
 	asJSON := f.Bool("json", false, "以 JSON 输出")
 	rest, e := scan(f, args)
 	if e != nil {
@@ -177,21 +177,21 @@ func cmdServiceAdd(ctx context.Context, args []string) error {
 	if len(rest) < 1 || len(rest) > 2 {
 		return exit.Misuse("请写明模板，例如 whale service add ssh。模板见 whale service templates")
 	}
-	if o.template = rest[0]; len(rest) == 2 {
-		o.target = rest[1]
+	if o.Template = rest[0]; len(rest) == 2 {
+		o.Target = rest[1]
 	}
 	m, e := signedIn()
 	if e != nil {
 		return e
 	}
 	defer m.Hub.Client.CloseIdleConnections()
-	added, e := addService(ctx, m, o)
+	added, e := AddService(ctx, m, o)
 	if e != nil {
 		return e
 	}
 	if *asJSON {
-		return emit(map[string]any{"id": added.seen.ID, "name": added.seen.Name, "proto": added.seen.Proto, "mode": added.seen.Mode,
-			"address": added.seen.Address, "target": added.target, "allowLan": added.lan, "template": added.tmpl.Name, "note": added.note})
+		return emit(map[string]any{"id": added.Seen.ID, "name": added.Seen.Name, "proto": added.Seen.Proto, "mode": added.Seen.Mode,
+			"address": added.Seen.Address, "target": added.target, "allowLan": added.lan, "template": added.tmpl.Name, "note": added.note})
 	}
 	added.print(os.Stdout)
 	if _, running, _ := agentState(); !running && !agent.Working(m.Dir) {

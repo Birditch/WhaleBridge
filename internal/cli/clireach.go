@@ -124,9 +124,9 @@ func (r relayCheck) print(w io.Writer) {
 
 // --- probing a service end to end --------------------------------------------------------------
 
-// accessTo makes the access side of one route with this computer's
+// AccessTo makes the access side of one route with this computer's
 // certificate. local is where it would listen; a probe never does.
-func accessTo(m *agent.Machine, route, local string) (*tunnel.Settings, error) {
+func AccessTo(m *agent.Machine, route, local string) (*tunnel.Settings, error) {
 	secure, e := m.Secure()
 	if e != nil {
 		return nil, e
@@ -137,8 +137,8 @@ func accessTo(m *agent.Machine, route, local string) (*tunnel.Settings, error) {
 	return m.SettingsFor(secure, "access", tunnel.Route{Name: route, Local: local}, 1)
 }
 
-// resolved asks the hub where a service is reached from this device.
-func resolved(ctx context.Context, m *agent.Machine, ref string) (*agent.ServiceSeen, error) {
+// Resolved asks the hub where a service is reached from this device.
+func Resolved(ctx context.Context, m *agent.Machine, ref string) (*agent.ServiceSeen, error) {
 	var s agent.ServiceSeen
 	if e := m.Call(ctx, "/api/v1/device/resolve", map[string]string{"service": ref}, &s); e != nil {
 		return nil, e
@@ -152,10 +152,10 @@ func resolved(ctx context.Context, m *agent.Machine, ref string) (*agent.Service
 	return &s, nil
 }
 
-// probeRoute asks the relay for a connection to the target of a route, as a
+// ProbeRoute asks the relay for a connection to the target of a route, as a
 // visitor would, and gives it up the moment the device has confirmed that the
 // target took it. No byte of anybody's data is involved.
-func probeRoute(ctx context.Context, cfg *tunnel.Settings) (time.Duration, error) {
+func ProbeRoute(ctx context.Context, cfg *tunnel.Settings) (time.Duration, error) {
 	g := tunnel.NewEngine(cfg)
 	defer g.Stop(false)
 	start := time.Now()
@@ -210,11 +210,11 @@ func cmdPing(ctx context.Context, args []string) error {
 	}
 	var cfg *tunnel.Settings
 	if !d.Self {
-		where, e := resolved(ctx, m, s.ID)
+		where, e := Resolved(ctx, m, s.ID)
 		if e != nil {
 			return e
 		}
-		if cfg, e = accessTo(m, where.Route, ""); e != nil {
+		if cfg, e = AccessTo(m, where.Route, ""); e != nil {
 			return e
 		}
 	}
@@ -247,7 +247,7 @@ func cmdPing(ctx context.Context, args []string) error {
 				last = errors.New(t.Error)
 			}
 		} else {
-			took, e := probeRoute(ctx, cfg)
+			took, e := ProbeRoute(ctx, cfg)
 			if t = (try{OK: e == nil, Ms: ms(took)}); e != nil {
 				t.Error, last = e.Error(), e
 			}
@@ -312,7 +312,7 @@ func cmdConnect(ctx context.Context, args []string) error {
 	if e != nil {
 		return e
 	}
-	where, e := resolved(ctx, m, rest[0])
+	where, e := Resolved(ctx, m, rest[0])
 	m.Hub.Client.CloseIdleConnections()
 	if e != nil {
 		return e
@@ -330,7 +330,7 @@ func cmdConnect(ctx context.Context, args []string) error {
 		local = l.Addr().String()
 		_ = l.Close()
 	}
-	cfg, e := accessTo(m, where.Route, local)
+	cfg, e := AccessTo(m, where.Route, local)
 	if e != nil {
 		return e
 	}
@@ -340,7 +340,7 @@ func cmdConnect(ctx context.Context, args []string) error {
 	}
 	defer svc.Close()
 	fmt.Printf("已接上 %s/%s（%s）。连接本机的 %s 就是连接它。Ctrl-C 结束。\n", where.Device.Name, where.Name, where.Proto, local)
-	if took, e := probeRoute(ctx, cfg); e != nil {
+	if took, e := ProbeRoute(ctx, cfg); e != nil {
 		fmt.Printf("注意：现在探测不通（%v）。这个端口会一直开着，对方恢复后就能用。\n", e)
 	} else {
 		fmt.Printf("端到端探测通过，%.0f ms。\n", ms(took))
@@ -353,7 +353,7 @@ func cmdConnect(ctx context.Context, args []string) error {
 // and output and the service. Nothing but the stream goes to standard output.
 func connectStdio(ctx context.Context, m *agent.Machine, where *agent.ServiceSeen) error {
 	tunnel.LogTo(io.Discard) // standard error belongs to whoever started this
-	cfg, e := accessTo(m, where.Route, "")
+	cfg, e := AccessTo(m, where.Route, "")
 	if e != nil {
 		return e
 	}
@@ -383,7 +383,7 @@ func connectStdio(ctx context.Context, m *agent.Machine, where *agent.ServiceSee
 	// Not one byte came back. Why not is asked in a way that gets an answer.
 	check, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	if _, e = probeRoute(check, cfg); e != nil {
+	if _, e = ProbeRoute(check, cfg); e != nil {
 		return fmt.Errorf("没能接上 %s/%s：%w", where.Device.Name, where.Name, e)
 	}
 	return nil
