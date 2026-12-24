@@ -5,8 +5,6 @@ import (
 	"io"
 	"net"
 	"os"
-	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 )
@@ -109,18 +107,11 @@ func TestAwayDeviceIsNotWaitedFor(t *testing.T) {
 	r.target = target.l.Addr().String()
 	owner := browser()
 	r.signIn(owner, 2001, "alice", "")
-	_, e := r.enlist(r.newKey(owner), "书房的 Mac", "device", "mini", false)
-	must(t, e)
-	var list struct{ Bridges []bridgeJSON }
-	if code := r.do(owner, "GET", "/api/v1/bridges", nil, &list); code != 200 || len(list.Bridges) != 1 || list.Bridges[0].Address == nil {
-		t.Fatalf("隧道列表不对：%d %+v", code, list)
-	}
-	b := list.Bridges[0]
-	eventually(t, func() bool { got, _ := r.bridge(owner, b.ID); return got.State == "ready" })
-	path := strings.TrimPrefix(*b.Address, "ws://"+strings.TrimPrefix(r.base, "http://"))
+	_, b := r.linked(r.newKey(owner), "书房的 Mac")
+	path := r.within(b.Address)
 	tunnel := r.relay.engine().peek(b.ID)
-	r.services[0].close()
-	r.services = nil
+	r.fleets[0].close()
+	r.fleets = nil
 	eventually(t, func() bool { return !tunnel.snapshot().Online })
 
 	wait := r.relay.engine().Wait
@@ -203,31 +194,18 @@ func TestVisitorWaitsThroughRelayRestart(t *testing.T) {
 	r.target = target.l.Addr().String()
 	owner := browser()
 	r.signIn(owner, 2001, "alice", "")
-	dir, e := r.enlist(r.newKey(owner), "书房的 Mac", "device", "mini", false)
-	must(t, e)
-	var list struct{ Bridges []bridgeJSON }
-	if code := r.do(owner, "GET", "/api/v1/bridges", nil, &list); code != 200 || len(list.Bridges) != 1 || list.Bridges[0].Address == nil {
-		t.Fatalf("隧道列表不对：%d %+v", code, list)
-	}
-	b := list.Bridges[0]
-	eventually(t, func() bool { got, _ := r.bridge(owner, b.ID); return got.State == "ready" })
+	home, b := r.linked(r.newKey(owner), "书房的 Mac")
 
 	// Both go down; the relay comes back first, with room to wait in.
-	r.services[0].close()
-	r.services = nil
-	r.relay.close()
-	path := filepath.Join(r.root, "kit", "relay", "bridge.yaml")
-	c := loadTest(t, path).Config
-	c.Wait = 8 * time.Second
-	writeTest(t, path, c)
-	r.relay = launch(t, path)
-	r.hub = r.relay.hub
+	r.fleets[0].close()
+	r.fleets = nil
+	r.restart(func(c *Config) { c.Wait = 8 * time.Second })
 	if r.relay.engine().peek(b.ID) != nil {
 		t.Fatal("中继刚启动时不应已有这台电脑的状态")
 	}
 	answered := make(chan string, 1)
 	go func() {
-		conn, br, status := r.open(*b.Address, "")
+		conn, br, status := r.open(b.Address, "")
 		if status == "HTTP/1.1 101 Switching Protocols" {
 			expectEcho(t, conn, br, "again", "earlyagain")
 		}
@@ -239,8 +217,7 @@ func TestVisitorWaitsThroughRelayRestart(t *testing.T) {
 		t.Fatalf("电脑还没回来时访问者应当在等待，却得到了 %q", status)
 	case <-time.After(400 * time.Millisecond):
 	}
-	s := launch(t, filepath.Join(dir, "bridge.yaml"))
-	r.services = append(r.services, s)
+	r.run(home)
 	select {
 	case status := <-answered:
 		if status != "HTTP/1.1 101 Switching Protocols" {

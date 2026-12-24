@@ -69,23 +69,11 @@ func TestOnlyOneServicePerComputer(t *testing.T) {
 // same computer starts work only when the first has ended.
 func TestServiceHoldsTheLock(t *testing.T) {
 	r := hubStage(t, nil)
-	target := newWebTarget(t)
-	alice := browser()
-	r.signIn(alice, 2001, "alice", "")
-	d := sit(t, "mini")
+	d, dir, _ := enrolDesk(t, r, "mini")
 	old := lockRetry
 	lockRetry = 20 * time.Millisecond
 	t.Cleanup(func() { lockRetry = old })
-	t.Setenv("WHALE_KEY", r.newKey(alice))
-	_, e := up(context.Background(), upOptions{hub: r.base, target: target.l.Addr().String(), foreground: true, say: d.say})
-	must(t, e)
-	dir, _ := stateDir()
-	path := filepath.Join(dir, "bridge.yaml")
-	c := loadTest(t, path).Config
-	c.Pool, c.BurstPool, c.AllowSleep = min(c.Pool, 2), 0, true
-	c.Heartbeat, c.Pong, c.Handshake, c.Dial = 150*time.Millisecond, time.Second, 2*time.Second, time.Second
-	c.Wait, c.Drain, c.RetryMin, c.RetryMax = 600*time.Millisecond, 250*time.Millisecond, 100*time.Millisecond, 300*time.Millisecond
-	writeTest(t, path, c)
+	d.tune()
 
 	one, stopOne := context.WithCancel(context.Background())
 	two, stopTwo := context.WithCancel(context.Background())
@@ -93,10 +81,7 @@ func TestServiceHoldsTheLock(t *testing.T) {
 	defer stopTwo()
 	ended := make(chan int, 2)
 	go func() { daemonIn(one, dir, d.exe, false); ended <- 1 }()
-	online := func() bool {
-		m, e := openMachine(dir)
-		return e == nil && survey(context.Background(), dir, m).Online
-	}
+	online := func() bool { return survey(context.Background(), dir).Online }
 	eventually(t, online)
 	if _, ok, _ := hold(filepath.Join(dir, "daemon.lock")); ok {
 		t.Fatal("服务运行期间应当一直持有锁")
@@ -116,7 +101,7 @@ func TestServiceHoldsTheLock(t *testing.T) {
 	if who := <-ended; who != 2 {
 		t.Fatalf("接手的那个应当在被叫停后结束：%d", who)
 	}
-	if _, e := os.Stat(filepath.Join(dir, "join.json")); e != nil {
+	if _, e := os.Stat(filepath.Join(dir, "whale.yaml")); e != nil {
 		t.Fatal("交接不应动登记")
 	}
 }

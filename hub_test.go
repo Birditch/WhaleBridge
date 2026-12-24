@@ -2,19 +2,18 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
-	"crypto/sha256"
 	"crypto/x509"
 	"crypto/x509/pkix"
-	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"io"
 	"math/big"
 	"net"
 	"net/http"
-	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
 	"os"
@@ -22,298 +21,71 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
 	"go.yaml.in/yaml/v3"
 )
 
-// hubRig is a relay with a hub, a stand-in for GitHub and helpers that act
-// like a browser and like the command line.
-type hubRig struct {
-	t      *testing.T
-	root   string
-	relay  *service
-	hub    *hub
-	base   string
-	github *httptest.Server
-	echo   net.Listener
-	target string // where the next device forwards to, the echo server when empty
-
-	mu         sync.Mutex
-	challenges map[string]string // state → PKCE challenge seen at the authorize step
-	services   []*service
-}
-
-const hubTestSecret = "0123456789abcdef0123456789abcdef01234567"
-
-// hubStage starts the rig. With WHALEBRIDGE_TEST_POSTGRES set to a database
-// address the hub keeps its records there instead of in SQLite; the tables
-// are emptied first, so point it at a database made for tests.
-func hubStage(t *testing.T, tune func(*HubConfig)) *hubRig {
-	t.Helper()
-	r := &hubRig{t: t, root: t.TempDir(), challenges: map[string]string{}, echo: listener(t)}
-	go echoServer(r.echo)
-	relay, admin, web := listener(t), listener(t), listener(t)
-	r.base = "http://" + web.Addr().String()
-	kit := filepath.Join(r.root, "kit")
-	must(t, initializeHub(options{dir: kit, server: relay.Addr().String(), listen: relay.Addr().String(), admin: admin.Addr().String(), hub: r.base, web: web.Addr().String()}))
-	dir := filepath.Join(kit, "relay")
-	r.tune(filepath.Join(dir, "bridge.yaml"))
-
-	r.github = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
-		switch q.URL.Path {
-		case "/token":
-			q.ParseForm()
-			sum := sha256.Sum256([]byte(q.Form.Get("code_verifier")))
-			r.mu.Lock()
-			known := false
-			for _, c := range r.challenges {
-				known = known || c == base64.RawURLEncoding.EncodeToString(sum[:])
-			}
-			r.mu.Unlock()
-			if q.Form.Get("client_secret") != hubTestSecret || q.Form.Get("client_id") != "Iv1.testclient" || !known || q.Header.Get("Accept") != "application/json" {
-				json.NewEncoder(w).Encode(map[string]string{"error": "bad_verification_code"})
-				return
-			}
-			json.NewEncoder(w).Encode(map[string]string{"access_token": q.Form.Get("code"), "token_type": "bearer"})
-		case "/user":
-			id, login, _ := strings.Cut(strings.TrimPrefix(q.Header.Get("Authorization"), "Bearer "), ":")
-			n, e := strconv.ParseInt(id, 10, 64)
-			if e != nil {
-				w.WriteHeader(401)
-				return
-			}
-			json.NewEncoder(w).Encode(map[string]any{"id": n, "login": login, "name": nil, "avatar_url": "https://avatars.githubusercontent.com/u/" + id + "?v=4"})
-		default:
-			w.WriteHeader(404)
-		}
-	}))
-
-	var c HubConfig
-	raw, e := os.ReadFile(filepath.Join(dir, "hub.yaml"))
-	must(t, e)
-	must(t, yaml.Unmarshal(raw, &c))
-	c.GitHub.ClientID = "Iv1.testclient"
-	c.Admins = []string{"captain"}
-	must(t, os.WriteFile(filepath.Join(dir, "github.secret"), []byte(hubTestSecret+"\n"), 0600))
-	if dsn := os.Getenv("WHALEBRIDGE_TEST_POSTGRES"); dsn != "" {
-		c.Database = dsn
-		must(t, os.WriteFile(filepath.Join(dir, "database.secret"), []byte(os.Getenv("WHALEBRIDGE_TEST_POSTGRES_PASSWORD")), 0600))
-	}
-	if tune != nil {
-		tune(&c)
-	}
-	raw, e = yaml.Marshal(c)
-	must(t, e)
-	must(t, os.WriteFile(filepath.Join(dir, "hub.yaml"), raw, 0600))
-	if c.Database != "" {
-		s := loadTest(t, filepath.Join(dir, "bridge.yaml"))
-		store, e := openHubStore(s.portal.dsn, "")
-		must(t, e)
-		for _, table := range []string{"wb_meta", "wb_users", "wb_sessions", "wb_keys", "wb_bridges", "wb_identities", "wb_totals", "wb_audit"} {
-			must(t, store.exec("DELETE FROM "+table+" WHERE 1 = 1"))
-		}
-		store.db.Close()
-	}
-	relay.Close()
-	admin.Close()
-	web.Close()
-	t.Cleanup(func() {
-		for i := len(r.services) - 1; i >= 0; i-- {
-			r.services[i].close()
-		}
-		if r.relay != nil {
-			r.relay.close()
-		}
-		r.github.Close()
-		r.echo.Close()
-	})
-	r.relay = launch(t, filepath.Join(dir, "bridge.yaml"))
-	r.hub = r.relay.hub
-	r.hub.endpoint.authorize, r.hub.endpoint.token, r.hub.endpoint.user = r.github.URL+"/authorize", r.github.URL+"/token", r.github.URL+"/user"
-	return r
-}
-
-// tune shortens the timers of a generated configuration for tests.
-func (r *hubRig) tune(path string) {
-	r.t.Helper()
-	c := loadTest(r.t, path).Config
-	c.Pool, c.BurstPool = min(c.Pool, 4), 0
-	c.Heartbeat, c.Pong, c.Handshake, c.Dial = 150*time.Millisecond, time.Second, 2*time.Second, time.Second
-	c.Wait, c.Drain, c.RetryMin, c.RetryMax, c.SelfTest = 600*time.Millisecond, 250*time.Millisecond, 100*time.Millisecond, 300*time.Millisecond, 0
-	writeTest(r.t, path, c)
-}
-
-// restart stops the relay with its hub and starts it again, with the relay's
-// configuration changed on the way when asked.
-func (r *hubRig) restart(change func(*Config)) {
-	r.t.Helper()
-	path := filepath.Join(r.root, "kit", "relay", "bridge.yaml")
-	r.relay.close()
-	if change != nil {
-		c := loadTest(r.t, path).Config
-		change(&c)
-		writeTest(r.t, path, c)
-	}
-	r.relay = launch(r.t, path)
-	r.hub = r.relay.hub
-	r.hub.endpoint.authorize, r.hub.endpoint.token, r.hub.endpoint.user = r.github.URL+"/authorize", r.github.URL+"/token", r.github.URL+"/user"
-}
-
-// browser is an HTTP client that keeps cookies and never follows redirects.
-func browser() *http.Client {
-	jar, _ := cookiejar.New(nil)
-	return &http.Client{Jar: jar, Timeout: 40 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-}
-
-// signIn walks a browser through the GitHub sign-in as the given account and
-// reports where the hub sent it afterwards.
-func (r *hubRig) signIn(b *http.Client, id int64, login, next string) string {
-	r.t.Helper()
-	target := r.base + "/auth/github"
-	if next != "" {
-		target += "?next=" + url.QueryEscape(next)
-	}
-	res, e := b.Get(target)
-	must(r.t, e)
-	res.Body.Close()
-	to, e := url.Parse(res.Header.Get("Location"))
-	must(r.t, e)
-	if res.StatusCode != 302 || !strings.HasPrefix(to.String(), r.github.URL+"/authorize?") {
-		r.t.Fatalf("登录没有跳到 GitHub：%d %s", res.StatusCode, to)
-	}
-	q := to.Query()
-	if q.Get("client_id") != "Iv1.testclient" || q.Get("redirect_uri") != r.base+"/auth/github/callback" || q.Get("code_challenge_method") != "S256" || q.Get("scope") != "" {
-		r.t.Fatalf("授权参数不对：%v", q)
-	}
-	r.mu.Lock()
-	r.challenges[q.Get("state")] = q.Get("code_challenge")
-	r.mu.Unlock()
-	res, e = b.Get(r.base + "/auth/github/callback?code=" + url.QueryEscape(strconv.FormatInt(id, 10)+":"+login) + "&state=" + url.QueryEscape(q.Get("state")))
-	must(r.t, e)
-	res.Body.Close()
-	if res.StatusCode != 302 {
-		r.t.Fatalf("回跳返回 %d", res.StatusCode)
-	}
-	return res.Header.Get("Location")
-}
-
-// do sends one API request. A string credential is used as an API key; a
-// browser sends its cookies and, unless bare is set, the anti-forgery header.
-func (r *hubRig) do(who any, method, path string, body, out any) int {
-	r.t.Helper()
-	var payload io.Reader
-	if body != nil {
-		raw, e := json.Marshal(body)
-		must(r.t, e)
-		payload = bytes.NewReader(raw)
-	}
-	req, e := http.NewRequest(method, r.base+path, payload)
-	must(r.t, e)
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	client := browser()
-	switch v := who.(type) {
-	case string:
-		req.Header.Set("Authorization", "Bearer "+v)
-	case *http.Client:
-		client = v
-		if method != "GET" {
-			req.Header.Set("X-Whale-Hub", "1")
-		}
-	case bareBrowser:
-		client = v.Client
-	}
-	res, e := client.Do(req)
-	must(r.t, e)
-	defer res.Body.Close()
-	raw, e := io.ReadAll(res.Body)
-	must(r.t, e)
-	if out != nil && len(raw) > 0 {
-		if e := json.Unmarshal(raw, out); e != nil {
-			r.t.Fatalf("%s %s 的回答不是 JSON：%s", method, path, raw)
-		}
-	}
-	return res.StatusCode
-}
-
-// bareBrowser is a signed-in browser that leaves the anti-forgery header out,
-// as a page on another site would.
-type bareBrowser struct{ *http.Client }
-
-func (r *hubRig) newKey(b *http.Client, scopes ...string) string {
-	r.t.Helper()
-	var out struct {
-		Secret string
-		Key    struct{ ID, Prefix string }
-	}
-	if code := r.do(b, "POST", "/api/v1/keys", map[string]any{"name": "测试", "ttl": 3600, "scopes": scopes}, &out); code != 201 || !validKey.MatchString(out.Secret) || out.Key.Prefix != out.Secret[:12] {
-		r.t.Fatalf("创建密钥失败：%d %+v", code, out)
-	}
-	return out.Secret
-}
-
-// enlist enrols a machine the way the command line does and starts it.
-func (r *hubRig) enlist(key, bridge, role, name string, replace bool) (dir string, e error) {
-	r.t.Helper()
-	r.t.Setenv("WHALE_KEY", key)
-	dir = filepath.Join(r.root, name)
-	o := joinOptions{hub: r.base, bridge: bridge, role: role, dir: dir, label: name, replace: replace}
-	if role == "device" {
-		if o.target = r.target; o.target == "" {
-			o.target = r.echo.Addr().String()
-		}
-	} else {
-		l := listener(r.t)
-		o.local = l.Addr().String()
-		l.Close()
-	}
-	if e = join(o); e != nil {
-		return dir, e
-	}
-	r.tune(filepath.Join(dir, "bridge.yaml"))
-	s := launch(r.t, filepath.Join(dir, "bridge.yaml"))
-	r.services = append(r.services, s)
-	return dir, nil
-}
-
-type bridgeJSON struct {
-	ID, Name, State string
-	Address         *string
-	Paused          bool
-	Device          *struct {
-		ID, Label, Target string
-		Online            bool
-	}
-	Access []struct {
-		ID, Label string
-		Online    bool
-		Conns     int
-	}
-	Pool    struct{ Idle, Active int }
-	Traffic struct{ Up, Down, Streams int64 }
-	Probe   struct {
-		State, Error string
-		Ms           float64
-	}
+// ownedDevice is a device as the console and API keys see it.
+type ownedDevice struct {
+	deviceSeen
 	Owner *struct {
 		ID    int64
 		Login string
 	}
 }
 
-func (r *hubRig) bridge(who any, id string) (b bridgeJSON, code int) {
+// devicesOf lists the devices an account sees.
+func (r *hubRig) devicesOf(who any) []ownedDevice {
 	r.t.Helper()
-	code = r.do(who, "GET", "/api/v1/bridges/"+id, nil, &b)
-	return b, code
+	var list struct{ Devices []ownedDevice }
+	if code := r.do(who, "GET", "/api/v1/devices", nil, &list); code != 200 {
+		r.t.Fatalf("读取设备列表返回 %d", code)
+	}
+	return list.Devices
 }
 
-func localOf(t *testing.T, dir string) string {
+// deviceOf reads one device through the console's API.
+func (r *hubRig) deviceOf(who any, id string) (d ownedDevice, code int) {
+	r.t.Helper()
+	code = r.do(who, "GET", "/api/v1/devices/"+id, nil, &d)
+	return d, code
+}
+
+// serviceOf reads one service through the console's API.
+func (r *hubRig) serviceOf(who any, id string) (s serviceSeen, code int) {
+	r.t.Helper()
+	code = r.do(who, "GET", "/api/v1/services/"+id, nil, &s)
+	return s, code
+}
+
+// newcomer signs a machine in under a name, in a directory that has nothing
+// to do with any machine that had the name before.
+func (r *hubRig) newcomer(key, dir, name string, replace bool) (*machine, error) {
+	r.t.Helper()
+	r.t.Setenv("WHALE_KEY", key)
+	return enlist(context.Background(), filepath.Join(r.root, dir), loginOptions{hub: r.base, name: name, replace: replace}, nil, func(string, ...any) {})
+}
+
+// admitted asks the hub what the relay asks it about a machine: may it be on
+// this route, as the device that serves it or as one that reaches it.
+func (r *hubRig) admitted(m *machine, route string, device bool) bool {
+	return r.hub.admits(route, m.state.Device.ID, pin(m.leaf), keyPin(m.leaf), device)
+}
+
+// refused checks that the hub turned a request down with this status and code.
+func refused(t *testing.T, e error, status int, code string) {
 	t.Helper()
-	return loadTest(t, filepath.Join(dir, "bridge.yaml")).Routes[0].Local
+	var fail *apiError
+	if !errors.As(e, &fail) || fail.status != status || fail.code != code {
+		t.Fatalf("应当被拒绝为 %d %s，得到 %v", status, code, e)
+	}
+}
+
+func jsonText(v any) string {
+	raw, _ := json.Marshal(v)
+	return string(raw)
 }
 
 func TestHubEndToEnd(t *testing.T) {
@@ -323,12 +95,12 @@ func TestHubEndToEnd(t *testing.T) {
 		t.Fatalf("按用户名写的管理员在启动时应有一条提醒，记了 %d 条", n)
 	}
 	var sum struct {
-		Signup                                      string
-		SignedIn, Login                             bool
-		Bridges, Ready, DevicesOnline, AccessOnline int
-		StreamsTotal, BytesTotal                    int64
+		Signup                                          string
+		SignedIn, Login                                 bool
+		Devices, DevicesOnline, Services, ServicesReady int
+		StreamsTotal, BytesTotal                        int64
 	}
-	if code := r.do(nil, "GET", "/api/v1/public/summary", nil, &sum); code != 200 || sum.Signup != "open" || sum.SignedIn || !sum.Login || sum.Bridges != 0 {
+	if code := r.do(nil, "GET", "/api/v1/public/summary", nil, &sum); code != 200 || sum.Signup != "open" || sum.SignedIn || !sum.Login || sum.Devices != 0 || sum.Services != 0 {
 		t.Fatalf("匿名汇总不对：%d %+v", code, sum)
 	}
 	if code := r.do(nil, "GET", "/api/v1/me", nil, nil); code != 401 {
@@ -343,81 +115,96 @@ func TestHubEndToEnd(t *testing.T) {
 		Login, Hub string
 		Admin      bool
 		Relay      string
-		Usage      struct{ Bridges, Keys int }
+		Usage      struct{ Devices, Services, Keys int }
 	}
 	if code := r.do(b, "GET", "/api/v1/me", nil, &me); code != 200 || me.ID != 1001 || me.Login != "captain" || !me.Admin || me.Hub != r.base || me.Relay == "" {
 		t.Fatalf("me 不对：%d %+v", code, me)
 	}
 	key := r.newKey(b)
 
-	devDir, e := r.enlist(key, "东京 Mac mini", "device", "mini", false)
+	home, e := r.device(key, "东京 Mac mini", false)
 	must(t, e)
-	accDir, e := r.enlist(key, "东京 Mac mini", "access", "laptop", false)
+	laptop, e := r.device(key, "laptop", false)
 	must(t, e)
+	added, e := r.offer(home, "tcp", "echo", "")
+	must(t, e)
+	id := added.seen.ID
+	r.run(home)
+	r.run(laptop)
 	// The machine holds its own key; the hub's authority is stored apart from
 	// the root that verifies the relay.
-	root, _ := os.ReadFile(filepath.Join(devDir, "ca.crt"))
-	issuer, _ := os.ReadFile(filepath.Join(devDir, "issuer.crt"))
-	if bytes.Contains(root, bytes.TrimSpace(issuer)) || len(issuer) == 0 {
-		t.Fatal("登记 CA 不应出现在验证中继用的 ca.crt 里")
-	}
-	if info, e := os.Stat(filepath.Join(devDir, "identity.key")); e != nil || info.Mode().Perm() != 0600 {
-		t.Fatalf("私钥权限不对：%v", e)
+	for _, m := range []*machine{home, laptop} {
+		root, _ := os.ReadFile(filepath.Join(m.dir, "ca.crt"))
+		issuer, _ := os.ReadFile(filepath.Join(m.dir, "issuer.crt"))
+		if len(root) == 0 || len(issuer) == 0 || bytes.Contains(root, bytes.TrimSpace(issuer)) {
+			t.Fatal("登记 CA 不应出现在验证中继用的 ca.crt 里")
+		}
+		if info, e := os.Stat(filepath.Join(m.dir, "identity.key")); e != nil || info.Mode().Perm() != 0600 {
+			t.Fatalf("私钥权限不对：%v", e)
+		}
 	}
 
-	var list struct{ Bridges []bridgeJSON }
-	if code := r.do(b, "GET", "/api/v1/bridges", nil, &list); code != 200 || len(list.Bridges) != 1 {
-		t.Fatalf("隧道列表不对：%d %+v", code, list)
+	if list := r.devicesOf(b); len(list) != 2 {
+		t.Fatalf("设备列表不对：%+v", list)
 	}
-	id := list.Bridges[0].ID
-	eventually(t, func() bool { got, _ := r.bridge(b, id); return got.State == "ready" })
-	local := localOf(t, accDir)
+	if code := r.do(b, "GET", "/api/v1/me", nil, &me); code != 200 || me.Usage.Devices != 2 || me.Usage.Services != 1 || me.Usage.Keys != 1 {
+		t.Fatalf("me 的用量不对：%d %+v", code, me)
+	}
+	eventually(t, func() bool { got, _ := r.serviceOf(b, id); return got.State == "ready" })
+	local, e := r.reach(laptop, "东京 Mac mini/echo")
+	must(t, e)
 	payload := bytes.Repeat([]byte("whale"), 4000)
 	eventually(t, func() bool { return call(local, payload) == nil })
-	got, _ := r.bridge(key, id)
-	if got.Name != "东京 Mac mini" || got.Device == nil || !got.Device.Online || got.Device.Target != "reachable" || got.Device.Label != "mini" ||
-		len(got.Access) != 1 || got.Access[0].Label != "laptop" || got.Traffic.Streams < 1 || got.Traffic.Up < int64(len(payload)) || got.Traffic.Down < int64(len(payload)) {
-		t.Fatalf("隧道详情不对：%+v", got)
+	got, _ := r.serviceOf(key, id)
+	if got.Name != "echo" || got.Device.ID != home.state.Device.ID || got.Device.Name != "东京 Mac mini" || !got.Online || got.Target != "reachable" ||
+		got.Traffic.Streams < 1 || got.Traffic.Up < int64(len(payload)) || got.Traffic.Down < int64(len(payload)) {
+		t.Fatalf("服务详情不对：%+v", got)
 	}
-	eventually(t, func() bool { got, _ := r.bridge(b, id); return len(got.Access) == 1 && got.Access[0].Online })
+	for _, m := range []*machine{home, laptop} {
+		eventually(t, func() bool { got, _ := r.deviceOf(b, m.state.Device.ID); return got.Online })
+	}
 
 	var probe struct {
 		State, Error string
 	}
-	if code := r.do(b, "POST", "/api/v1/bridges/"+id+"/probe", nil, &probe); code != 200 || probe.State != "ok" {
+	if code := r.do(b, "POST", "/api/v1/services/"+id+"/probe", nil, &probe); code != 200 || probe.State != "ok" {
 		t.Fatalf("端到端检查没有通过：%d %+v", code, probe)
 	}
 	// The pool is still filling right after start, so readiness may lag the
 	// first requests by a moment.
 	eventually(t, func() bool {
 		r.hub.brief.Store(nil)
-		return r.do(b, "GET", "/api/v1/public/summary", nil, &sum) == 200 && sum.Ready == 1
+		return r.do(b, "GET", "/api/v1/public/summary", nil, &sum) == 200 && sum.ServicesReady == 1
 	})
-	if !sum.SignedIn || sum.Bridges != 1 || sum.DevicesOnline != 1 || sum.AccessOnline != 1 || sum.BytesTotal < int64(2*len(payload)) {
+	if !sum.SignedIn || sum.Devices != 2 || sum.DevicesOnline != 2 || sum.Services != 1 || sum.BytesTotal < int64(2*len(payload)) {
 		t.Fatalf("汇总不对：%+v", sum)
 	}
 
 	// Totals survive what is written down, and keep counting.
 	r.hub.settle(r.relay.engine(), false)
 	must(t, call(local, payload))
-	again, _ := r.bridge(b, id)
+	again, _ := r.serviceOf(b, id)
 	if again.Traffic.Up < got.Traffic.Up+int64(len(payload)) || again.Traffic.Streams <= got.Traffic.Streams {
 		t.Fatalf("流量累计倒退：之前 %+v 之后 %+v", got.Traffic, again.Traffic)
 	}
 
 	// Pausing refuses with a reason and resumes cleanly.
-	if code := r.do(b, "PATCH", "/api/v1/bridges/"+id, map[string]any{"paused": true}, &got); code != 200 || got.State != "paused" {
+	if code := r.do(b, "PATCH", "/api/v1/services/"+id, map[string]any{"paused": true}, &got); code != 200 || got.State != "paused" {
 		t.Fatalf("暂停失败：%d %+v", code, got)
 	}
 	if call(local, []byte("x")) == nil {
 		t.Fatal("暂停后仍然可以通过")
 	}
-	if code := r.do(b, "PATCH", "/api/v1/bridges/"+id, map[string]any{"paused": false, "name": "改过的名字"}, &got); code != 200 || got.Name != "改过的名字" {
+	if code := r.do(b, "PATCH", "/api/v1/services/"+id, map[string]any{"paused": false, "name": "renamed"}, &got); code != 200 || got.Name != "renamed" {
 		t.Fatalf("恢复失败：%d %+v", code, got)
+	}
+	var called ownedDevice
+	if code := r.do(b, "PATCH", "/api/v1/devices/"+home.state.Device.ID, map[string]any{"name": "改过的名字"}, &called); code != 200 || called.Name != "改过的名字" {
+		t.Fatalf("设备改名失败：%d %+v", code, called)
 	}
 	eventually(t, func() bool { return call(local, payload) == nil })
 
-	// Revoking the access identity closes it at once and keeps it out.
+	// Revoking the key of the connecting device closes it at once and keeps it out.
 	stream, e := net.Dial("tcp", local)
 	must(t, e)
 	defer stream.Close()
@@ -427,39 +214,54 @@ func TestHubEndToEnd(t *testing.T) {
 	stream.SetReadDeadline(time.Now().Add(3 * time.Second))
 	_, e = io.ReadFull(stream, hold)
 	must(t, e)
-	access := again.Access[0].ID
-	if code := r.do(b, "DELETE", "/api/v1/bridges/"+id+"/identities/"+access, nil, nil); code != 204 {
+	if code := r.do(b, "DELETE", "/api/v1/devices/"+laptop.state.Device.ID+"/key", nil, nil); code != 204 {
 		t.Fatalf("吊销返回 %d", code)
 	}
 	stream.SetReadDeadline(time.Now().Add(3 * time.Second))
-	if _, e = stream.Read(hold); e == nil {
-		t.Fatal("吊销后进行中的连接没有断开")
+	if _, e = stream.Read(hold); e == nil || isTimeout(e) {
+		t.Fatalf("吊销后进行中的连接没有断开：%v", e)
 	}
 	time.Sleep(700 * time.Millisecond)
 	if call(local, []byte("x")) == nil {
-		t.Fatal("吊销后的接入端仍然可以通过")
+		t.Fatal("吊销后的设备仍然可以通过")
+	}
+	if r.admitted(laptop, id, false) || r.admitted(laptop, laptop.state.Device.ID, true) {
+		t.Fatal("吊销后的设备仍被接纳")
+	}
+	_, e = laptop.status(context.Background())
+	refused(t, e, 410, "device_revoked")
+	if got, code := r.deviceOf(b, laptop.state.Device.ID); code != 200 || !got.Vacant || got.Online {
+		t.Fatalf("吊销后设备的位置应当留着，并且是空的：%d %+v", code, got)
 	}
 
-	// Deleting the bridge disconnects the device and forgets the route, while
-	// the site totals keep what it carried.
+	// Deleting the device disconnects it and forgets its routes, while the site
+	// totals keep what they carried.
 	before := r.hub.summarize(r.hub.cfg.Load()).Bytes
-	if code := r.do(b, "DELETE", "/api/v1/bridges/"+id, nil, nil); code != 204 {
+	if code := r.do(b, "DELETE", "/api/v1/devices/"+home.state.Device.ID, nil, nil); code != 204 {
 		t.Fatalf("删除返回 %d", code)
 	}
-	if _, code := r.bridge(b, id); code != 404 {
-		t.Fatalf("删除后仍能读到隧道：%d", code)
+	if _, code := r.deviceOf(b, home.state.Device.ID); code != 404 {
+		t.Fatalf("删除后仍能读到设备：%d", code)
 	}
-	if r.relay.engine().peek(id) != nil {
-		t.Fatal("删除后中继仍保留这条隧道的状态")
+	if _, code := r.serviceOf(b, id); code != 404 {
+		t.Fatalf("删除设备后仍能读到它的服务：%d", code)
+	}
+	forgotten := func() bool {
+		return r.relay.engine().peek(id) == nil && r.relay.engine().peek(home.state.Device.ID) == nil
+	}
+	if !forgotten() {
+		t.Fatal("删除后中继仍保留这台设备的状态")
 	}
 	r.hub.brief.Store(nil)
-	if after := r.hub.summarize(r.hub.cfg.Load()); after.Bytes < before || after.Bridges != 0 {
-		t.Fatalf("删除隧道后全站累计倒退：%d → %d", before, after.Bytes)
+	if after := r.hub.summarize(r.hub.cfg.Load()); after.Bytes < before || after.Services != 0 || after.Devices != 1 {
+		t.Fatalf("删除设备后全站累计不对：%d → %+v", before, after)
 	}
 	time.Sleep(500 * time.Millisecond)
-	if r.hub.admits(id, got.Device.ID, "", "", true) || r.relay.engine().peek(id) != nil {
-		t.Fatal("被删除的隧道又被重新接纳")
+	if r.admitted(home, id, true) || r.admitted(home, home.state.Device.ID, true) || !forgotten() {
+		t.Fatal("被删除的设备又被重新接纳")
 	}
+	_, e = home.status(context.Background())
+	refused(t, e, 410, "device_removed")
 }
 
 func TestHubIsolation(t *testing.T) {
@@ -467,103 +269,140 @@ func TestHubIsolation(t *testing.T) {
 	alice, bob := browser(), browser()
 	r.signIn(alice, 2001, "alice", "")
 	r.signIn(bob, 2002, "bob", "")
-	aliceKey, bobKey := r.newKey(alice), r.newKey(bob)
-	devDir, e := r.enlist(aliceKey, "alice 的隧道", "device", "alice-mini", false)
+	aliceKey, bobKey := r.newKey(alice), r.newKey(bob, "enroll", "read", "manage")
+	mini, e := r.device(aliceKey, "alice-mini", false)
 	must(t, e)
-	accDir, e := r.enlist(aliceKey, "alice 的隧道", "access", "alice-laptop", false)
+	laptop, e := r.device(aliceKey, "alice-laptop", false)
 	must(t, e)
-	var list struct{ Bridges []bridgeJSON }
-	r.do(alice, "GET", "/api/v1/bridges", nil, &list)
-	if len(list.Bridges) != 1 {
-		t.Fatalf("alice 应有 1 条隧道：%+v", list)
-	}
-	id := list.Bridges[0].ID
-	eventually(t, func() bool { return call(localOf(t, accDir), []byte("ok")) == nil })
+	added, e := r.offer(mini, "tcp", "echo", "")
+	must(t, e)
+	r.run(mini)
+	r.run(laptop)
+	id, device := added.seen.ID, mini.state.Device.ID
+	r.ready(mini, "echo")
+	local, e := r.reach(laptop, "alice-mini/echo")
+	must(t, e)
+	eventually(t, func() bool { return call(local, []byte("ok")) == nil })
 
 	// Another account sees nothing of it, through the browser or with a key.
-	r.do(bob, "GET", "/api/v1/bridges", nil, &list)
-	if len(list.Bridges) != 0 {
-		t.Fatalf("bob 看到了别人的隧道：%+v", list)
-	}
 	for _, who := range []any{bob, bobKey} {
-		if _, code := r.bridge(who, id); code != 404 {
-			t.Fatalf("别的账号读到了隧道：%d", code)
+		if list := r.devicesOf(who); len(list) != 0 {
+			t.Fatalf("bob 看到了别人的设备：%+v", list)
+		}
+		var services struct{ Services []serviceSeen }
+		if code := r.do(who, "GET", "/api/v1/services", nil, &services); code != 200 || len(services.Services) != 0 {
+			t.Fatalf("bob 看到了别人的服务：%d %+v", code, services)
+		}
+		if _, code := r.deviceOf(who, device); code != 404 {
+			t.Fatalf("别的账号读到了设备：%d", code)
+		}
+		if _, code := r.serviceOf(who, id); code != 404 {
+			t.Fatalf("别的账号读到了服务：%d", code)
+		}
+		for _, c := range []struct {
+			method, path string
+			body         any
+		}{
+			{"PATCH", "/api/v1/services/" + id, map[string]any{"paused": true}},
+			{"DELETE", "/api/v1/services/" + id, nil},
+			{"POST", "/api/v1/services/" + id + "/probe", nil},
+			{"POST", "/api/v1/services/" + id + "/address", nil},
+			{"PATCH", "/api/v1/devices/" + device, map[string]any{"name": "bob 的"}},
+			{"DELETE", "/api/v1/devices/" + device + "/key", nil},
+			{"DELETE", "/api/v1/devices/" + device, nil},
+		} {
+			if code := r.do(who, c.method, c.path, c.body, nil); code != 404 {
+				t.Fatalf("%s %s 对别的账号应为 404，得到 %d", c.method, c.path, code)
+			}
 		}
 	}
-	checks := []struct {
-		method, path string
-		body         any
-	}{
-		{"PATCH", "/api/v1/bridges/" + id, map[string]any{"paused": true}},
-		{"DELETE", "/api/v1/bridges/" + id, nil},
-		{"DELETE", "/api/v1/bridges/" + id + "/identities/" + list0(t, r, alice).Device.ID, nil},
-		{"POST", "/api/v1/bridges/" + id + "/probe", nil},
-		{"DELETE", "/api/v1/keys/" + aliceKey[4:12], nil},
+	if code := r.do(bob, "DELETE", "/api/v1/keys/"+aliceKey[4:12], nil, nil); code != 404 {
+		t.Fatalf("吊销别人的密钥应为 404，得到 %d", code)
 	}
-	for _, c := range checks {
-		if code := r.do(bob, c.method, c.path, c.body, nil); code != 404 {
-			t.Fatalf("%s %s 对别的账号应为 404，得到 %d", c.method, c.path, code)
-		}
-	}
-	if code := r.do(bob, "GET", "/api/v1/bridges?all=1", nil, nil); code != 403 {
-		t.Fatalf("普通账号查看全部隧道应为 403，得到 %d", code)
+	if code := r.do(bob, "GET", "/api/v1/devices?all=1", nil, nil); code != 403 {
+		t.Fatalf("普通账号查看全部设备应为 403，得到 %d", code)
 	}
 	if code := r.do(bob, "GET", "/api/v1/admin/users", nil, nil); code != 403 {
 		t.Fatalf("普通账号读取用户列表应为 403，得到 %d", code)
 	}
-	// Naming someone else's bridge by its id only ever makes one of your own.
-	r.t.Setenv("WHALE_KEY", bobKey)
-	bobDir := filepath.Join(r.root, "bob-mini")
-	must(t, join(joinOptions{hub: r.base, bridge: id, role: "device", target: r.echo.Addr().String(), dir: bobDir}))
-	r.do(bob, "GET", "/api/v1/bridges", nil, &list)
-	if len(list.Bridges) != 1 || list.Bridges[0].ID == id || list.Bridges[0].Name != id {
-		t.Fatalf("bob 的登记落到了别处：%+v", list)
+	// Naming someone else's device by its id only ever makes one of your own,
+	// and so does asking to come back as one that waits for its machine.
+	theirs, e := r.device(bobKey, device, false)
+	must(t, e)
+	if theirs.state.Device.ID == device || theirs.state.Device.Name != device {
+		t.Fatalf("bob 的登记落到了别处：%+v", theirs.state.Device)
 	}
-	if got, _ := r.bridge(alice, id); got.Device == nil || got.Device.Label != "alice-mini" || got.State != "ready" {
-		t.Fatalf("alice 的隧道被动过：%+v", got)
+	old, e := r.device(aliceKey, "alice-old", false)
+	must(t, e)
+	must(t, old.call(context.Background(), "/api/v1/device/logout", nil, nil))
+	var made struct{ Device deviceSeen }
+	if code := r.do(bobKey, "POST", "/api/v1/enroll", map[string]any{"name": "alice-old", "resume": old.state.Device.ID, "replace": true, "csr": requestFor(t)}, &made); code != 201 || made.Device.ID == old.state.Device.ID {
+		t.Fatalf("别的账号不应能接着用 alice 空出来的设备：%d %+v", code, made)
+	}
+	if list := r.devicesOf(bob); len(list) != 2 {
+		t.Fatalf("bob 应有 2 台自己的设备：%+v", list)
+	}
+	if got, _ := r.deviceOf(alice, old.state.Device.ID); !got.Vacant {
+		t.Fatalf("alice 空出来的设备被别人占了：%+v", got)
+	}
+	if got, _ := r.deviceOf(alice, device); got.Name != "alice-mini" || got.Vacant || !got.Online {
+		t.Fatalf("alice 的设备被动过：%+v", got)
 	}
 
-	// A valid certificate for one bridge opens no other: bob's machine, pointed
-	// at alice's route, is turned away without an answer.
-	c := loadTest(t, filepath.Join(bobDir, "bridge.yaml")).Config
-	c.Routes[0].Name = id
-	writeTest(t, filepath.Join(bobDir, "bridge.yaml"), c)
-	r.tune(filepath.Join(bobDir, "bridge.yaml"))
-	intruder := launch(t, filepath.Join(bobDir, "bridge.yaml"))
-	r.services = append(r.services, intruder)
+	// A valid certificate for one account opens nothing of another: bob's
+	// machine, pointed at alice's routes, is turned away without an answer.
+	intruder := r.run(theirs)
+	intruder.apply([]localService{{ID: id, Target: r.echo.Addr().String()}, {ID: device, Target: r.echo.Addr().String()}}, nil)
+	if len(intruder.served) != 2 {
+		t.Fatalf("冒名的线路没有开起来，这个测试什么也没证明：%v", intruder.failed)
+	}
+	eventually(t, intruder.online)
 	time.Sleep(600 * time.Millisecond)
-	if st := intruder.engine().routes[id].snapshot(); st.Online || st.Spare != 0 {
-		t.Fatalf("别的账号的设备接上了这条隧道：%+v", st)
+	for route, s := range intruder.served {
+		if st := s.g.routes[route].snapshot(); st.Online || st.Spare != 0 {
+			t.Fatalf("别的账号的设备接上了 %s：%+v", route, st)
+		}
 	}
-	if got, _ := r.bridge(alice, id); got.Device.Label != "alice-mini" || !got.Device.Online {
-		t.Fatalf("alice 的设备被顶替：%+v", got)
+	if r.admitted(theirs, id, true) || r.admitted(theirs, id, false) || r.admitted(theirs, device, true) {
+		t.Fatal("别的账号的设备不应被接纳")
 	}
-	must(t, call(localOf(t, accDir), []byte("still mine")))
+	cfg, e := accessTo(theirs, id, "")
+	must(t, e)
+	if _, e = probeRoute(context.Background(), cfg); e == nil {
+		t.Fatal("别的账号的设备不应能访问这个服务")
+	}
+	if got, _ := r.serviceOf(alice, id); got.Device.Name != "alice-mini" || !got.Online || got.State != "ready" {
+		t.Fatalf("alice 的服务被顶替：%+v", got)
+	}
+	must(t, call(local, []byte("still mine")))
 
-	// The administrator sees every bridge with its owner, and can switch an
-	// account off, which closes its tunnels and its sessions.
+	// The administrator sees every device with its owner, and can switch an
+	// account off, which closes its services and its sessions.
 	captain := browser()
 	r.signIn(captain, 1001, "captain", "")
-	r.do(captain, "GET", "/api/v1/bridges?all=1", nil, &list)
-	if len(list.Bridges) != 2 || list.Bridges[0].Owner == nil {
-		t.Fatalf("管理员应看到 2 条带所有者的隧道：%+v", list)
+	var all struct{ Devices []ownedDevice }
+	r.do(captain, "GET", "/api/v1/devices?all=1", nil, &all)
+	if len(all.Devices) != 5 || slices.ContainsFunc(all.Devices, func(d ownedDevice) bool { return d.Owner == nil }) {
+		t.Fatalf("管理员应看到 5 台带所有者的设备：%+v", all)
 	}
 	var user struct {
-		Disabled bool
-		Bridges  int
+		Disabled          bool
+		Devices, Services int
 	}
-	if code := r.do(captain, "PATCH", "/api/v1/admin/users/2001", map[string]any{"disabled": true}, &user); code != 200 || !user.Disabled || user.Bridges != 1 {
+	if code := r.do(captain, "PATCH", "/api/v1/admin/users/2001", map[string]any{"disabled": true}, &user); code != 200 || !user.Disabled || user.Devices != 3 || user.Services != 1 {
 		t.Fatalf("停用失败：%d %+v", code, user)
 	}
 	if code := r.do(alice, "GET", "/api/v1/me", nil, nil); code != 401 {
 		t.Fatalf("停用后会话应失效，得到 %d", code)
 	}
-	if _, code := r.bridge(aliceKey, id); code != 401 {
+	if _, code := r.serviceOf(aliceKey, id); code != 401 {
 		t.Fatalf("停用后密钥应失效，得到 %d", code)
 	}
+	_, e = mini.status(context.Background())
+	refused(t, e, 403, "account_disabled")
 	time.Sleep(600 * time.Millisecond)
-	if call(localOf(t, accDir), []byte("x")) == nil {
-		t.Fatal("停用账号后隧道仍然可用")
+	if call(local, []byte("x")) == nil {
+		t.Fatal("停用账号后服务仍然可用")
 	}
 	if code := r.do(captain, "PATCH", "/api/v1/admin/users/1001", map[string]any{"disabled": true}, nil); code != 409 {
 		t.Fatalf("管理员不应能停用自己，得到 %d", code)
@@ -574,17 +413,7 @@ func TestHubIsolation(t *testing.T) {
 	if code := r.do(captain, "PATCH", "/api/v1/admin/users/2001", map[string]any{"disabled": false}, &user); code != 200 || user.Disabled {
 		t.Fatalf("恢复失败：%d", code)
 	}
-	eventually(t, func() bool { return call(localOf(t, accDir), []byte("back")) == nil })
-	_ = devDir
-}
-
-func list0(t *testing.T, r *hubRig, who any) bridgeJSON {
-	t.Helper()
-	var list struct{ Bridges []bridgeJSON }
-	if r.do(who, "GET", "/api/v1/bridges", nil, &list); len(list.Bridges) == 0 || list.Bridges[0].Device == nil {
-		t.Fatalf("没有可用的隧道：%+v", list)
-	}
-	return list.Bridges[0]
+	eventually(t, func() bool { return call(local, []byte("back")) == nil })
 }
 
 func TestHubSessionRules(t *testing.T) {
@@ -597,74 +426,103 @@ func TestHubSessionRules(t *testing.T) {
 		}
 	}
 	r.signIn(b, 3001, "carol", "")
+	full, readOnly, manage := r.newKey(b), r.newKey(b, "read"), r.newKey(b, "manage")
+	enroll := func(who any, name string) (d deviceSeen, code int) {
+		t.Helper()
+		var out struct{ Device deviceSeen }
+		code = r.do(who, "POST", "/api/v1/enroll", map[string]any{"name": name, "csr": requestFor(t)}, &out)
+		return out.Device, code
+	}
+	made, code := enroll(full, "  第一台  ")
+	if code != 201 || made.Name != "第一台" || made.Vacant || made.Online || len(made.Services) != 0 {
+		t.Fatalf("登记设备失败：%d %+v", code, made)
+	}
+	place := "/api/v1/devices/" + made.ID
 	// A page on another site can send the cookie but not the header.
-	if code := r.do(bareBrowser{b}, "POST", "/api/v1/bridges", map[string]any{"name": "x"}, nil); code != 403 {
+	if code := r.do(bareBrowser{b}, "PATCH", place, map[string]any{"name": "x"}, nil); code != 403 {
 		t.Fatalf("缺少请求头的写操作应为 403，得到 %d", code)
+	}
+	if code := r.do(bareBrowser{b}, "DELETE", place, nil, nil); code != 403 {
+		t.Fatalf("缺少请求头的删除应为 403，得到 %d", code)
 	}
 	if code := r.do(bareBrowser{b}, "POST", "/auth/logout", nil, nil); code != 403 {
 		t.Fatalf("缺少请求头的退出应为 403，得到 %d", code)
 	}
-	var made bridgeJSON
-	if code := r.do(b, "POST", "/api/v1/bridges", map[string]any{"name": "  第一条  "}, &made); code != 201 || made.Name != "第一条" || made.State != "new" {
-		t.Fatalf("创建隧道失败：%d %+v", code, made)
+	second, code := enroll(full, "第二台")
+	if code != 201 {
+		t.Fatalf("登记第二台返回 %d", code)
 	}
-	if code := r.do(b, "POST", "/api/v1/bridges", map[string]any{"name": "第一条"}, nil); code != 409 {
+	if _, code := enroll(full, "第一台"); code != 409 {
 		t.Fatalf("重名应为 409，得到 %d", code)
 	}
-	for _, bad := range []string{"", "   ", "换\n行", strings.Repeat("长", 49), "a\x00b"} {
-		if code := r.do(b, "POST", "/api/v1/bridges", map[string]any{"name": bad}, nil); code != 422 {
+	if code := r.do(b, "PATCH", "/api/v1/devices/"+second.ID, map[string]any{"name": "第一台"}, nil); code != 409 {
+		t.Fatalf("改成重名应为 409，得到 %d", code)
+	}
+	for _, bad := range []string{"", "   ", "换\n行", strings.Repeat("长", 49), "a\x00b", "a/b"} {
+		if _, code := enroll(full, bad); code != 422 {
 			t.Fatalf("名称 %q 应为 422，得到 %d", bad, code)
 		}
+		if code := r.do(b, "PATCH", place, map[string]any{"name": bad}, nil); code != 422 {
+			t.Fatalf("改名为 %q 应为 422，得到 %d", bad, code)
+		}
 	}
-	// A key cannot manage keys, a read-only key cannot enrol, and a key works
-	// without the browser header.
-	full, readOnly := r.newKey(b), r.newKey(b, "read")
-	if code := r.do(full, "GET", "/api/v1/keys", nil, nil); code != 403 {
-		t.Fatalf("密钥读取密钥列表应为 403，得到 %d", code)
+	// A key cannot manage keys, does what its scopes say and nothing else, and
+	// works without the browser header.
+	for _, k := range []string{full, readOnly, manage} {
+		if code := r.do(k, "GET", "/api/v1/keys", nil, nil); code != 403 {
+			t.Fatalf("密钥读取密钥列表应为 403，得到 %d", code)
+		}
+		if code := r.do(k, "POST", "/api/v1/keys", map[string]any{"name": "再来一把", "ttl": 0}, nil); code != 403 {
+			t.Fatalf("密钥创建密钥应为 403，得到 %d", code)
+		}
 	}
-	if code := r.do(full, "DELETE", "/api/v1/bridges/"+made.ID, nil, nil); code != 403 {
-		t.Fatalf("密钥删除隧道应为 403，得到 %d", code)
+	for _, k := range []string{full, readOnly} {
+		if code := r.do(k, "DELETE", place, nil, nil); code != 403 {
+			t.Fatalf("没有 manage 权限的密钥删除设备应为 403，得到 %d", code)
+		}
+		if code := r.do(k, "DELETE", place+"/key", nil, nil); code != 403 {
+			t.Fatalf("没有 manage 权限的密钥吊销设备应为 403，得到 %d", code)
+		}
+		if code := r.do(k, "PATCH", place, map[string]any{"name": "改名"}, nil); code != 403 {
+			t.Fatalf("没有 manage 权限的密钥改名应为 403，得到 %d", code)
+		}
 	}
-	if code := r.do(readOnly, "POST", "/api/v1/bridges", map[string]any{"name": "只读"}, nil); code != 403 {
-		t.Fatalf("只读密钥创建隧道应为 403，得到 %d", code)
+	for _, k := range []string{readOnly, manage} {
+		if _, code := enroll(k, "没有权限"); code != 403 {
+			t.Fatalf("没有 enroll 权限的密钥登记应为 403，得到 %d", code)
+		}
 	}
-	if code := r.do(readOnly, "POST", "/api/v1/enroll", map[string]any{"bridge": "第一条", "role": "device", "csr": "x"}, nil); code != 403 {
-		t.Fatalf("只读密钥登记应为 403，得到 %d", code)
-	}
-	if code := r.do(b, "POST", "/api/v1/enroll", map[string]any{"bridge": "第一条", "role": "device", "csr": "x"}, nil); code != 401 {
+	if _, code := enroll(b, "用会话登记"); code != 401 {
 		t.Fatalf("会话不能代替密钥登记，得到 %d", code)
 	}
-	if got, code := r.bridge(readOnly, made.ID); code != 200 || got.ID != made.ID {
+	if got, code := r.deviceOf(readOnly, made.ID); code != 200 || got.ID != made.ID {
 		t.Fatalf("只读密钥读取失败：%d", code)
 	}
+	if _, code := r.deviceOf(manage, made.ID); code != 403 {
+		t.Fatalf("没有 read 权限的密钥读取应为 403，得到 %d", code)
+	}
+	if code := r.do(manage, "DELETE", "/api/v1/devices/"+second.ID, nil, nil); code != 204 {
+		t.Fatalf("有 manage 权限的密钥应能删除设备，得到 %d", code)
+	}
 	for _, wrong := range []string{"wbk_" + full[4:12] + "_" + strings.Repeat("A", 43), "wbk_zzzzzzzz_" + full[13:], "nonsense", ""} {
-		if code := r.do(wrong, "GET", "/api/v1/bridges", nil, nil); code != 401 {
+		if code := r.do(wrong, "GET", "/api/v1/devices", nil, nil); code != 401 {
 			t.Fatalf("错误的密钥 %q 应为 401，得到 %d", wrong, code)
 		}
 	}
 	// An expired key stops working.
 	must(t, r.hub.store.exec("UPDATE wb_keys SET expires = ? WHERE id = ?", time.Now().Add(-time.Minute).Unix(), readOnly[4:12]))
-	if code := r.do(readOnly, "GET", "/api/v1/bridges", nil, nil); code != 401 {
+	if code := r.do(readOnly, "GET", "/api/v1/devices", nil, nil); code != 401 {
 		t.Fatalf("过期密钥应为 401，得到 %d", code)
 	}
-	// A signing request must be a real one for an Ed25519 key.
+	// A signing request must be a real one for an Ed25519 key. It is looked at
+	// first, so that one which cannot be signed never creates anything.
 	for _, csr := range []string{"x", "-----BEGIN CERTIFICATE REQUEST-----\nAAAA\n-----END CERTIFICATE REQUEST-----\n"} {
-		if code := r.do(full, "POST", "/api/v1/enroll", map[string]any{"bridge": "第一条", "role": "device", "csr": csr}, nil); code != 422 {
+		if code := r.do(full, "POST", "/api/v1/enroll", map[string]any{"name": "还没有的", "csr": csr}, nil); code != 422 {
 			t.Fatalf("无效的签名请求应为 422，得到 %d", code)
 		}
 	}
-	// The request is looked at first, so that one which cannot be signed
-	// never creates anything; a good one for a bridge that is not there and
-	// may not be created is told so.
-	if code := r.do(full, "POST", "/api/v1/enroll", map[string]any{"bridge": "不存在", "role": "device", "csr": requestFor(t)}, nil); code != 404 {
-		t.Fatalf("不允许新建时登记到不存在的隧道应为 404，得到 %d", code)
-	}
-	var kept struct{ Bridges []bridgeJSON }
-	if code := r.do(full, "POST", "/api/v1/enroll", map[string]any{"bridge": "还没有的", "role": "device", "create": true, "csr": "x"}, nil); code != 422 {
-		t.Fatalf("无效的签名请求应为 422，得到 %d", code)
-	}
-	if r.do(full, "GET", "/api/v1/bridges", nil, &kept); slices.ContainsFunc(kept.Bridges, func(b bridgeJSON) bool { return b.Name == "还没有的" }) {
-		t.Fatal("签不了的登记请求不应留下空的隧道")
+	if list := r.devicesOf(full); len(list) != 1 || list[0].ID != made.ID {
+		t.Fatalf("签不了的登记请求不应留下空的设备：%+v", list)
 	}
 
 	// A sign-in can only be finished by the browser that began it, and once.
@@ -716,7 +574,7 @@ func TestHubSessionRules(t *testing.T) {
 }
 
 func TestHubQuotaAndReplace(t *testing.T) {
-	r := hubStage(t, func(c *HubConfig) { c.Limits = HubLimits{Bridges: 1, Access: 2, Keys: 2, Streams: 1} })
+	r := hubStage(t, func(c *HubConfig) { c.Limits = HubLimits{Devices: 2, Services: 2, Keys: 2, Streams: 1} })
 	b := browser()
 	r.signIn(b, 4001, "erin", "")
 	key := r.newKey(b)
@@ -724,53 +582,78 @@ func TestHubQuotaAndReplace(t *testing.T) {
 	if code := r.do(b, "POST", "/api/v1/keys", map[string]any{"name": "第三把", "ttl": 0}, nil); code != 409 {
 		t.Fatalf("超出密钥配额应为 409，得到 %d", code)
 	}
-	_, e := r.enlist(key, "唯一的隧道", "device", "first", false)
+	first, e := r.device(key, "书房", false)
 	must(t, e)
-	if code := r.do(b, "POST", "/api/v1/bridges", map[string]any{"name": "第二条"}, nil); code != 409 {
-		t.Fatalf("超出隧道配额应为 409，得到 %d", code)
+	added, e := r.offer(first, "tcp", "echo", "")
+	must(t, e)
+	_, e = r.offer(first, "tcp", "spare", "")
+	must(t, e)
+	_, e = r.offer(first, "tcp", "extra", "")
+	refused(t, e, 409, "quota")
+	if !strings.Contains(e.Error(), "最多 2 个服务") {
+		t.Fatalf("超出服务配额应说明上限：%v", e)
 	}
-	id := list0(t, r, b).ID
-	old := list0(t, r, b).Device.ID
-	eventually(t, func() bool { got, _ := r.bridge(b, id); return got.Device != nil && got.Device.Online })
+	id, place := added.seen.ID, first.state.Device.ID
+	gone := r.run(first)
+	r.ready(first, "echo")
 
-	// A second device is refused unless it is told to take over, and taking
-	// over cuts the old one off.
-	if _, e := r.enlist(key, "唯一的隧道", "device", "second", false); e == nil || !strings.Contains(e.Error(), "-replace") {
-		t.Fatalf("重复登记设备端应被拒绝并提示 -replace：%v", e)
+	laptop, e := r.device(key, "laptop", false)
+	must(t, e)
+	if _, e = r.device(key, "第三台", false); e == nil || !strings.Contains(e.Error(), "最多 2 台设备") {
+		t.Fatalf("超出设备配额应被拒绝：%v", e)
 	}
-	if _, e := os.Stat(filepath.Join(r.root, "second")); e == nil {
+
+	// Another machine of the same name is refused unless it is told to take
+	// over, and taking over cuts the old one off.
+	if _, e := r.newcomer(key, "second", "书房", false); e == nil || !strings.Contains(e.Error(), "--replace") {
+		t.Fatalf("重名的登记应被拒绝并提示 --replace：%v", e)
+	}
+	if exists(filepath.Join(r.root, "second")) {
 		t.Fatal("登记失败后留下了配置目录")
 	}
-	_, e = r.enlist(key, "唯一的隧道", "device", "second", true)
+	second, e := r.newcomer(key, "second", "书房", true)
 	must(t, e)
-	eventually(t, func() bool {
-		got, _ := r.bridge(b, id)
-		return got.Device != nil && got.Device.ID != old && got.Device.Label == "second" && got.Device.Online
-	})
-	if r.hub.admits(id, old, "", "", true) {
-		t.Fatal("被替换的设备仍被接纳")
+	if second.state.Device.ID != place {
+		t.Fatalf("接替之后应当还是同一台设备：%s → %s", place, second.state.Device.ID)
+	}
+	if r.admitted(first, id, true) || r.admitted(first, place, true) {
+		t.Fatal("被替换的机器仍被接纳")
+	}
+	_, e = first.status(context.Background())
+	refused(t, e, 410, "device_revoked")
+	eventually(t, func() bool { return !gone.online() && len(gone.lagging()) == 2 })
+	// The machine that took the place serves what the place offers, once it
+	// has been told where that leads.
+	second.state.Services = []localService{{ID: id, Name: "echo", Proto: "tcp", Target: r.echo.Addr().String()}}
+	r.run(second)
+	if s := r.ready(second, "echo"); s.ID != id {
+		t.Fatalf("接替之后服务应当还是原来那个：%+v", s)
+	}
+	if !r.admitted(second, id, true) || gone.online() {
+		t.Fatal("接替的机器应当在线，被接替的不应回来")
 	}
 
-	one, e := r.enlist(key, "唯一的隧道", "access", "a1", false)
+	// Signing in again on a machine that is signed in already changes nothing.
+	t.Setenv("WHALE_HOME", laptop.dir)
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("WHALE_KEY", key)
+	real := tool
+	t.Cleanup(func() { tool = real })
+	tool = func(string, ...string) (string, error) { return "", errors.New("not available in tests") }
+	before, e := os.ReadFile(filepath.Join(laptop.dir, "identity.crt"))
 	must(t, e)
-	_, e = r.enlist(key, "唯一的隧道", "access", "a2", false)
+	_, e = login(context.Background(), loginOptions{hub: r.base, foreground: true})
 	must(t, e)
-	if _, e := r.enlist(key, "唯一的隧道", "access", "a3", false); e == nil || !strings.Contains(e.Error(), "最多 2 个接入端") {
-		t.Fatalf("超出接入端配额应被拒绝：%v", e)
+	if after, _ := os.ReadFile(filepath.Join(laptop.dir, "identity.crt")); !bytes.Equal(before, after) {
+		t.Fatal("重复登录改动了已有的证书")
 	}
-	// Running join again in a directory that is already enrolled changes nothing.
-	r.t.Setenv("WHALE_KEY", key)
-	before, _ := os.ReadFile(filepath.Join(one, "identity.crt"))
-	must(t, join(joinOptions{hub: r.base, bridge: "唯一的隧道", role: "access", local: localOf(t, one), dir: one}))
-	if after, _ := os.ReadFile(filepath.Join(one, "identity.crt")); !bytes.Equal(before, after) {
-		t.Fatal("重复执行 join 改动了已有的证书")
-	}
-	if got, _ := r.bridge(b, id); len(got.Access) != 2 {
-		t.Fatalf("重复执行 join 多占了名额：%+v", got.Access)
+	if list := r.devicesOf(b); len(list) != 2 {
+		t.Fatalf("重复登录多占了名额：%+v", list)
 	}
 
 	// The hub's cap on simultaneous requests holds for its routes.
-	local := localOf(t, one)
+	local, e := r.reach(laptop, "书房/echo")
+	must(t, e)
 	eventually(t, func() bool { return call(local, []byte("warm")) == nil })
 	hold, e := net.Dial("tcp", local)
 	must(t, e)
@@ -836,7 +719,7 @@ func TestHubConfig(t *testing.T) {
 	write(good)
 	s, e := loadHub(dir)
 	must(t, e)
-	if s.origin != "https://bridge.example.com" || !s.secure || s.secret != "" || s.Limits.Bridges != 5 || s.dsn != "" || !s.welcome("anyone", 1) {
+	if s.origin != "https://bridge.example.com" || !s.secure || s.secret != "" || s.Limits.Devices != 5 || s.Limits.Services != 8 || s.dsn != "" || !s.welcome("anyone", 1) {
 		t.Fatalf("默认值不对：%+v", s)
 	}
 	for name, text := range map[string]string{
@@ -847,13 +730,28 @@ func TestHubConfig(t *testing.T) {
 		"数据库里写了口令":    good + "database: postgres://u:secret@127.0.0.1:5432/db\n",
 		"不是 postgres": good + "database: mysql://u@127.0.0.1/db\n",
 		"缺少 secret":   good + "github:\n  client_id: Iv1.abcdefgh\n",
-		"配额越界":        good + "limits:\n  bridges: 0\n  access: 8\n  keys: 10\n  streams: 32\n",
+		"设备配额越界":      good + "limits:\n  devices: 1001\n",
+		"设备配额为负":      good + "limits:\n  devices: -1\n",
+		"服务配额越界":      good + "limits:\n  services: 65\n",
+		"密钥配额为零":      good + "limits:\n  keys: 0\n",
+		"并发配额为零":      good + "limits:\n  streams: 0\n",
+		"流量额度为负":      good + "limits:\n  quota: -1\n",
+		"速率太低":        good + "limits:\n  rate: 100\n",
+		"隧道域名是门户自己":   good + "tunnel:\n  domain: bridge.example.com\n",
+		"隧道域名是门户的上级":  good + "tunnel:\n  domain: example.com\n",
 		"代理网段无效":      good + "proxies: [not-an-ip]\n",
 	} {
 		write(text)
 		if _, e := loadHub(dir); e == nil {
 			t.Fatalf("%s 应被拒绝", name)
 		}
+	}
+	// A file from before 0.4 says bridges where this one says devices.
+	write(good + "limits:\n  bridges: 3\n  access: 8\n  keys: 10\n  streams: 32\n")
+	s, e = loadHub(dir)
+	must(t, e)
+	if s.Limits.Devices != 3 || s.Limits.Services != 8 {
+		t.Fatalf("旧的 limits.bridges 应当读作设备数：%+v", s.Limits)
 	}
 	write(good + "database: postgres://bridge@127.0.0.1:5432/bridge?sslmode=disable\nallow: [Alice, \"42\"]\nadmins: [root]\nproxies: [127.0.0.1, 10.0.0.0/8]\nproxy_header: X-Real-IP\n")
 	must(t, os.WriteFile(filepath.Join(dir, "database.secret"), []byte("p@ss/word\n"), 0600))
@@ -880,9 +778,6 @@ func TestHubConfig(t *testing.T) {
 	}
 }
 
-// The hub stops taking computers while the relay still has connections for
-// the ones it took: each needs its idle pool, and as much again while it is
-// in use.
 // TestHubAdminsByNumber: an administrator is safest named by the number of
 // the account. A login made of digits must not pass for that number, and an
 // administrator named by login is pointed out to whoever runs the hub.
@@ -938,7 +833,9 @@ func TestHubAdminsByNumber(t *testing.T) {
 	if n := r.relay.journal.count("admin_by_name"); n != 1 {
 		t.Fatalf("按用户名写的管理员应有一条提醒，记了 %d 条", n)
 	}
-	if text := r.relay.journal.recent(1)[0].Text; !strings.Contains(text, "captain") || strings.Contains(text, "1001") || !strings.Contains(text, "数字 ID") {
+	events := r.relay.journal.recent(journalSize)
+	at := slices.IndexFunc(events, func(e Event) bool { return e.Code == "admin_by_name" })
+	if text := events[at].Text; !strings.Contains(text, "captain") || strings.Contains(text, "1001") || !strings.Contains(text, "数字 ID") {
 		t.Fatalf("提醒没有说清是谁、该怎么改：%s", text)
 	}
 }
@@ -1086,27 +983,33 @@ func TestHubStoreOutage(t *testing.T) {
 	}
 }
 
+// The hub stops taking services while the relay still has connections for
+// the ones it took: each needs its idle pool, and as much again while it is
+// in use.
 func TestHubCapacity(t *testing.T) {
-	r := hubStage(t, func(c *HubConfig) { c.Limits.Bridges = 10 })
+	r := hubStage(t, func(c *HubConfig) { c.Limits.Services = 10 })
 	r.restart(func(c *Config) { c.Limit, c.Pool = 24, 4 })
 	alice := browser()
 	r.signIn(alice, 2001, "alice", "")
+	m, e := r.device(r.newKey(alice), "mini", false)
+	must(t, e)
 	var made []string
 	for i := range 3 {
-		var b bridgeJSON
-		if code := r.do(alice, "POST", "/api/v1/bridges", map[string]string{"name": "电脑 " + strconv.Itoa(i)}, &b); code != 201 {
-			t.Fatalf("第 %d 台应当能创建：%d", i+1, code)
+		a, e := r.offer(m, "tcp", "echo-"+strconv.Itoa(i), "")
+		if e != nil {
+			t.Fatalf("第 %d 个服务应当能添加：%v", i+1, e)
 		}
-		made = append(made, b.ID)
+		made = append(made, a.seen.ID)
 	}
-	var refusal map[string]any
-	if code := r.do(alice, "POST", "/api/v1/bridges", map[string]string{"name": "多出来的"}, &refusal); code != 409 || !strings.Contains(asText(refusal), "容量已满") {
-		t.Fatalf("超出中继容量时应当拒绝并说明：%d %v", code, refusal)
+	_, e = r.offer(m, "tcp", "one-too-many", "")
+	refused(t, e, 409, "quota")
+	if !strings.Contains(e.Error(), "容量已满") {
+		t.Fatalf("超出中继容量时应当拒绝并说明：%v", e)
 	}
-	if code := r.do(alice, "DELETE", "/api/v1/bridges/"+made[0], nil, nil); code != 204 {
+	if code := r.do(alice, "DELETE", "/api/v1/services/"+made[0], nil, nil); code != 204 {
 		t.Fatalf("删除返回 %d", code)
 	}
-	if code := r.do(alice, "POST", "/api/v1/bridges", map[string]string{"name": "补上的"}, nil); code != 201 {
-		t.Fatalf("腾出位置后应当能再创建：%d", code)
+	if _, e = r.offer(m, "tcp", "in-its-place", ""); e != nil {
+		t.Fatalf("腾出位置后应当能再添加：%v", e)
 	}
 }

@@ -242,7 +242,7 @@ func judge(stage, reason string, online bool, baseline string) int {
 		return checkUnsure
 	case "hub":
 		switch reason {
-		case "machine_removed", "account_disabled":
+		case "device_removed", "device_revoked", "account_disabled":
 			// The hub understood the request. What it says is about the
 			// account, not about the program.
 			return checkPassed
@@ -277,7 +277,7 @@ func told(stage, reason string) string {
 // be finished.
 func vet(ctx context.Context, m *machine, staged, dir, to string, auto bool) (note string, err error) {
 	v, e := m.status(ctx)
-	baseline, online := reasonOf(e), v != nil && v.Device != nil && v.Device.Online
+	baseline, online := reasonOf(e), v != nil && v.Device.Online
 	stage, reason := examine(ctx, staged, dir)
 	if ctx.Err() != nil {
 		return "", errStopped
@@ -618,8 +618,9 @@ func selfCheck(ctx context.Context) error {
 	if e != nil {
 		return fail("state", e)
 	}
+	// Without a credential there is nothing a new program could fail at.
 	m, e := openMachine(dir)
-	if errors.Is(e, errNotEnrolled) {
+	if errors.Is(e, errNotEnrolled) || errors.Is(e, errLoggedOut) {
 		fmt.Println("whale-check: ok")
 		return nil
 	}
@@ -635,9 +636,10 @@ func selfCheck(ctx context.Context) error {
 	if !m.usable(time.Now()) {
 		return fail("relay", errors.New("这台电脑的证书不在有效期内，中继不会接纳它。等后台服务续期之后再检查"))
 	}
-	cfg, e := load(filepath.Join(dir, "bridge.yaml"))
-	if e == nil && cfg.Role != "device" {
-		e = errors.New("本机的配置不是由 whale up 写的")
+	secure, e := m.secure()
+	var cfg *settings
+	if e == nil {
+		cfg, e = m.settingsFor(secure, "device", Route{Name: m.state.Device.ID}, 1)
 	}
 	if e != nil {
 		return fail("state", e)
@@ -661,14 +663,27 @@ func updateCommand(ctx context.Context, f *flag.FlagSet, args []string) error {
 		return e
 	}
 	if f.NArg() != 0 {
-		return errors.New("多余参数，请查看 whale update -h")
+		return misuse("多余参数，请查看 whale update -h")
+	}
+	if *auto != "" && *auto != "on" && *auto != "off" {
+		return misuse("auto 请填 on 或 off")
 	}
 	dir, e := stateDir()
 	if e != nil {
 		return e
 	}
+	// A computer that signed out still knows its hub and keeps its settings,
+	// and is updated like any other.
+	var known *localState
 	m, e := openMachine(dir)
-	if e != nil && !errors.Is(e, errNotEnrolled) {
+	switch {
+	case e == nil:
+		known = m.state
+	case errors.Is(e, errLoggedOut):
+		if known, e = readState(dir); e != nil {
+			return e
+		}
+	case !errors.Is(e, errNotEnrolled):
 		return e
 	}
 	exe, brewed, e := program()
@@ -676,18 +691,19 @@ func updateCommand(ctx context.Context, f *flag.FlagSet, args []string) error {
 		return e
 	}
 	if *auto != "" {
-		if *auto != "on" && *auto != "off" {
-			return errors.New("auto 请填 on 或 off")
-		}
-		if m == nil {
+		if known == nil {
 			return errNotEnrolled
 		}
-		if m.note.Update = ""; *auto == "off" {
-			m.note.Update = "off"
+		want := ""
+		if *auto == "off" {
+			want = "off"
 		}
-		text, _ := json.MarshalIndent(m.note, "", "  ")
-		if e = writeFile(filepath.Join(dir, "join.json"), append(text, '\n'), 0600); e != nil {
-			return errors.New("设置没能保存到 " + dir)
+		if e = amend(dir, func(st *localState) (bool, error) {
+			changed := st.Update != want
+			st.Update = want
+			return changed, nil
+		}); e != nil {
+			return e
 		}
 		switch {
 		case *auto == "off":
@@ -704,6 +720,9 @@ func updateCommand(ctx context.Context, f *flag.FlagSet, args []string) error {
 		p = m.hub
 	} else {
 		address := os.Getenv("WHALE_HUB")
+		if known != nil {
+			address = known.Hub
+		}
 		if address == "" {
 			address = officialHub
 		}

@@ -25,7 +25,6 @@ func names(t *testing.T, dir string) (list []string) {
 // with the hub that could not be kept in it.
 func TestOnlyOwnFilesAreTouched(t *testing.T) {
 	r := hubStage(t, nil)
-	target := newWebTarget(t)
 	alice := browser()
 	r.signIn(alice, 2001, "alice", "")
 	d := sit(t, "mini")
@@ -36,16 +35,11 @@ func TestOnlyOwnFilesAreTouched(t *testing.T) {
 	must(t, os.WriteFile(filepath.Join(dir, "logs", "app.log"), []byte("mine"), 0644))
 	must(t, os.WriteFile(filepath.Join(dir, ".DS_Store"), []byte("finder"), 0644))
 	t.Setenv("WHALE_KEY", r.newKey(alice))
-	bridges := func() int {
-		var list struct{ Bridges []bridgeJSON }
-		r.do(alice, "GET", "/api/v1/bridges", nil, &list)
-		return len(list.Bridges)
-	}
-	o := upOptions{hub: r.base, target: target.l.Addr().String(), foreground: true, say: d.say}
-	if _, e := up(ctx, o); e == nil || !strings.Contains(e.Error(), "notes.txt") || !strings.Contains(e.Error(), "logs/app.log") || !strings.Contains(e.Error(), "WHALE_HOME") {
+	o := loginOptions{hub: r.base, foreground: true, say: d.say}
+	if _, e := login(ctx, o); e == nil || !strings.Contains(e.Error(), "notes.txt") || !strings.Contains(e.Error(), "logs/app.log") || !strings.Contains(e.Error(), "WHALE_HOME") {
 		t.Fatalf("目录里有别人的文件时应当先说明：%v", e)
 	}
-	if bridges() != 0 {
+	if len(r.roster(alice)) != 0 {
 		t.Fatal("本机存不下登记时不应先去门户登记")
 	}
 	if got := names(t, dir); !slices.Equal(got, []string{".DS_Store", "logs", "notes.txt"}) {
@@ -55,9 +49,9 @@ func TestOnlyOwnFilesAreTouched(t *testing.T) {
 	// Finder's note about the directory is in nobody's way.
 	must(t, os.Remove(filepath.Join(dir, "notes.txt")))
 	must(t, os.RemoveAll(filepath.Join(dir, "logs")))
-	now, e := up(ctx, o)
+	now, e := login(ctx, o)
 	must(t, e)
-	if !now.Enrolled || bridges() != 1 {
+	if !now.Enrolled || len(r.roster(alice)) != 1 {
 		t.Fatalf("只有 .DS_Store 的目录应当可以登记：%+v", now)
 	}
 
@@ -78,14 +72,16 @@ func TestOnlyOwnFilesAreTouched(t *testing.T) {
 	if text := strings.Join(trouble, "\n"); !strings.Contains(text, "notes.txt") || !strings.Contains(text, "没有删除") || len(done) == 0 {
 		t.Fatalf("卸载应当说明留下了什么：%v / %v", done, trouble)
 	}
-	if bridges() != 0 {
+	if len(r.roster(alice)) != 0 {
 		t.Fatal("卸载应当从账号里注销")
 	}
 
 	// With nothing foreign in it the directory goes, Finder's note included.
 	must(t, os.Remove(filepath.Join(dir, "notes.txt")))
 	must(t, os.RemoveAll(filepath.Join(dir, "logs")))
-	must(t, os.WriteFile(filepath.Join(dir, "join.json"), []byte("{}"), 0600))
+	for _, name := range []string{"join.json", "bridge.yaml", "whale.yaml", "state.lock"} {
+		must(t, os.WriteFile(filepath.Join(dir, name), []byte("{}"), 0600))
+	}
 	if gone, left := clearState(dir); !gone || len(left) != 0 || exists(dir) {
 		t.Fatalf("只剩自己的文件时目录应当一并删除：%v %v", gone, left)
 	}
@@ -97,7 +93,6 @@ func TestOnlyOwnFilesAreTouched(t *testing.T) {
 // What the hub has registered and this computer could not keep is taken back.
 func TestEnrolmentThatCannotBeKeptIsWithdrawn(t *testing.T) {
 	r := hubStage(t, nil)
-	target := newWebTarget(t)
 	alice := browser()
 	r.signIn(alice, 2001, "alice", "")
 	d := sit(t, "mini")
@@ -110,13 +105,12 @@ func TestEnrolmentThatCannotBeKeptIsWithdrawn(t *testing.T) {
 		os.WriteFile(filepath.Join(dir, "notes.txt"), []byte("mine"), 0644)
 		approve(link)
 	}
-	_, e := up(context.Background(), upOptions{hub: r.base, target: target.l.Addr().String(), foreground: true, say: d.say})
+	_, e := login(context.Background(), loginOptions{hub: r.base, foreground: true, say: d.say})
 	if e == nil || !strings.Contains(e.Error(), "已经撤销") {
 		t.Fatalf("存不下的登记应当撤销并说明：%v", e)
 	}
-	var list struct{ Bridges []bridgeJSON }
-	if r.do(alice, "GET", "/api/v1/bridges", nil, &list); len(list.Bridges) != 0 {
-		t.Fatalf("门户上不应留下没有密钥的电脑：%+v", list.Bridges)
+	if list := r.roster(alice); len(list) != 0 {
+		t.Fatalf("门户上不应留下没有密钥的电脑：%+v", list)
 	}
 	if got := names(t, dir); !slices.Equal(got, []string{"notes.txt"}) {
 		t.Fatalf("别人的文件应当原样留着，本机不留半份登记：%v", got)
@@ -125,7 +119,7 @@ func TestEnrolmentThatCannotBeKeptIsWithdrawn(t *testing.T) {
 
 func TestWriteFileLeavesNothingBeside(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, "join.json")
+	path := filepath.Join(dir, "whale.yaml")
 	must(t, writeFile(path, []byte("one"), 0600))
 	must(t, writeFile(path, []byte("two"), 0640))
 	got, _ := os.ReadFile(path)
@@ -159,16 +153,16 @@ func TestSweepTakesOnlyWhatInterruptedRunsLeft(t *testing.T) {
 	must(t, os.WriteFile(filepath.Join(foreign, "thesis.doc"), []byte("x"), 0600))
 	must(t, os.MkdirAll(filepath.Join(bin, ".whale-install.Ab12Cd"), 0700))
 	must(t, os.WriteFile(filepath.Join(bin, ".whale-install.Ab12Cd", "whale"), []byte("x"), 0755))
-	stale := []string{filepath.Join(dir, ".join.json.whale-123"), filepath.Join(dir, "bridge.yaml.new"), filepath.Join(dir, "logs", ".whale.log.1.whale-9"),
+	stale := []string{filepath.Join(dir, ".whale.yaml.whale-123"), filepath.Join(dir, ".join.json.whale-123"), filepath.Join(dir, "bridge.yaml.new"), filepath.Join(dir, "logs", ".whale.log.1.whale-9"),
 		filepath.Join(bin, ".whale-update-77")}
-	keep := []string{filepath.Join(dir, "join.json"), filepath.Join(dir, "identity.key"), filepath.Join(dir, "notes.new"), filepath.Join(dir, ".zshrc.whale-1"),
+	keep := []string{filepath.Join(dir, "whale.yaml"), filepath.Join(dir, "state.lock"), filepath.Join(dir, "join.json"), filepath.Join(dir, "bridge.yaml"), filepath.Join(dir, "identity.key"), filepath.Join(dir, "notes.new"), filepath.Join(dir, ".zshrc.whale-1"),
 		filepath.Join(dir, "logs", "whale.log"), filepath.Join(bin, "whale-update-notes"), filepath.Join(foreign, "thesis.doc"), d.exe}
 	for _, path := range slices.Concat(stale, keep) {
 		if !exists(path) {
 			must(t, os.WriteFile(path, []byte("x"), 0600))
 		}
 	}
-	fresh := filepath.Join(dir, ".bridge.yaml.whale-456")
+	fresh := filepath.Join(dir, ".whale.yaml.whale-456")
 	must(t, os.WriteFile(fresh, []byte("x"), 0600))
 	long := time.Now().Add(-time.Hour)
 	for _, path := range slices.Concat(stale, keep, []string{half, foreign, filepath.Join(bin, ".whale-install.Ab12Cd")}) {

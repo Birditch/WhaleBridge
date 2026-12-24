@@ -22,7 +22,7 @@ func TestMachineCallsFollowTheirContext(t *testing.T) {
 	must(t, e)
 	_, key, e := ed25519.GenerateKey(rand.Reader)
 	must(t, e)
-	m := &machine{note: joined{Identity: "h-test"}, key: key, leaf: selfSigned(t, key, "h-test"), hub: p}
+	m := &machine{state: &localState{Device: localDevice{ID: "d-test"}}, key: key, leaf: selfSigned(t, key, "d-test"), hub: p}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	start := time.Now()

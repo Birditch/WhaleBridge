@@ -56,21 +56,21 @@ func pretend(v, verdict string, code int) string {
 	return "#!/bin/sh\nif [ \"$1\" = daemon ] && [ \"$2\" = --check ]; then\n  echo 'whale-check: " + verdict + "'\n  exit " + strconv.Itoa(code) + "\nfi\necho 'WhaleBridge " + v + " (test) x y z'\n"
 }
 
-// enrolDesk sits a computer down and enrols it with a test hub.
+// enrolDesk sits a computer down, signs it in to a test hub and has it offer
+// one service, which leads to the rig's echo server.
 func enrolDesk(t *testing.T, r *hubRig, name string) (d *desk, dir string, m *machine) {
 	t.Helper()
-	target := newWebTarget(t)
 	owner := browser()
 	r.signIn(owner, 2001, "alice", "")
 	d = sit(t, name)
 	t.Setenv("WHALE_KEY", r.newKey(owner))
-	_, e := up(context.Background(), upOptions{hub: r.base, target: target.l.Addr().String(), foreground: true, say: d.say})
+	_, e := login(context.Background(), loginOptions{hub: r.base, foreground: true, say: d.say})
 	must(t, e)
 	t.Setenv("WHALE_KEY", "")
 	dir, _ = stateDir()
-	m, e = openMachine(dir)
+	_, e = addService(context.Background(), mustOpen(t, dir), addOptions{template: "orca", target: r.echo.Addr().String()})
 	must(t, e)
-	return d, dir, m
+	return d, dir, mustOpen(t, dir)
 }
 
 func content(path string) string {
@@ -115,7 +115,7 @@ func TestUpdateIsCheckedFirst(t *testing.T) {
 	if line := refresh(ctx, dir, d.exe); line != "" {
 		t.Fatalf("跳过的版本不应再自动尝试：%q", line)
 	}
-	now := survey(ctx, dir, mustOpen(t, dir))
+	now := survey(ctx, dir)
 	said := &bytes.Buffer{}
 	if now.print(said); now.Skipped != "9.9.9" || !strings.Contains(asText(now), `"skipped":"9.9.9"`) || !strings.Contains(said.String(), "已跳过") || strings.Contains(said.String(), "空闲时自动安装") {
 		t.Fatalf("状态里应当说明这个版本被跳过了：%s\n%s", asText(now), said)
@@ -178,7 +178,7 @@ func TestUpdateIsCheckedFirst(t *testing.T) {
 	}
 	reset()
 	d.serve(r)
-	eventually(t, func() bool { return survey(ctx, dir, mustOpen(t, dir)).Online })
+	eventually(t, func() bool { return survey(ctx, dir).Online })
 	if line := refresh(ctx, dir, d.exe); !strings.Contains(line, "下次再检查一遍") {
 		t.Fatalf("后台服务连得上而新版本连不上，第一次先记下：%q", line)
 	}
@@ -225,7 +225,8 @@ func TestCheckIsJudgedAgainstTheRunningProgram(t *testing.T) {
 		{"hub", "unreachable", true, "", checkUnsure},
 		{"hub", "rate_limited", true, "", checkUnsure},
 		{"hub", "busy", true, "", checkUnsure},
-		{"hub", "machine_removed", false, "", checkPassed},
+		{"hub", "device_removed", false, "", checkPassed},
+		{"hub", "device_revoked", false, "", checkPassed},
 		{"hub", "account_disabled", false, "account_disabled", checkPassed},
 	} {
 		if got := judge(c.stage, c.reason, c.online, c.baseline); got != c.want {
@@ -245,6 +246,8 @@ func TestCheckIsJudgedAgainstTheRunningProgram(t *testing.T) {
 		"echo 'whale-check: relay'\n":                         {"none", ""},
 		"echo 'whale-check: hub unverified'\nexit 1\n":        {"hub", "unverified"},
 		"echo 'whale-check: hub unreachable'\nexit 1\n":       {"hub", "unreachable"},
+		"echo 'whale-check: hub device_removed'\nexit 1\n":    {"hub", "device_removed"},
+		"echo 'whale-check: hub device_revoked'\nexit 1\n":    {"hub", "device_revoked"},
 		"printf 'whale-check: hub \\033[31mboo\\n'\nexit 1\n": {"hub", "error"},
 		"echo 'whale-check: hub'\nexit 1\n":                   {"hub", "error"},
 		"echo 'whale-check: something else'\nexit 1\n":        {"none", ""},
@@ -347,17 +350,19 @@ func TestNewVersionHasToProveItself(t *testing.T) {
 	must(t, updateState{Pending: &updatePending{From: "0.2.9", To: version}}.save(dir))
 	// One that ends because the program cannot run this computer stays
 	// counted: that is what the count is for.
-	settings := filepath.Join(dir, "bridge.yaml")
-	good := content(settings)
-	must(t, os.WriteFile(settings, []byte("role: device\nnosuchfield: 1\n"), 0600))
-	if e := daemonIn(ctx, dir, d.exe, false); e == nil {
-		t.Fatal("读不了配置的程序不应启动")
+	for _, name := range []string{"whale.yaml", "ca.crt"} {
+		file := filepath.Join(dir, name)
+		good := content(file)
+		must(t, os.WriteFile(file, []byte("schema: 2\nhub: [\n"), 0600))
+		if e := daemonIn(ctx, dir, d.exe, false); e == nil {
+			t.Fatalf("读不了 %s 的程序不应启动", name)
+		}
+		if st = readUpdate(dir); st.Pending == nil || st.Pending.Starts != 1 {
+			t.Fatalf("读不了 %s 的那次启动应当算数：%+v", name, st)
+		}
+		must(t, os.WriteFile(file, []byte(good), 0600))
+		must(t, updateState{Pending: &updatePending{From: "0.2.9", To: version}}.save(dir))
 	}
-	if st = readUpdate(dir); st.Pending == nil || st.Pending.Starts != 1 {
-		t.Fatalf("读不了配置的那次启动应当算数：%+v", st)
-	}
-	must(t, os.WriteFile(settings, []byte(good), 0600))
-	must(t, updateState{Pending: &updatePending{From: "0.2.9", To: version}}.save(dir))
 	stopped, cancel := context.WithCancel(ctx)
 	ended := make(chan error, 1)
 	go func() { ended <- daemonIn(stopped, dir, d.exe, false) }()
@@ -400,7 +405,7 @@ func TestNewVersionGivesUpAStartThatLeadsNowhere(t *testing.T) {
 	trial := func() *keeper {
 		t.Helper()
 		must(t, updateState{Pending: &updatePending{From: "0.2.9", To: version, Starts: 1}}.save(dir))
-		k := newKeeper(m, &service{}, true, d.exe, false)
+		k := keeps(t, m, d.exe, false)
 		k.update, k.pending = start.Add(24*time.Hour), true
 		return k
 	}
@@ -435,8 +440,8 @@ func TestNewVersionGivesUpAStartThatLeadsNowhere(t *testing.T) {
 	}
 	pause := func(paused bool) {
 		t.Helper()
-		if code := r.do(alice, "PATCH", "/api/v1/bridges/"+m.note.Bridge, map[string]bool{"paused": paused}, nil); code != 200 {
-			t.Fatalf("暂停或恢复这台电脑返回 %d", code)
+		if code := r.do(alice, "PATCH", "/api/v1/services/"+m.state.Services[0].ID, map[string]bool{"paused": paused}, nil); code != 200 {
+			t.Fatalf("暂停或恢复服务返回 %d", code)
 		}
 	}
 
@@ -472,15 +477,16 @@ func TestNewVersionGivesUpAStartThatLeadsNowhere(t *testing.T) {
 	unsettled(k, "重新算起后还没到十分钟", 17, 22, 26)
 	givenUp(k, "重新算起满十分钟应当结束这次启动", 27)
 
-	// Paused in the panel: the relay turns everyone away on purpose, though
-	// the hub has nothing against the computer.
+	// A service that is paused in the panel explains why that service is not
+	// served, and not why the relay does not have the device: the device is let
+	// in all the same. So it neither excuses the new version nor, further down,
+	// keeps one that works from proving itself.
 	r.signIn(alice, 2001, "alice", "")
 	pause(true)
 	k = trial()
-	unsettled(k, "电脑被暂停时不应把连不上算在新版本头上", 0, 2, 7, 12, 17, 60)
+	unsettled(k, "还没到时候不应放弃这次启动", 0, 2, 7, 11)
+	givenUp(k, "暂停一个服务不影响设备自己连上，连不上仍然要由新版本负责", 12)
 	pause(false)
-	unsettled(k, "恢复后新版本应当重新有十分钟", 65, 70, 74)
-	givenUp(k, "恢复后仍然连不上才应当结束这次启动", 75)
 
 	// The hub cannot be reached either: the computer has no network.
 	dead := httptest.NewServer(http.NotFoundHandler())
@@ -498,7 +504,7 @@ func TestNewVersionGivesUpAStartThatLeadsNowhere(t *testing.T) {
 	m.hub = hub
 
 	// A version that is not on trial is never given up this way.
-	k = newKeeper(m, &service{}, true, d.exe, false)
+	k = keeps(t, m, d.exe, false)
 	k.update = start.Add(24 * time.Hour)
 	for _, n := range []int{0, 2, 7, 12, 17, 30} {
 		if k.tick(ctx, minute(n)) || k.failed != "" {
@@ -519,7 +525,7 @@ func TestNewVersionGivesUpAStartThatLeadsNowhere(t *testing.T) {
 	if st := readUpdate(dir); st.Pending == nil || st.Pending.Starts != 1 || st.Skip != "" || !exists(previousOf(d.exe)) || content(d.exe) != program {
 		t.Fatalf("账号被停用期间，新版本应当一直等着：%+v", st)
 	}
-	if now := survey(ctx, dir, mustOpen(t, dir)); now.Online || now.Reason != "account_disabled" {
+	if now := survey(ctx, dir); now.Online || now.Reason != "account_disabled" {
 		t.Fatalf("账号被停用时这台电脑不应在线：%s", asText(now))
 	}
 	account(false)
@@ -533,6 +539,30 @@ func TestNewVersionGivesUpAStartThatLeadsNowhere(t *testing.T) {
 	}
 	if content(d.exe) != program {
 		t.Fatal("确认更新不应改动程序")
+	}
+}
+
+// A computer whose services are all paused is still let in as a device: a new
+// version there is confirmed like any other.
+func TestNewVersionProvesItselfWhileServicesArePaused(t *testing.T) {
+	r := hubStage(t, nil)
+	d, dir, m := enrolDesk(t, r, "mini")
+	alice := browser()
+	r.signIn(alice, 2001, "alice", "")
+	if code := r.do(alice, "PATCH", "/api/v1/services/"+m.state.Services[0].ID, map[string]bool{"paused": true}, nil); code != 200 {
+		t.Fatalf("暂停服务返回 %d", code)
+	}
+	brisk(t)
+	must(t, os.WriteFile(previousOf(d.exe), []byte("the one before"), 0755))
+	must(t, updateState{Pending: &updatePending{From: "0.2.9", To: version}}.save(dir))
+	program := content(d.exe)
+	d.serve(r)
+	eventually(t, func() bool { return readUpdate(dir).Pending == nil && !exists(previousOf(d.exe)) })
+	if st := readUpdate(dir); st.Skip != "" || content(d.exe) != program {
+		t.Fatalf("服务被暂停不应让新版本被放弃：%+v", st)
+	}
+	if now := survey(context.Background(), dir); !now.Online || now.Services[0].State != "paused" {
+		t.Fatalf("服务暂停时设备应当照样在线：%s", asText(now))
 	}
 }
 
@@ -566,7 +596,7 @@ func TestUpdateWhileTheAccountIsSwitchedOff(t *testing.T) {
 		t.Fatal("新版本的第一次启动应当进入确认期")
 	}
 	start := time.Now()
-	k := newKeeper(m, &service{}, true, d.exe, false)
+	k := keeps(t, m, d.exe, false)
 	k.update, k.pending = start.Add(240*time.Hour), true
 	for _, minute := range []int{0, 2, 7, 12, 17, 60, 600, 6000} {
 		if k.tick(ctx, start.Add(time.Duration(minute)*time.Minute)) || k.failed != "" || !k.pending {
@@ -589,14 +619,12 @@ func TestUpdateDoesNotHoldUpTheService(t *testing.T) {
 		<-q.Context().Done()
 	}))
 	t.Cleanup(slow.Close)
-	note := m.note
-	note.Hub = slow.URL
-	text, _ := json.Marshal(note)
-	must(t, writeFile(filepath.Join(dir, "join.json"), text, 0600))
+	m.state.Hub = slow.URL
+	must(t, m.state.save(dir))
 	m = mustOpen(t, dir)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	k := newKeeper(m, &service{}, true, d.exe, false)
+	k := keeps(t, m, d.exe, false)
 	start := time.Now()
 	k.update = start
 	began := time.Now()
@@ -708,25 +736,31 @@ func TestCheckOfANewProgram(t *testing.T) {
 		t.Fatalf("检查不应改动任何文件：%v → %v", before, after)
 	}
 	// The relay is not there.
-	path := filepath.Join(dir, "bridge.yaml")
+	path := filepath.Join(dir, "whale.yaml")
 	good := content(path)
-	c := loadTest(t, path).Config
 	gone, e := net.Listen("tcp", "127.0.0.1:0")
 	must(t, e)
-	c.Server = gone.Addr().String()
+	elsewhere, e := readState(dir)
+	must(t, e)
+	elsewhere.Relay = gone.Addr().String()
 	gone.Close()
-	c.Dial = time.Second
-	writeTest(t, path, c)
+	must(t, elsewhere.save(dir))
 	if line, e := verdict(); !errors.Is(e, errSaid) || line != "whale-check: relay" {
 		t.Fatalf("连不上中继时应当这样报告：%q %v", line, e)
 	}
-	// The configuration cannot be read.
-	must(t, os.WriteFile(path, []byte("role: device\nnosuchfield: 1\n"), 0600))
-	if line, e := verdict(); !errors.Is(e, errSaid) || line != "whale-check: state" {
-		t.Fatalf("配置读不了时应当这样报告：%q %v", line, e)
-	}
-	if code, _, _ := typed(t, "daemon", "--check"); code != 1 {
-		t.Fatalf("没通过检查时应当以非 0 结束：%d", code)
+	// What this computer is signed in with cannot be read, or was written by a
+	// later version than the one that is asked.
+	for _, text := range []string{"schema: 2\nhub: [\n", "schema: 3\n", strings.Replace(good, "schema: 2", "schema: 3", 1)} {
+		must(t, os.WriteFile(path, []byte(text), 0600))
+		if line, e := verdict(); !errors.Is(e, errSaid) || line != "whale-check: state" {
+			t.Fatalf("登记读不了时应当这样报告：%q %v", line, e)
+		}
+		if code, _, _ := typed(t, "daemon", "--check"); code != 1 {
+			t.Fatalf("没通过检查时应当以非 0 结束：%d", code)
+		}
+		if content(path) != text {
+			t.Fatal("检查不应改动读不了的登记")
+		}
 	}
 	must(t, os.WriteFile(path, []byte(good), 0600))
 	// The account is switched off: the relay still takes the knock, and what
@@ -748,10 +782,17 @@ func TestCheckOfANewProgram(t *testing.T) {
 	// The hub no longer knows the computer: that is said as the hub said it.
 	owner := browser()
 	r.signIn(owner, 2001, "alice", "")
-	if code := r.do(owner, "DELETE", "/api/v1/bridges/"+m.note.Bridge, nil, nil); code != 204 {
+	device := "/api/v1/devices/" + m.state.Device.ID
+	if code := r.do(owner, "DELETE", device+"/key", nil, nil); code/100 != 2 {
+		t.Fatalf("面板里吊销密钥返回 %d", code)
+	}
+	if line, e := verdict(); !errors.Is(e, errSaid) || line != "whale-check: hub device_revoked" {
+		t.Fatalf("门户吊销了这台电脑的密钥时应当原样报告：%q %v", line, e)
+	}
+	if code := r.do(owner, "DELETE", device, nil, nil); code != 204 {
 		t.Fatalf("面板里移除返回 %d", code)
 	}
-	if line, e := verdict(); !errors.Is(e, errSaid) || line != "whale-check: hub machine_removed" {
+	if line, e := verdict(); !errors.Is(e, errSaid) || line != "whale-check: hub device_removed" {
 		t.Fatalf("门户不认这台电脑时应当原样报告：%q %v", line, e)
 	}
 	// A computer that is not enrolled has nothing to check.

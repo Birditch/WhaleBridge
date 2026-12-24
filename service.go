@@ -418,7 +418,7 @@ func (b *background) started() bool {
 func (b *background) ensure() error {
 	switch b.system {
 	case "darwin":
-		const reopen = "\n如果你在“系统设置 → 通用 → 登录项与扩展”里关掉过 whale，请在那里重新打开，再运行 whale up"
+		const reopen = "\n如果你在“系统设置 → 通用 → 登录项与扩展”里关掉过 whale，请在那里重新打开，再运行 whale start"
 		want := b.launchAgent()
 		have, _ := os.ReadFile(b.plist())
 		target, off := b.domain(), b.disabled()

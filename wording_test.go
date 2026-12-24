@@ -14,46 +14,73 @@ func statusOf(o standing) string {
 	return out.String()
 }
 
-// Orca is only said to be reachable when the hub says so. While nothing is
-// known about it, that is what status says.
-func TestStatusDoesNotGuessAboutOrca(t *testing.T) {
-	for orca, want := range map[string]string{
-		"reachable":   "已连上服务器，Orca 可以被访问",
-		"unreachable": "Orca 没有在这台电脑上运行",
-		"unknown":     "已连上服务器。Orca 能不能被访问还不知道",
-		"":            "已连上服务器。Orca 能不能被访问还不知道",
+// A service is only said to be reachable when the hub says so. While nothing
+// is known about it, that is what status says.
+func TestStatusDoesNotGuessAboutServices(t *testing.T) {
+	for _, c := range []struct{ state, local, want string }{
+		{"ready", "reachable", "可以访问"},
+		{"target_down", "unreachable", "目标没有在运行（127.0.0.1:6768 连不上）"},
+		{"no_slots", "reachable", "已连上，暂时没有空闲的连接"},
+		{"not_served", "reachable", "这台电脑还没有把它接上"},
+		{"device_offline", "reachable", "这台设备没有连上中继"},
+		{"new", "reachable", "这台设备没有连上中继"},
+		{"paused", "reachable", "已暂停（whale service enable orca 恢复）"},
+		{"quota", "reachable", "账号本月的流量额度已经用完"},
+		{"", "reachable", "状态未知（门户没有回答）"},
+		{"", "unreachable", "目标没有在运行（127.0.0.1:6768 连不上）"},
+		{"something-new", "reachable", "something-new"},
 	} {
-		out := statusOf(standing{Online: true, Orca: orca, Target: "127.0.0.1:6768"})
-		if !strings.Contains(out, want) || orca != "reachable" && strings.Contains(out, "可以被访问") {
-			t.Fatalf("Orca 的状态是 %q 时应当显示 %q：%q", orca, want, out)
+		out := statusOf(standing{Online: true, Relay: "relay.example:443", Services: []offered{{Name: "orca", Proto: "ws", Mode: "link", State: c.state, Local: c.local, Target: "127.0.0.1:6768"}}})
+		if !strings.Contains(out, "已连上中继 relay.example:443") || !strings.Contains(out, "状态  "+c.want) || c.state != "ready" && strings.Contains(out, "可以访问") {
+			t.Fatalf("服务的状态是 %q（目标 %s）时应当显示 %q：%q", c.state, c.local, c.want, out)
 		}
+	}
+	// A service this computer does not know the target of says what is missing.
+	if out := statusOf(standing{Online: true, Services: []offered{{Name: "db", Proto: "tcp", State: "not_served"}}}); !strings.Contains(out, "whale service update db --target") || strings.Contains(out, "目标  ") {
+		t.Fatalf("不知道接到哪里的服务应当说明怎么补上：%q", out)
+	}
+	// None at all is not a fault of anything.
+	if out := statusOf(standing{Online: true}); !strings.Contains(out, "whale service add") || strings.Contains(out, "可以访问") {
+		t.Fatalf("还没有服务时应当说明怎么添加：%q", out)
 	}
 }
 
-// The hub turns a computer away for good when it was removed, when its
-// enrolment was revoked, or when another computer took its place. It does not
-// do so for a certificate that ran out, and an address is not always lost
-// with it: neither is claimed.
+// The hub turns a computer away for good when it was removed. When its key
+// was taken away, or another computer took its place, the device and what it
+// offers are still there. It does neither for a certificate that ran out.
+// None of these is passed off as another.
 func TestStatusOfAnEnrolmentThatEnded(t *testing.T) {
-	out := statusOf(standing{Reason: "machine_removed", Problem: "x"})
-	for _, want := range []string{"登记已经失效", "被移除", "被吊销", "--replace", "运行 whale up 重新登记"} {
-		if !strings.Contains(out, want) {
-			t.Fatalf("登记失效时应当说明可能的原因，缺少 %q：%q", want, out)
+	for reason, c := range map[string]struct{ want, never []string }{
+		"device_removed": {[]string{"已经从账号里移除", "运行 whale login 重新登录"}, []string{"都还在", "吊销"}},
+		"device_revoked": {[]string{"被吊销", "被另一台电脑接替", "设备和服务都还在", "运行 whale login 重新登录"}, []string{"移除"}},
+	} {
+		out := statusOf(standing{Reason: reason, Problem: "x"})
+		// The line about the certificate further down is another matter.
+		state, _, _ := strings.Cut(out, "后台服务")
+		for _, want := range c.want {
+			if !strings.Contains(state, want) {
+				t.Fatalf("%s 时应当说明原因和怎么办，缺少 %q：%q", reason, want, state)
+			}
+		}
+		for _, never := range append(c.never, "过期", "地址已经失效") {
+			if strings.Contains(state, never) {
+				t.Fatalf("%s 时不应说 %q：%q", reason, never, state)
+			}
 		}
 	}
-	// The line about the certificate further down is another matter.
-	state, _, _ := strings.Cut(out, "后台服务")
-	if strings.Contains(state, "过期") || strings.Contains(state, "地址已经失效") {
-		t.Fatalf("门户不会因为证书过期而移除登记，地址也不一定失效：%q", state)
+	// Signed out by its owner: nothing went wrong, and what is kept is listed.
+	out := statusOf(standing{SignedOut: true, Services: []offered{{Name: "db", Proto: "tcp", Target: "127.0.0.1:5432"}}})
+	if !strings.Contains(out, "已经退出登录") || !strings.Contains(out, "whale login") || !strings.Contains(out, "目标  127.0.0.1:5432") || strings.Contains(out, "后台服务") {
+		t.Fatalf("退出登录之后状态里应当还有留下的服务：%q", out)
 	}
 }
 
 // Where a service is installed, status says where its log is, whatever state
 // the service is in: connected, not connected yet, or not running.
 func TestStatusSaysWhereTheLogIs(t *testing.T) {
-	for name, o := range map[string]standing{"已连上": {Online: true, Orca: "reachable"}, "没有连上": {}, "没有在运行": {}} {
+	for name, o := range map[string]standing{"已连上": {Online: true}, "没有连上": {}, "没有在运行": {}} {
 		o.log = "/somewhere/whale.log"
-		o.Service.Installed, o.Service.Running, o.Service.PID = true, name != "没有在运行", 7
+		o.Agent.Installed, o.Agent.Running, o.Agent.PID = true, name != "没有在运行", 7
 		if out := statusOf(o); !strings.Contains(out, "日志      /somewhere/whale.log\n") {
 			t.Fatalf("后台服务%s时也应当给出日志位置：%q", name, out)
 		}
@@ -75,7 +102,7 @@ func TestStatusSaysWhereTheLogIs(t *testing.T) {
 	r := hubStage(t, nil)
 	d, dir, _ := enrolDesk(t, r, "mini")
 	d.live = true
-	if now := survey(context.Background(), dir, mustOpen(t, dir)); now.log != logPathFor(dir) {
+	if now := survey(context.Background(), dir); now.log != logPathFor(dir) {
 		t.Fatalf("状态里应当带上日志位置：%q", now.log)
 	}
 	if _, out, _ := typed(t, "status"); !strings.Contains(out, "日志      "+logPathFor(dir)) {

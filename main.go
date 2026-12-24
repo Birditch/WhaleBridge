@@ -25,31 +25,47 @@ func main() { os.Exit(finish(execute(os.Args[1:]), os.Stderr)) }
 var errSaid = errors.New("已经说明")
 
 // finish turns the outcome of a command into the exit status of the process.
-// Asking for help is not a failure.
+// Asking for help is not a failure. What the status means is in cli.go.
 func finish(e error, w io.Writer) int {
+	var told *said
 	switch {
 	case e == nil, errors.Is(e, flag.ErrHelp):
 		return 0
 	case errors.Is(e, errSaid):
-		return 1
+		return exitFailed
+	case errors.As(e, &told):
+		return told.status
 	}
 	_, _ = fmt.Fprintln(w, e)
-	return 1
+	return exitStatus(e)
 }
 
-// parse reads the options of a command. Asked for help it prints them and
-// reports flag.ErrHelp, which nothing treats as a failure.
+// parse reads the options of a command. Asked for help it prints what the
+// command is for and what it takes, and reports flag.ErrHelp, which nothing
+// treats as a failure.
 func parse(f *flag.FlagSet, args []string) error {
 	f.SetOutput(io.Discard)
 	e := f.Parse(args)
 	switch {
 	case errors.Is(e, flag.ErrHelp):
 		f.SetOutput(os.Stdout)
-		fmt.Printf("用法：whale %s [选项]\n", f.Name())
-		f.PrintDefaults()
+		if g, ok := guides[f.Name()]; ok {
+			fmt.Printf("用法：whale %s\n\n%s。\n", g.use, g.about)
+			if g.more != "" {
+				fmt.Println(g.more)
+			}
+		} else {
+			fmt.Printf("用法：whale %s [选项]\n", f.Name())
+		}
+		any := false
+		f.VisitAll(func(*flag.Flag) { any = true })
+		if any {
+			fmt.Println("\n选项：")
+			f.PrintDefaults()
+		}
 		return flag.ErrHelp
 	case e != nil:
-		return fmt.Errorf("选项不对：%w\n查看可用的选项：whale %s -h", e, f.Name())
+		return misuse("选项不对：%v\n查看可用的选项：whale %s -h", e, f.Name())
 	}
 	return nil
 }
@@ -65,39 +81,45 @@ func banner() string {
 
 func execute(args []string) error {
 	if len(args) == 0 {
-		return errors.New(usage)
+		return misuse("%s", usageText())
 	}
-	f := flag.NewFlagSet(args[0], flag.ContinueOnError)
-	cmd := args[0]
-	var o options
-	switch cmd {
-	case "version", "--version", "-v":
+	switch cmd := args[0]; {
+	case cmd == "--version" || cmd == "-v":
 		fmt.Println(banner())
 		return nil
-	case "help", "--help", "-h":
-		fmt.Println(usage)
-		return nil
-	case "up", "pair", "status", "down", "update", "uninstall", "daemon":
-		return command(args)
-	}
-	if cmd == "join" {
-		var j joinOptions
-		f.StringVar(&j.hub, "hub", "", "门户地址，例如 https://bridge.example.com")
-		f.StringVar(&j.bridge, "bridge", "", "隧道名称，没有会自动创建")
-		f.StringVar(&j.role, "role", "", "device（被访问的电脑）或 access（发起访问的电脑）")
-		f.StringVar(&j.target, "target", "", "device：本机要接出去的固定服务 host:port")
-		f.StringVar(&j.local, "local", "127.0.0.1:17681", "access：本机监听地址")
-		f.StringVar(&j.dir, "dir", "", "配置目录，默认 ~/.config/whalebridge/<角色>")
-		f.StringVar(&j.label, "label", "", "这台电脑在面板里显示的名字，默认取主机名")
-		f.BoolVar(&j.replace, "replace", false, "替换隧道上已有的设备端，或同名的接入端；旧的立即失效")
+	case cmd == "version":
+		f := flag.NewFlagSet("version", flag.ContinueOnError)
+		asJSON := f.Bool("json", false, "以 JSON 输出")
 		if e := parse(f, args[1:]); e != nil {
 			return e
 		}
-		if f.NArg() != 0 {
-			return errors.New("多余参数，请查看 -h")
+		if *asJSON {
+			return emit(versionInfo())
 		}
-		return join(j)
+		fmt.Println(banner())
+		return nil
+	case cmd == "help" || cmd == "--help" || cmd == "-h":
+		if len(args) > 1 {
+			// "whale help service add" is "whale service add -h".
+			return execute(append(slices.Clone(args[1:]), "-h"))
+		}
+		fmt.Println(usageText())
+		return nil
+	case cmd == "doctor" || managed(cmd):
+		return command(args)
+	case cmd == "join":
+		return misuse("whale join 在 0.4 里没有了：它只存在于没有发布过的 0.3 开发版。\n现在两台电脑都用 whale login 登录；提供服务的一台运行 whale service add，访问的一台运行 whale connect")
 	}
+	return byHand(args)
+}
+
+// byHand runs the commands that work on a configuration somebody keeps
+// themselves: a relay of their own, or a tunnel set up with certificates they
+// issued. They are what 0.2 had, and they take the same files.
+func byHand(args []string) error {
+	f := flag.NewFlagSet(args[0], flag.ContinueOnError)
+	cmd := args[0]
+	var o options
 	if cmd == "init" || cmd == "issue" {
 		f.StringVar(&o.dir, "dir", "kit", "新目录")
 		f.StringVar(&o.server, "server", "127.0.0.1:24443", "中继域名或 IP 加端口")
@@ -141,7 +163,7 @@ func execute(args []string) error {
 		return e
 	}
 	if !slices.Contains([]string{"doctor", "probe", "check", "health", "diagnose", "run"}, cmd) {
-		return errors.New("没有 " + plain(cmd) + " 这个命令。\n\n" + usage)
+		return misuse("没有 %s 这个命令。\n\n%s", plain(cmd), usageText())
 	}
 	path := f.String("config", "bridge.yaml", "配置文件")
 	container := f.Bool("container", false, "仅限专用 Docker bridge 网络的中继")
@@ -191,5 +213,5 @@ func execute(args []string) error {
 		defer stop()
 		return run(ctx, s, *path, *container)
 	}
-	return errors.New(usage)
+	return misuse("%s", usageText())
 }

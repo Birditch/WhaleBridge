@@ -12,30 +12,33 @@ import (
 	"time"
 )
 
-// A bridge has one public address, and the address carries its own secret:
+// A WebSocket service that is reached by link has one address, and the
+// address carries its own secret:
 //
 //	wss://hub.example/t/<26 characters>
 //
-// Whoever holds it can open a stream to the one service the bridge's computer
-// forwards, and nothing else. The connecting side needs no program and no
-// account: it dials the address the way it would dial the service. What
-// travels inside is the application's own business. Orca, which this is made
-// for, authenticates the client and encrypts end to end on top.
+// Whoever holds it can open a stream to the one service behind it, and
+// nothing else. The connecting side needs no program and no account: it dials
+// the address the way it would dial the service. What travels inside is the
+// application's own business, and so is telling its peers apart: this way of
+// reaching a service is meant for applications that authenticate whoever
+// connects by themselves.
 //
 // The address is the unit of trust. It can be replaced at any time, which
 // closes every stream that came in through the old one.
 //
 // The address lives on the hub's own host name, so a browser counts whatever
 // answers there as the hub itself. What answers is the service on somebody's
-// computer. The address therefore carries WebSocket handshakes and nothing
+// machine. The address therefore carries WebSocket handshakes and nothing
 // else: a browser cannot be sent there to load a page, the hub's cookies are
-// not passed on, and the answer cannot set any.
+// not passed on, and the answer cannot set any. A service that serves pages
+// gets a host name of its own instead, see hubhost.go.
 
 const linkLength = 26 // 130 bits from a 32-letter alphabet
 
 var validLink = regexp.MustCompile(`^[0-9a-hjkmnp-tv-z]{26}$`)
 
-// address is the public address of a bridge.
+// address is where a service that is reached by link is dialled.
 func (s *hubSettings) address(link string) string {
 	if link == "" {
 		return ""
@@ -154,8 +157,8 @@ func upgrading(r *http.Request) bool {
 	return false
 }
 
-// forwarded renders the request for the service behind the bridge. The secret
-// in the path stays here: the service sees the path below it.
+// forwarded renders the request for the service behind the address. The
+// secret in the path stays here: the service sees the path below it.
 func forwarded(r *http.Request, link, header string) []byte {
 	target := strings.TrimPrefix(r.URL.EscapedPath(), "/t/"+link)
 	if target == "" {
@@ -186,18 +189,20 @@ func forwarded(r *http.Request, link, header string) []byte {
 func declined(why byte) (int, string) {
 	switch why {
 	case whyOffline:
-		return 503, "这台电脑现在不在线。"
+		return 503, "提供这个服务的设备现在不在线。"
 	case ctlFailed:
-		return 502, "这台电脑在线，但它上面的服务没有运行。"
+		return 502, "设备在线，但它上面的这个服务没有运行。"
 	case whyPaused:
 		return 403, "这个地址已暂停使用。"
+	case whyQuota:
+		return 403, "这个地址所属的账号本月的流量额度已经用完。"
 	case whyCap:
 		return 429, "这个地址上同时进行的连接太多了。"
 	}
 	return 503, "线路正忙，请稍后重试。"
 }
 
-// enter serves the public address of a bridge.
+// enter serves the address of a service that is reached by link.
 func (h *hub) enter(w http.ResponseWriter, r *http.Request) {
 	cfg := h.cfg.Load()
 	from := cfg.caller(r)
@@ -214,11 +219,11 @@ func (h *hub) enter(w http.ResponseWriter, r *http.Request) {
 	}
 	if !upgrading(r) {
 		w.Header().Set("Upgrade", "websocket")
-		deny(http.StatusUpgradeRequired, "这个地址只接受 WebSocket 连接，不能在浏览器里直接打开。请把它填进 Orca：在被连接的电脑上运行 whale pair。")
+		deny(http.StatusUpgradeRequired, "这个地址只接受 WebSocket 连接，不能在浏览器里直接打开。请把它填进要连接这个服务的应用里。")
 		return
 	}
 	link := r.PathValue("link")
-	route, paused := h.behind(link)
+	route, why := h.behind(link)
 	if route == "" {
 		// Guessing an address is hopeless, and is slowed down all the same.
 		if !h.meter.allow("try/"+from, 60, time.Minute) {
@@ -228,8 +233,8 @@ func (h *hub) enter(w http.ResponseWriter, r *http.Request) {
 		deny(404, "这个地址无效，或者已经被更换。")
 		return
 	}
-	if paused {
-		deny(declined(whyPaused))
+	if why != 0 {
+		deny(declined(why))
 		return
 	}
 	g := h.svc.engine()
@@ -241,7 +246,7 @@ func (h *hub) enter(w http.ResponseWriter, r *http.Request) {
 	// device has not been seen since the relay started. A relay that has only
 	// just started gives it the same moment to return that an access side
 	// gets, so a restart of the relay is over for the visitor as soon as the
-	// computer is back.
+	// device is back.
 	if t == nil && g != nil && time.Since(g.epoch) <= awayGrace {
 		t = g.adopt(route, false)
 	}
@@ -286,53 +291,23 @@ func (h *hub) enter(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// behind finds the bridge a public address leads to, and says whether it is
-// switched off: paused itself, or its account switched off or shut out. That
-// is answered here and not left to the relay, which knows nothing of a
-// computer that has not connected since it started and would call it offline.
-func (h *hub) behind(link string) (route string, off bool) {
+// behind finds the service an address leads to, and says why it carries
+// nothing for the time being: paused itself, its account switched off or shut
+// out, or out of what it may move this month. That is answered here and not
+// left to the relay, which knows nothing of a device that has not connected
+// since it started and would call it offline.
+func (h *hub) behind(link string) (route string, why byte) {
 	if !validLink.MatchString(link) {
-		return "", false
+		return "", 0
 	}
 	h.mu.RLock()
-	defer h.mu.RUnlock()
-	b := h.bridges[h.links[link]]
-	if b == nil {
-		return "", false
+	s := h.services[h.links[link]]
+	// The secret opens the service only in the way it was given out for.
+	if s == nil || s.Mode != "link" || s.Proto != "ws" {
+		h.mu.RUnlock()
+		return "", 0
 	}
-	return b.ID, b.Paused || h.barred(h.users[b.User])
-}
-
-// readdress gives a bridge a new public address. The old one stops working at
-// once, and every stream that came in through it is closed.
-func (h *hub) readdress(u *hubUser, id, origin string) *hubError {
-	h.wmu.Lock()
-	defer h.wmu.Unlock()
-	h.mu.RLock()
-	b := h.bridges[id]
-	mine := b != nil && b.User == u.ID
+	id := s.ID
 	h.mu.RUnlock()
-	if !mine {
-		return refusal(404, "not_found", "找不到这台电脑。")
-	}
-	link := randomID("", linkLength)
-	if h.store.exec("UPDATE wb_bridges SET link = ? WHERE id = ?", link, id) != nil {
-		return errUnavailable
-	}
-	h.mu.Lock()
-	delete(h.links, b.Link)
-	b.Link = link
-	h.links[link] = id
-	h.mu.Unlock()
-	h.cut(func(route, identity string) bool { return route == id && identity == linkPeer })
-	h.audit(u.ID, "bridge.readdress", id, origin)
-	return nil
-}
-
-func (c *hubCall) readdress() {
-	if e := c.h.readdress(c.user, c.r.PathValue("id"), c.from); e != nil {
-		c.fail(e)
-		return
-	}
-	c.one(c.r.PathValue("id"), 200)
+	return id, h.refusal(id)
 }

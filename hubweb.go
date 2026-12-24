@@ -144,7 +144,15 @@ const (
 	needRead    // a session, or a key allowed to read
 	needEnroll  // a session, or a key allowed to enrol
 	needKey     // a key allowed to enrol, never a session
+	needManage  // a session, or a key allowed to manage
 )
+
+// keyScopes are what an API key can be allowed to do. enroll makes the machine
+// that holds the key a device of the account. read looks. manage does what
+// the console does to devices and services: rename, pause, remove, take a key
+// away. None of them opens a service further than its device offered it, and
+// none of them touches keys or accounts.
+var keyScopes = []string{"enroll", "manage", "read"}
 
 func (c *hubCall) json(status int, v any) {
 	c.w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -260,8 +268,11 @@ func (h *hub) wrap(need int, f func(*hubCall)) http.HandlerFunc {
 				return
 			}
 			want := "read"
-			if need == needEnroll || need == needKey {
+			switch need {
+			case needEnroll, needKey:
 				want = "enroll"
+			case needManage:
+				want = "manage"
 			}
 			if !slices.Contains(k.Scopes, want) {
 				c.fail(refusal(403, "forbidden", "这把 API 密钥没有 "+want+" 权限。"))
@@ -449,8 +460,8 @@ func (c *hubCall) createKey() {
 	slices.Sort(in.Scopes)
 	in.Scopes = slices.Compact(in.Scopes)
 	for _, s := range in.Scopes {
-		if s != "enroll" && s != "read" {
-			c.fail(refusal(422, "invalid", "权限范围只有 enroll 和 read。"))
+		if !slices.Contains(keyScopes, s) {
+			c.fail(refusal(422, "invalid", "权限范围只有 enroll、read 和 manage。"))
 			return
 		}
 	}
@@ -500,13 +511,13 @@ func (c *hubCall) deleteKey() {
 
 // --- signing in with GitHub ---------------------------------------------------------
 
-// safeNext keeps a post-login destination on the hub's own two pages. Other
-// paths of this host are not the hub's to vouch for.
+// safeNext keeps a post-login destination on the hub's own pages. Other paths
+// of this host are not the hub's to vouch for.
 func safeNext(s string) string {
 	if len(s) > 200 || !strings.HasPrefix(s, "/") || strings.HasPrefix(s, "//") || strings.ContainsAny(s, "\\\r\n\t") {
 		return "/app"
 	}
-	if u, e := url.Parse(s); e != nil || u.Scheme != "" || u.Host != "" || u.Path != "/app" && u.Path != "/link" {
+	if u, e := url.Parse(s); e != nil || u.Scheme != "" || u.Host != "" || u.Path != "/app" && u.Path != "/link" && u.Path != "/auth/pass" {
 		return "/app"
 	}
 	return s
@@ -710,9 +721,14 @@ func (h *hub) ask(req *http.Request, out any) error {
 func (c *hubCall) logout() {
 	// Signing out has to end the session at the hub, not only in this browser:
 	// when that fails the cookie is kept and the caller is told.
-	if ck, e := c.r.Cookie(c.cfg.cookie("wb_session")); e == nil && c.h.store.exec("DELETE FROM wb_sessions WHERE hash = ?", digest(ck.Value)) != nil {
-		c.fail(errUnavailable)
-		return
+	if ck, e := c.r.Cookie(c.cfg.cookie("wb_session")); e == nil {
+		if c.h.store.exec("DELETE FROM wb_sessions WHERE hash = ?", digest(ck.Value)) != nil {
+			c.fail(errUnavailable)
+			return
+		}
+		// What the session let into the services that ask for a sign-in ends
+		// with it.
+		c.h.unpass(digest(ck.Value))
 	}
 	c.cfg.setCookie(c.w, "wb_session", "", 0)
 	c.h.audit(c.user.ID, "logout", c.user.Login, c.from)
@@ -722,7 +738,15 @@ func (c *hubCall) logout() {
 func (c *hubCall) me() {
 	h := c.h
 	h.mu.RLock()
-	u, bridges := *c.user, h.count(c.user.ID)
+	u := *c.user
+	devices, services := 0, 0
+	for _, d := range h.devices {
+		if d.User == u.ID {
+			devices++
+			services += len(d.services)
+		}
+	}
+	used, period := h.usage[u.ID], h.period
 	h.mu.RUnlock()
 	var keys int
 	if h.store.row([]any{&keys}, "SELECT COUNT(*) FROM wb_keys WHERE uid = ?", u.ID) != nil {
@@ -731,202 +755,171 @@ func (c *hubCall) me() {
 	}
 	l := c.cfg.Limits
 	c.json(200, map[string]any{"id": u.ID, "login": u.Login, "name": u.Name, "avatar": u.Avatar, "admin": c.cfg.admin(&u),
-		"limits": map[string]int{"bridges": l.Bridges, "access": l.Access, "keys": l.Keys, "streams": l.Streams},
-		"usage":  map[string]int{"bridges": bridges, "keys": keys},
-		"hub":    c.cfg.origin, "relay": c.cfg.Relay})
+		"limits": map[string]any{"devices": l.Devices, "services": l.Services, "keys": l.Keys, "streams": l.Streams, "quota": l.Quota, "rate": l.Rate},
+		"usage":  map[string]any{"devices": devices, "services": services, "keys": keys, "bytes": used, "period": period},
+		"hub":    c.cfg.origin, "relay": c.cfg.Relay, "tunnel": c.cfg.Tunnel.Domain})
 }
 
-// --- bridges ---------------------------------------------------------------------
+// --- devices and services -------------------------------------------------------
+//
+// What a session or an API key may do to them is what cannot let anybody in
+// who was not let in before: look, rename, pause, close further, remove. A
+// service is registered, and opened further, by its device alone; see
+// hubcli.go.
 
-// bridgeCopy is a bridge as it stood under the lock, safe to render afterwards.
-type bridgeCopy struct {
-	hubBridge
-	dev     *hubIdentity
-	acc     []hubIdentity
-	owner   hubUser
-	tunnel  *tunnel
-	traffic hubCount
-	address string
-}
-
-// copyBridge is called with mu held.
-func (h *hub) copyBridge(g *engine, b *hubBridge) bridgeCopy {
-	c := bridgeCopy{hubBridge: *b}
-	if b.device != nil {
-		d := *b.device
-		c.dev = &d
-	}
-	for _, a := range b.access {
-		c.acc = append(c.acc, *a)
-	}
-	if u := h.users[b.User]; u != nil {
-		c.owner = *u
-	}
-	if g != nil {
-		c.tunnel = g.peek(b.ID)
-	}
-	c.traffic = h.traffic(b.ID, c.tunnel)
-	c.address = h.cfg.Load().address(b.Link)
-	return c
-}
-
-func bridgeState(b *bridgeCopy, st *Status) string {
-	switch {
-	case b.Paused || b.owner.Disabled:
-		return "paused"
-	case b.dev == nil:
-		return "new"
-	case !st.Online:
-		return "device_offline"
-	case st.Target == "不可达":
-		return "target_down"
-	case st.Spare == 0 || st.Target != "可达":
-		return "no_slots"
-	}
-	return "ready"
-}
-
-func rtt(ms float64, online bool) any {
-	if !online || ms <= 0 {
-		return nil
-	}
-	return ms
-}
-
-func probeView(p Probe) map[string]any {
-	return map[string]any{"state": p.State, "at": stamp(p.At), "ms": p.Ms, "error": p.Error}
-}
-
-func (b *bridgeCopy) view(peers map[string]PeerState, withOwner bool) map[string]any {
-	st := Status{Target: "未知"}
-	if b.tunnel != nil {
-		st = b.tunnel.snapshot()
-	}
-	out := map[string]any{"id": b.ID, "name": b.Name, "created": stamp(b.Created), "paused": b.Paused, "state": bridgeState(b, &st),
-		"pool":    map[string]int{"idle": st.Spare, "unverified": st.Unverified, "active": st.Active, "waiting": st.Waiting},
-		"traffic": map[string]int64{"up": b.traffic.up, "down": b.traffic.down, "streams": b.traffic.streams},
-		"probe":   probeView(st.Probe), "device": nil, "lastError": nil}
-	if d := b.dev; d != nil {
-		target := map[string]string{"可达": "reachable", "不可达": "unreachable"}[st.Target]
-		if target == "" || !st.Online {
-			target = "unknown"
-		}
-		out["device"] = map[string]any{"id": d.ID, "label": d.Label, "online": st.Online, "since": stamp(st.Since), "rttMs": rtt(st.RTTms, st.Online),
-			"version": st.Version, "platform": st.Platform, "expires": stamp(d.Expires), "target": target}
-	}
-	access := []any{}
-	for _, a := range b.acc {
-		p := peers[a.ID]
-		access = append(access, map[string]any{"id": a.ID, "label": a.Label, "online": p.Online, "since": stamp(p.Since), "rttMs": rtt(p.RTTms, p.Online),
-			"conns": p.Conns, "version": p.Version, "platform": p.Platform, "expires": stamp(a.Expires)})
-	}
-	out["access"] = access
-	if !st.ErrorAt.IsZero() {
-		out["lastError"] = map[string]any{"code": st.ErrorCode, "text": st.LastError, "at": stamp(st.ErrorAt)}
-	}
-	if withOwner {
-		out["owner"] = map[string]any{"id": b.owner.ID, "login": b.owner.Login}
-	} else {
-		// The address is the key to the bridge: only its owner is shown it.
-		out["address"] = b.address
-	}
-	return out
-}
-
-func (c *hubCall) listBridges() {
+func (c *hubCall) listDevices() {
 	h, all := c.h, c.r.URL.Query().Get("all") == "1"
 	if all && (c.key != nil || !c.cfg.admin(c.user)) {
-		c.fail(refusal(403, "forbidden", "只有管理员可以查看全部电脑。"))
+		c.fail(refusal(403, "forbidden", "只有管理员可以查看全部设备。"))
 		return
 	}
 	g := h.svc.engine()
 	h.mu.RLock()
-	var list []bridgeCopy
-	for _, b := range h.bridges {
-		if all || b.User == c.user.ID {
-			list = append(list, h.copyBridge(g, b))
+	var list []deviceCopy
+	for _, d := range h.devices {
+		if all || d.User == c.user.ID {
+			list = append(list, h.copyDevice(g, d))
 		}
 	}
 	h.mu.RUnlock()
-	slices.SortFunc(list, func(a, b bridgeCopy) int {
+	sortDevices(list)
+	views := []any{}
+	for i := range list {
+		// An administrator sees whose it is, and not its addresses: those are
+		// the keys to what it offers.
+		views = append(views, list[i].view(all, !all))
+	}
+	c.json(200, map[string]any{"devices": views})
+}
+
+// device renders one device of the caller.
+func (c *hubCall) device(id string, status int) {
+	h, g := c.h, c.h.svc.engine()
+	h.mu.RLock()
+	d := h.devices[id]
+	var cp deviceCopy
+	if d != nil && d.User == c.user.ID {
+		cp = h.copyDevice(g, d)
+	} else {
+		d = nil
+	}
+	h.mu.RUnlock()
+	if d == nil {
+		c.fail(refusal(404, "not_found", "找不到这台设备。"))
+		return
+	}
+	c.json(status, cp.view(false, true))
+}
+
+func (c *hubCall) getDevice() { c.device(c.r.PathValue("id"), 200) }
+
+func (c *hubCall) editDevice() {
+	var in struct {
+		Name *string `json:"name"`
+	}
+	if !c.body(&in) {
+		return
+	}
+	if in.Name == nil {
+		c.fail(refusal(422, "invalid", "请给出要修改的 name。"))
+		return
+	}
+	if e := c.h.renameDevice(c.user, c.r.PathValue("id"), *in.Name, c.from); e != nil {
+		c.fail(e)
+		return
+	}
+	c.device(c.r.PathValue("id"), 200)
+}
+
+func (c *hubCall) deleteDevice() {
+	if e := c.h.deleteDevice(c.user, c.r.PathValue("id"), c.from); e != nil {
+		c.fail(e)
+		return
+	}
+	c.h.brief.Store(nil)
+	c.w.WriteHeader(204)
+}
+
+// revokeDevice takes the key of a device away and keeps its place.
+func (c *hubCall) revokeDevice() {
+	if e := c.h.revokeDevice(c.user, c.r.PathValue("id"), c.from); e != nil {
+		c.fail(e)
+		return
+	}
+	c.h.brief.Store(nil)
+	c.w.WriteHeader(204)
+}
+
+func (c *hubCall) listServices() {
+	h, g := c.h, c.h.svc.engine()
+	h.mu.RLock()
+	var list []serviceCopy
+	for _, s := range h.services {
+		if s.User == c.user.ID {
+			list = append(list, h.copyService(g, s))
+		}
+	}
+	h.mu.RUnlock()
+	slices.SortFunc(list, func(a, b serviceCopy) int {
 		if d := a.Created.Compare(b.Created); d != 0 {
 			return d
 		}
 		return strings.Compare(a.ID, b.ID)
 	})
-	var peers map[string]PeerState
-	if g != nil {
-		peers = g.peerStates()
-	}
 	views := []any{}
 	for i := range list {
-		views = append(views, list[i].view(peers, all))
+		views = append(views, list[i].view(true))
 	}
-	c.json(200, map[string]any{"bridges": views})
+	c.json(200, map[string]any{"services": views})
 }
 
-// one renders a single bridge of the caller.
-func (c *hubCall) one(id string, status int) {
+// service renders one service of the caller.
+func (c *hubCall) service(id string, status int) {
 	h, g := c.h, c.h.svc.engine()
 	h.mu.RLock()
-	b := h.bridges[id]
-	var cp bridgeCopy
-	if b != nil && b.User == c.user.ID {
-		cp = h.copyBridge(g, b)
+	s := h.services[id]
+	var cp serviceCopy
+	if s != nil && s.User == c.user.ID {
+		cp = h.copyService(g, s)
 	} else {
-		b = nil
+		s = nil
 	}
 	h.mu.RUnlock()
-	if b == nil {
-		c.fail(refusal(404, "not_found", "找不到这台电脑。"))
+	if s == nil {
+		c.fail(refusal(404, "not_found", "找不到这个服务。"))
 		return
 	}
-	var peers map[string]PeerState
-	if g != nil {
-		peers = g.peerStates()
-	}
-	c.json(status, cp.view(peers, false))
+	c.json(status, cp.view(true))
 }
 
-func (c *hubCall) getBridge() { c.one(c.r.PathValue("id"), 200) }
+func (c *hubCall) getService() { c.service(c.r.PathValue("id"), 200) }
 
-func (c *hubCall) createBridge() {
+func (c *hubCall) editService() {
 	var in struct {
-		Name string `json:"name"`
+		Name   *string   `json:"name"`
+		Paused *bool     `json:"paused"`
+		Mode   *string   `json:"mode"`
+		Allow  *[]string `json:"allow"`
 	}
 	if !c.body(&in) {
 		return
 	}
-	b, e := c.h.createBridge(c.user, in.Name, c.from)
-	if e != nil {
+	if in.Name == nil && in.Paused == nil && in.Mode == nil && in.Allow == nil {
+		c.fail(refusal(422, "invalid", "请给出要修改的 name、paused、mode 或 allow。"))
+		return
+	}
+	// No device signed this: whatever it changes, it does not open the service
+	// further than it is.
+	if e := c.h.editService(c.user, c.r.PathValue("id"), "", serviceEdit{name: in.Name, paused: in.Paused, mode: in.Mode, allow: in.Allow}, c.from); e != nil {
 		c.fail(e)
 		return
 	}
 	c.h.brief.Store(nil)
-	c.one(b.ID, 201)
+	c.service(c.r.PathValue("id"), 200)
 }
 
-func (c *hubCall) editBridge() {
-	var in struct {
-		Name   *string `json:"name"`
-		Paused *bool   `json:"paused"`
-	}
-	if !c.body(&in) {
-		return
-	}
-	if in.Name == nil && in.Paused == nil {
-		c.fail(refusal(422, "invalid", "请给出要修改的 name 或 paused。"))
-		return
-	}
-	if e := c.h.editBridge(c.user, c.r.PathValue("id"), in.Name, in.Paused, c.from); e != nil {
-		c.fail(e)
-		return
-	}
-	c.one(c.r.PathValue("id"), 200)
-}
-
-func (c *hubCall) deleteBridge() {
-	if e := c.h.deleteBridge(c.user, c.r.PathValue("id"), c.from); e != nil {
+func (c *hubCall) deleteService() {
+	if e := c.h.deleteService(c.user, c.r.PathValue("id"), "", c.from); e != nil {
 		c.fail(e)
 		return
 	}
@@ -934,40 +927,39 @@ func (c *hubCall) deleteBridge() {
 	c.w.WriteHeader(204)
 }
 
-func (c *hubCall) revoke() {
-	if e := c.h.revoke(c.user, c.r.PathValue("id"), c.r.PathValue("identity"), c.from); e != nil {
+func (c *hubCall) readdress() {
+	if e := c.h.readdress(c.user, c.r.PathValue("id"), "", c.from); e != nil {
 		c.fail(e)
 		return
 	}
-	c.w.WriteHeader(204)
+	c.service(c.r.PathValue("id"), 200)
 }
 
-// probe runs one end-to-end check: the relay asks the device, over a real
-// slot, to connect to its own target. No business data is sent.
-func (c *hubCall) probe() {
-	h, id := c.h, c.r.PathValue("id")
+// probe runs one end-to-end check of a service: the relay asks the device,
+// over a real slot, to connect to where the service leads. No business data
+// is sent.
+func (h *hub) probe(uid int64, id string) (Probe, *hubError) {
 	h.mu.Lock()
-	b := h.bridges[id]
-	mine := b != nil && b.User == c.user.ID
+	s := h.services[id]
+	mine := s != nil && s.User == uid
 	busy := h.probing[id]
-	paused := mine && b.Paused
+	why := byte(0)
 	if mine && !busy {
 		h.probing[id] = true
 	}
 	h.mu.Unlock()
 	switch {
 	case !mine:
-		c.fail(refusal(404, "not_found", "找不到这台电脑。"))
-		return
+		return Probe{}, refusal(404, "not_found", "找不到这个服务。")
 	case busy:
-		c.fail(refusal(409, "conflict", "正在检查，请稍候。"))
-		return
+		return Probe{}, refusal(409, "conflict", "正在检查，请稍候。")
 	}
 	defer func() {
 		h.mu.Lock()
 		delete(h.probing, id)
 		h.mu.Unlock()
 	}()
+	why = h.refusal(id)
 	p := Probe{State: "fail", At: time.Now().UTC()}
 	g := h.svc.engine()
 	var t *tunnel
@@ -975,61 +967,28 @@ func (c *hubCall) probe() {
 		t = g.peek(id)
 	}
 	switch {
-	case paused:
+	case why == whyQuota:
+		p.Error = "本月的流量额度已经用完"
+	case why != 0:
 		p.Error = "已暂停"
 	case t == nil || !t.snapshot().Online:
-		p.Error = "这台电脑不在线"
+		p.Error = "提供这个服务的设备不在线，或者没有在提供它"
 	default:
 		p = g.selfTest(t)
 	}
-	c.json(200, probeView(p))
+	return p, nil
 }
 
-func (c *hubCall) enroll() {
-	var in struct {
-		Bridge  string `json:"bridge"`
-		Role    string `json:"role"`
-		CSR     string `json:"csr"`
-		Label   string `json:"label"`
-		Create  bool   `json:"create"`
-		Replace bool   `json:"replace"`
-		Unique  bool   `json:"unique"`
-		Resume  string `json:"resume"`
-	}
-	if !c.body(&in) {
-		return
-	}
-	h := c.h
-	if !h.meter.allow("enrol/"+strconv.FormatInt(c.user.ID, 10), 60, time.Hour) {
-		c.fail(refusal(429, "rate_limited", "登记过于频繁，请一小时后再试。"))
-		return
-	}
-	ask := enrolAsk{ref: in.Bridge, role: in.Role, csr: in.CSR, label: in.Label, resume: in.Resume, create: in.Create, replace: in.Replace, unique: in.Unique}
-	if t := c.ticket; t != nil {
-		// What the person agreed to in the browser, not what the request
-		// says: a new place of its own, or exactly the one they were shown.
-		ask = enrolAsk{ref: t.name, role: "device", csr: in.CSR, label: t.name, create: true, unique: !t.named, fresh: true}
-		if t.place != "" {
-			ask.ref, ask.create, ask.unique, ask.fresh, ask.exact, ask.replace = t.place, false, false, false, true, t.replace
-		}
-	}
-	if ask.role == "" {
-		ask.role = "device"
-	}
-	done, e := h.enrol(c.user, ask, c.from)
+func (c *hubCall) probe() {
+	p, e := c.h.probe(c.user.ID, c.r.PathValue("id"))
 	if e != nil {
 		c.fail(e)
 		return
 	}
-	c.enrolled = true
-	h.brief.Store(nil)
-	h.mu.RLock()
-	name, link := done.bridge.Name, done.bridge.Link
-	h.mu.RUnlock()
-	c.json(201, map[string]any{"bridge": map[string]string{"id": done.bridge.ID, "name": name}, "identity": done.identity.ID, "route": done.bridge.ID,
-		"server": c.cfg.Relay, "certificate": string(done.certificate), "ca": string(h.root), "issuer": string(h.issuer),
-		"expires": stamp(done.identity.Expires), "pool": h.pool, "address": c.cfg.address(link), "account": c.user.Login})
+	c.json(200, probeView(p))
 }
+
+func (c *hubCall) relays() { c.json(200, map[string]any{"relays": c.h.nodes(c.cfg)}) }
 
 // --- administrators ----------------------------------------------------------------
 
@@ -1041,9 +1000,32 @@ func (c *hubCall) admin() bool {
 	return false
 }
 
-func userView(u hubUser, bridges, keys int) map[string]any {
+// tally is what an account holds and has used, for whoever runs the hub.
+type tally struct {
+	devices, services int
+	bytes             int64
+}
+
+// tallies counts for every account. The caller holds mu.
+func (h *hub) tallies() map[int64]tally {
+	out := map[int64]tally{}
+	for _, d := range h.devices {
+		t := out[d.User]
+		t.devices++
+		t.services += len(d.services)
+		out[d.User] = t
+	}
+	for uid, n := range h.usage {
+		t := out[uid]
+		t.bytes = n
+		out[uid] = t
+	}
+	return out
+}
+
+func userView(u hubUser, t tally, keys int) map[string]any {
 	return map[string]any{"id": u.ID, "login": u.Login, "name": u.Name, "avatar": u.Avatar, "created": stamp(u.Created), "seen": stamp(u.Seen),
-		"disabled": u.Disabled, "bridges": bridges, "keys": keys}
+		"disabled": u.Disabled, "devices": t.devices, "services": t.services, "keys": keys, "bytes": t.bytes}
 }
 
 func (c *hubCall) listUsers() {
@@ -1063,20 +1045,17 @@ func (c *hubCall) listUsers() {
 	}
 	h.mu.RLock()
 	users := make([]hubUser, 0, len(h.users))
-	owns := map[int64]int{}
 	for _, u := range h.users {
 		users = append(users, *u)
 	}
-	for _, b := range h.bridges {
-		owns[b.User]++
-	}
+	owns, period := h.tallies(), h.period
 	h.mu.RUnlock()
 	slices.SortFunc(users, func(a, b hubUser) int { return a.Created.Compare(b.Created) })
 	views := []any{}
 	for _, u := range users {
 		views = append(views, userView(u, owns[u.ID], keys[u.ID]))
 	}
-	c.json(200, map[string]any{"users": views})
+	c.json(200, map[string]any{"users": views, "period": period, "quota": c.cfg.Limits.Quota})
 }
 
 func (c *hubCall) editUser() {
@@ -1106,7 +1085,7 @@ func (c *hubCall) editUser() {
 		return
 	}
 	h.mu.RLock()
-	view := userView(*u, h.count(uid), keys)
+	view := userView(*u, h.tallies()[uid], keys)
 	h.mu.RUnlock()
 	c.json(200, view)
 }
@@ -1133,33 +1112,42 @@ func (c *hubCall) listAudit() {
 	c.json(200, map[string]any{"entries": entries})
 }
 
+// overview tells whoever runs the hub how the relay itself is doing.
+func (c *hubCall) overview() {
+	if !c.admin() {
+		return
+	}
+	c.json(200, c.h.svc.vitals())
+}
+
 // --- the public front ---------------------------------------------------------------
 
 // hubBrief is the site-wide summary anyone may see: sums only, nothing that
-// belongs to one account or one bridge.
+// belongs to one account, device or service.
 type hubBrief struct {
-	at      time.Time
-	Version string `json:"version"`
-	Since   any    `json:"since"`
-	Signup  string `json:"signup"`
-	Login   bool   `json:"login"` // sign-in is set up
-	Signed  bool   `json:"signedIn"`
-	Bridges int    `json:"bridges"`
-	Ready   int    `json:"ready"`
-	Devices int    `json:"devicesOnline"`
-	Access  int    `json:"accessOnline"`
-	Active  int    `json:"streamsActive"`
-	Streams int64  `json:"streamsTotal"`
-	Bytes   int64  `json:"bytesTotal"`
-	Region  any    `json:"region"`
-	Repo    string `json:"repo"`
+	at       time.Time
+	Version  string `json:"version"`
+	Since    any    `json:"since"`
+	Signup   string `json:"signup"`
+	Login    bool   `json:"login"` // sign-in is set up
+	Signed   bool   `json:"signedIn"`
+	Devices  int    `json:"devices"`
+	Online   int    `json:"devicesOnline"`
+	Services int    `json:"services"`
+	Ready    int    `json:"servicesReady"`
+	Active   int    `json:"streamsActive"`
+	Streams  int64  `json:"streamsTotal"`
+	Bytes    int64  `json:"bytesTotal"`
+	Region   any    `json:"region"`
+	Repo     string `json:"repo"`
+	Web      bool   `json:"web"` // web services can be given an address of their own here
 }
 
 func (h *hub) summarize(cfg *hubSettings) *hubBrief {
 	if b := h.brief.Load(); b != nil && time.Since(b.at) < 2*time.Second {
 		return b
 	}
-	b := &hubBrief{at: time.Now(), Version: version, Since: stamp(h.born), Signup: "open", Login: cfg.secret != "", Repo: cfg.Repo}
+	b := &hubBrief{at: time.Now(), Version: version, Since: stamp(h.born), Signup: "open", Login: cfg.secret != "", Repo: cfg.Repo, Web: cfg.Tunnel.Domain != ""}
 	if len(cfg.Allow) > 0 {
 		b.Signup = "invite"
 	}
@@ -1167,14 +1155,10 @@ func (h *hub) summarize(cfg *hubSettings) *hubBrief {
 		b.Region = cfg.Region
 	}
 	g := h.svc.engine()
-	var peers map[string]PeerState
-	if g != nil {
-		peers = g.peerStates()
-	}
 	h.mu.RLock()
-	list := make([]bridgeCopy, 0, len(h.bridges))
-	for _, hb := range h.bridges {
-		list = append(list, h.copyBridge(g, hb))
+	list := make([]deviceCopy, 0, len(h.devices))
+	for _, d := range h.devices {
+		list = append(list, h.copyDevice(g, d))
 	}
 	total := hubCount{}
 	for _, c := range h.totals {
@@ -1189,41 +1173,39 @@ func (h *hub) summarize(cfg *hubSettings) *hubBrief {
 	h.mu.RUnlock()
 	b.Streams, b.Bytes = total.streams, total.up+total.down
 	for i := range list {
-		c := &list[i]
-		st := Status{Target: "未知"}
-		if c.tunnel != nil {
-			st = c.tunnel.snapshot()
-		}
-		b.Bridges++
-		b.Active += st.Active
-		if st.Online {
-			b.Devices++
-		}
-		if bridgeState(c, &st) == "ready" {
-			b.Ready++
-		}
-		for _, a := range c.acc {
-			if peers[a.ID].Online {
-				b.Access++
+		d := &list[i]
+		online := d.tunnel != nil && d.tunnel.snapshot().Online
+		b.Devices++
+		for j := range d.services {
+			s := &d.services[j]
+			st := Status{Target: "未知"}
+			if s.tunnel != nil {
+				st = s.tunnel.snapshot()
+			}
+			b.Services++
+			b.Active += st.Active
+			online = online || st.Online
+			if serviceState(s, &st) == "ready" {
+				b.Ready++
 			}
 		}
+		if online {
+			b.Online++
+		}
 	}
-	// Routes written into the relay's own configuration count as well.
+	// Routes written into the relay's own configuration count as well: each is
+	// one device offering one service.
 	if g != nil {
 		for _, r := range g.Routes {
 			st := g.routes[r.Name].snapshot()
-			b.Bridges++
+			b.Devices++
+			b.Services++
 			b.Active += st.Active
 			if st.Online {
-				b.Devices++
+				b.Online++
 			}
 			if st.Ready {
 				b.Ready++
-			}
-			for _, a := range r.Access {
-				if peers[a].Online {
-					b.Access++
-				}
 			}
 		}
 	}
@@ -1274,28 +1256,51 @@ func (h *hub) handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/keys", h.wrap(needSession, (*hubCall).listKeys))
 	mux.HandleFunc("POST /api/v1/keys", h.wrap(needSession, (*hubCall).createKey))
 	mux.HandleFunc("DELETE /api/v1/keys/{id}", h.wrap(needSession, (*hubCall).deleteKey))
-	mux.HandleFunc("GET /api/v1/bridges", h.wrap(needRead, (*hubCall).listBridges))
-	mux.HandleFunc("POST /api/v1/bridges", h.wrap(needEnroll, (*hubCall).createBridge))
-	mux.HandleFunc("GET /api/v1/bridges/{id}", h.wrap(needRead, (*hubCall).getBridge))
-	mux.HandleFunc("PATCH /api/v1/bridges/{id}", h.wrap(needSession, (*hubCall).editBridge))
-	mux.HandleFunc("DELETE /api/v1/bridges/{id}", h.wrap(needSession, (*hubCall).deleteBridge))
-	mux.HandleFunc("DELETE /api/v1/bridges/{id}/identities/{identity}", h.wrap(needSession, (*hubCall).revoke))
-	mux.HandleFunc("POST /api/v1/bridges/{id}/probe", h.wrap(needRead, (*hubCall).probe))
-	mux.HandleFunc("POST /api/v1/bridges/{id}/address", h.wrap(needSession, (*hubCall).readdress))
+	mux.HandleFunc("GET /api/v1/devices", h.wrap(needRead, (*hubCall).listDevices))
+	mux.HandleFunc("GET /api/v1/devices/{id}", h.wrap(needRead, (*hubCall).getDevice))
+	mux.HandleFunc("PATCH /api/v1/devices/{id}", h.wrap(needManage, (*hubCall).editDevice))
+	mux.HandleFunc("DELETE /api/v1/devices/{id}", h.wrap(needManage, (*hubCall).deleteDevice))
+	mux.HandleFunc("DELETE /api/v1/devices/{id}/key", h.wrap(needManage, (*hubCall).revokeDevice))
+	mux.HandleFunc("GET /api/v1/services", h.wrap(needRead, (*hubCall).listServices))
+	mux.HandleFunc("GET /api/v1/services/{id}", h.wrap(needRead, (*hubCall).getService))
+	mux.HandleFunc("PATCH /api/v1/services/{id}", h.wrap(needManage, (*hubCall).editService))
+	mux.HandleFunc("DELETE /api/v1/services/{id}", h.wrap(needManage, (*hubCall).deleteService))
+	mux.HandleFunc("POST /api/v1/services/{id}/probe", h.wrap(needRead, (*hubCall).probe))
+	mux.HandleFunc("POST /api/v1/services/{id}/address", h.wrap(needManage, (*hubCall).readdress))
+	mux.HandleFunc("GET /api/v1/relays", h.wrap(needRead, (*hubCall).relays))
 	mux.HandleFunc("/t/{link}", h.enter)
 	mux.HandleFunc("/t/{link}/{rest...}", h.enter)
+	mux.HandleFunc("GET /auth/pass", h.pass)
 	mux.HandleFunc("POST /api/v1/enroll", h.wrap(needKey, (*hubCall).enroll))
 	mux.HandleFunc("POST /api/v1/cli/start", h.wrap(needNone, (*hubCall).cliStart))
 	mux.HandleFunc("POST /api/v1/cli/poll", h.wrap(needNone, (*hubCall).cliPoll))
 	mux.HandleFunc("GET /api/v1/cli/request", h.wrap(needSession, (*hubCall).cliRequest))
 	mux.HandleFunc("POST /api/v1/cli/approve", h.wrap(needSession, (*hubCall).cliApprove))
-	mux.HandleFunc("POST /api/v1/machine/status", h.machine((*machineCall).status))
-	mux.HandleFunc("POST /api/v1/machine/renew", h.machine((*machineCall).renew))
-	mux.HandleFunc("POST /api/v1/machine/leave", h.machine((*machineCall).leave))
+	// What an enrolled device asks for itself, signed with its own key.
+	for path, f := range map[string]func(*deviceCall){
+		"status": (*deviceCall).status, "renew": (*deviceCall).renew, "leave": (*deviceCall).leave, "logout": (*deviceCall).signOut,
+		"rename": (*deviceCall).rename, "devices": (*deviceCall).devices, "relays": (*deviceCall).relays,
+		"resolve": (*deviceCall).resolve, "probe": (*deviceCall).probe,
+		"service/add": (*deviceCall).serviceAdd, "service/edit": (*deviceCall).serviceEdit,
+		"service/remove": (*deviceCall).serviceRemove, "service/address": (*deviceCall).serviceAddress,
+	} {
+		mux.HandleFunc("POST /api/v1/device/"+path, h.signed(f))
+	}
+	// The same three as the whale of 0.3 asks for them.
+	mux.HandleFunc("POST /api/v1/machine/status", h.signed((*deviceCall).legacyStatus))
+	mux.HandleFunc("POST /api/v1/machine/renew", h.signed((*deviceCall).renew))
+	mux.HandleFunc("POST /api/v1/machine/leave", h.signed((*deviceCall).leave))
 	mux.HandleFunc("GET /api/v1/admin/users", h.wrap(needSession, (*hubCall).listUsers))
 	mux.HandleFunc("PATCH /api/v1/admin/users/{id}", h.wrap(needSession, (*hubCall).editUser))
 	mux.HandleFunc("GET /api/v1/admin/audit", h.wrap(needSession, (*hubCall).listAudit))
+	mux.HandleFunc("GET /api/v1/admin/overview", h.wrap(needSession, (*hubCall).overview))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// A name under the tunnel domain is a service's, and none of what
+		// follows is served there.
+		if label, ok := h.cfg.Load().hosted(r.Host); ok {
+			h.host(w, r, label)
+			return
+		}
 		if _, pattern := mux.Handler(r); pattern == "" {
 			cfg := h.cfg.Load()
 			secure(w, cfg)

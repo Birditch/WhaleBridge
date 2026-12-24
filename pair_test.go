@@ -27,9 +27,9 @@ func (d *desk) orcaStub() (called func() string) {
 	}
 }
 
-// Pairing asks about an enrolled computer and changes nothing on it: a
+// Pairing asks about a computer that offers Orca and changes nothing on it: a
 // service that was stopped, or left to the person, is not started behind
-// their back. Only a computer that is not signed in gets the sign-in.
+// their back, and nobody is signed in by it.
 func TestPairLeavesTheServiceAsItIs(t *testing.T) {
 	r := hubStage(t, nil)
 	alice := browser()
@@ -42,26 +42,45 @@ func TestPairLeavesTheServiceAsItIs(t *testing.T) {
 	called := d.orcaStub()
 	t.Setenv("WHALE_HUB", r.base)
 	dir, _ := stateDir()
+	orca := r.echo.Addr().String()
 	address := func() string {
-		m, e := openMachine(dir)
-		must(t, e)
-		return survey(ctx, dir, m).Address
+		t.Helper()
+		s := survey(ctx, dir)
+		if len(s.Services) != 1 {
+			t.Fatalf("应当恰好有一个服务：%+v", s.Services)
+		}
+		return s.Services[0].Address
 	}
 
-	// Not signed in: the sign-in comes up, as it does for up, and the service
-	// is installed with it.
+	// Not signed in: that is said, with what to do about it, and nothing is
+	// started: no sign-in, no service, no link.
 	d.agree = r.approve(alice, true, nil)
 	code, out, said := typed(t, "pair")
-	if code != 0 || said != "" || len(d.seen) != 1 || !d.live || d.ran("launchctl bootstrap") != 1 {
-		t.Fatalf("没有登录时 whale pair 应当先登录并装好后台服务：%d %q %q %v", code, out, said, d.calls)
+	if code != exitSignedOut || !strings.Contains(said, "whale login") || !strings.Contains(said, "whale up orca") || len(d.seen) != 0 || d.live || d.ran("launchctl bootstrap") != 0 || called() != "" || exists(dir) {
+		t.Fatalf("没有登录时 whale pair 应当说明怎么做，什么都不动：%d %q %q %v", code, out, said, d.calls)
+	}
+	// Signed in, and Orca is not offered yet: the same.
+	if code, out, said = typed(t, "login"); code != 0 || said != "" || len(d.seen) != 1 || !d.live || d.ran("launchctl bootstrap") != 1 {
+		t.Fatalf("whale login 应当登录并装好后台服务：%d %q %q %v", code, out, said, d.calls)
+	}
+	if code, _, said = typed(t, "pair"); code != exitFailed || !strings.Contains(said, "还没有接出 Orca") || !strings.Contains(said, "whale service add orca") || called() != "" || len(r.roster(alice)[0].Services) != 0 {
+		t.Fatalf("没有接出 Orca 时 whale pair 应当说明怎么做：%d %q", code, said)
+	}
+	// One command does both, and pairing hands Orca the address it was given.
+	if code, out, said = typed(t, "up", "orca", orca); code != 0 || said != "" || len(d.seen) != 1 || !d.live || d.ran("launchctl bootstrap") != 1 {
+		t.Fatalf("whale up orca：%d %q %q", code, out, said)
 	}
 	first := address()
+	if code, out, said = typed(t, "pair"); code != 0 || said != "" {
+		t.Fatalf("whale pair：%d %q %q", code, out, said)
+	}
 	if got := called(); got != "pair\n--address\n"+first+"\n" || !ownAddress(r.base, first) {
 		t.Fatalf("交给 Orca 的应当是这台电脑的地址：%q", got)
 	}
 
-	// Stopped with down: pairing does not start it again. It says that the
-	// computer cannot be reached, and still has Orca make the link.
+	// Stopped with down, the other name of stop: pairing does not start it
+	// again. It says that the computer cannot be reached, and still has Orca
+	// make the link.
 	if code, out, said = typed(t, "down"); code != 0 || d.live {
 		t.Fatalf("停止后台服务：%d %q %q", code, out, said)
 	}
@@ -69,30 +88,36 @@ func TestPairLeavesTheServiceAsItIs(t *testing.T) {
 	if code != 0 || said != "" || d.live || d.ran("launchctl bootstrap") != 1 || len(d.seen) != 1 {
 		t.Fatalf("已经停掉的后台服务不应被 whale pair 重新装上：%d %q %q %v", code, out, said, d.calls)
 	}
-	if !strings.Contains(out, "后台服务没有在运行") || !strings.Contains(out, "whale up") {
+	if !strings.Contains(out, "后台服务没有在运行") || !strings.Contains(out, "whale start") {
 		t.Fatalf("后台服务没在运行时应当明确提示：%q", out)
 	}
 	if got := called(); got != "pair\n--mobile\n--address\n"+first+"\n" {
 		t.Fatalf("链接仍应照常生成：%q", got)
 	}
-	if _, out, _ = typed(t, "status"); !strings.Contains(out, "已经用 whale down 停掉") {
-		t.Fatalf("状态里应当说明是谁停的：%q", out)
+	if _, out, _ = typed(t, "status"); !strings.Contains(out, "后台服务已经停掉") || !strings.Contains(out, "已经停掉，不会自动启动") {
+		t.Fatalf("状态里应当说明后台服务是停掉的：%q", out)
 	}
 	// up is the person asking for the service: it comes back, and the earlier
-	// decision is forgotten.
+	// decision is forgotten. So does start.
 	if code, out, said = typed(t, "up"); code != 0 || !d.live || d.ran("launchctl bootstrap") != 2 || parked(dir) != "" {
 		t.Fatalf("whale up 应当重新装上后台服务：%d %q %q", code, out, said)
 	}
-	if _, out, _ = typed(t, "status"); strings.Contains(out, "whale down") {
+	if _, out, _ = typed(t, "status"); strings.Contains(out, "停掉") {
 		t.Fatalf("恢复之后不应再说它被停掉：%q", out)
+	}
+	if code, _, _ = typed(t, "stop"); code != 0 || d.live || parked(dir) != parkedStopped {
+		t.Fatal("停止后台服务")
+	}
+	if code, out, said = typed(t, "start"); code != 0 || said != "" || !d.live || d.ran("launchctl bootstrap") != 3 || parked(dir) != "" {
+		t.Fatalf("whale start 应当重新装上后台服务：%d %q %q", code, out, said)
 	}
 
 	// --no-service does not install a service. It does not take away one that
 	// is there either, and says so instead of leaving the person guessing.
-	if code, out, said = typed(t, "up", "--no-service"); code != 0 || !d.live || !strings.Contains(out, "--no-service 不会把它卸掉") || !strings.Contains(out, "whale down") {
+	if code, out, said = typed(t, "up", "--no-service"); code != 0 || !d.live || !strings.Contains(out, "--no-service 不会把它卸掉") || !strings.Contains(out, "whale stop") {
 		t.Fatalf("后台服务已经装着时 --no-service 应当说明：%d %q %q", code, out, said)
 	}
-	if code, out, said = typed(t, "up"); code != 0 || !d.live || d.ran("launchctl bootstrap") != 2 || parked(dir) != "" {
+	if code, out, said = typed(t, "up"); code != 0 || !d.live || d.ran("launchctl bootstrap") != 3 || parked(dir) != "" {
 		t.Fatalf("whale up：%d %q %q", code, out, said)
 	}
 
@@ -104,35 +129,63 @@ func TestPairLeavesTheServiceAsItIs(t *testing.T) {
 	d.live = false
 	must(t, os.Remove(b.plist()))
 	code, out, said = typed(t, "pair")
-	if code != 0 || said != "" || d.live || exists(b.plist()) || d.ran("launchctl bootstrap") != 2 || !strings.Contains(out, "后台服务没有在运行") || called() != "pair\n--address\n"+first+"\n" {
-		t.Fatalf("已登记的电脑，whale pair 只应读取状态：%d %q %q", code, out, said)
+	if code != 0 || said != "" || d.live || exists(b.plist()) || d.ran("launchctl bootstrap") != 3 || !strings.Contains(out, "后台服务没有在运行") || called() != "pair\n--address\n"+first+"\n" {
+		t.Fatalf("已登录的电脑，whale pair 只应读取状态：%d %q %q", code, out, said)
 	}
 
 	// Left to the person with --no-service: pairing leaves it at that as well.
-	if code, _, _ = typed(t, "down"); code != 0 || d.live {
+	if code, _, _ = typed(t, "stop"); code != 0 || d.live {
 		t.Fatal("停止后台服务")
 	}
 	if code, out, said = typed(t, "up", "--no-service"); code != 0 || d.live || parked(dir) != parkedManual {
 		t.Fatalf("whale up --no-service：%d %q %q", code, out, said)
 	}
 	code, out, said = typed(t, "pair")
-	if code != 0 || said != "" || d.live || d.ran("launchctl bootstrap") != 2 || !strings.Contains(out, "whale daemon") || called() != "pair\n--address\n"+first+"\n" {
+	if code != 0 || said != "" || d.live || d.ran("launchctl bootstrap") != 3 || !strings.Contains(out, "whale daemon") || called() != "pair\n--address\n"+first+"\n" {
 		t.Fatalf("自己运行后台服务的电脑，whale pair 不应替它装服务：%d %q %q", code, out, said)
 	}
 
-	// Removed in the panel: the computer is no longer signed in, so the
-	// sign-in comes up again. What was decided about the service still holds.
-	m, e := openMachine(dir)
-	must(t, e)
-	if code := r.do(alice, "DELETE", "/api/v1/bridges/"+m.note.Bridge, nil, nil); code != 204 {
+	// No link is made that leads nowhere: Orca is not running, the service is
+	// paused, or it is not reached by an address at all.
+	gone := listener(t)
+	gone.Close()
+	for _, c := range []struct {
+		change, undo []string
+		want         string
+	}{
+		{[]string{"service", "update", "orca", "--target", gone.Addr().String()}, []string{"service", "update", "orca", "--target", orca}, "Orca 没有在这台电脑上运行"},
+		{[]string{"service", "disable", "orca"}, []string{"service", "enable", "orca"}, "已暂停"},
+		{[]string{"service", "update", "orca", "--mode", "private"}, []string{"service", "update", "orca", "--mode", "link"}, "--mode link"},
+	} {
+		if code, out, said = typed(t, c.change...); code != 0 || said != "" {
+			t.Fatalf("%v：%d %q %q", c.change, code, out, said)
+		}
+		if code, _, said = typed(t, "pair"); code != exitFailed || !strings.Contains(said, c.want) || called() != "" {
+			t.Fatalf("%v 之后 whale pair 应当说明 %q 而不生成链接：%d %q", c.change, c.want, code, said)
+		}
+		if code, out, said = typed(t, c.undo...); code != 0 || said != "" {
+			t.Fatalf("%v：%d %q %q", c.undo, code, out, said)
+		}
+	}
+	first = address()
+
+	// Removed in the panel: that is said. Signing in is for the person to ask
+	// for, and what was decided about the service still holds.
+	if code := r.do(alice, "DELETE", "/api/v1/devices/"+mustOpen(t, dir).state.Device.ID, nil, nil); code != 204 {
 		t.Fatalf("面板里移除返回 %d", code)
 	}
-	code, out, said = typed(t, "pair")
-	if code != 0 || said != "" || len(d.seen) != 2 || d.live || d.ran("launchctl bootstrap") != 2 || parked(dir) != parkedManual {
-		t.Fatalf("被移除后 whale pair 应当重新登录，并且仍然不装服务：%d %q %q %v", code, out, said, d.calls)
+	code, _, said = typed(t, "pair")
+	if code != exitFailed || !strings.Contains(said, "whale login") || len(d.seen) != 1 || d.live || d.ran("launchctl bootstrap") != 3 || parked(dir) != parkedManual || called() != "" {
+		t.Fatalf("被移除后 whale pair 应当说明，并且什么都不动：%d %q %v", code, said, d.calls)
+	}
+	if code, out, said = typed(t, "up", "orca", orca, "--no-service"); code != 0 || said != "" || len(d.seen) != 2 || d.live || d.ran("launchctl bootstrap") != 3 || parked(dir) != parkedManual {
+		t.Fatalf("whale up orca 应当重新登录并重新接出：%d %q %q", code, out, said)
+	}
+	if code, out, said = typed(t, "pair"); code != 0 || said != "" {
+		t.Fatalf("whale pair：%d %q %q", code, out, said)
 	}
 	if got, now := called(), address(); now == first || got != "pair\n--address\n"+now+"\n" {
-		t.Fatalf("重新登记后交给 Orca 的应当是新的地址：%q", got)
+		t.Fatalf("重新登录后交给 Orca 的应当是新的地址：%q", got)
 	}
 }
 
@@ -140,17 +193,8 @@ func TestPairLeavesTheServiceAsItIs(t *testing.T) {
 // It is passed on only when it is what this computer's hub hands out.
 func TestPairChecksTheAddress(t *testing.T) {
 	r := hubStage(t, nil)
-	alice := browser()
-	r.signIn(alice, 2001, "alice", "")
-	d := sit(t, "mini")
+	d, dir, m := enrolDesk(t, r, "mini")
 	called := d.orcaStub()
-	t.Setenv("WHALE_KEY", r.newKey(alice))
-	_, e := up(context.Background(), upOptions{hub: r.base, target: "127.0.0.1:9", foreground: true, say: d.say})
-	must(t, e)
-	t.Setenv("WHALE_KEY", "")
-	dir, _ := stateDir()
-	m, e := openMachine(dir)
-	must(t, e)
 
 	// From here on the computer asks a hub that answers whatever it likes.
 	var mu sync.Mutex
@@ -159,13 +203,14 @@ func TestPairChecksTheAddress(t *testing.T) {
 		mu.Lock()
 		defer mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]any{"name": "mini", "state": "ready", "address": answer, "device": map[string]any{"online": true, "target": "reachable"}})
+		json.NewEncoder(w).Encode(map[string]any{"account": "alice", "device": map[string]any{"id": m.state.Device.ID, "name": "mini", "online": true, "services": []any{
+			map[string]any{"id": m.state.Services[0].ID, "name": "orca", "proto": "ws", "mode": "link", "state": "ready", "online": true, "address": answer}}}})
 	}))
 	t.Cleanup(odd.Close)
-	note := m.note
-	note.Hub = odd.URL
-	text, _ := json.Marshal(note)
-	must(t, writeFile(filepath.Join(dir, "join.json"), text, 0600))
+	moved, e := readState(dir)
+	must(t, e)
+	moved.Hub = odd.URL
+	must(t, moved.save(dir))
 	host, link := strings.TrimPrefix(odd.URL, "http://"), strings.Repeat("a", linkLength)
 	good := "ws://" + host + "/t/" + link
 	for _, bad := range []string{
@@ -230,10 +275,10 @@ func TestPairSaysWhereOrcaOptionsGo(t *testing.T) {
 	d, _, _ := enrolDesk(t, r, "mini")
 	called := d.orcaStub()
 	code, out, said := typed(t, "pair", "--rotate")
-	if code != 1 || out != "" || !strings.Contains(said, "选项不对") || !strings.Contains(said, "要传给 orca 的选项请写在 -- 之后：whale pair -- --rotate\n") || called() != "" {
+	if code != exitUsage || out != "" || !strings.Contains(said, "选项不对") || !strings.Contains(said, "要传给 orca 的选项请写在 -- 之后：whale pair -- --rotate\n") || called() != "" {
 		t.Fatalf("不认识的选项应当提示写在 -- 之后：%d %q %q", code, out, said)
 	}
-	if code, _, said = typed(t, "pair", "--mobile", "--rotate", "x"); code != 1 || !strings.Contains(said, "whale pair --mobile -- --rotate x\n") {
+	if code, _, said = typed(t, "pair", "--mobile", "--rotate", "x"); code != exitUsage || !strings.Contains(said, "whale pair --mobile -- --rotate x\n") {
 		t.Fatalf("提示里 whale 自己的选项应当留在前面：%d %q", code, said)
 	}
 	// Written after --, it reaches orca untouched.

@@ -87,38 +87,38 @@ func TestServiceIsLoadedWhereItBelongs(t *testing.T) {
 	}
 
 	// Switched off in System Settings while it runs: status says so, in words
-	// and in a field, and up switches it on again without a restart.
+	// and in a field, and start switches it on again without a restart.
 	d = sit(t, "被关掉过的")
 	b, e = newBackground()
 	must(t, e)
 	must(t, b.ensure())
 	dir, _ := stateDir()
-	if now := survey(ctx, dir, nil); now.Service.Disabled || strings.Contains(asText(now), "disabled") {
+	if now := survey(ctx, dir); now.Agent.Disabled || strings.Contains(asText(now), "disabled") {
 		t.Fatalf("没有被关闭时不应这样报告：%s", asText(now))
 	}
 	d.off = true
-	now := survey(ctx, dir, nil)
+	now := survey(ctx, dir)
 	now.Enrolled, now.Certificate = true, "2027-01-01"
 	told := &bytes.Buffer{}
-	if now.print(told); !now.Service.Disabled || !now.Service.Running || !strings.Contains(asText(now), `"disabled":true`) ||
-		!strings.Contains(told.String(), "登录项与扩展") || !strings.Contains(told.String(), "下次登录不会自动启动") || !strings.Contains(told.String(), "whale up") {
+	if now.print(told); !now.Agent.Disabled || !now.Agent.Running || !strings.Contains(asText(now), `"disabled":true`) ||
+		!strings.Contains(told.String(), "登录项与扩展") || !strings.Contains(told.String(), "下次登录不会自动启动") || !strings.Contains(told.String(), "whale start") {
 		t.Fatalf("被系统设置关闭时状态里应当说明：%s\n%s", asText(now), told)
 	}
 	must(t, b.ensure())
 	if d.off || d.ran("launchctl enable gui/") != 1 || d.ran("launchctl enable user/") != 0 || d.ran("launchctl bootstrap") != 1 {
-		t.Fatalf("whale up 应当只在所用的域里重新打开，不必重启：%v", d.calls)
+		t.Fatalf("whale start 应当只在所用的域里重新打开，不必重启：%v", d.calls)
 	}
 	// After the next login it is not running at all.
 	d.off, d.live = true, false
-	now = survey(ctx, dir, nil)
+	now = survey(ctx, dir)
 	now.Enrolled, now.Certificate = true, "2027-01-01"
 	told.Reset()
-	if now.print(told); !now.Service.Disabled || now.Service.Running || !strings.Contains(told.String(), "所以没有运行") {
+	if now.print(told); !now.Agent.Disabled || now.Agent.Running || !strings.Contains(told.String(), "所以没有运行") {
 		t.Fatalf("被关闭而没有运行时应当说明原因：%s\n%s", asText(now), told)
 	}
 	must(t, b.ensure())
-	if now = survey(ctx, dir, nil); d.off || !d.live || now.Service.Disabled || !now.Service.Running || d.ran("launchctl enable gui/") != 2 || d.ran("launchctl enable user/") != 0 {
-		t.Fatalf("whale up 应当把被关闭的服务重新打开并启动：%v", d.calls)
+	if now = survey(ctx, dir); d.off || !d.live || now.Agent.Disabled || !now.Agent.Running || d.ran("launchctl enable gui/") != 2 || d.ran("launchctl enable user/") != 0 {
+		t.Fatalf("whale start 应当把被关闭的服务重新打开并启动：%v", d.calls)
 	}
 
 	// A service that ends as soon as it starts is not reported as started.
@@ -160,7 +160,7 @@ func TestDownIsTruthful(t *testing.T) {
 	}
 	// It stops, and the system is asked again before that is said.
 	must(t, b.ensure())
-	if code, out, said := typed(t, "down"); code != 0 || said != "" || !strings.Contains(out, "已停止后台服务") || d.live || exists(b.plist()) {
+	if code, out, said := typed(t, "stop"); code != 0 || said != "" || !strings.Contains(out, "已停止后台服务") || d.live || exists(b.plist()) {
 		t.Fatalf("停止后台服务：%d %q %q", code, out, said)
 	}
 	// It does not stop. The wait is longer than the service is given to end.
@@ -181,7 +181,7 @@ func TestDownIsTruthful(t *testing.T) {
 	d.stuck = false
 	must(t, b.ensure())
 	d.stuck = true
-	code, out, said := typed(t, "down")
+	code, out, said := typed(t, "stop")
 	if code != 1 || !strings.Contains(said, "没有完全停止") || !strings.Contains(said, "没有停下来") || strings.Contains(out, "已停止") || !strings.Contains(out, "已删除 "+b.plist()) {
 		t.Fatalf("没停下来时命令应当失败并说明：%d %q %q", code, out, said)
 	}

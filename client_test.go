@@ -1,11 +1,13 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/base64"
@@ -13,7 +15,9 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"io"
 	"math/big"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -72,11 +76,13 @@ func (d *desk) use(name string) {
 	d.t.Helper()
 	d.t.Setenv("HOME", d.home)
 	d.t.Setenv("WHALE_HOME", filepath.Join(d.home, "state"))
-	oldTool, oldBrowse, oldName, oldExe, oldRecheck, oldManager := tool, browse, computerName, executable, recheck, manager
+	oldTool, oldBrowse, oldName, oldExe, oldRecheck, oldManager, oldCaffeine := tool, browse, computerName, executable, recheck, manager, caffeine
 	d.t.Cleanup(func() {
-		tool, browse, computerName, executable, recheck, manager = oldTool, oldBrowse, oldName, oldExe, oldRecheck, oldManager
+		tool, browse, computerName, executable, recheck, manager, caffeine = oldTool, oldBrowse, oldName, oldExe, oldRecheck, oldManager, oldCaffeine
 	})
 	recheck = 10 * time.Millisecond
+	// Nothing a test runs keeps the real computer awake.
+	caffeine = func(string) (func(), bool) { return func() {}, true }
 	// The pretend service manager of every desk is that of a Mac.
 	manager = "darwin"
 	quick(d.t)
@@ -209,21 +215,18 @@ func (d *desk) serve(r *hubRig) {
 	d.start()
 }
 
-// tune makes the service of the current desk as quick as a test needs it.
+// tune lets the computer at the current desk sleep. The timers of its engines
+// are short already: hubStage sees to that.
 func (d *desk) tune() {
 	d.t.Helper()
 	dir, e := stateDir()
 	must(d.t, e)
-	path := filepath.Join(dir, "bridge.yaml")
-	c := loadTest(d.t, path).Config
-	c.Pool, c.BurstPool, c.AllowSleep = min(c.Pool, 4), 0, true
-	c.Heartbeat, c.Pong, c.Handshake, c.Dial = 150*time.Millisecond, time.Second, 2*time.Second, time.Second
-	c.Wait, c.Drain, c.RetryMin, c.RetryMax = 600*time.Millisecond, 250*time.Millisecond, 100*time.Millisecond, 300*time.Millisecond
-	writeTest(d.t, path, c)
+	_, e = resleep(dir, true)
+	must(d.t, e)
 }
 
-// serving is a background service a test has running.
-type serving struct {
+// shift is a background service a test has running.
+type shift struct {
 	t      *testing.T
 	cancel context.CancelFunc
 	ended  chan struct{}
@@ -232,10 +235,10 @@ type serving struct {
 
 // start runs the background service of the current desk with what is on disk.
 // It is stopped when the test ends, unless the test stops it before.
-func (d *desk) start() *serving {
+func (d *desk) start() *shift {
 	d.t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &serving{t: d.t, cancel: cancel, ended: make(chan struct{})}
+	s := &shift{t: d.t, cancel: cancel, ended: make(chan struct{})}
 	home, exe := d.home, d.exe
 	go func() {
 		// The service is told its place: the test moves on to other computers
@@ -247,8 +250,94 @@ func (d *desk) start() *serving {
 	return s
 }
 
+// away is what the service of a computer has running that the relay does not
+// have: engines that never got anywhere.
+func away(t *testing.T, m *machine) *fleet {
+	t.Helper()
+	secure := &tls.Config{MinVersion: tls.VersionTLS13}
+	cfg, e := m.settingsFor(secure, "device", Route{Name: m.state.Device.ID}, 1)
+	must(t, e)
+	return &fleet{m: m, secure: secure, relay: m.state.Relay, journal: newJournal(), beacon: newEngine(cfg), served: map[string]*serving{}, failed: map[string]string{}}
+}
+
+// keeps is the housekeeping of a computer the relay does not have. It does
+// not look for new versions by itself.
+func keeps(t *testing.T, m *machine, exe string, brewed bool) *keeper {
+	t.Helper()
+	k := newKeeper(m, true, exe, brewed)
+	k.fleet, k.update = away(t, m), time.Now().Add(time.Hour)
+	return k
+}
+
+// roster is what the hub shows an account of its devices.
+func (r *hubRig) roster(who any) []deviceSeen {
+	r.t.Helper()
+	var list struct{ Devices []deviceSeen }
+	if code := r.do(who, "GET", "/api/v1/devices", nil, &list); code != 200 {
+		r.t.Fatalf("列出设备返回 %d", code)
+	}
+	return list.Devices
+}
+
+// switched is a service that changes protocols when it is asked to and then
+// sends back whatever it is sent, as a WebSocket server does after its
+// handshake.
+func switched(t *testing.T) (address string) {
+	t.Helper()
+	l := listener(t)
+	t.Cleanup(func() { l.Close() })
+	go func() {
+		for {
+			c, e := l.Accept()
+			if e != nil {
+				return
+			}
+			go func() {
+				defer c.Close()
+				br := bufio.NewReader(c)
+				if q, e := http.ReadRequest(br); e != nil || q.Header.Get("Upgrade") != "websocket" {
+					return
+				}
+				io.WriteString(c, "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Accept: kept\r\n\r\n")
+				io.Copy(c, br)
+			}()
+		}
+	}()
+	return l.Addr().String()
+}
+
+// throughAddress opens an address the way a WebSocket client does, and
+// reports whether what is sent through it comes back from behind it.
+func throughAddress(t *testing.T, address, text string) error {
+	t.Helper()
+	u, e := url.Parse(address)
+	must(t, e)
+	c, e := net.DialTimeout("tcp", u.Host, 2*time.Second)
+	if e != nil {
+		return e
+	}
+	defer c.Close()
+	c.SetDeadline(time.Now().Add(10 * time.Second))
+	io.WriteString(c, "GET "+u.Path+"/socket?x=1 HTTP/1.1\r\nHost: orca.example\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Key: dGVzdA==\r\n\r\nearly")
+	br := bufio.NewReader(c)
+	res, e := http.ReadResponse(br, nil)
+	if e != nil {
+		return e
+	}
+	if res.StatusCode != 101 {
+		return errors.New(res.Status)
+	}
+	// What was sent before the answer had come is not lost either.
+	io.WriteString(c, text)
+	got := make([]byte, len("early"+text))
+	if _, e = io.ReadFull(br, got); e == nil && string(got) != "early"+text {
+		e = errors.New("回显不对：" + string(got))
+	}
+	return e
+}
+
 // exited reports whether the service has ended by itself.
-func (s *serving) exited() bool {
+func (s *shift) exited() bool {
 	select {
 	case <-s.ended:
 		return true
@@ -258,7 +347,7 @@ func (s *serving) exited() bool {
 }
 
 // stop ends the service and returns what it ended with.
-func (s *serving) stop() error {
+func (s *shift) stop() error {
 	s.t.Helper()
 	s.cancel()
 	select {
@@ -271,9 +360,8 @@ func (s *serving) stop() error {
 }
 
 func TestWhaleUp(t *testing.T) {
-	r := hubStage(t, func(c *HubConfig) { c.Limits.Bridges = 3 })
-	target := newWebTarget(t)
-	orca := target.l.Addr().String()
+	r := hubStage(t, func(c *HubConfig) { c.Limits.Devices = 3 })
+	orca := switched(t)
 	alice := browser()
 	r.signIn(alice, 2001, "alice", "")
 	ctx := context.Background()
@@ -287,7 +375,7 @@ func TestWhaleUp(t *testing.T) {
 		}
 		looked <- seen
 	})
-	now, e := up(ctx, upOptions{hub: r.base, target: orca, foreground: true, say: mini.say})
+	now, e := login(ctx, loginOptions{hub: r.base, foreground: true, say: mini.say})
 	must(t, e)
 	shown := <-looked
 	if len(mini.seen) != 1 || !strings.HasPrefix(mini.seen[0], r.base+"/link?code=") {
@@ -296,85 +384,101 @@ func TestWhaleUp(t *testing.T) {
 	if shown["name"] != "书房的 Mac mini" || shown["platform"] != runtime.GOOS+"/"+runtime.GOARCH || shown["version"] != version || shown["replace"] != false {
 		t.Fatalf("批准页看到的内容不对：%v", shown)
 	}
-	if !now.Enrolled || now.Name != "书房的 Mac mini" || now.Account != "alice" || !strings.Contains(now.Address, "/t/") || now.Target != orca || now.Online {
-		t.Fatalf("登记后的状态不对：%+v", now)
+	// Signing in makes a device, and nothing of the computer is offered by it.
+	if !now.Enrolled || now.Name != "书房的 Mac mini" || now.Account != "alice" || now.Online || len(now.Services) != 0 {
+		t.Fatalf("登录后的状态不对：%+v", now)
+	}
+	if list := r.roster(alice); len(list) != 1 || list[0].ID != now.ID || len(list[0].Services) != 0 {
+		t.Fatalf("登录只应登记这台设备，不应接出任何服务：%+v", list)
 	}
 	if mini.ran("launchctl bootstrap") != 0 {
 		t.Fatal("加了 no-service 就不应安装后台服务")
 	}
 	said := &bytes.Buffer{}
-	if now.print(said); !strings.Contains(said.String(), "等你运行 whale daemon") || strings.Contains(said.String(), "whale up 会安装") {
+	if now.print(said); !strings.Contains(said.String(), "等你运行 whale daemon") || strings.Contains(said.String(), "whale start 会安装") {
 		t.Fatalf("没装后台服务时应当说清楚接下来由谁运行：\n%s", said)
 	}
+
+	// Its service is added, the way "whale up orca" does on a computer that is
+	// signed in already. The address belongs to the service.
+	code, out, complaint := typed(t, "up", "orca", orca, "--no-service")
+	if code != 0 || complaint != "" || len(mini.seen) != 1 || !strings.Contains(out, "已接出服务 orca") {
+		t.Fatalf("whale up orca 应当接出 Orca 而不再登录：%d %q %q", code, out, complaint)
+	}
 	dir, _ := stateDir()
-	for _, name := range []string{"identity.key", "identity.crt", "ca.crt", "issuer.crt", "join.json", "bridge.yaml"} {
+	now = survey(ctx, dir)
+	if len(now.Services) != 1 {
+		t.Fatalf("应当恰好有一个服务：%+v", now.Services)
+	}
+	first := now.Services[0]
+	if first.Name != "orca" || first.Template != "orca" || first.Proto != "ws" || first.Mode != "link" || !strings.Contains(first.Address, "/t/") || !strings.Contains(out, first.Address) || first.Target != orca {
+		t.Fatalf("接出的服务不对：%+v\n%s", first, out)
+	}
+	for _, name := range []string{"identity.key", "identity.crt", "ca.crt", "issuer.crt", "whale.yaml"} {
 		st, e := os.Stat(filepath.Join(dir, name))
 		if e != nil || st.Mode().Perm() != 0600 {
 			t.Fatalf("%s 应当存在且只有本人可读：%v", name, e)
 		}
 	}
-	if raw, _ := os.ReadFile(filepath.Join(dir, "join.json")); strings.Contains(string(raw), "wbt_") || strings.Contains(string(raw), "wbk_") {
-		t.Fatal("本机不应保存任何账号凭据")
+	for _, name := range names(t, dir) {
+		if text := content(filepath.Join(dir, name)); strings.Contains(text, "wbt_") || strings.Contains(text, "wbk_") {
+			t.Fatalf("本机不应保存任何账号凭据：%s", name)
+		}
+	}
+	// Where the service leads is known on this computer and nowhere else.
+	var told map[string]any
+	if r.do(alice, "GET", "/api/v1/devices", nil, &told); strings.Contains(asText(told), orca) {
+		t.Fatalf("服务接到哪里不应告诉门户：%s", asText(told))
 	}
 
 	// Its service connects, and the address reaches the service behind it.
 	mini.serve(r)
 	eventually(t, func() bool {
-		m, _ := openMachine(dir)
-		s := survey(context.Background(), dir, m)
-		return s.Online && s.Orca == "reachable" && s.State == "ready"
+		s := survey(ctx, dir)
+		return s.Online && len(s.Services) == 1 && s.Services[0].Local == "reachable" && s.Services[0].State == "ready"
 	})
-	c, br, status := r.open(now.Address, "/socket?x=1")
-	if !strings.HasPrefix(status, "HTTP/1.1 101") {
-		t.Fatalf("经地址握手失败：%s", status)
+	if e := throughAddress(t, first.Address, "你好"); e != nil {
+		t.Fatalf("经地址握手和回显失败：%v", e)
 	}
-	expectEcho(t, c, br, "", "early")
-	expectEcho(t, c, br, "你好", "你好")
-	c.Close()
 
 	// Running up again changes nothing and asks nobody.
-	again, e := up(ctx, upOptions{foreground: true, say: mini.say})
-	must(t, e)
-	if again.Address != now.Address || len(mini.seen) != 1 || !again.Online {
-		t.Fatalf("重复运行不应重新登记：%+v", again)
+	code, out, complaint = typed(t, "up", "orca", "--no-service")
+	again := survey(ctx, dir)
+	if code != 0 || complaint != "" || strings.Contains(out, "已接出服务") || len(again.Services) != 1 || again.Services[0].Address != first.Address || again.ID != now.ID || len(mini.seen) != 1 || !again.Online {
+		t.Fatalf("重复运行不应重新登记，也不应重复添加服务：%d %q %q %+v", code, out, complaint, again)
 	}
-	if _, e = up(ctx, upOptions{hub: "https://other.example", foreground: true}); e == nil {
-		t.Fatal("换门户应当先卸载")
+	if _, e = login(ctx, loginOptions{hub: "https://other.example", foreground: true}); e == nil || !strings.Contains(e.Error(), "whale uninstall") {
+		t.Fatalf("换门户应当先卸载：%v", e)
 	}
 
 	// A second computer of the same name gets a name of its own.
 	twin := sit(t, "书房的 Mac mini")
 	twin.agree = r.approve(alice, true, nil)
-	second, e := up(ctx, upOptions{hub: r.base, target: orca, foreground: true, say: twin.say})
+	second, e := login(ctx, loginOptions{hub: r.base, foreground: true, say: twin.say})
 	must(t, e)
-	if second.Name != "书房的 Mac mini-2" || second.Address == now.Address {
-		t.Fatalf("同名的另一台电脑应当另起名字：%+v", second)
+	place, _ := stateDir()
+	added, e := addService(ctx, mustOpen(t, place), addOptions{template: "orca", target: orca})
+	must(t, e)
+	if second.Name != "书房的 Mac mini-2" || second.ID == now.ID || added.seen.Address == first.Address || added.seen.Address == "" {
+		t.Fatalf("同名的另一台电脑应当另起名字、另有地址：%+v %+v", second, added.seen)
 	}
 
-	// Its registration is revoked in the panel after it was renamed there. The
+	// Its key is taken away in the panel after it was renamed there. The
 	// computer signs in again and gets its old place back: the same address,
-	// under the name its owner gave it.
-	if _, e = up(ctx, upOptions{foreground: true, say: twin.say}); e != nil || len(twin.seen) != 1 {
+	// under the name its owner gave it, leading where it led.
+	if _, e = login(ctx, loginOptions{foreground: true, say: twin.say}); e != nil || len(twin.seen) != 1 {
 		t.Fatalf("登记还在时不应再次登录：%v %v", e, twin.seen)
 	}
-	var list struct{ Bridges []bridgeJSON }
-	r.do(alice, "GET", "/api/v1/bridges", nil, &list)
-	var lost bridgeJSON
-	for _, b := range list.Bridges {
-		if b.Name == second.Name {
-			lost = b
-		}
-	}
-	if code := r.do(alice, "PATCH", "/api/v1/bridges/"+lost.ID, map[string]string{"name": "客厅的"}, nil); code != 200 {
+	if code := r.do(alice, "PATCH", "/api/v1/devices/"+second.ID, map[string]string{"name": "客厅的"}, nil); code != 200 {
 		t.Fatalf("改名返回 %d", code)
 	}
-	if code := r.do(alice, "DELETE", "/api/v1/bridges/"+lost.ID+"/identities/"+lost.Device.ID, nil, nil); code != 204 {
+	if code := r.do(alice, "DELETE", "/api/v1/devices/"+second.ID+"/key", nil, nil); code/100 != 2 {
 		t.Fatalf("吊销返回 %d", code)
 	}
-	back, e := up(ctx, upOptions{foreground: true, say: twin.say})
+	back, e := login(ctx, loginOptions{foreground: true, say: twin.say})
 	must(t, e)
-	if len(twin.seen) != 2 || back.Name != "客厅的" || back.Address != second.Address || back.Target != orca {
-		t.Fatalf("被吊销后重新登记应当回到原来的位置：%+v（打开浏览器 %d 次）", back, len(twin.seen))
+	if len(twin.seen) != 2 || back.Name != "客厅的" || back.ID != second.ID || len(back.Services) != 1 || back.Services[0].Address != added.seen.Address || back.Services[0].Target != orca {
+		t.Fatalf("被吊销后重新登录应当回到原来的位置：%+v（打开浏览器 %d 次）", back, len(twin.seen))
 	}
 
 	// The page a person confirms on is served like the others.
@@ -385,17 +489,21 @@ func TestWhaleUp(t *testing.T) {
 	// A name given on purpose is not silently changed, and the person is told
 	// in the browser, before anything is enrolled.
 	third := sit(t, "别的名字")
-	var refusal map[string]any
-	answered := make(chan int, 1)
-	third.agree = r.approve(alice, true, func(code int, seen map[string]any) { refusal = seen; answered <- code })
+	type reply struct {
+		code int
+		seen map[string]any
+	}
+	answered := make(chan reply, 1)
+	tell := func(code int, seen map[string]any) { answered <- reply{code, seen} }
+	third.agree = r.approve(alice, true, tell)
 	short, cancel := context.WithCancel(ctx)
 	failed := make(chan error, 1)
 	go func() {
-		_, e := up(short, upOptions{hub: r.base, name: "书房的 Mac mini", target: orca, foreground: true, say: third.say})
+		_, e := login(short, loginOptions{hub: r.base, name: "书房的 Mac mini", foreground: true, say: third.say})
 		failed <- e
 	}()
-	if code := <-answered; code != 409 || !strings.Contains(asText(refusal), "--replace") {
-		t.Fatalf("同名冲突应在批准时说明：%d %v", code, refusal)
+	if got := <-answered; got.code != 409 || !strings.Contains(asText(got.seen), "--replace") {
+		t.Fatalf("同名冲突应在批准时说明：%d %v", got.code, got.seen)
 	}
 	cancel()
 	if e := <-failed; e == nil {
@@ -403,42 +511,62 @@ func TestWhaleUp(t *testing.T) {
 	}
 
 	// Taking over keeps the address: the reinstalled computer is the same one.
+	// Where the service led was known to the old computer only, and is said to
+	// be missing.
 	third.agree = r.approve(alice, true, func(code int, seen map[string]any) {
 		if code != 204 {
 			t.Errorf("接管的批准返回 %d：%v", code, seen)
 		}
 	})
-	taken, e := up(ctx, upOptions{hub: r.base, name: "书房的 Mac mini", replace: true, target: orca, foreground: true, say: third.say})
+	taken, e := login(ctx, loginOptions{hub: r.base, name: "书房的 Mac mini", replace: true, foreground: true, say: third.say})
 	must(t, e)
-	if taken.Address != now.Address || taken.Name != "书房的 Mac mini" {
-		t.Fatalf("接管后地址应当不变：%+v", taken)
+	if taken.ID != now.ID || taken.Name != "书房的 Mac mini" || len(taken.Services) != 1 || taken.Services[0].Address != first.Address || taken.Services[0].Target != "" {
+		t.Fatalf("接管后设备和地址应当不变：%+v", taken)
+	}
+	if code, out, complaint = typed(t, "service", "update", "orca", "--target", orca); code != 0 || complaint != "" {
+		t.Fatalf("接管后应当能重新说明服务接到哪里：%d %q %q", code, out, complaint)
+	}
+	third.serve(r)
+	taker, _ := stateDir()
+	eventually(t, func() bool {
+		s := survey(ctx, taker)
+		return s.Online && len(s.Services) == 1 && s.Services[0].State == "ready"
+	})
+	if e := throughAddress(t, first.Address, "接手之后"); e != nil {
+		t.Fatalf("接管之后原来的地址应当通到新的电脑：%v", e)
 	}
 	mini.use("书房的 Mac mini")
-	old, e := openMachine(dir)
-	must(t, e)
-	if _, e = old.status(context.Background()); !forgotten(e) {
-		t.Fatalf("被接管的那台应当失效：%v", e)
+	if _, e = mustOpen(t, dir).status(ctx); !revoked(e) || forgotten(e) {
+		t.Fatalf("被接管的那台，密钥应当失效而设备还在：%v", e)
 	}
 
 	// The account is full now: said in the browser as well.
+	t.Setenv("WHALE_KEY", r.newKey(alice, "enroll"))
+	_, e = enlist(ctx, filepath.Join(r.root, "占位"), loginOptions{hub: r.base, name: "占位"}, nil, mini.say)
+	must(t, e)
+	t.Setenv("WHALE_KEY", "")
 	full := sit(t, "第四台")
-	full.agree = r.approve(alice, true, func(code int, seen map[string]any) { refusal = seen; answered <- code })
+	full.agree = r.approve(alice, true, tell)
 	short, cancel = context.WithCancel(ctx)
 	go func() {
-		_, e := up(short, upOptions{hub: r.base, target: orca, foreground: true, say: full.say})
+		_, e := login(short, loginOptions{hub: r.base, foreground: true, say: full.say})
 		failed <- e
 	}()
-	r.do(alice, "POST", "/api/v1/bridges", map[string]string{"name": "占位"}, nil)
-	if code := <-answered; code != 409 || !strings.Contains(asText(refusal), "最多 3 台") {
-		t.Fatalf("配额应在批准时说明：%d %v", code, refusal)
+	if got := <-answered; got.code != 409 || !strings.Contains(asText(got.seen), "最多 3 台") {
+		t.Fatalf("配额应在批准时说明：%d %v", got.code, got.seen)
 	}
 	cancel()
-	<-failed
+	if e := <-failed; e == nil {
+		t.Fatal("账号已满时不应登记成功")
+	}
 
 	// Saying no in the browser ends it.
 	full.agree = r.approve(alice, false, nil)
-	if _, e = up(ctx, upOptions{hub: r.base, target: orca, foreground: true, say: full.say}); e == nil || !strings.Contains(e.Error(), "拒绝") {
+	if _, e = login(ctx, loginOptions{hub: r.base, foreground: true, say: full.say}); e == nil || !strings.Contains(e.Error(), "拒绝") {
 		t.Fatalf("拒绝后应当报告：%v", e)
+	}
+	if list := r.roster(alice); len(list) != 3 {
+		t.Fatalf("没有批准的电脑不应留下登记：%+v", list)
 	}
 }
 
@@ -451,32 +579,32 @@ func asText(v any) string {
 // renewal and leaving need no account credential.
 func TestMachineSpeaksForItself(t *testing.T) {
 	r := hubStage(t, nil)
-	target := newWebTarget(t)
 	alice := browser()
 	r.signIn(alice, 2001, "alice", "")
 	d := sit(t, "mini")
 	t.Setenv("WHALE_KEY", r.newKey(alice))
-	now, e := up(context.Background(), upOptions{hub: r.base, target: target.l.Addr().String(), foreground: true, say: d.say})
+	now, e := login(context.Background(), loginOptions{hub: r.base, foreground: true, say: d.say})
 	must(t, e)
 	if len(d.seen) != 0 || now.Account != "alice" {
 		t.Fatalf("有 API 密钥时不应打开浏览器：%v %+v", d.seen, now)
 	}
 	t.Setenv("WHALE_KEY", "")
 	dir, _ := stateDir()
-	m, e := openMachine(dir)
+	added, e := addService(context.Background(), mustOpen(t, dir), addOptions{template: "orca", target: r.echo.Addr().String()})
 	must(t, e)
+	m := mustOpen(t, dir)
 
 	// A request counts once, and only with the right key and certificate.
 	send := func(change func(head map[string]string)) int {
 		body := []byte("{}")
 		at, nonce := time.Now().Unix(), token(16)
-		head := map[string]string{"X-Whale-Machine": m.note.Identity, "X-Whale-Time": itoa(at), "X-Whale-Nonce": nonce,
+		head := map[string]string{"X-Whale-Machine": m.state.Device.ID, "X-Whale-Time": itoa(at), "X-Whale-Nonce": nonce,
 			"X-Whale-Certificate": base64.StdEncoding.EncodeToString(m.leaf.Raw)}
-		head["X-Whale-Signature"] = base64.StdEncoding.EncodeToString(ed25519.Sign(m.key, machineMessage(r.base, "POST", "/api/v1/machine/status", head["X-Whale-Time"], nonce, body)))
+		head["X-Whale-Signature"] = base64.StdEncoding.EncodeToString(ed25519.Sign(m.key, machineMessage(r.base, "POST", "/api/v1/device/status", head["X-Whale-Time"], nonce, body)))
 		if change != nil {
 			change(head)
 		}
-		e := m.hub.send("/api/v1/machine/status", head, body, nil)
+		e := m.hub.send("/api/v1/device/status", head, body, nil)
 		var fail *apiError
 		switch {
 		case e == nil:
@@ -518,17 +646,17 @@ func TestMachineSpeaksForItself(t *testing.T) {
 	_, stranger, _ := ed25519.GenerateKey(rand.Reader)
 	for name, change := range map[string]func(map[string]string){
 		"别人的签名": func(h map[string]string) {
-			h["X-Whale-Signature"] = base64.StdEncoding.EncodeToString(ed25519.Sign(stranger, machineMessage(r.base, "POST", "/api/v1/machine/status", h["X-Whale-Time"], h["X-Whale-Nonce"], []byte("{}"))))
+			h["X-Whale-Signature"] = base64.StdEncoding.EncodeToString(ed25519.Sign(stranger, machineMessage(r.base, "POST", "/api/v1/device/status", h["X-Whale-Time"], h["X-Whale-Nonce"], []byte("{}"))))
 		},
 		"签的是别的接口": func(h map[string]string) {
-			h["X-Whale-Signature"] = base64.StdEncoding.EncodeToString(ed25519.Sign(m.key, machineMessage(r.base, "POST", "/api/v1/machine/leave", h["X-Whale-Time"], h["X-Whale-Nonce"], []byte("{}"))))
+			h["X-Whale-Signature"] = base64.StdEncoding.EncodeToString(ed25519.Sign(m.key, machineMessage(r.base, "POST", "/api/v1/device/leave", h["X-Whale-Time"], h["X-Whale-Nonce"], []byte("{}"))))
 		},
 		"签的是别的门户": func(h map[string]string) {
-			h["X-Whale-Signature"] = base64.StdEncoding.EncodeToString(ed25519.Sign(m.key, machineMessage("https://other.example", "POST", "/api/v1/machine/status", h["X-Whale-Time"], h["X-Whale-Nonce"], []byte("{}"))))
+			h["X-Whale-Signature"] = base64.StdEncoding.EncodeToString(ed25519.Sign(m.key, machineMessage("https://other.example", "POST", "/api/v1/device/status", h["X-Whale-Time"], h["X-Whale-Nonce"], []byte("{}"))))
 		},
 		"过时的时间": func(h map[string]string) {
 			h["X-Whale-Time"] = itoa(time.Now().Add(-time.Hour).Unix())
-			h["X-Whale-Signature"] = base64.StdEncoding.EncodeToString(ed25519.Sign(m.key, machineMessage(r.base, "POST", "/api/v1/machine/status", h["X-Whale-Time"], h["X-Whale-Nonce"], []byte("{}"))))
+			h["X-Whale-Signature"] = base64.StdEncoding.EncodeToString(ed25519.Sign(m.key, machineMessage(r.base, "POST", "/api/v1/device/status", h["X-Whale-Time"], h["X-Whale-Nonce"], []byte("{}"))))
 		},
 		"没登记过的身份": func(h map[string]string) { h["X-Whale-Machine"] = "h-nosuchmachine" },
 		"缺少证书":    func(h map[string]string) { delete(h, "X-Whale-Certificate") },
@@ -553,7 +681,7 @@ func TestMachineSpeaksForItself(t *testing.T) {
 	if _, e = after.status(context.Background()); e != nil {
 		t.Fatalf("新证书应当能自证：%v", e)
 	}
-	lost := &machine{dir: m.dir, note: m.note, key: m.key, hub: m.hub}
+	lost := &machine{dir: m.dir, state: m.state, key: m.key, hub: m.hub}
 	lost.leaf, e = x509.ParseCertificate(mustBlock(t, "CERTIFICATE", was))
 	must(t, e)
 	if pin(lost.leaf) != before {
@@ -562,21 +690,24 @@ func TestMachineSpeaksForItself(t *testing.T) {
 	if _, e = lost.status(context.Background()); e != nil {
 		t.Fatalf("没收到续期回应的电脑，手里的证书到期前仍应有效：%v", e)
 	}
-	if !r.hub.admits(m.note.Bridge, m.note.Identity, before, keyPin(lost.leaf), true) || !r.hub.admits(m.note.Bridge, m.note.Identity, pin(after.leaf), keyPin(after.leaf), true) {
-		t.Fatal("续期前后的证书都应当被中继接受")
+	self := m.state.Device.ID
+	for _, route := range []string{self, added.seen.ID} {
+		if !r.hub.admits(route, self, before, keyPin(lost.leaf), true) || !r.hub.admits(route, self, pin(after.leaf), keyPin(after.leaf), true) {
+			t.Fatalf("续期前后的证书都应当被中继接受（%s）", route)
+		}
 	}
 	// The register survives a restart of the hub, the old certificate with it.
 	r.hub.mu.Lock()
-	record := *r.hub.ids[m.note.Identity]
+	record := *r.hub.devices[self]
 	r.hub.mu.Unlock()
 	var pinned string
-	must(t, r.hub.store.row([]any{&pinned}, "SELECT fingerprint FROM wb_identities WHERE id = ?", m.note.Identity))
+	must(t, r.hub.store.row([]any{&pinned}, "SELECT fingerprint FROM wb_devices WHERE id = ?", self))
 	if pinned != keyPin(m.leaf) || record.Fingerprint != pinned || !record.holds(before, keyPin(lost.leaf)) {
 		t.Fatalf("登记里记的应当是密钥：%s", pinned)
 	}
 	// A record from before keys were pinned names one certificate, and still
 	// lets that certificate in.
-	legacy := hubIdentity{Fingerprint: before}
+	legacy := hubDevice{Fingerprint: before}
 	if !legacy.holds(before, keyPin(lost.leaf)) || legacy.holds(pin(after.leaf), "") || record.holds(before, "") {
 		t.Fatal("旧登记只认它记下的那张证书，新登记只认密钥")
 	}
@@ -585,12 +716,12 @@ func TestMachineSpeaksForItself(t *testing.T) {
 	foreign, e := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{Subject: pkix.Name{CommonName: "whalebridge"}}, other)
 	must(t, e)
 	var fail *apiError
-	if e = after.call(context.Background(), "/api/v1/machine/renew", map[string]string{"csr": string(encode("CERTIFICATE REQUEST", foreign))}, nil); !errors.As(e, &fail) || fail.status != 422 {
+	if e = after.call(context.Background(), "/api/v1/device/renew", map[string]string{"csr": string(encode("CERTIFICATE REQUEST", foreign))}, nil); !errors.As(e, &fail) || fail.status != 422 {
 		t.Fatalf("续期不能换成别的密钥：%v", e)
 	}
 	// A certificate this hub never issued proves nothing, whatever it says.
-	forged := &machine{dir: m.dir, note: m.note, key: other, hub: m.hub}
-	forged.leaf = selfSigned(t, other, m.note.Identity)
+	forged := &machine{dir: m.dir, state: m.state, key: other, hub: m.hub}
+	forged.leaf = selfSigned(t, other, m.state.Device.ID)
 	if _, e = forged.status(context.Background()); !errors.As(e, &fail) || fail.code != "unverified" || forgotten(e) {
 		t.Fatalf("不是门户签发的证书不应被接受：%v", e)
 	}
@@ -605,7 +736,7 @@ func TestMachineSpeaksForItself(t *testing.T) {
 	if _, e = after.status(context.Background()); !errors.As(e, &fail) || fail.code != "account_disabled" || fail.status != 403 || forgotten(e) {
 		t.Fatalf("账号被停用时，电脑应当被告知而不是被当作已移除：%v", e)
 	}
-	barred := survey(context.Background(), dir, after)
+	barred := survey(context.Background(), dir)
 	told := &bytes.Buffer{}
 	if barred.print(told); barred.Reason != "account_disabled" || !strings.Contains(asText(barred), `"reason":"account_disabled"`) || !strings.Contains(told.String(), "账号已被停用") || !strings.Contains(told.String(), "登记保留") {
 		t.Fatalf("状态里应当说明账号被停用：%s\n%s", asText(barred), told)
@@ -641,12 +772,12 @@ func TestMachineSpeaksForItself(t *testing.T) {
 	if d.live || d.ran("launchctl bootout") != 1 {
 		t.Fatal("后台服务应当已经注销")
 	}
-	var list struct{ Bridges []bridgeJSON }
-	if r.do(alice, "GET", "/api/v1/bridges", nil, &list); len(list.Bridges) != 0 {
-		t.Fatalf("账号里不应再有这台电脑：%+v", list.Bridges)
+	if list := r.roster(alice); len(list) != 0 {
+		t.Fatalf("账号里不应再有这台电脑：%+v", list)
 	}
-	if r.status(strings.TrimPrefix(now.Address, "ws://"+strings.TrimPrefix(r.base, "http://"))) != 404 {
-		t.Fatal("卸载后地址应当失效")
+	link := strings.TrimPrefix(added.seen.Address, "ws://"+strings.TrimPrefix(r.base, "http://"))
+	if res, _ := r.fetch(link, "Connection", "Upgrade", "Upgrade", "websocket"); !strings.HasPrefix(link, "/t/") || res.StatusCode != 404 {
+		t.Fatalf("卸载后地址应当失效：%s %d", link, res.StatusCode)
 	}
 	if done, trouble, next = purge(context.Background(), false); len(done) != 0 || len(trouble) != 0 || len(next) != 0 {
 		t.Fatalf("再卸载一次应当无事可做：%v / %v / %v", done, trouble, next)
@@ -826,19 +957,18 @@ func TestSelfUpdate(t *testing.T) {
 // The service notices a replaced program and a deleted one.
 func TestKeeper(t *testing.T) {
 	r := hubStage(t, nil)
-	target := newWebTarget(t)
 	alice := browser()
 	r.signIn(alice, 2001, "alice", "")
 	d := sit(t, "mini")
 	t.Setenv("WHALE_KEY", r.newKey(alice))
-	_, e := up(context.Background(), upOptions{hub: r.base, target: target.l.Addr().String(), foreground: true, say: d.say})
+	_, e := login(context.Background(), loginOptions{hub: r.base, foreground: true, say: d.say})
 	must(t, e)
 	dir, _ := stateDir()
-	m, e := openMachine(dir)
+	_, e = addService(context.Background(), mustOpen(t, dir), addOptions{template: "orca", target: r.echo.Addr().String()})
 	must(t, e)
+	m := mustOpen(t, dir)
 	ctx := context.Background()
-	k := newKeeper(m, &service{}, true, d.exe, false)
-	k.update = time.Now().Add(time.Hour)
+	k := keeps(t, m, d.exe, false)
 	start := time.Now()
 	if k.exe != d.exe || k.tick(ctx, start) {
 		t.Fatal("没有变化时不应重启")
@@ -854,9 +984,8 @@ func TestKeeper(t *testing.T) {
 	}
 	// Deleted by hand: after a few minutes the service takes itself out of the
 	// system and ends. The enrolment stays. Installing the program again and
-	// running up brings the computer back as it was.
-	k = newKeeper(m, &service{}, true, d.exe, false)
-	k.update = time.Now().Add(time.Hour)
+	// signing in brings the computer back as it was.
+	k = keeps(t, m, d.exe, false)
 	b, e := newBackground()
 	must(t, e)
 	must(t, os.MkdirAll(filepath.Dir(b.plist()), 0755))
@@ -875,21 +1004,20 @@ func TestKeeper(t *testing.T) {
 	if d.live || exists(b.plist()) {
 		t.Fatal("程序没有了，后台服务的登记不应留着")
 	}
-	for _, name := range []string{"join.json", "identity.key", "identity.crt", "bridge.yaml"} {
+	for _, name := range []string{"whale.yaml", "identity.key", "identity.crt"} {
 		if !exists(filepath.Join(dir, name)) {
 			t.Fatalf("手动删除程序不算卸载，%s 应当留着", name)
 		}
 	}
-	var list struct{ Bridges []bridgeJSON }
-	if r.do(alice, "GET", "/api/v1/bridges", nil, &list); len(list.Bridges) != 1 {
+	if list := r.roster(alice); len(list) != 1 || len(list[0].Services) != 1 {
 		t.Fatal("手动删除程序不应把电脑从账号里注销")
 	}
 	must(t, os.WriteFile(d.exe, []byte("#!/bin/sh\necho 'WhaleBridge "+version+" test'\n"), 0755))
 	t.Setenv("WHALE_KEY", "")
-	if back, e := up(ctx, upOptions{foreground: true, say: d.say}); e != nil || back.Name != "mini" || back.Reason != "" || len(d.seen) != 0 {
-		t.Fatalf("重新装上程序后 whale up 应当原样恢复，不必重新登录：%+v %v", back, e)
+	if back, e := login(ctx, loginOptions{foreground: true, say: d.say}); e != nil || back.Name != "mini" || back.Reason != "" || len(d.seen) != 0 || len(back.Services) != 1 || back.Services[0].Target != r.echo.Addr().String() {
+		t.Fatalf("重新装上程序后 whale login 应当原样恢复，不必重新登录：%+v %v", back, e)
 	}
-	if again, e := openMachine(dir); e != nil || again.note.Identity != m.note.Identity {
+	if again, e := openMachine(dir); e != nil || again.state.Device.ID != m.state.Device.ID || !again.key.Equal(m.key) {
 		t.Fatalf("恢复后应当还是原来那份登记：%v", e)
 	}
 
@@ -925,17 +1053,15 @@ func TestKeeper(t *testing.T) {
 		}
 	}
 	t.Setenv("WHALE_KEY", r.newKey(alice))
-	_, e = up(ctx, upOptions{hub: r.base, target: target.l.Addr().String(), foreground: true, say: brew.say})
+	_, e = login(ctx, loginOptions{hub: r.base, foreground: true, say: brew.say})
 	must(t, e)
 	t.Setenv("WHALE_KEY", "")
 	mine, _ := stateDir()
 	held, e := openMachine(mine)
 	must(t, e)
-	bridges := func() (n int) {
-		var list struct{ Bridges []bridgeJSON }
-		r.do(alice, "GET", "/api/v1/bridges", nil, &list)
-		for _, b := range list.Bridges {
-			if b.ID == held.note.Bridge {
+	listed := func() (n int) {
+		for _, d := range r.roster(alice) {
+			if d.ID == held.state.Device.ID {
 				n++
 			}
 		}
@@ -943,20 +1069,19 @@ func TestKeeper(t *testing.T) {
 	}
 	// An upgrade: the link is gone for a while, the formula still has a keg.
 	// However long that takes, nothing is concluded from it.
-	k = newKeeper(held, &service{}, true, path, true)
-	k.update = time.Now().Add(time.Hour)
+	k = keeps(t, held, path, true)
 	must(t, os.Remove(link))
 	for _, minute := range []int{0, 2, 4, 30} {
 		if k.tick(ctx, start.Add(time.Duration(minute)*time.Minute)) {
 			t.Fatalf("Homebrew 还留着这个程序时不算卸载（第 %d 分钟）", minute)
 		}
 	}
-	if !exists(filepath.Join(mine, "join.json")) || bridges() != 1 {
+	if !exists(filepath.Join(mine, "whale.yaml")) || listed() != 1 {
 		t.Fatal("升级途中不应清理登记")
 	}
 	// The whole prefix is out of sight: a disk that is not mounted.
 	must(t, os.Rename(prefix, prefix+".away"))
-	if k.tick(ctx, start.Add(40*time.Minute)) || !exists(filepath.Join(mine, "join.json")) {
+	if k.tick(ctx, start.Add(40*time.Minute)) || !exists(filepath.Join(mine, "whale.yaml")) {
 		t.Fatal("Homebrew 的整个目录不见了不算卸载")
 	}
 	must(t, os.Rename(prefix+".away", prefix))
@@ -968,15 +1093,14 @@ func TestKeeper(t *testing.T) {
 	must(t, e)
 	must(t, os.MkdirAll(filepath.Dir(b.plist()), 0755))
 	must(t, os.WriteFile(b.plist(), []byte("x"), 0644))
-	k = newKeeper(held, &service{}, true, path, true)
-	k.update = time.Now().Add(time.Hour)
-	if k.tick(ctx, start) || k.tick(ctx, start.Add(2*time.Minute)) || !exists(filepath.Join(mine, "join.json")) {
+	k = keeps(t, held, path, true)
+	if k.tick(ctx, start) || k.tick(ctx, start.Add(2*time.Minute)) || !exists(filepath.Join(mine, "whale.yaml")) {
 		t.Fatal("刚卸载时不应清理：也许马上又装回来")
 	}
 	if !k.tick(ctx, start.Add(4*time.Minute)) {
 		t.Fatal("Homebrew 卸载几分钟后应当自行清理并退出")
 	}
-	if exists(mine) || exists(b.plist()) || brew.live || bridges() != 0 {
+	if exists(mine) || exists(b.plist()) || brew.live || listed() != 0 {
 		t.Fatal("Homebrew 卸载后应当注销这台电脑并清理全部文件")
 	}
 
@@ -986,13 +1110,12 @@ func TestKeeper(t *testing.T) {
 	// happens in between starts the count again. The program itself stays.
 	gone := sit(t, "在面板里被移除的")
 	t.Setenv("WHALE_KEY", r.newKey(alice))
-	was, e := up(context.Background(), upOptions{hub: r.base, target: target.l.Addr().String(), foreground: true, say: gone.say})
+	_, e = login(ctx, loginOptions{hub: r.base, foreground: true, say: gone.say})
 	must(t, e)
 	dir, _ = stateDir()
 	m, e = openMachine(dir)
 	must(t, e)
-	k = newKeeper(m, &service{}, true, gone.exe, false)
-	k.update = time.Now().Add(time.Hour)
+	k = keeps(t, m, gone.exe, false)
 	if k.tick(ctx, start) || k.tick(ctx, start.Add(2*time.Minute)) || k.tick(ctx, start.Add(4*time.Minute)) || k.denied != 0 {
 		t.Fatal("门户还认识这台电脑时不应清理")
 	}
@@ -1017,7 +1140,7 @@ func TestKeeper(t *testing.T) {
 	r.signIn(alice, 2001, "alice", "")
 	start = start.Add(time.Hour)
 
-	if code := r.do(alice, "DELETE", "/api/v1/bridges/"+m.note.Bridge, nil, nil); code != 204 || was.Address == "" {
+	if code := r.do(alice, "DELETE", "/api/v1/devices/"+m.state.Device.ID, nil, nil); code != 204 {
 		t.Fatalf("面板里移除返回 %d", code)
 	}
 	if k.tick(ctx, start.Add(10*time.Minute)) || k.denied != 1 {
@@ -1046,7 +1169,7 @@ func TestKeeper(t *testing.T) {
 	if k.tick(ctx, start.Add(34*time.Minute)) {
 		t.Fatal("没到再问的时候不应清理")
 	}
-	if _, e := os.Stat(filepath.Join(dir, "join.json")); e != nil {
+	if _, e := os.Stat(filepath.Join(dir, "whale.yaml")); e != nil {
 		t.Fatal("确认够数之前登记应当还在")
 	}
 	if !k.tick(ctx, start.Add(35*time.Minute)) {
@@ -1056,28 +1179,28 @@ func TestKeeper(t *testing.T) {
 		t.Fatal("被移除后不应留下登记")
 	}
 	if _, e := os.Stat(gone.exe); e != nil {
-		t.Fatal("程序本身应当留着，方便重新 whale up")
+		t.Fatal("程序本身应当留着，方便重新 whale login")
 	}
 
 	// The enrolment on disk is no longer the one the service started with:
-	// somebody ran whale up again. The service starts over and clears nothing,
+	// somebody signed in again. The service starts over and clears nothing,
 	// even when the hub says the old one was removed.
 	redo := sit(t, "重新登记过的")
 	t.Setenv("WHALE_KEY", r.newKey(alice))
-	_, e = up(context.Background(), upOptions{hub: r.base, target: target.l.Addr().String(), foreground: true, say: redo.say})
+	_, e = login(ctx, loginOptions{hub: r.base, foreground: true, say: redo.say})
 	must(t, e)
 	dir, _ = stateDir()
 	m, e = openMachine(dir)
 	must(t, e)
-	if code := r.do(alice, "DELETE", "/api/v1/bridges/"+m.note.Bridge, nil, nil); code != 204 {
+	if code := r.do(alice, "DELETE", "/api/v1/devices/"+m.state.Device.ID, nil, nil); code != 204 {
 		t.Fatalf("面板里移除返回 %d", code)
 	}
-	note := m.note
-	note.Identity = "h-somebodyelse"
-	text, _ := json.Marshal(note)
-	must(t, writeFile(filepath.Join(dir, "join.json"), text, 0600))
-	k = newKeeper(m, &service{}, true, redo.exe, false)
-	k.update, k.look = time.Now().Add(time.Hour), start.Add(24*time.Hour)
+	changed, e := readState(dir)
+	must(t, e)
+	changed.Device.ID = "d-somebodyelse"
+	must(t, changed.save(dir))
+	k = keeps(t, m, redo.exe, false)
+	k.look = start.Add(24 * time.Hour)
 	for minute := 0; minute < 12; minute += 5 {
 		if k.tick(ctx, start.Add(time.Duration(minute)*time.Minute)) {
 			t.Fatalf("确认够数之前不应有动作（第 %d 分钟）", minute)
@@ -1086,11 +1209,10 @@ func TestKeeper(t *testing.T) {
 	if !k.tick(ctx, start.Add(15*time.Minute)) {
 		t.Fatal("磁盘上的登记换了，服务应当重新启动")
 	}
-	if raw, e := os.ReadFile(filepath.Join(dir, "join.json")); e != nil || !strings.Contains(string(raw), "h-somebodyelse") {
+	if raw, e := os.ReadFile(filepath.Join(dir, "whale.yaml")); e != nil || !strings.Contains(string(raw), "d-somebodyelse") {
 		t.Fatal("不是本进程的那份登记不应被清理")
 	}
-	k = newKeeper(m, &service{}, true, redo.exe, false)
-	k.update = time.Now().Add(time.Hour)
+	k = keeps(t, m, redo.exe, false)
 	if !k.tick(ctx, start) {
 		t.Fatal("发现登记换了就应当重新启动")
 	}
@@ -1098,18 +1220,17 @@ func TestKeeper(t *testing.T) {
 	// A place that vanished altogether is a disk that is not mounted.
 	other := sit(t, "移动硬盘上的")
 	t.Setenv("WHALE_KEY", r.newKey(alice))
-	_, e = up(context.Background(), upOptions{hub: r.base, target: target.l.Addr().String(), foreground: true, say: other.say})
+	_, e = login(ctx, loginOptions{hub: r.base, foreground: true, say: other.say})
 	must(t, e)
 	dir, _ = stateDir()
 	m, e = openMachine(dir)
 	must(t, e)
-	k = newKeeper(m, &service{}, true, other.exe, false)
-	k.update = time.Now().Add(time.Hour)
+	k = keeps(t, m, other.exe, false)
 	must(t, os.RemoveAll(filepath.Dir(other.exe)))
 	if k.tick(ctx, start) || k.tick(ctx, start.Add(10*time.Minute)) {
 		t.Fatal("整个目录不见了不算卸载")
 	}
-	if _, e := os.Stat(filepath.Join(dir, "join.json")); e != nil {
+	if _, e := os.Stat(filepath.Join(dir, "whale.yaml")); e != nil {
 		t.Fatal("这时不应清理")
 	}
 }

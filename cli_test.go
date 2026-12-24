@@ -31,8 +31,9 @@ func printed(t *testing.T, f func()) string {
 // where to look.
 func TestHelpIsNotAFailure(t *testing.T) {
 	sit(t, "mini")
-	for _, args := range [][]string{{"up", "-h"}, {"up", "--help"}, {"pair", "-h"}, {"status", "-h"}, {"down", "-h"}, {"uninstall", "-h"},
-		{"update", "-h"}, {"daemon", "-h"}, {"join", "-h"}, {"init", "-h"}, {"run", "-h"}, {"help"}, {"-h"}, {"--help"}} {
+	for _, args := range [][]string{{"login", "-h"}, {"logout", "-h"}, {"setup", "-h"}, {"up", "-h"}, {"up", "--help"}, {"pair", "-h"}, {"status", "-h"}, {"start", "-h"}, {"stop", "-h"}, {"down", "-h"}, {"restart", "-h"}, {"logs", "-h"}, {"uninstall", "-h"},
+		{"connect", "-h"}, {"ping", "-h"}, {"doctor", "-h"}, {"netcheck", "-h"}, {"service", "-h"}, {"service", "add", "-h"}, {"service", "add", "web", "3000", "-h"}, {"device", "--help"}, {"device", "rename", "-h"}, {"relay", "-h"},
+		{"relay", "status", "-h"}, {"help", "service", "add"}, {"help", "login"}, {"version", "-h"}, {"update", "-h"}, {"daemon", "-h"}, {"init", "-h"}, {"run", "-h"}, {"help"}, {"-h"}, {"--help"}} {
 		var said bytes.Buffer
 		code := -1
 		out := printed(t, func() { code = finish(execute(args), &said) })
@@ -46,11 +47,14 @@ func TestHelpIsNotAFailure(t *testing.T) {
 	if out := printed(t, func() { execute([]string{"up", "-h"}) }); !strings.Contains(out, "用法：whale up") || !strings.Contains(out, "-no-service") || !strings.Contains(out, "-name") {
 		t.Fatalf("whale up -h 应当列出选项：%q", out)
 	}
-	for _, args := range [][]string{{"up", "--nosuch"}, {"status", "-x"}, {"update", "--auto"}, {"run", "-zzz"}} {
+	if out := printed(t, func() { execute([]string{"service", "add", "-h"}) }); !strings.Contains(out, "用法：whale service add") || !strings.Contains(out, "-allow-lan") || !strings.Contains(out, "-mode") {
+		t.Fatalf("whale service add -h 应当列出选项：%q", out)
+	}
+	for _, args := range [][]string{{"login", "--nosuch"}, {"up", "--nosuch"}, {"status", "-x"}, {"update", "--auto"}, {"run", "-zzz"}} {
 		var said bytes.Buffer
 		code := -1
 		out := printed(t, func() { code = finish(execute(args), &said) })
-		if code != 1 || !strings.Contains(said.String(), "whale "+args[0]+" -h") || strings.Contains(said.String(), "help requested") || out != "" {
+		if code != exitUsage || !strings.Contains(said.String(), "whale "+args[0]+" -h") || strings.Contains(said.String(), "help requested") || out != "" {
 			t.Fatalf("whale %s 应当失败并指出怎么查看选项：%d %q %q", strings.Join(args, " "), code, said.String(), out)
 		}
 	}
@@ -65,7 +69,9 @@ func TestHelpIsNotAFailure(t *testing.T) {
 // act on, and in one word a program can.
 func TestStatusSaysWhatTheHubSaid(t *testing.T) {
 	for reason, want := range map[string]string{
-		"machine_removed":  "运行 whale up 重新登记",
+		"device_removed":   "已经从账号里移除。运行 whale login 重新登录",
+		"device_revoked":   "设备和服务都还在，运行 whale login 重新登录",
+		"upgrade_required": "whale update",
 		"account_disabled": "登记保留",
 		"unverified":       "登记没有改动",
 		"clock":            "校准系统时间",
@@ -81,7 +87,9 @@ func TestStatusSaysWhatTheHubSaid(t *testing.T) {
 	for want, e := range map[string]error{
 		"":                 nil,
 		"unreachable":      &offlineError{"连不上"},
-		"machine_removed":  &apiError{410, "machine_removed", "x"},
+		"device_removed":   &apiError{410, "device_removed", "x"},
+		"device_revoked":   &apiError{410, "device_revoked", "x"},
+		"upgrade_required": &apiError{426, "upgrade_required", "x"},
 		"account_disabled": &apiError{403, "account_disabled", "x"},
 		"unverified":       &apiError{401, "unverified", "x"},
 		"clock":            &apiError{401, "clock", "x"},
@@ -91,13 +99,135 @@ func TestStatusSaysWhatTheHubSaid(t *testing.T) {
 			t.Fatalf("%v 应当归为 %q，得到 %q", e, want, got)
 		}
 	}
+	// A hub that has not been updated yet says the same in its own word.
+	if got := reasonOf(&apiError{410, "machine_removed", "x"}); got != "device_removed" {
+		t.Fatalf("旧门户说的 machine_removed 应当归为 device_removed，得到 %q", got)
+	}
 	// Only the hub saying the computer was removed ends an enrolment.
-	for _, e := range []error{&apiError{401, "machine_removed", "x"}, &apiError{410, "gone", "x"}, &apiError{403, "account_disabled", "x"}, &offlineError{"x"}, errStopped, nil} {
+	for _, e := range []error{&apiError{401, "device_removed", "x"}, &apiError{410, "gone", "x"}, &apiError{410, "device_revoked", "x"}, &apiError{403, "account_disabled", "x"}, &offlineError{"x"}, errStopped, nil} {
 		if forgotten(e) {
 			t.Fatalf("%v 不应被当作“已移除”", e)
 		}
 	}
-	if !forgotten(&apiError{410, "machine_removed", "x"}) {
-		t.Fatal("410 machine_removed 才是“已移除”")
+	for _, code := range []string{"device_removed", "machine_removed"} {
+		if e := (&apiError{410, code, "x"}); !forgotten(e) || revoked(e) {
+			t.Fatalf("410 %s 才是“已移除”", code)
+		}
+	}
+	// A key that was taken away is not a device that was removed.
+	if !revoked(&apiError{410, "device_revoked", "x"}) || revoked(&apiError{401, "device_revoked", "x"}) || revoked(nil) {
+		t.Fatal("只有 410 device_revoked 是“密钥被吊销”")
+	}
+}
+
+// The way whale 0.3 had two computers join is gone. Asking for it says what
+// takes its place, and does nothing.
+func TestJoinSaysWhatTookItsPlace(t *testing.T) {
+	d := sit(t, "mini")
+	code, out, said := typed(t, "join", "--hub", "https://hub.invalid", "orca")
+	if code != exitUsage || out != "" || !strings.Contains(said, "whale login") || !strings.Contains(said, "whale service add") || !strings.Contains(said, "whale connect") {
+		t.Fatalf("whale join 应当说明现在怎么做：%d %q %q", code, out, said)
+	}
+	if dir, _ := stateDir(); exists(dir) || len(d.seen) != 0 || len(d.calls) != 0 {
+		t.Fatal("whale join 不应做任何事")
+	}
+}
+
+// What kind of failure it was can be told from the exit status, without
+// reading the words.
+func TestExitStatuses(t *testing.T) {
+	r := hubStage(t, nil)
+	// Nobody sits in front of these commands: what they read is not a terminal.
+	in, nobody, e := os.Pipe()
+	must(t, e)
+	nobody.Close()
+	old := os.Stdin
+	os.Stdin = in
+	t.Cleanup(func() { os.Stdin = old; in.Close() })
+	status := func(args ...string) (code int) {
+		printed(t, func() { code = finish(execute(args), io.Discard) })
+		return code
+	}
+	sit(t, "没有登录的")
+	t.Setenv("WHALE_HUB", r.base)
+	for _, c := range []struct {
+		want int
+		args []string
+	}{
+		{exitUsage, nil},
+		{exitUsage, []string{"frobnicate"}},
+		{exitUsage, []string{"service", "frobnicate"}},
+		{exitUsage, []string{"service"}},
+		{exitUsage, []string{"login", "extra"}},
+		{exitUsage, []string{"service", "add"}},
+		{exitUsage, []string{"up", "nosuchtemplate"}},
+		{exitUsage, []string{"up", "udp"}},
+		{exitUsage, []string{"uninstall"}},
+		{exitSignedOut, []string{"service", "list"}},
+		{exitSignedOut, []string{"service", "add", "ssh"}},
+		{exitSignedOut, []string{"device", "list"}},
+		{exitSignedOut, []string{"start"}},
+		{exitSignedOut, []string{"logout"}},
+		{exitSignedOut, []string{"connect", "db"}},
+		{exitSignedOut, []string{"pair"}},
+		{exitSignedOut, []string{"update", "--auto", "off"}},
+		{0, []string{"status"}},
+		{0, []string{"version"}},
+		{0, []string{"service", "templates"}},
+	} {
+		if code := status(c.args...); code != c.want {
+			t.Fatalf("没有登录时 whale %s 应当以 %d 结束，得到 %d", strings.Join(c.args, " "), c.want, code)
+		}
+	}
+	if dir, _ := stateDir(); exists(dir) {
+		t.Fatal("这些命令都不应留下任何东西")
+	}
+
+	_, dir, m := enrolDesk(t, r, "mini")
+	written := content(dir + "/whale.yaml")
+	for _, c := range []struct {
+		want int
+		args []string
+	}{
+		{exitUsage, []string{"service", "add", "web"}},
+		{exitUsage, []string{"service", "add", "web", "notaport"}},
+		{exitUsage, []string{"service", "add", "web", "70000"}},
+		{exitUsage, []string{"service", "add", "web", "8.8.8.8:80"}},
+		{exitUsage, []string{"service", "add", "web", "example.com:80"}},
+		{exitUsage, []string{"service", "add", "web", "192.168.1.1:80"}},
+		{exitUsage, []string{"service", "add", "nosuchtemplate", "3000"}},
+		{exitUsage, []string{"service", "add", "web", "3000", "--mode", "public"}}, // nobody to ask, and no --yes
+		{exitUsage, []string{"service", "add", "tcp", "3000", "--name", "Not A Name"}},
+		{exitUsage, []string{"service", "remove", "orca"}}, // no --yes
+		{exitUsage, []string{"service", "update", "orca", "--target", "8.8.8.8:80"}},
+		{exitNotFound, []string{"service", "info", "nosuch"}},
+		{exitNotFound, []string{"ping", "nosuch"}},
+		{exitConflict, []string{"service", "add", "orca", r.echo.Addr().String()}}, // there is one of that name
+	} {
+		if code := status(c.args...); code != c.want {
+			t.Fatalf("whale %s 应当以 %d 结束，得到 %d", strings.Join(c.args, " "), c.want, code)
+		}
+	}
+	if v := r.seen(m); content(dir+"/whale.yaml") != written || len(v.Device.Services) != 1 {
+		t.Fatalf("没有做成的命令不应改动任何东西：%+v", v.Device.Services)
+	}
+
+	// Signed out, the key is gone and the services are still written down.
+	if code := status("logout"); code != 0 {
+		t.Fatalf("whale logout 以 %d 结束", code)
+	}
+	if code := status("service", "list"); code != exitSignedOut {
+		t.Fatalf("退出登录之后应当以 %d 结束，得到 %d", exitSignedOut, code)
+	}
+	// Nobody answers at the hub's address.
+	_, dir, m = enrolDesk(t, r, "另一台")
+	gone := listener(t)
+	gone.Close()
+	m.state.Hub = "http://" + gone.Addr().String()
+	must(t, m.state.save(dir))
+	for _, args := range [][]string{{"service", "add", "ssh"}, {"device", "list"}} {
+		if code := status(args...); code != exitOffline {
+			t.Fatalf("连不上门户时 whale %s 应当以 %d 结束，得到 %d", strings.Join(args, " "), exitOffline, code)
+		}
 	}
 }
