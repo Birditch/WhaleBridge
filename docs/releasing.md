@@ -230,7 +230,7 @@ go run scripts/sign-release.go -key <发布签名私钥> -dir dist -version 0.4.
 
 1. 改 `internal/version/version.go` 的 `Current`。
 2. 改引用它的文件：`compose.yaml`、`deploy/compose.device.yaml`、`deploy/compose.hub.yaml`、`scripts/compose_smoke.py`、`scripts/check-deploy.sh`、`SETUP.md`、`SECURITY.md`，以及 `web/package.json` 和 `web/package-lock.json` 里网页自己的版本号（在 `web/` 里运行 `npm version X.Y.Z --no-git-tag-version` 会两处一起改）。漏了哪个，`python3 scripts/package.py audit` 会指出来。网页是按这个版本号命名的，发布时靠它确认每个程序都带着这一版的网页。
-3. 在 `CHANGELOG.md` 写 `## [X.Y.Z]` 小节（把“未发布”换成发布日期），更新 `RELEASE.md`。发布 0.4.0 时，去掉各处“还没有发布”的说明：`SECURITY.md` 版本表里那一行的括注，`README.md`、`README.en.md`、`docs/guide.md`、`SETUP.md` 开头的提示。Release 的正文就是 `RELEASE.md` 全文加上变更记录里这个版本的小节。候选版本按 `X.Y.Z-rc.N` 找小节，找不到就只用 `RELEASE.md`。
+3. 在 `CHANGELOG.md` 写 `## [X.Y.Z]` 小节（把“未发布”换成发布日期），更新 `RELEASE.md`。发布 0.4.0 时，去掉各处“还没有发布”的说明。它们分散在二十多个文件里，用 `git grep -n -E '没有发布|尚未发布|not been released|not yet released' -- '*.md'` 找全再逐个看：`SECURITY.md` 版本表里那一行的括注，`README.md`、`README.en.md`、`SETUP.md` 开头的提示，`docs/` 与 `docs/en/` 下多数文档的开头，以及 `docs/productization.md`（那篇是写给审查这个分支的人的，发布之后要么改写成过去的事，要么移走）。搜出来的不全是要改的：说 0.3.0 没有发布过的那几处是事实，留着。Release 的正文就是 `RELEASE.md` 全文加上变更记录里这个版本的小节。候选版本按 `X.Y.Z-rc.N` 找小节，找不到就只用 `RELEASE.md`。
 4. 确认旧版本还能升上来，见[每个版本都必须保留的更新接口](#每个版本都必须保留的更新接口)。
 5. 数据库的表结构变了的，写清楚迁移和回滚。
 6. `./scripts/check.sh` 全部通过，再用 `./scripts/release.sh vX.Y.Z` 演练一遍。
