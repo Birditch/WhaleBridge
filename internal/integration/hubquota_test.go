@@ -572,9 +572,16 @@ func TestNoMoreKeptReadyThanCarried(t *testing.T) {
 	if n := kept(one.Seen.ID); n != 2 {
 		t.Fatalf("一个同时只能承载 2 条的服务，中继上应当只有 2 条预备连接，实际 %d 条", n)
 	}
+	// The service carries two at once, and a connection counts until both of
+	// its directions are done with. This is about the ones kept ready, so each
+	// goes when the one before it has left the relay.
+	idle := func() bool { return r.relay.Engine().Peek(one.Seen.ID).Snapshot().Active == 0 }
 	for i := range 6 {
-		if !comesBack(t, a, "through-a") || !comesBack(t, b, "through-b") {
-			t.Fatalf("第 %d 次：拿到的预备连接少了，送到它的连接也应当照常承载", i+1)
+		for _, local := range []string{a, b} {
+			eventually(t, idle)
+			if !comesBack(t, local, "through") {
+				t.Fatalf("第 %d 次：拿到的预备连接少了，送到它的连接也应当照常承载", i+1)
+			}
 		}
 		if n := kept(one.Seen.ID); n > 2 {
 			t.Fatalf("用过之后中继上有 %d 条预备连接", n)

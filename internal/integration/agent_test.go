@@ -438,8 +438,18 @@ func TestAddedServiceIsTakenUpBeforeTheCommandReturns(t *testing.T) {
 		f.Apply(s.Services, nil)
 	}
 	a = add("db", r.echo.Addr().String())
-	if got := r.seen(m).Device.Services; !slices.ContainsFunc(got, func(s agent.ServiceSeen) bool { return s.ID == a.Seen.ID && s.State == "not_served" }) {
-		t.Fatalf("刚添加、还没有接上的服务应当是 not_served：%+v", got)
+	// The computer may still be on its way to the relay, and until it is
+	// there the hub says it is offline. Once it is, and for as long as the
+	// service at work has not looked, nobody offers the new service.
+	var got []agent.ServiceSeen
+	for end := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		got = r.seen(m).Device.Services
+		if slices.ContainsFunc(got, func(s agent.ServiceSeen) bool { return s.ID == a.Seen.ID && s.State == "not_served" }) {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatalf("刚添加、还没有接上的服务应当是 not_served：%+v", got)
+		}
 	}
 	go later()
 	start := time.Now()
