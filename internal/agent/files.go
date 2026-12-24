@@ -33,11 +33,11 @@ func own(name string, list []string) bool {
 
 // clearDir deletes this program's files from one of its directories, and the
 // directory itself once nothing is left in it but Finder's note about how to
-// show it. inner names subdirectories that are this program's as well. It
-// reports whether anything went, and which names stayed because they are
-// somebody else's: a directory given with WHALE_HOME may hold more than this
-// program put there.
-func clearDir(dir string, list []string, inner map[string][]string) (gone bool, left []string) {
+// show it, unless it is to be kept. inner names subdirectories that are this
+// program's as well. It reports whether anything went, and which names stayed
+// because they are somebody else's: a directory given with WHALE_HOME may hold
+// more than this program put there.
+func clearDir(dir string, list []string, inner map[string][]string, keep bool) (gone bool, left []string) {
 	entries, e := os.ReadDir(dir)
 	if e != nil {
 		return false, nil
@@ -48,7 +48,7 @@ func clearDir(dir string, list []string, inner map[string][]string) (gone bool, 
 		path := filepath.Join(dir, name)
 		switch {
 		case f.IsDir() && inner[name] != nil:
-			g, l := clearDir(path, inner[name], nil)
+			g, l := clearDir(path, inner[name], nil, false)
 			if gone = gone || g; len(l) > 0 || platform.Exists(path) {
 				left = append(left, name)
 			}
@@ -60,7 +60,7 @@ func clearDir(dir string, list []string, inner map[string][]string) (gone bool, 
 			left = append(left, name)
 		}
 	}
-	if len(left) == 0 {
+	if len(left) == 0 && !keep {
 		if finder {
 			_ = os.Remove(filepath.Join(dir, ".DS_Store"))
 		}
@@ -69,9 +69,18 @@ func clearDir(dir string, list []string, inner map[string][]string) (gone bool, 
 	return gone, left
 }
 
-// ClearState removes this program's files from the state directory.
+// ClearState removes this program's files from the state directory, and the
+// directory with them where nothing else is in it.
 func ClearState(dir string) (gone bool, left []string) {
-	return clearDir(dir, stateFiles, map[string][]string{"logs": logFiles})
+	return clearDir(dir, stateFiles, map[string][]string{"logs": logFiles}, false)
+}
+
+// vacate removes this program's files from the state directory and leaves the
+// directory where it is, for an enrolment that is about to be written into
+// it. It reports what is in the way of that.
+func vacate(dir string) (left []string) {
+	_, left = clearDir(dir, stateFiles, map[string][]string{"logs": logFiles}, true)
+	return left
 }
 
 // roomFor reports what stands in the way of enrolling into dir: something in
@@ -106,6 +115,17 @@ func roomFor(dir string) error {
 			foreign = append(foreign[:3], "…")
 		}
 		return fmt.Errorf("目录 %s 里有不属于本程序的文件（%s），不会覆盖。请先移走，或用 WHALE_HOME 指定别的目录", dir, platform.Plain(strings.Join(foreign, "、")))
+	}
+	if platform.Exists(dir) {
+		// The enrolment is written into the directory as it stands. What is
+		// tried is what writing whale.yaml does, under a name of the same kind.
+		probe, e := os.CreateTemp(dir, "."+StateName+".whale-*")
+		if e != nil {
+			return fmt.Errorf("目录 %s 不可写，登记无法保存。请检查权限，或用 WHALE_HOME 指定别的目录", dir)
+		}
+		_ = probe.Close()
+		_ = os.Remove(probe.Name())
+		return nil
 	}
 	parent := filepath.Dir(dir)
 	if os.MkdirAll(parent, 0700) != nil {

@@ -435,16 +435,12 @@ func Enlist(ctx context.Context, dir string, o LoginOptions, prior *LocalState, 
 	switch {
 	case back:
 		e = resettle(dir, s, key, out)
-	case prior != nil:
-		// The place this computer had is gone, and it has a new one. What it
-		// kept about the old one means nothing there.
-		ClearState(dir)
-		fallthrough
 	default:
-		// Whatever an earlier, removed enrolment left behind makes way.
-		ClearState(dir)
-		if platform.Exists(dir) {
-			e = fmt.Errorf("目录 %s 里有不属于本程序的文件，请先移走", dir)
+		// What this computer kept about a place that is gone means nothing in
+		// the new one, and whatever an earlier, removed enrolment left behind
+		// makes way as well. The directory itself stays as it is.
+		if left := vacate(dir); len(left) > 0 {
+			e = fmt.Errorf("目录 %s 里有不属于本程序的文件（%s），请先移走", dir, platform.Plain(strings.Join(left, "、")))
 		} else {
 			e = settle(dir, s, key, out)
 		}

@@ -48,6 +48,14 @@ func OpenMachine(dir string) (*Machine, error) {
 	if e != nil {
 		return nil, e
 	}
+	return openWith(dir, s)
+}
+
+// openWith opens the key and certificate in dir as those of the computer s
+// describes. An enrolment that is being written is checked with it before
+// whale.yaml, which is what makes it one, is there.
+func openWith(dir string, s *LocalState) (*Machine, error) {
+	var e error
 	m := &Machine{Dir: dir, State: s}
 	if m.Hub, e = NewPortal(s.Hub); e != nil {
 		return nil, errBrokenState

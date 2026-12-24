@@ -182,7 +182,7 @@ func Purge(ctx context.Context, self bool) (done, trouble, next []string) {
 	} else if platform.Exists(dir) {
 		trouble = append(trouble, "目录 "+dir+" 没能删除，请手动删除")
 	}
-	if gone, left = clearDir(logDir, logFiles, nil); gone {
+	if gone, left = clearDir(logDir, logFiles, nil, false); gone {
 		done = append(done, "已删除日志 "+logDir)
 	}
 	if len(left) > 0 {

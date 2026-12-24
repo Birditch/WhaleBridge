@@ -6,7 +6,6 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -68,44 +67,56 @@ func keyFiles(key ed25519.PrivateKey, out *enrolled) (map[string][]byte, error) 
 	return map[string][]byte{"identity.key": tunnel.Encode("PRIVATE KEY", pk), "identity.crt": []byte(out.Certificate), "ca.crt": []byte(out.CA), "issuer.crt": []byte(out.Issuer)}, nil
 }
 
-// settle writes a newly enrolled computer's directory. Everything is written
-// beside the final place and moved in one step, so a failure never leaves
-// half an enrolment behind.
-func settle(dir string, s *LocalState, key ed25519.PrivateKey, out *enrolled) error {
+// settle writes a newly enrolled computer's files into its directory. Where
+// the directory is already there it is used as it stands, and never replaced
+// by a new one: a package, the service manager or the person made it, for an
+// owner and with permissions that a new one in its place would not have, and
+// the account a machine's service runs as cannot make one there at all.
+//
+// whale.yaml goes in last, and in one step. Until it is there the directory
+// is that of a computer that is not signed in, whatever else is in it, so a
+// failure never leaves half an enrolment behind.
+func settle(dir string, s *LocalState, key ed25519.PrivateKey, out *enrolled) (e error) {
 	files, e := keyFiles(key, out)
 	if e != nil {
 		return e
 	}
-	if e = os.MkdirAll(filepath.Dir(dir), 0700); e != nil {
-		return errors.New("不能创建状态目录的上级目录，请检查权限")
+	if e = s.check(); e != nil {
+		return fmt.Errorf("门户的回答不能用作本机的状态：%w", e)
 	}
-	suffix := make([]byte, 4)
-	_, _ = rand.Read(suffix)
-	tmp := dir + ".tmp-" + hex.EncodeToString(suffix)
-	if e = os.Mkdir(tmp, 0700); e != nil {
-		return errors.New("不能创建状态目录，请检查权限")
+	made := !platform.Exists(dir)
+	if e = os.MkdirAll(dir, 0700); e != nil {
+		return errors.New("不能创建状态目录 " + dir + "，请检查权限")
 	}
-	done := false
+	var put []string
 	defer func() {
-		if !done {
-			_ = os.RemoveAll(tmp)
+		if e == nil {
+			return
+		}
+		for _, path := range put {
+			_ = os.Remove(path)
+		}
+		if made {
+			_ = os.Remove(dir)
 		}
 	}()
 	for _, name := range slices.Sorted(maps.Keys(files)) {
-		if e = tunnel.Save(tmp, name, files[name]); e != nil {
-			return e
+		path := filepath.Join(dir, name)
+		if e = platform.WriteFile(path, files[name], 0600); e != nil {
+			return errors.New("登记没能写入 " + dir + "，请检查这个目录的权限")
 		}
+		put = append(put, path)
 	}
-	if e = s.Save(tmp); e != nil {
-		return e
+	m, e := openWith(dir, s)
+	if e == nil {
+		_, e = m.Secure()
 	}
-	if _, e = verified(tmp); e != nil {
+	if e != nil {
 		return fmt.Errorf("门户签发的材料没有通过本机校验：%w", e)
 	}
-	if e = os.Rename(tmp, dir); e != nil {
-		return fmt.Errorf("目录 %s 无法就位，请检查它是否已被占用", dir)
+	if e = s.Save(dir); e != nil {
+		return e
 	}
-	done = true
 	return nil
 }
 

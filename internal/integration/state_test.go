@@ -122,6 +122,101 @@ func TestEnrolmentThatCannotBeKeptIsWithdrawn(t *testing.T) {
 	}
 }
 
+// An enrolment goes into the directory as it stands. The place may be one a
+// package made for the account the machine's service runs as, inside a
+// directory that account can make nothing in: /var/lib/whalebridge is that.
+// A new directory put in its place could not be made there at all, and where
+// it could be, it would have neither the owner nor the permissions the old
+// one was given.
+func TestEnrolmentGoesIntoTheDirectoryAsItStands(t *testing.T) {
+	r := hubStage(t, nil)
+	alice := browser()
+	r.signIn(alice, 2001, "alice", "")
+	d := sit(t, "mini")
+	ctx := context.Background()
+	above := filepath.Join(d.home, "var")
+	dir := filepath.Join(above, "state")
+	t.Setenv("WHALE_HOME", dir)
+	must(t, os.MkdirAll(dir, 0700))
+	must(t, os.Chmod(dir, 0750))
+	// Half of an enrolment that never got as far as whale.yaml is no
+	// enrolment, and is in nobody's way.
+	must(t, os.WriteFile(filepath.Join(dir, "identity.key"), []byte("half"), 0600))
+	must(t, os.WriteFile(filepath.Join(dir, "ca.crt"), []byte("half"), 0600))
+	if _, e := agent.ReadState(dir); !errors.Is(e, agent.ErrNotEnrolled) {
+		t.Fatalf("没有 whale.yaml 的目录应当算作没有登记：%v", e)
+	}
+	before, e := os.Stat(dir)
+	must(t, e)
+	// Nothing can be made beside the directory, and it cannot be taken away.
+	sealed := runtime.GOOS != "windows" && os.Getuid() != 0
+	if sealed {
+		must(t, os.Chmod(above, 0500))
+		t.Cleanup(func() { _ = os.Chmod(above, 0700) })
+	}
+	t.Setenv("WHALE_KEY", r.newKey(alice))
+	o := agent.LoginOptions{Hub: r.base, Foreground: true, Say: d.say}
+	now, e := agent.Login(ctx, o)
+	must(t, e)
+	after, e := os.Stat(dir)
+	must(t, e)
+	if !now.Enrolled || len(r.roster(alice)) != 1 || !os.SameFile(before, after) {
+		t.Fatalf("登记应当写进原来的目录：%+v", now)
+	}
+	if runtime.GOOS != "windows" && after.Mode().Perm() != 0750 {
+		t.Fatalf("目录的权限不应被改动：%o", after.Mode().Perm())
+	}
+	if got := names(t, above); !slices.Equal(got, []string{"state"}) {
+		t.Fatalf("目录旁边不应多出东西：%v", got)
+	}
+	for _, name := range []string{"ca.crt", "identity.crt", "identity.key", "issuer.crt", "whale.yaml"} {
+		st, e := os.Stat(filepath.Join(dir, name))
+		must(t, e)
+		if runtime.GOOS != "windows" && st.Mode().Perm() != 0600 {
+			t.Fatalf("%s 应当只有本人能读：%o", name, st.Mode().Perm())
+		}
+	}
+	m, e := agent.OpenMachine(dir)
+	must(t, e)
+	if _, e = m.Secure(); e != nil || m.State.Device.Name != "mini" {
+		t.Fatalf("写下的登记应当可用：%v %+v", e, m.State.Device)
+	}
+
+	// Uninstalling empties the directory. Where it cannot take the directory
+	// away it says so, and the next enrolment goes into it again.
+	_, trouble, _ := agent.Purge(ctx, false)
+	if got := names(t, dir); len(got) != 0 || len(r.roster(alice)) != 0 {
+		t.Fatalf("卸载后目录里不应留下本程序的文件：%v", got)
+	}
+	if sealed && !strings.Contains(strings.Join(trouble, "\n"), "没能删除") {
+		t.Fatalf("删不掉的目录应当说明：%v", trouble)
+	}
+	if !sealed {
+		return
+	}
+
+	// What the hub has registered is taken back when the directory turns out
+	// not to take the files, and nothing of them stays.
+	approve := r.approve(alice, true, nil)
+	d.agree = func(link string) {
+		_ = os.Chmod(dir, 0500)
+		approve(link)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0700) })
+	t.Setenv("WHALE_KEY", "")
+	_, e = agent.Login(ctx, o)
+	must(t, os.Chmod(dir, 0750))
+	if e == nil || !strings.Contains(e.Error(), "已经撤销") || !strings.Contains(e.Error(), dir) {
+		t.Fatalf("写不进去的登记应当撤销并说明：%v", e)
+	}
+	if got := names(t, dir); len(got) != 0 || len(r.roster(alice)) != 0 {
+		t.Fatalf("不应留下半份登记，门户上也不应留下设备：%v %+v", got, r.roster(alice))
+	}
+	if st, e := os.Stat(dir); e != nil || !os.SameFile(before, st) {
+		t.Fatalf("原来就有的目录应当留着：%v", e)
+	}
+}
+
 func TestWriteFileLeavesNothingBeside(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "whale.yaml")
