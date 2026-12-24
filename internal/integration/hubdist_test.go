@@ -104,6 +104,22 @@ func TestHubDownloads(t *testing.T) {
 		t.Fatalf("版本不符时应指向发布页：%d %q", res.StatusCode, to)
 	}
 
+	// A manifest put in the place of another is the one that counts, also when the
+	// two are of one size and carry the same time of change: two written within a
+	// few milliseconds do on Linux.
+	manifest := filepath.Join(r.hub.Shelf.Dir, "RELEASE.json")
+	was, e := os.Stat(manifest)
+	must(t, e)
+	r.stock(map[string]string{"RELEASE.json": `{"version":"9.9.8","files":{}}`})
+	must(t, os.Chtimes(manifest, was.ModTime(), was.ModTime()))
+	if res, body := r.fetch("/dl/" + file + "?v=9.9.8"); res.StatusCode != 200 || body != "0123456789" {
+		t.Fatalf("换上的清单改动时间与原来相同，也应当按它来：%d %q", res.StatusCode, body)
+	}
+	res, _ = r.fetch("/dl/" + file + "?v=9.9.9")
+	if to := res.Header.Get("Location"); res.StatusCode != 302 || !strings.HasSuffix(to, "/releases/download/v9.9.9/"+file) {
+		t.Fatalf("清单换过之后，原来的版本应指向发布页：%d %q", res.StatusCode, to)
+	}
+
 	res, script := r.fetch("/install.sh")
 	if res.StatusCode != 200 || !strings.Contains(script, "hub='"+r.base+"'") || strings.Contains(script, "{{") {
 		t.Fatalf("安装脚本没有填好门户地址：%d", res.StatusCode)

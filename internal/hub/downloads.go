@@ -31,7 +31,6 @@ type shelf struct {
 	Dir     string
 	Mu      sync.Mutex
 	Checked time.Time
-	stamp   time.Time
 	version string
 }
 
@@ -43,17 +42,15 @@ func (s *shelf) offered() string {
 	if time.Since(s.Checked) < 5*time.Second {
 		return s.version
 	}
-	s.Checked = time.Now()
+	s.Checked, s.version = time.Now(), ""
 	file := filepath.Join(s.Dir, "RELEASE.json")
 	st, e := os.Stat(file)
 	if e != nil || !st.Mode().IsRegular() || st.Size() > 1<<20 {
-		s.version, s.stamp = "", time.Time{}
 		return ""
 	}
-	if st.ModTime().Equal(s.stamp) {
-		return s.version
-	}
-	s.version, s.stamp = "", st.ModTime()
+	// Read each time it is looked at, which is every few seconds at most. The time
+	// of the last change does not tell a new manifest from the one before it: two
+	// written within a few milliseconds carry the same one on Linux.
 	var r hubapi.Manifest
 	if b, e := os.ReadFile(file); e == nil && json.Unmarshal(b, &r) == nil && version.Valid.MatchString(r.Version) {
 		s.version = r.Version
