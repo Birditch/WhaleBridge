@@ -86,6 +86,7 @@ func StepDown(uid, gid int) error {
 	if os.MkdirAll(dir, 0700) != nil || os.Chown(dir, uid, gid) != nil || os.Chmod(dir, 0700) != nil { //nolint:gosec // G302: a directory, which its owner has to be able to enter
 		return errors.New("不能准备状态目录 " + dir)
 	}
+	prepared = dir
 	if e = syscall.Setegid(gid); e == nil {
 		e = syscall.Seteuid(uid)
 	}
@@ -96,6 +97,21 @@ func StepDown(uid, gid int) error {
 		cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: 0, Gid: 0, NoSetGroups: true}}
 	}
 	return nil
+}
+
+// prepared is the state directory StepDown made ready for this command.
+var prepared string
+
+// DropState takes the machine's state directory away again, for a machine
+// that is being uninstalled and once nothing is left in it. The account the
+// command acts as cannot: nothing in /var/lib is its to remove. So this takes
+// the rights the directory was made with, for a tool that removes a directory
+// only when it is empty.
+func DropState() {
+	if prepared == "" || Elevate == nil {
+		return
+	}
+	_, _ = Tool("rmdir", prepared)
 }
 
 // unitShow asks systemd about the unit.

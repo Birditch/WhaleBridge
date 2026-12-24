@@ -158,6 +158,7 @@ func Purge(ctx context.Context, self bool) (done, trouble, next []string) {
 	exe, brewed, _ := platform.Program()
 	b, e := platform.NewBackground()
 	if e == nil && !self {
+		installed, running, _ := b.State()
 		gone, e := b.Remove(false)
 		for _, f := range gone {
 			if e != nil {
@@ -165,6 +166,11 @@ func Purge(ctx context.Context, self bool) (done, trouble, next []string) {
 			} else {
 				done = append(done, "已停止后台服务并删除 "+f)
 			}
+		}
+		// The machine's own service has no file of this program's to delete:
+		// what is taken back is that it runs, and that it starts by itself.
+		if e == nil && b.Machine() && (installed || running) {
+			done = append(done, "已停止系统级的后台服务，并取消开机启动")
 		}
 		if e != nil {
 			trouble = append(trouble, e.Error())
@@ -174,6 +180,9 @@ func Purge(ctx context.Context, self bool) (done, trouble, next []string) {
 	// What an interrupted run left lying about goes as well, however new.
 	Sweep(dir, exe, brewed, 0)
 	gone, left := ClearState(dir)
+	if len(left) == 0 {
+		platform.DropState()
+	}
 	if gone {
 		done = append(done, "已删除登记和密钥 "+dir)
 	}

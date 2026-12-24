@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"testing"
 
+	"whalebridge/internal/agent"
 	"whalebridge/internal/platform"
 )
 
@@ -73,5 +74,24 @@ func TestAdministratorActsAsTheService(t *testing.T) {
 	out, e := exec.Command("id", "-u").Output()
 	if e != nil || strings.TrimSpace(string(out)) != account.Uid {
 		t.Fatalf("其余的命令应当以服务账户运行：%q %v", out, e)
+	}
+
+	// Uninstalling empties the directory. The account cannot take the
+	// directory itself out of a place that is not its own, as it cannot out of
+	// /var/lib: that is done with the rights it was made with, and only once
+	// nothing is left in it.
+	platform.DropState()
+	if !platform.Exists(filepath.Join(dir, "whale.yaml")) {
+		t.Fatal("里面还有文件的状态目录不应被删除")
+	}
+	if gone, left := agent.ClearState(dir); !gone || len(left) != 0 || !platform.Exists(dir) {
+		t.Fatalf("服务账户应当清空目录，却删不掉目录本身：%v %v", gone, left)
+	}
+	platform.DropState()
+	if platform.Exists(dir) {
+		t.Fatal("清空之后状态目录应当一并删除")
+	}
+	if !platform.Exists(root) {
+		t.Fatal("上级目录不应被动到")
 	}
 }

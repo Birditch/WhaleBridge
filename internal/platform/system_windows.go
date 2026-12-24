@@ -45,6 +45,10 @@ func machineWide() bool { return asService() || windows.GetCurrentProcessToken()
 // state directory is made when an administrator signs the machine in.
 func machineService() bool { return Exists(SystemHome()) }
 
+// DropState has nothing to do here: an administrator's command removes the
+// state directory like any other.
+func DropState() {}
+
 // An administrator's terminal is one, whatever is typed into it.
 const (
 	asAdministrator = "在“以管理员身份运行”的终端里执行同样的命令"

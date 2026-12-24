@@ -17,6 +17,9 @@ func machineWide() bool { return false }
 
 func machineService() bool { return false }
 
+// DropState has nothing to do where a command keeps the rights it came with.
+func DropState() {}
+
 const asAdministrator, sudoPrefix = "", ""
 
 func SystemHome() string { return "" }
