@@ -1,0 +1,75 @@
+{
+ "what": "set-up of a connection through a public address, split into its steps, from the dials of the short-c1 cells; per round the median of each step in ms",
+ "rounds": {
+  "pub-near": [
+   {
+    "dials": 200,
+    "refused": 0,
+    "resumed": 0,
+    "tcp_ms": 11.059333500000001,
+    "tls_ms": 18.836312500000002,
+    "upgrade_ms": 14.8555625,
+    "total_ms": 44.657895999999994,
+    "first_byte_p50_ms": 55.234,
+    "total_p50_ms": 55.274
+   },
+   {
+    "dials": 200,
+    "refused": 1,
+    "resumed": 0,
+    "tcp_ms": 11.9255,
+    "tls_ms": 18.135584,
+    "upgrade_ms": 15.3325,
+    "total_ms": 45.990375,
+    "first_byte_p50_ms": 57.064,
+    "total_p50_ms": 57.092
+   },
+   {
+    "dials": 200,
+    "refused": 0,
+    "resumed": 0,
+    "tcp_ms": 11.128437000000002,
+    "tls_ms": 15.889375000000001,
+    "upgrade_ms": 14.874728999999999,
+    "total_ms": 43.093062,
+    "first_byte_p50_ms": 54.184,
+    "total_p50_ms": 54.206
+   }
+  ],
+  "pub-mac": [
+   {
+    "dials": 200,
+    "refused": 0,
+    "resumed": 0,
+    "tcp_ms": 11.174521,
+    "tls_ms": 16.600458500000002,
+    "upgrade_ms": 28.7525415,
+    "total_ms": 58.1509585,
+    "first_byte_p50_ms": 77.685,
+    "total_p50_ms": 77.729
+   },
+   {
+    "dials": 200,
+    "refused": 0,
+    "resumed": 0,
+    "tcp_ms": 11.434875000000002,
+    "tls_ms": 18.039979000000002,
+    "upgrade_ms": 29.8895205,
+    "total_ms": 60.186,
+    "first_byte_p50_ms": 79.959,
+    "total_p50_ms": 79.976
+   },
+   {
+    "dials": 200,
+    "refused": 1,
+    "resumed": 0,
+    "tcp_ms": 11.417667,
+    "tls_ms": 19.257167,
+    "upgrade_ms": 29.284417,
+    "total_ms": 60.313,
+    "first_byte_p50_ms": 79.934,
+    "total_p50_ms": 79.956
+   }
+  ]
+ }
+}

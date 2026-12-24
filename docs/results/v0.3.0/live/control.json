@@ -1,0 +1,30 @@
+{
+ "what": "plain TCP connects from the measuring Mac to port 443 of the hub's host, one every 150 ms, closed as soon as established; nothing of WhaleBridge takes part. The hub's host recorded the SYNs arriving from the Mac's exit address.",
+ "at_utc": "2026-12-24T07:45:50Z to 07:53:46Z",
+ "connects": 3000,
+ "failed": 1,
+ "connect_p50_ms": 11.942,
+ "connect_p95_ms": 18.421,
+ "connect_p99_ms": 27.75,
+ "failures": [
+  {
+   "after_ms": 7859.0,
+   "error": "ETIMEDOUT from the operating system",
+   "syns_that_reached_the_host": 0,
+   "note": "no SYN from the Mac arrived at the host for 8.01 s, from 0.15 s before this connect began until 7.86 s after"
+  }
+ ],
+ "slow": [
+  {
+   "connect_ms": 1034.2,
+   "syns_that_reached_the_host": 2,
+   "note": "the first SYN arrived at once, its retransmission 1.02 s later: the answer to the first was lost on the way back"
+  },
+  {
+   "connect_ms": 151.8,
+   "syns_that_reached_the_host": 1
+  }
+ ],
+ "syns_captured": 3000,
+ "capture_dropped_by_kernel": 0
+}

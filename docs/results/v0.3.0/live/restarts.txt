@@ -1,0 +1,11 @@
+# Relay restarts on the live hub (docker compose restart relay, 14 s apart), and
+# how often the relay logged "slot_lost ... 已立即复核其余通道" for a device within
+# a second or two of "device_online". 2026-12-24 (UTC 04:34 to 05:05).
+# device on this Mac (about 9 ms away, through the proxy this Mac goes out by), device on the hub's host (loopback)
+build of the devices        restarts   Mac device   hub-host device
+fba547dc2380 (both)         7          2            0
+76af393bfb1f (both)         15         0            0
+33e351ee6d31 on the Mac,
+76af393bfb1f on the host    15         0            0
+# After each restart both devices were online again within the same second or the next.
+# No monitor_lost and no other warning in any of the 30 restarts with the newer builds.
