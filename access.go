@@ -397,7 +397,7 @@ func (g *engine) visit(ctx context.Context, t *tunnel) *tls.Conn {
 				return nil
 			}
 		}
-		c, e := g.dial(ctx, t, roleVisitor)
+		c, e := g.dial(ctx, t, roleVisitor, false)
 		if e == nil {
 			// Proof that the relay answers. A visitor is not a supervised
 			// connection, so the count goes straight back.

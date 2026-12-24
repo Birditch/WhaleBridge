@@ -226,6 +226,14 @@ func (gt *gate) state() (shut bool, live int) {
 	return gt.shut, gt.live
 }
 
+// searching reports whether the gate shut recently enough for its prober to
+// try the path densely. After that an attempt is a single connection again.
+func (gt *gate) searching() bool {
+	gt.mu.Lock()
+	defer gt.mu.Unlock()
+	return gt.shut && time.Since(gt.since) < eager
+}
+
 // await blocks until the gate is open.
 func (gt *gate) await(ctx context.Context) bool {
 	for {
@@ -258,9 +266,14 @@ func (gt *gate) kick() {
 
 // dial opens one authenticated connection and sends the preface, together
 // with the hello where both ends speak wb2 on a presence role. The handshake
-// deadline stays armed for the caller's first read.
-func (g *engine) dial(ctx context.Context, t *tunnel, role byte) (*tls.Conn, error) {
-	raw, e := g.dialTCP(ctx, g.Server)
+// deadline stays armed for the caller's first read. A dense dial is one that
+// tests a shut gate, see sound.
+func (g *engine) dial(ctx context.Context, t *tunnel, role byte, dense bool) (*tls.Conn, error) {
+	open := g.dialTCP
+	if dense {
+		open = g.sound
+	}
+	raw, e := open(ctx, g.Server)
 	if e != nil {
 		return nil, e
 	}
@@ -291,13 +304,15 @@ func (g *engine) dial(ctx context.Context, t *tunnel, role byte) (*tls.Conn, err
 	return c, nil
 }
 
-func (g *engine) connect(t *tunnel, role byte) (*tls.Conn, error) { return g.dial(g.ctx, t, role) }
+func (g *engine) connect(t *tunnel, role byte) (*tls.Conn, error) {
+	return g.dial(g.ctx, t, role, false)
+}
 
 // enroll makes one registration attempt. A refusal byte means the relay
 // answered and declined; errRefused alone means it closed without a word,
 // which is how it treats an identity it does not authorise.
-func (g *engine) enroll(t *tunnel, role byte) (c *tls.Conn, refused byte, err error) {
-	if c, err = g.connect(t, role); err != nil {
+func (g *engine) enroll(t *tunnel, role byte, dense bool) (c *tls.Conn, refused byte, err error) {
+	if c, err = g.dial(g.ctx, t, role, dense); err != nil {
 		return nil, 0, err
 	}
 	want := byte(ctlReady)
@@ -347,7 +362,7 @@ func (g *engine) register(t *tunnel, role byte) *tls.Conn {
 		if !ok {
 			return nil
 		}
-		c, refused, e := g.enroll(t, role)
+		c, refused, e := g.enroll(t, role, probe && t.gate.searching())
 		why := g.diagnose(refused, e)
 		t.gate.settle(probe, c != nil, e, why)
 		if c != nil {

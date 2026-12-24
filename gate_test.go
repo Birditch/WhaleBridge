@@ -1,12 +1,14 @@
 package main
 
 import (
+	"context"
 	"crypto/tls"
 	"errors"
 	"io"
 	"net"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -155,7 +157,7 @@ func TestConnectionCutBeforeTheHandshakeCountsAsNoAnswer(t *testing.T) {
 		silent bool
 	}{{"close", true}, {"reset", true}, {"drop after the handshake", false}} {
 		behave <- c.how
-		conn, refused, e := g.enroll(tn, roleMonitor)
+		conn, refused, e := g.enroll(tn, roleMonitor, false)
 		if conn != nil || e == nil {
 			t.Fatalf("%s：注册不应成功", c.how)
 		}
@@ -298,5 +300,114 @@ func TestOneWaitingSlotPassesAtOnceWhenTheGateOpens(t *testing.T) {
 			t.Fatal("两条通道都已放行，免等的名额还在")
 		}
 		g.stop(false)
+	}
+}
+
+type closeNoted struct {
+	net.Conn
+	closed atomic.Bool
+}
+
+func (c *closeNoted) Close() error {
+	c.closed.Store(true)
+	return c.Conn.Close()
+}
+
+// The attempt that tests a shut gate does not wait for one hanging connection:
+// while nothing comes back, another sets out every beat, and whatever returns
+// first decides.
+func TestStaggeredAttemptsWhileThePathIsSilent(t *testing.T) {
+	const beat = 50 * time.Millisecond
+	pipe := func() *closeNoted {
+		a, b := net.Pipe()
+		t.Cleanup(func() { a.Close(); b.Close() })
+		return &closeNoted{Conn: a}
+	}
+	var attempts atomic.Int32
+	var running sync.WaitGroup
+	counted := func(dial func(ctx context.Context, n int32) (net.Conn, error)) func(context.Context) (net.Conn, error) {
+		attempts.Store(0)
+		return func(ctx context.Context) (net.Conn, error) {
+			running.Add(1)
+			defer running.Done()
+			return dial(ctx, attempts.Add(1))
+		}
+	}
+	settled := func(what string) {
+		t.Helper()
+		done := make(chan struct{})
+		go func() { running.Wait(); close(done) }()
+		select {
+		case <-done:
+		case <-time.After(2 * time.Second):
+			t.Fatalf("%s：还有拨号没有结束", what)
+		}
+	}
+	hang := func(ctx context.Context) (net.Conn, error) {
+		<-ctx.Done()
+		return nil, &net.OpError{Op: "dial", Net: "tcp", Err: ctx.Err()}
+	}
+
+	// A path that answers: one attempt, a connection.
+	first := pipe()
+	c, e := staggered(context.Background(), time.Second, beat, counted(func(context.Context, int32) (net.Conn, error) { return first, nil }))
+	settled("立即连上")
+	if c != first || e != nil || attempts.Load() != 1 || first.closed.Load() {
+		t.Fatalf("立即连上：%v %v，拨了 %d 次", c, e, attempts.Load())
+	}
+
+	// A path that refuses: that is an answer too, and it comes back at once.
+	refused := &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}
+	began := time.Now()
+	c, e = staggered(context.Background(), time.Second, beat, counted(func(context.Context, int32) (net.Conn, error) { return nil, refused }))
+	settled("被拒绝")
+	if c != nil || e != error(refused) || attempts.Load() != 1 || time.Since(began) > beat/2 {
+		t.Fatalf("被拒绝：%v %v，拨了 %d 次，用了 %v", c, e, attempts.Load(), time.Since(began))
+	}
+
+	// A path that swallows everything and comes back after 180 ms. The
+	// attempts under way hang on; the next one to set out gets through.
+	healed := time.Now().Add(180 * time.Millisecond)
+	fresh := pipe()
+	began = time.Now()
+	c, e = staggered(context.Background(), 2*time.Second, beat, counted(func(ctx context.Context, n int32) (net.Conn, error) {
+		if time.Now().Before(healed) {
+			return hang(ctx)
+		}
+		return fresh, nil
+	}))
+	settled("中途恢复")
+	if took := time.Since(began); c != fresh || e != nil || took < 180*time.Millisecond || took > 180*time.Millisecond+2*beat || attempts.Load() < 3 || fresh.closed.Load() {
+		t.Fatalf("中途恢复：%v %v，拨了 %d 次，用了 %v", c, e, attempts.Load(), took)
+	}
+
+	// Two attempts get through in the same instant. One is the result, the
+	// other is closed instead of being left behind.
+	both := []*closeNoted{pipe(), pipe()}
+	release := make(chan struct{})
+	time.AfterFunc(2*beat, func() { close(release) })
+	c, e = staggered(context.Background(), 2*time.Second, beat, counted(func(ctx context.Context, n int32) (net.Conn, error) {
+		if n > 2 {
+			return hang(ctx)
+		}
+		<-release
+		return both[n-1], nil
+	}))
+	settled("同时连上两条")
+	if e != nil || (c != both[0] && c != both[1]) {
+		t.Fatalf("同时连上两条：%v %v", c, e)
+	}
+	within(t, time.Second, "多出来的那条连接被关闭", func() bool { return both[0].closed.Load() != both[1].closed.Load() })
+	if c.(*closeNoted).closed.Load() {
+		t.Fatal("被采用的连接也被关闭了")
+	}
+
+	// A path that stays silent: every attempt ends at the limit, with an
+	// error that reads as "no answer".
+	began = time.Now()
+	c, e = staggered(context.Background(), 6*beat, beat, counted(func(ctx context.Context, n int32) (net.Conn, error) { return hang(ctx) }))
+	settled("始终没有应答")
+	if took := time.Since(began); c != nil || !unheard(e) || took < 6*beat || took > 8*beat || attempts.Load() < 4 || attempts.Load() > 9 {
+		t.Fatalf("始终没有应答：%v %v，拨了 %d 次，用了 %v", c, e, attempts.Load(), took)
 	}
 }

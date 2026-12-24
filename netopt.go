@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"math/rand/v2"
 	"net"
 	"time"
 )
@@ -66,4 +67,57 @@ func (g *engine) dialTCP(ctx context.Context, address string) (net.Conn, error) 
 		tune(c, g.KeepAlive)
 	}
 	return c, e
+}
+
+// sound opens the TCP connection for an attempt that tests a shut gate.
+//
+// A path that drops packets in silence gives the kernel nothing to go by. It
+// repeats the SYN after one second, then after two more, then four, and when
+// the path comes back the next one may be seconds away. So while an attempt
+// hangs, a further one sets out about every retry_min, each with a SYN of its
+// own and its own repeats. What this spends is a packet per attempt: only the
+// connection that comes about goes on to a handshake.
+func (g *engine) sound(ctx context.Context, address string) (net.Conn, error) {
+	return staggered(ctx, g.Dial, g.RetryMin, func(ctx context.Context) (net.Conn, error) { return g.dialTCP(ctx, address) })
+}
+
+// staggered runs dial and, for as long as no attempt has returned, starts
+// another one about every beat. Whichever returns first decides, with a
+// connection or with an error: an error that comes back before the time is up
+// is an answer as well. The others are cancelled, and a connection one of them
+// still brings is closed. Every attempt ends when limit has passed.
+func staggered(ctx context.Context, limit, beat time.Duration, dial func(context.Context) (net.Conn, error)) (net.Conn, error) {
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	type result struct {
+		c net.Conn
+		e error
+	}
+	results, decided := make(chan result), make(chan struct{})
+	defer func() {
+		cancel()
+		close(decided)
+	}()
+	launch := func() {
+		go func() {
+			c, e := dial(ctx)
+			select {
+			case results <- result{c, e}:
+			case <-decided:
+				if c != nil {
+					c.Close()
+				}
+			}
+		}()
+	}
+	launch()
+	for {
+		next := time.NewTimer(beat*3/4 + time.Duration(rand.Int64N(int64(beat)/2+1)))
+		select {
+		case r := <-results:
+			next.Stop()
+			return r.c, r.e
+		case <-next.C:
+			launch()
+		}
+	}
 }
