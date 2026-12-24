@@ -1,0 +1,627 @@
+{
+ "schema": 1,
+ "label": "far-wip4",
+ "started": "2026-12-24T03:16:00+00:00",
+ "ended": "2026-12-24T03:19:30+00:00",
+ "jobs": 4,
+ "seed": 20261223,
+ "overrides": {},
+ "net": {
+  "id": "recovery",
+  "title": "RTT 50 ms",
+  "rtt": 50,
+  "queue_ms": 100,
+  "jp_rtt": 4,
+  "netem_cn_each_end": "delay 25ms limit 200000",
+  "netem_jp_each_end": "delay 2ms limit 200000"
+ },
+ "probe": {
+  "interval_ms": 400,
+  "timeout_ms": 15000,
+  "typing_ms": 200
+ },
+ "ping": {
+  "cn": {
+   "sent": 20,
+   "received": 20,
+   "min_ms": 50.0,
+   "p50_ms": 50.1,
+   "p95_ms": 50.6,
+   "max_ms": 57.9
+  },
+  "jp": {
+   "sent": 20,
+   "received": 20,
+   "min_ms": 4.08,
+   "p50_ms": 4.57,
+   "p95_ms": 6.07,
+   "max_ms": 6.24
+  }
+ },
+ "env": {
+  "mode": "docker",
+  "tunnels": 1,
+  "binaries": {
+   "access": {
+    "sha256": "a0a76b0b268a6df5229ce967bb40ba4874d1f98bfb1e43573ea94711f189a073",
+    "version": "WhaleBridge 0.3.0 (wip4) linux arm64 go1.27.5",
+    "debug_stats": false
+   },
+   "relay": {
+    "sha256": "a0a76b0b268a6df5229ce967bb40ba4874d1f98bfb1e43573ea94711f189a073",
+    "version": "WhaleBridge 0.3.0 (wip4) linux arm64 go1.27.5",
+    "debug_stats": false
+   },
+   "device": {
+    "sha256": "a0a76b0b268a6df5229ce967bb40ba4874d1f98bfb1e43573ea94711f189a073",
+    "version": "WhaleBridge 0.3.0 (wip4) linux arm64 go1.27.5",
+    "debug_stats": false
+   }
+  },
+  "config": {
+   "access": {
+    "pool": "8",
+    "burst_hold": "45s",
+    "limit": "256",
+    "queue": "32",
+    "rate": "536870912",
+    "dial": "5s",
+    "handshake": "8s",
+    "wait": "12s",
+    "heartbeat": "15s",
+    "pong": "6s",
+    "idle": "12h0m0s",
+    "drain": "20s",
+    "retry_min": "500ms",
+    "retry_max": "5s"
+   },
+   "relay": {
+    "pool": "8",
+    "burst_pool": "16",
+    "burst_hold": "45s",
+    "limit": "256",
+    "queue": "32",
+    "rate": "536870912",
+    "dial": "5s",
+    "handshake": "8s",
+    "wait": "12s",
+    "heartbeat": "15s",
+    "pong": "6s",
+    "idle": "12h0m0s",
+    "drain": "20s",
+    "retry_min": "500ms",
+    "retry_max": "5s"
+   },
+   "device": {
+    "pool": "8",
+    "burst_pool": "16",
+    "burst_hold": "45s",
+    "limit": "256",
+    "queue": "32",
+    "rate": "536870912",
+    "dial": "5s",
+    "handshake": "8s",
+    "wait": "12s",
+    "heartbeat": "15s",
+    "pong": "6s",
+    "idle": "12h0m0s",
+    "drain": "20s",
+    "retry_min": "500ms",
+    "retry_max": "5s"
+   }
+  },
+  "host": {
+   "os": "Darwin 27.2.0",
+   "arch": "arm64",
+   "cpus": 12,
+   "python": "3.15.3",
+   "cpu": "Apple M6",
+   "memory_gib": 32.0
+  },
+  "docker": {
+   "server": "29.5.2",
+   "kernel": "6.8.0-117-generic",
+   "cpus": 8,
+   "memory_gib": 13.6,
+   "arch": "arm64",
+   "cgroup": "2"
+  },
+  "relay_limits": {
+   "cpus": "0.7",
+   "memory": "160m",
+   "pids": "96",
+   "cgroup": {
+    "cpu.max": "70000 100000",
+    "memory.max": "167772160",
+    "memory.swap.max": "0",
+    "pids.max": "96"
+   }
+  },
+  "tcp": {
+   "congestion_control": "cubic",
+   "rmem": "4096 131072 6291456",
+   "wmem": "4096 16384 4194304",
+   "slow_start_after_idle": "1"
+  },
+  "noise": {
+   "host_load": {
+    "median": 3.5,
+    "min": 3.14,
+    "max": 3.9,
+    "rounds": 12
+   },
+   "vm_load": {
+    "median": 1.54,
+    "min": 1.34,
+    "max": 2.13,
+    "rounds": 12
+   },
+   "vm_cpu_wait_pct": {
+    "median": 4.7,
+    "min": 4.6,
+    "max": 4.9,
+    "rounds": 12
+   }
+  }
+ },
+ "rounds": 3,
+ "crashes": {},
+ "scenarios": {
+  "blackhole": {
+   "title": "设备侧网络黑洞 45 秒（双向静默丢包，进程不动）",
+   "steps": ["mark:fault", "dark:jp", "wait:45s", "heal:jp", "mark:clear"],
+   "clear": "停止丢包",
+   "tunnels": 1,
+   "rounds": 3,
+   "metrics": {
+    "detect_online_s": {
+     "median": 10.425,
+     "min": 6.133,
+     "max": 16.941,
+     "rounds": [6.133, 16.941, 10.425]
+    },
+    "detect_ready_s": {
+     "median": 2.926,
+     "min": 2.241,
+     "max": 3.232,
+     "rounds": [3.232, 2.241, 2.926]
+    },
+    "relay_unreachable_s": null,
+    "settled_s": {
+     "median": 0.184,
+     "min": 0.173,
+     "max": 0.207,
+     "rounds": [0.184, 0.207, 0.173]
+    },
+    "first_ok_s": {
+     "median": 0.171,
+     "min": 0.121,
+     "max": 0.188,
+     "rounds": [0.188, 0.121, 0.171]
+    },
+    "stable_ok_s": {
+     "median": 1.08,
+     "min": 0.993,
+     "max": 1.222,
+     "rounds": [0.993, 1.222, 1.08]
+    },
+    "last_fail_s": null,
+    "gap_s": {
+     "median": 45.491,
+     "min": 45.305,
+     "max": 45.589,
+     "rounds": [45.589, 45.305, 45.491]
+    },
+    "ready_but_failed_s": {
+     "median": 2.826,
+     "min": 2.142,
+     "max": 3.133,
+     "rounds": [3.133, 2.142, 2.826]
+    },
+    "max_ok_ms": {
+     "median": 11813.88,
+     "min": 11703.688,
+     "max": 11997.055,
+     "rounds": [11703.688, 11813.88, 11997.055]
+    },
+    "fail_ms": {
+     "median": 12001.147,
+     "min": 12000.832,
+     "max": 12001.151,
+     "rounds": [12000.832, 12001.147, 12001.151]
+    },
+    "exit_s": null,
+    "fault_to_clear_s": {
+     "median": 45.049,
+     "min": 45.034,
+     "max": 45.052,
+     "rounds": [45.049, 45.034, 45.052]
+    },
+    "session_lost_after_s": {
+     "median": 33.159,
+     "min": 30.601,
+     "max": 35.182,
+     "rounds": [35.182, 30.601, 33.159]
+    },
+    "session_usable_again_s": {
+     "median": 0.216,
+     "min": 0.188,
+     "max": 0.769,
+     "rounds": [0.216, 0.188, 0.769]
+    },
+    "session_stall_s": null
+   },
+   "during": {
+    "requests": 339,
+    "failed": 284,
+    "errors": {
+     "eof": 22,
+     "timeout": 1,
+     "reset": 261
+    }
+   },
+   "after": {
+    "requests": 158,
+    "failed": 0,
+    "errors": {}
+   },
+   "ready_but_failed": 23,
+   "rounds_with_ready_but_failed": 3,
+   "ok_but_not_ready": 1,
+   "rounds_with_ok_but_not_ready": 1,
+   "slow_ok": 53,
+   "never_recovered": 0,
+   "repeated": 0,
+   "sessions": {
+    "survived": 0,
+    "lost": 3,
+    "hanging": 0
+   },
+   "ledger": {
+    "attempted": 573,
+    "client_failed": 286,
+    "delivered": 287,
+    "replayed": 0,
+    "lost_after_success": 0,
+    "delivered_failed": 0,
+    "partial": 0
+   }
+  },
+  "blackhole-far": {
+   "title": "设备侧第一跳之外的网络黑洞 45 秒（只丢 IP 包，ARP 照常，进程不动）",
+   "steps": ["mark:fault", "dark:jp:ip", "wait:45s", "heal:jp", "mark:clear"],
+   "clear": "停止丢包",
+   "tunnels": 1,
+   "rounds": 3,
+   "metrics": {
+    "detect_online_s": {
+     "median": 12.749,
+     "min": 7.311,
+     "max": 14.773,
+     "rounds": [14.773, 12.749, 7.311]
+    },
+    "detect_ready_s": {
+     "median": 2.649,
+     "min": 1.311,
+     "max": 2.773,
+     "rounds": [2.773, 2.649, 1.311]
+    },
+    "relay_unreachable_s": null,
+    "settled_s": {
+     "median": 0.169,
+     "min": 0.134,
+     "max": 0.199,
+     "rounds": [0.134, 0.199, 0.169]
+    },
+    "first_ok_s": {
+     "median": 0.141,
+     "min": 0.139,
+     "max": 0.168,
+     "rounds": [0.141, 0.168, 0.139]
+    },
+    "stable_ok_s": {
+     "median": 1.042,
+     "min": 1.008,
+     "max": 1.179,
+     "rounds": [1.042, 1.008, 1.179]
+    },
+    "last_fail_s": null,
+    "gap_s": {
+     "median": 45.502,
+     "min": 45.364,
+     "max": 45.56,
+     "rounds": [45.502, 45.56, 45.364]
+    },
+    "ready_but_failed_s": {
+     "median": 2.35,
+     "min": 0.912,
+     "max": 2.773,
+     "rounds": [2.773, 2.35, 0.912]
+    },
+    "max_ok_ms": {
+     "median": 11869.565,
+     "min": 11668.372,
+     "max": 12015.339,
+     "rounds": [12015.339, 11668.372, 11869.565]
+    },
+    "fail_ms": {
+     "median": 12000.991,
+     "min": 12000.919,
+     "max": 12001.149,
+     "rounds": [12000.991, 12001.149, 12000.919]
+    },
+    "exit_s": null,
+    "fault_to_clear_s": {
+     "median": 45.043,
+     "min": 45.04,
+     "max": 45.051,
+     "rounds": [45.04, 45.051, 45.043]
+    },
+    "session_lost_after_s": {
+     "median": 32.891,
+     "min": 31.821,
+     "max": 35.014,
+     "rounds": [32.891, 31.821, 35.014]
+    },
+    "session_usable_again_s": {
+     "median": 0.463,
+     "min": 0.175,
+     "max": 0.486,
+     "rounds": [0.463, 0.486, 0.175]
+    },
+    "session_stall_s": null
+   },
+   "during": {
+    "requests": 339,
+    "failed": 277,
+    "errors": {
+     "eof": 15,
+     "reset": 260,
+     "timeout": 2
+    }
+   },
+   "after": {
+    "requests": 159,
+    "failed": 0,
+    "errors": {}
+   },
+   "ready_but_failed": 18,
+   "rounds_with_ready_but_failed": 3,
+   "ok_but_not_ready": 1,
+   "rounds_with_ok_but_not_ready": 1,
+   "slow_ok": 61,
+   "never_recovered": 0,
+   "repeated": 0,
+   "sessions": {
+    "survived": 0,
+    "lost": 3,
+    "hanging": 0
+   },
+   "ledger": {
+    "attempted": 569,
+    "client_failed": 281,
+    "delivered": 288,
+    "replayed": 0,
+    "lost_after_success": 0,
+    "delivered_failed": 0,
+    "partial": 0
+   }
+  },
+  "access-blackhole": {
+   "title": "国内侧网络黑洞 20 秒（双向静默丢包）",
+   "steps": ["mark:fault", "dark:cn", "wait:20s", "heal:cn", "mark:clear"],
+   "clear": "停止丢包",
+   "tunnels": 1,
+   "rounds": 3,
+   "metrics": {
+    "detect_online_s": null,
+    "detect_ready_s": {
+     "median": 20.393,
+     "min": 20.393,
+     "max": 20.393,
+     "rounds": [null, null, 20.393]
+    },
+    "relay_unreachable_s": null,
+    "settled_s": {
+     "median": 0.0,
+     "min": 0.0,
+     "max": 0.457,
+     "rounds": [0.0, 0.0, 0.457]
+    },
+    "first_ok_s": {
+     "median": 0.324,
+     "min": 0.259,
+     "max": 0.442,
+     "rounds": [0.259, 0.442, 0.324]
+    },
+    "stable_ok_s": {
+     "median": 1.167,
+     "min": 0.933,
+     "max": 1.236,
+     "rounds": [1.236, 0.933, 1.167]
+    },
+    "last_fail_s": null,
+    "gap_s": {
+     "median": 20.623,
+     "min": 20.36,
+     "max": 20.711,
+     "rounds": [20.623, 20.711, 20.36]
+    },
+    "ready_but_failed_s": null,
+    "max_ok_ms": {
+     "median": 12019.572,
+     "min": 11666.286,
+     "max": 12046.432,
+     "rounds": [12046.432, 12019.572, 11666.286]
+    },
+    "fail_ms": {
+     "median": 12001.124,
+     "min": 12000.976,
+     "max": 12001.266,
+     "rounds": [12001.266, 12000.976, 12001.124]
+    },
+    "exit_s": null,
+    "fault_to_clear_s": {
+     "median": 20.025,
+     "min": 20.024,
+     "max": 20.036,
+     "rounds": [20.025, 20.024, 20.036]
+    },
+    "session_lost_after_s": {
+     "median": 25.412,
+     "min": 25.229,
+     "max": 25.429,
+     "rounds": [25.229, 25.412, 25.429]
+    },
+    "session_usable_again_s": {
+     "median": 5.494,
+     "min": 5.311,
+     "max": 5.502,
+     "rounds": [5.311, 5.494, 5.502]
+    },
+    "session_stall_s": null
+   },
+   "during": {
+    "requests": 151,
+    "failed": 63,
+    "errors": {
+     "reset": 63
+    }
+   },
+   "after": {
+    "requests": 158,
+    "failed": 0,
+    "errors": {}
+   },
+   "ready_but_failed": null,
+   "rounds_with_ready_but_failed": 0,
+   "ok_but_not_ready": 0,
+   "rounds_with_ok_but_not_ready": 0,
+   "slow_ok": 83,
+   "never_recovered": 0,
+   "repeated": 0,
+   "sessions": {
+    "survived": 0,
+    "lost": 3,
+    "hanging": 0
+   },
+   "ledger": {
+    "attempted": 384,
+    "client_failed": 63,
+    "delivered": 321,
+    "replayed": 0,
+    "lost_after_success": 0,
+    "delivered_failed": 0,
+    "partial": 0
+   }
+  },
+  "access-blackhole-far": {
+   "title": "国内侧第一跳之外的网络黑洞 20 秒（只丢 IP 包，ARP 照常）",
+   "steps": ["mark:fault", "dark:cn:ip", "wait:20s", "heal:cn", "mark:clear"],
+   "clear": "停止丢包",
+   "tunnels": 1,
+   "rounds": 3,
+   "metrics": {
+    "detect_online_s": null,
+    "detect_ready_s": {
+     "median": 20.327,
+     "min": 20.327,
+     "max": 20.327,
+     "rounds": [20.327, null, null]
+    },
+    "relay_unreachable_s": null,
+    "settled_s": {
+     "median": 0.0,
+     "min": 0.0,
+     "max": 0.421,
+     "rounds": [0.421, 0.0, 0.0]
+    },
+    "first_ok_s": {
+     "median": 0.29,
+     "min": 0.28,
+     "max": 0.3,
+     "rounds": [0.29, 0.3, 0.28]
+    },
+    "stable_ok_s": {
+     "median": 0.951,
+     "min": 0.929,
+     "max": 1.285,
+     "rounds": [0.929, 0.951, 1.285]
+    },
+    "last_fail_s": null,
+    "gap_s": {
+     "median": 20.551,
+     "min": 20.545,
+     "max": 20.596,
+     "rounds": [20.551, 20.545, 20.596]
+    },
+    "ready_but_failed_s": null,
+    "max_ok_ms": {
+     "median": 11961.961,
+     "min": 11868.241,
+     "max": 12004.753,
+     "rounds": [11868.241, 11961.961, 12004.753]
+    },
+    "fail_ms": {
+     "median": 12001.095,
+     "min": 12001.029,
+     "max": 12001.15,
+     "rounds": [12001.15, 12001.095, 12001.029]
+    },
+    "exit_s": null,
+    "fault_to_clear_s": {
+     "median": 20.019,
+     "min": 20.006,
+     "max": 20.025,
+     "rounds": [20.006, 20.019, 20.025]
+    },
+    "session_lost_after_s": {
+     "median": 25.368,
+     "min": 25.193,
+     "max": 25.42,
+     "rounds": [25.42, 25.368, 25.193]
+    },
+    "session_usable_again_s": {
+     "median": 5.456,
+     "min": 5.279,
+     "max": 5.52,
+     "rounds": [5.52, 5.456, 5.279]
+    },
+    "session_stall_s": null
+   },
+   "during": {
+    "requests": 151,
+    "failed": 63,
+    "errors": {
+     "reset": 63
+    }
+   },
+   "after": {
+    "requests": 158,
+    "failed": 0,
+    "errors": {}
+   },
+   "ready_but_failed": null,
+   "rounds_with_ready_but_failed": 0,
+   "ok_but_not_ready": 0,
+   "rounds_with_ok_but_not_ready": 0,
+   "slow_ok": 84,
+   "never_recovered": 0,
+   "repeated": 0,
+   "sessions": {
+    "survived": 0,
+    "lost": 3,
+    "hanging": 0
+   },
+   "ledger": {
+    "attempted": 354,
+    "client_failed": 63,
+    "delivered": 291,
+    "replayed": 0,
+    "lost_after_success": 0,
+    "delivered_failed": 0,
+    "partial": 0
+   }
+  }
+ }
+}
