@@ -18,6 +18,8 @@ import (
 	"time"
 
 	"go.yaml.in/yaml/v3"
+
+	"whalebridge/internal/wire"
 )
 
 type Route struct {
@@ -299,7 +301,7 @@ func Load(path string) (*Settings, error) {
 	}
 	// The ALPN protocol only announces the 0.3 extensions. A 0.2 peer offers
 	// and selects none, and the handshake then succeeds without one.
-	s.TLS = &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: roots, Certificates: []tls.Certificate{pair}, DynamicRecordSizingDisabled: true, NextProtos: []string{ALPN}}
+	s.TLS = &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: roots, Certificates: []tls.Certificate{pair}, DynamicRecordSizingDisabled: true, NextProtos: []string{wire.ALPN}}
 	usage := x509.ExtKeyUsageClientAuth
 	if s.Role == "relay" {
 		usage = x509.ExtKeyUsageServerAuth

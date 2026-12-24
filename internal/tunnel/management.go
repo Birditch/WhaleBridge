@@ -15,6 +15,8 @@ import (
 	"unicode/utf8"
 
 	_ "modernc.org/sqlite"
+
+	"whalebridge/internal/wire"
 )
 
 //go:embed console.html
@@ -120,11 +122,11 @@ func (m *management) enter(c net.Conn, p peer) byte {
 	defer m.Mu.Unlock()
 	r := m.rules["route/"+p.route]
 	if r.Paused || m.rules["peer/"+p.identity].Paused {
-		return WhyPaused
+		return wire.WhyPaused
 	}
 	if p.visitor {
 		if limit := narrow(r.Cap, p.cap); limit != 0 && m.visits[p.route] >= limit {
-			return WhyCap
+			return wire.WhyCap
 		}
 		m.visits[p.route]++
 	}
@@ -141,11 +143,11 @@ func (m *management) activate(c net.Conn) byte {
 	r := m.rules["route/"+p.route]
 	switch {
 	case !ok || p.visitor:
-		return WhyClosing
+		return wire.WhyClosing
 	case r.Paused || m.rules["peer/"+p.identity].Paused:
-		return WhyPaused
+		return wire.WhyPaused
 	case narrow(r.Cap, p.cap) != 0 && m.visits[p.route] >= narrow(r.Cap, p.cap):
-		return WhyCap
+		return wire.WhyCap
 	}
 	p.visitor = true
 	m.peers[c] = p

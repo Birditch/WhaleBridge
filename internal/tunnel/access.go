@@ -10,6 +10,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"whalebridge/internal/wire"
 )
 
 // The access side keeps a few authenticated connections to the relay warm so
@@ -56,7 +58,7 @@ func (g *Engine) startAccess() {
 // local request takes it.
 func (g *Engine) keepWarm(t *Tunnel) {
 	for young := 0; ; {
-		c := g.register(t, RoleStandby)
+		c := g.register(t, wire.RoleStandby)
 		if c == nil {
 			return
 		}
@@ -87,7 +89,7 @@ func (g *Engine) keepWarm(t *Tunnel) {
 // connected, and it tells this side early that the path may have gone.
 func (g *Engine) keepLink(t *Tunnel) {
 	for first := true; ; first = false {
-		c := g.register(t, RolePresence)
+		c := g.register(t, wire.RolePresence)
 		if c == nil {
 			return
 		}
@@ -98,7 +100,7 @@ func (g *Engine) keepLink(t *Tunnel) {
 			// few seconds from now is on a path that is gone.
 			g.review(t)
 		}
-		why := g.attend(t, c, func() byte { return CtlReady })
+		why := g.attend(t, c, func() byte { return wire.CtlReady })
 		c.Close()
 		t.gate.left()
 		t.update(func(s *Status) {
@@ -201,12 +203,12 @@ func (sb *standby) serve() (taken bool) {
 			return false
 		}
 		switch b {
-		case CtlPing:
+		case wire.CtlPing:
 			if !sb.ponged() {
 				sb.lost(nil, 0)
 				return false
 			}
-		case ctlActivate:
+		case wire.CtlActivate:
 			if sb.activated() {
 				return true
 			}
@@ -282,7 +284,7 @@ func (sb *standby) probe() {
 		return
 	}
 	sb.c.SetWriteDeadline(time.Now().Add(g.Pong))
-	if send(sb.c, CtlPing) != nil {
+	if send(sb.c, wire.CtlPing) != nil {
 		sb.retireLocked()
 		sb.mu.Unlock()
 		sb.t.dropWarm(sb)
@@ -350,7 +352,7 @@ func (sb *standby) activate() bool {
 		sb.pong.Stop() // the activation answer now proves life, within the caller's own limit
 	}
 	sb.c.SetWriteDeadline(time.Now().Add(sb.g.Pong))
-	if send(sb.c, ctlActivate) != nil {
+	if send(sb.c, wire.CtlActivate) != nil {
 		sb.retireLocked()
 		hardClose(sb.c)
 		return false
@@ -371,7 +373,7 @@ func (sb *standby) activated() bool {
 	sb.mu.Unlock()
 	if ok {
 		sb.t.sample(rtt)
-		sb.result <- ctlActivate
+		sb.result <- wire.CtlActivate
 	}
 	return ok
 }
@@ -406,7 +408,7 @@ func (g *Engine) visit(ctx context.Context, t *Tunnel) *tls.Conn {
 		} else {
 			early = false
 		}
-		c, e := g.dial(ctx, t, RoleVisitor, false)
+		c, e := g.dial(ctx, t, wire.RoleVisitor, false)
 		if e == nil {
 			// Proof that the relay answers. A visitor is not a supervised
 			// connection, so the count goes straight back.
@@ -474,7 +476,7 @@ func (g *Engine) reach(ctx context.Context, t *Tunnel) (*tls.Conn, byte) {
 		select {
 		case r := <-sb.result:
 			switch {
-			case r == ctlActivate:
+			case r == wire.CtlActivate:
 				spare()
 				return sb.c, 0
 			case r != 0:
@@ -530,7 +532,7 @@ func (g *Engine) serveLocal(t *Tunnel, c net.Conn) {
 		if conn == nil {
 			switch {
 			case refused != 0:
-				t.fail("refused", "中继拒绝了连接："+Reason(refused))
+				t.fail("refused", "中继拒绝了连接："+wire.Reason(refused))
 			case g.ctx.Err() == nil:
 				t.fail("relay_timeout", "在 wait 时限内未能连上中继，本机连接已关闭")
 			}
@@ -539,14 +541,14 @@ func (g *Engine) serveLocal(t *Tunnel, c net.Conn) {
 		stop := context.AfterFunc(ctx, func() { conn.NetConn().Close() })
 		conn.SetDeadline(time.Time{})
 		b, e := One(conn)
-		if stop() && e == nil && b == CtlReady {
+		if stop() && e == nil && b == wire.CtlReady {
 			remote = conn
 			break
 		}
 		conn.Close()
 		switch {
-		case e == nil && b != CtlReady && b != WhyClosing:
-			t.fail("refused", "中继未放行："+Reason(b))
+		case e == nil && b != wire.CtlReady && b != wire.WhyClosing:
+			t.fail("refused", "中继未放行："+wire.Reason(b))
 			return
 		case ctx.Err() != nil:
 			if g.ctx.Err() == nil {
@@ -609,7 +611,7 @@ func Doctor(s *Settings) error {
 		}
 		secured := time.Since(start)
 		Timeout(c, s.Wait+s.Dial+s.Handshake)
-		_, e = c.Write(Preface(RoleProbe, t.Name))
+		_, e = c.Write(wire.Preface(wire.RoleProbe, t.Name))
 		var b byte
 		if e == nil {
 			b, e = One(c)
@@ -618,8 +620,8 @@ func Doctor(s *Settings) error {
 		switch {
 		case e != nil:
 			return fmt.Errorf("routes[%d] 第 3 步失败：中继没有受理请求。检查本机身份指纹是否已在中继 pins 登记、隧道名称是否一致、是否在该隧道的 access 名单内，以及各端的版本", i)
-		case b != CtlReady:
-			return fmt.Errorf("routes[%d] 第 4 步失败：%s", i, Reason(b))
+		case b != wire.CtlReady:
+			return fmt.Errorf("routes[%d] 第 4 步失败：%s", i, wire.Reason(b))
 		}
 		fmt.Printf("routes[%d] 中继认证、隧道分配和目标 TCP 拨号成功，耗时 %s（连上中继 %s，完成握手 %s）\n", i,
 			time.Since(start).Round(time.Millisecond), reached.Round(time.Millisecond), secured.Round(time.Millisecond))

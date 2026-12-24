@@ -10,6 +10,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"whalebridge/internal/wire"
 )
 
 var errRefused = errors.New("relay declined the registration")
@@ -386,13 +388,13 @@ func (g *Engine) dial(ctx context.Context, t *Tunnel, role byte, probe bool) (*t
 		e = errors.Join(errSilent, e)
 	}
 	if e == nil {
-		first := Preface(role, t.Name)
-		v2 := speaksV2(c)
+		first := wire.Preface(role, t.Name)
+		v2 := wire.SpeaksV2(c)
 		g.relaySpeaks(v2)
-		if v2 && (role == RoleMonitor || role == RolePresence) {
-			first = append(first, HelloBytes(LocalHello(0))...)
+		if v2 && (role == wire.RoleMonitor || role == wire.RolePresence) {
+			first = append(first, wire.HelloBytes(wire.LocalHello(0))...)
 		}
-		if role == RoleMonitor {
+		if role == wire.RoleMonitor {
 			t.hailed = time.Now() // nothing the relay does in response can precede this
 		}
 		_, e = c.Write(first)
@@ -415,21 +417,21 @@ func (g *Engine) enroll(t *Tunnel, role byte, probe bool) (c *tls.Conn, refused 
 	if c, err = g.dial(g.ctx, t, role, probe); err != nil {
 		return nil, 0, err
 	}
-	want := byte(CtlReady)
-	if role == RoleMonitor || role == RolePresence {
-		want = CtlPing // the first ping doubles as the welcome
+	want := byte(wire.CtlReady)
+	if role == wire.RoleMonitor || role == wire.RolePresence {
+		want = wire.CtlPing // the first ping doubles as the welcome
 		switch {
-		case speaksV2(c):
-			var h hello
+		case wire.SpeaksV2(c):
+			var h wire.Hello
 			began := time.Now() // the local hello left with the preface a moment ago
-			if h, refused, err = ReadHello(c); err == nil && refused == 0 {
+			if h, refused, err = wire.ReadHello(c); err == nil && refused == 0 {
 				g.learn(h)
 				t.sample(time.Since(began))
 			}
-		case role == RolePresence:
+		case role == wire.RolePresence:
 			err = errRefused // an older relay has no such role
 		default:
-			g.learn(hello{})
+			g.learn(wire.Hello{})
 		}
 	}
 	if err == nil && refused == 0 {
@@ -453,9 +455,9 @@ func (g *Engine) enroll(t *Tunnel, role byte, probe bool) (c *tls.Conn, refused 
 // It returns nil when the engine stops. For presence roles the first ping has
 // already been read.
 func (g *Engine) register(t *Tunnel, role byte) *tls.Conn {
-	lead := role == RoleMonitor
+	lead := role == wire.RoleMonitor
 	for attempt := 0; ; attempt++ {
-		if role == RolePresence && !g.awaitV2() {
+		if role == wire.RolePresence && !g.awaitV2() {
 			return nil
 		}
 		probe, ok := t.gate.enter(lead)
@@ -496,7 +498,7 @@ func (g *Engine) diagnose(refused byte, e error) string {
 	case g.Leaf != nil && time.Now().After(g.Leaf.NotAfter):
 		return "本机证书已过期，请重新签发并在中继登记新指纹"
 	case refused != 0:
-		return Reason(refused)
+		return wire.Reason(refused)
 	case errors.As(e, &ce):
 		return "中继证书校验失败，核对 server 名称、ca.crt 和系统时间"
 	case errors.Is(e, context.Canceled):
@@ -512,7 +514,7 @@ func (g *Engine) diagnose(refused byte, e error) string {
 // learn records what a wb2 relay announced. Its heartbeat is authoritative
 // for every connection that waits on relay pings, including those already
 // idle, so the three configurations need not agree.
-func (g *Engine) learn(h hello) {
+func (g *Engine) learn(h wire.Hello) {
 	beat := time.Duration(h.Heartbeat) * time.Millisecond
 	if beat < 50*time.Millisecond || beat > 7*24*time.Hour {
 		beat = 0

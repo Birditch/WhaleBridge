@@ -12,6 +12,7 @@ import (
 
 	"whalebridge/internal/hubapi"
 	"whalebridge/internal/tunnel"
+	"whalebridge/internal/wire"
 )
 
 // A WebSocket service that is reached by link has one address, and the
@@ -188,15 +189,15 @@ func forwarded(r *http.Request, link, header string) []byte {
 // declined answers a request that could not be passed on, in plain HTTP.
 func declined(why byte) (int, string) {
 	switch why {
-	case tunnel.WhyOffline:
+	case wire.WhyOffline:
 		return 503, "提供这个服务的设备现在不在线。"
-	case tunnel.CtlFailed:
+	case wire.CtlFailed:
 		return 502, "设备在线，但它上面的这个服务没有运行。"
-	case tunnel.WhyPaused:
+	case wire.WhyPaused:
 		return 403, "这个地址已暂停使用。"
-	case tunnel.WhyQuota:
+	case wire.WhyQuota:
 		return 403, "这个地址所属的账号本月的流量额度已经用完。"
-	case tunnel.WhyCap:
+	case wire.WhyCap:
 		return 429, "这个地址上同时进行的连接太多了。"
 	}
 	return 503, "线路正忙，请稍后重试。"
@@ -251,7 +252,7 @@ func (h *Hub) enter(w http.ResponseWriter, r *http.Request) {
 		t = g.Adopt(route, false)
 	}
 	if t == nil {
-		deny(declined(tunnel.WhyOffline))
+		deny(declined(wire.WhyOffline))
 		return
 	}
 	hijacker, ok := w.(http.Hijacker)

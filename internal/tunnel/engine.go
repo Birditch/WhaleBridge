@@ -10,6 +10,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"whalebridge/internal/wire"
 )
 
 // Status is the externally visible state of one route. The four facts an
@@ -193,7 +195,7 @@ type Engine struct {
 	relayBeat atomic.Int64 // relay heartbeat in nanoseconds, 0 while unknown
 	relayV2   atomic.Bool
 	relaySeen atomic.Bool // a handshake with the relay has completed, so relayV2 says something
-	relayInfo atomic.Pointer[hello]
+	relayInfo atomic.Pointer[wire.Hello]
 
 	pmu   sync.Mutex
 	peers map[string]*PeerState
@@ -268,7 +270,7 @@ type PeerState struct {
 
 // present counts one presence connection of an identity in, or with a nil
 // greeting out.
-func (g *Engine) present(name string, remote *hello) {
+func (g *Engine) present(name string, remote *wire.Hello) {
 	g.peer(name, func(p *PeerState) {
 		if remote != nil {
 			if p.presence++; p.presence == 1 {

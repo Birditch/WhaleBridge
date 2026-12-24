@@ -19,6 +19,7 @@ import (
 	"whalebridge/internal/platform"
 	"whalebridge/internal/tunnel"
 	"whalebridge/internal/version"
+	"whalebridge/internal/wire"
 )
 
 // Reaching a service, and finding out why one cannot be reached.
@@ -170,7 +171,7 @@ func ProbeRoute(ctx context.Context, cfg *tunnel.Settings) (time.Duration, error
 		return 0, &agent.OfflineError{Text: "和中继 " + g.Server + " 的握手没有成功"}
 	}
 	tunnel.Timeout(c, cfg.Wait+cfg.Dial+cfg.Handshake)
-	_, e = c.Write(tunnel.Preface(tunnel.RoleProbe, cfg.Routes[0].Name))
+	_, e = c.Write(wire.Preface(wire.RoleProbe, cfg.Routes[0].Name))
 	var b byte
 	if e == nil {
 		b, e = tunnel.One(c)
@@ -178,8 +179,8 @@ func ProbeRoute(ctx context.Context, cfg *tunnel.Settings) (time.Duration, error
 	switch {
 	case e != nil:
 		return 0, &agent.APIError{Status: 403, Code: "forbidden", Message: "中继没有受理：这台设备不在这个服务的允许名单里，或者服务刚被移除"}
-	case b != tunnel.CtlReady:
-		return 0, errors.New(tunnel.Reason(b))
+	case b != wire.CtlReady:
+		return 0, errors.New(wire.Reason(b))
 	}
 	return time.Since(start), nil
 }

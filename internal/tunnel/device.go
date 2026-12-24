@@ -5,6 +5,8 @@ import (
 	"crypto/tls"
 	"net"
 	"time"
+
+	"whalebridge/internal/wire"
 )
 
 // The device dials out only: one presence connection and a pool of idle slots
@@ -17,9 +19,9 @@ func (g *Engine) startDevice() {
 		if t.Target == "" {
 			continue // the route this device says it is there on: nothing is carried
 		}
-		g.wg.Go(func() { g.pool(t, RoleWorker, g.Pool) })
+		g.wg.Go(func() { g.pool(t, wire.RoleWorker, g.Pool) })
 		if n := g.extraSlots(); n > 0 {
-			g.wg.Go(func() { g.pool(t, RoleBurst, n) })
+			g.wg.Go(func() { g.pool(t, wire.RoleBurst, n) })
 		}
 	}
 }
@@ -45,7 +47,7 @@ func (g *Engine) attend(t *Tunnel, c *tls.Conn, state func() byte) string {
 	}()
 	for {
 		c.SetWriteDeadline(time.Now().Add(g.Pong))
-		if e := send(c, CtlPing); e != nil {
+		if e := send(c, wire.CtlPing); e != nil {
 			return lapse(e)
 		}
 		b := state()
@@ -56,7 +58,7 @@ func (g *Engine) attend(t *Tunnel, c *tls.Conn, state func() byte) string {
 		c.SetReadDeadline(time.Now().Add(t.patience()))
 		if v, e := One(c); e != nil {
 			return lapse(e)
-		} else if v != CtlPing {
+		} else if v != wire.CtlPing {
 			return lapse(nil)
 		}
 	}
@@ -64,7 +66,7 @@ func (g *Engine) attend(t *Tunnel, c *tls.Conn, state func() byte) string {
 
 func (g *Engine) keepMonitor(t *Tunnel) {
 	for first := true; ; first = false {
-		c := g.register(t, RoleMonitor)
+		c := g.register(t, wire.RoleMonitor)
 		if c == nil {
 			return
 		}
@@ -92,10 +94,10 @@ func (g *Engine) keepMonitor(t *Tunnel) {
 // stream opened within the last heartbeat already answers that.
 func (g *Engine) probeTarget(t *Tunnel) byte {
 	if t.Target == "" {
-		return CtlReady // a presence route leads nowhere
+		return wire.CtlReady // a presence route leads nowhere
 	}
 	if at := t.reached.Load(); at != 0 && g.now()-at < int64(g.Heartbeat) {
-		return CtlReady
+		return wire.CtlReady
 	}
 	c, e := t.Reach(g.ctx, g.Dial)
 	now := time.Now().UTC()
@@ -108,12 +110,12 @@ func (g *Engine) probeTarget(t *Tunnel) byte {
 				s.Target, s.Checked = "不可达", now
 			})
 		}
-		return CtlFailed
+		return wire.CtlFailed
 	}
 	c.Close()
 	t.reached.Store(g.now())
 	t.update(func(s *Status) { s.Target, s.Checked = "可达", now })
-	return CtlReady
+	return wire.CtlReady
 }
 
 // distrust is called when the presence connection had to be re-established.
@@ -198,7 +200,7 @@ func (g *Engine) pool(t *Tunnel, kind byte, n int) {
 			return
 		case slots <- struct{}{}:
 		}
-		for kind == RoleBurst && !t.expanded() {
+		for kind == wire.RoleBurst && !t.expanded() {
 			select {
 			case <-g.ctx.Done():
 				return
@@ -221,7 +223,7 @@ func (g *Engine) pool(t *Tunnel, kind byte, n int) {
 // it. vacate runs exactly once, as soon as the place may be refilled.
 func (g *Engine) slot(t *Tunnel, kind byte, vacate func()) {
 	for young := 0; ; {
-		if kind == RoleBurst && !t.expanded() {
+		if kind == wire.RoleBurst && !t.expanded() {
 			break
 		}
 		c := g.register(t, kind)
@@ -231,7 +233,7 @@ func (g *Engine) slot(t *Tunnel, kind byte, vacate func()) {
 		began := time.Now()
 		verdict, e := g.hold(t, c)
 		t.gate.left()
-		if verdict == ctlOpen {
+		if verdict == wire.CtlOpen {
 			t.claim(time.Now(), max(2, g.Pool), g.BurstHold)
 			vacate()
 			g.openTarget(t, c)
@@ -239,7 +241,7 @@ func (g *Engine) slot(t *Tunnel, kind byte, vacate func()) {
 			return
 		}
 		c.Close()
-		if verdict == ctlRetire || g.ctx.Err() != nil {
+		if verdict == wire.CtlRetire || g.ctx.Err() != nil {
 			break
 		}
 		t.fail("slot_lost", "空闲通道断开（"+lapse(e)+"），正在重连")
@@ -268,7 +270,7 @@ func (g *Engine) hold(t *Tunnel, c *tls.Conn) (verdict byte, err error) {
 		t.Mu.Unlock()
 		// A stopping engine has closed the connection under us. A claim that
 		// arrived first is not honoured: nothing was sent on it yet.
-		if !stop() && verdict == ctlOpen {
+		if !stop() && verdict == wire.CtlOpen {
 			verdict, err = 0, errStopping
 		}
 	}()
@@ -279,16 +281,16 @@ func (g *Engine) hold(t *Tunnel, c *tls.Conn) (verdict byte, err error) {
 			return 0, e
 		}
 		switch v {
-		case ctlOpen, ctlRetire:
+		case wire.CtlOpen, wire.CtlRetire:
 			return v, nil
-		case CtlPing:
+		case wire.CtlPing:
 			now := time.Now()
 			t.Mu.Lock()
 			t.holding[c] = now
 			c.SetReadDeadline(now.Add(t.patience()))
 			t.Mu.Unlock()
 			c.SetWriteDeadline(now.Add(g.Pong))
-			if e = send(c, CtlPing); e != nil {
+			if e = send(c, wire.CtlPing); e != nil {
 				return 0, e
 			}
 		default:
@@ -305,7 +307,7 @@ func (g *Engine) openTarget(t *Tunnel, c *tls.Conn) {
 	target, e := t.Reach(g.life, g.Dial)
 	now := time.Now().UTC()
 	if e != nil {
-		_ = send(c, CtlFailed) // a relay that does not hear it gives up on this slot by itself
+		_ = send(c, wire.CtlFailed) // a relay that does not hear it gives up on this slot by itself
 		t.update(func(s *Status) { s.Target, s.Checked = "不可达", now })
 		t.fail("target_unreachable", "无法连接本机固定目标服务，已告知中继")
 		return
@@ -315,7 +317,7 @@ func (g *Engine) openTarget(t *Tunnel, c *tls.Conn) {
 	t.reached.Store(g.now())
 	t.update(func(s *Status) { s.Target, s.Checked = "可达", now })
 	sess := g.newSession(t, c, target)
-	if send(c, CtlReady) != nil {
+	if send(c, wire.CtlReady) != nil {
 		return
 	}
 	t.Streams.Add(1)

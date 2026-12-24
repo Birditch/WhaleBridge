@@ -131,7 +131,7 @@ func TestLogoutKeepsTheDevice(t *testing.T) {
 // Without the hub nothing is given up unless the person insists, and then
 // the words the command leaves them with hold true.
 func TestLogoutWithoutTheHub(t *testing.T) {
-	net := wire(t)
+	net := lineOut(t)
 	r := hubStage(t, nil)
 	d, dir, m := enrolDesk(t, r, "mini")
 	alice := browser()

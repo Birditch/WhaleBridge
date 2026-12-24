@@ -24,6 +24,7 @@ import (
 	"whalebridge/internal/hubapi"
 	"whalebridge/internal/tunnel"
 	"whalebridge/internal/version"
+	"whalebridge/internal/wire"
 )
 
 //go:embed home.html
@@ -657,7 +658,7 @@ func (h *Hub) identify(cfg *hubSettings, code, verifier string) (*hubUser, error
 		return nil, e
 	}
 	if grant.Token == "" {
-		return nil, errors.New("GitHub 没有签发令牌：" + tunnel.Printable(grant.Error))
+		return nil, errors.New("GitHub 没有签发令牌：" + wire.Printable(grant.Error))
 	}
 	if req, e = http.NewRequest("GET", h.Endpoint.User, nil); e != nil {
 		return nil, e
@@ -952,7 +953,7 @@ func (h *Hub) probe(uid int64, id string) (tunnel.Probe, *hubError) {
 		t = g.Peek(id)
 	}
 	switch {
-	case why == tunnel.WhyQuota:
+	case why == wire.WhyQuota:
 		p.Error = "本月的流量额度已经用完"
 	case why != 0:
 		p.Error = "已暂停"

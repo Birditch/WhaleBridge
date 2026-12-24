@@ -20,7 +20,7 @@ import (
 	"whalebridge/internal/agent"
 	"whalebridge/internal/hub"
 	"whalebridge/internal/hubapi"
-	"whalebridge/internal/tunnel"
+	"whalebridge/internal/wire"
 )
 
 // webTarget stands in for the service a device offers: an HTTP server that
@@ -399,7 +399,7 @@ func TestListsShutOutEnrolledComputers(t *testing.T) {
 	// not let back in while the list names its account.
 	expectClosed(t, c, br)
 	eventually(t, func() bool { return !online(b.ID) && !online(home.State.Device.ID) })
-	if r.hub.Refusal(b.ID) != tunnel.WhyPaused {
+	if r.hub.Refusal(b.ID) != wire.WhyPaused {
 		t.Fatal("账号被名单拒绝后，它的服务应算作已暂停")
 	}
 	if code := r.status(path); code != 403 {
@@ -408,7 +408,7 @@ func TestListsShutOutEnrolledComputers(t *testing.T) {
 	// The hub says so itself. A relay that has restarted since knows nothing
 	// of this computer and would answer that it is offline.
 	key := path[strings.LastIndex(path, "/")+1:]
-	if route, off := r.hub.Behind(key); route != b.ID || off != tunnel.WhyPaused {
+	if route, off := r.hub.Behind(key); route != b.ID || off != wire.WhyPaused {
 		t.Fatalf("门户应当自己认出被名单拒绝的账号的地址：%q %v", route, off)
 	}
 	if admitted() || online(b.ID) || online(home.State.Device.ID) {
@@ -494,7 +494,7 @@ func TestLinkGateHoldsAfterRegistering(t *testing.T) {
 	}
 
 	// The address was replaced on the way in.
-	if why := late(func() bool { return false }); why != tunnel.WhyPaused {
+	if why := late(func() bool { return false }); why != wire.WhyPaused {
 		t.Fatalf("地址已被更换的连接应被拒绝，得到 %d", why)
 	}
 	if got, _ := r.serviceOf(owner, b.ID); served() != 0 || got.Traffic.Streams != 0 || got.Pool.Active != 0 {
@@ -514,10 +514,10 @@ func TestLinkGateHoldsAfterRegistering(t *testing.T) {
 		t.Fatalf("停用账号失败：%d", code)
 	}
 	expectClosed(t, c, br)
-	if r.hub.Refusal(b.ID) != tunnel.WhyPaused {
+	if r.hub.Refusal(b.ID) != wire.WhyPaused {
 		t.Fatal("账号停用后，它的服务应算作已暂停")
 	}
-	if why := late(nil); why != tunnel.WhyPaused {
+	if why := late(nil); why != wire.WhyPaused {
 		t.Fatalf("账号停用时赶上的连接应被拒绝，得到 %d", why)
 	}
 	if code := r.status(path); code != 403 {

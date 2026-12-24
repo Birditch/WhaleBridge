@@ -33,6 +33,7 @@ import (
 	"whalebridge/internal/hubapi"
 	"whalebridge/internal/tunnel"
 	"whalebridge/internal/version"
+	"whalebridge/internal/wire"
 )
 
 // The hub is the control plane of a relay: people sign in with GitHub, enrol
@@ -964,21 +965,21 @@ func (h *Hub) Refusal(route string) byte {
 	defer h.Mu.RUnlock()
 	if d := h.Devices[route]; d != nil {
 		if h.barred(h.Users[d.User]) {
-			return tunnel.WhyPaused
+			return wire.WhyPaused
 		}
 		return 0
 	}
 	s := h.Services[route]
 	switch {
 	case s == nil || s.Paused:
-		return tunnel.WhyPaused
+		return wire.WhyPaused
 	// An account that is switched off or shut out has all its services switched
 	// off. The relay asks this again after registering a stream, which is what
 	// stops one that came in while the account was being closed.
 	case h.barred(h.Users[s.User]):
-		return tunnel.WhyPaused
+		return wire.WhyPaused
 	case h.over(s.User):
-		return tunnel.WhyQuota
+		return wire.WhyQuota
 	}
 	return 0
 }

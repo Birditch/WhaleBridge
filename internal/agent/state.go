@@ -28,6 +28,7 @@ import (
 	"whalebridge/internal/templates"
 	"whalebridge/internal/tunnel"
 	"whalebridge/internal/version"
+	"whalebridge/internal/wire"
 )
 
 // What a computer that is signed in to a hub keeps on its own disk.
@@ -538,7 +539,7 @@ func (m *Machine) Secure() (*tls.Config, error) {
 		return nil, errBrokenState
 	}
 	host, _, _ := net.SplitHostPort(m.State.Relay)
-	return &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: roots, ServerName: host, NextProtos: []string{tunnel.ALPN}, DynamicRecordSizingDisabled: true,
+	return &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: roots, ServerName: host, NextProtos: []string{wire.ALPN}, DynamicRecordSizingDisabled: true,
 		Certificates:       []tls.Certificate{{Certificate: [][]byte{m.Leaf.Raw}, PrivateKey: m.Key, Leaf: m.Leaf}},
 		ClientSessionCache: tls.NewLRUClientSessionCache(8)}, nil
 }

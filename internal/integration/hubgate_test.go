@@ -19,6 +19,7 @@ import (
 	"whalebridge/internal/hub"
 	"whalebridge/internal/tunnel"
 	"whalebridge/internal/version"
+	"whalebridge/internal/wire"
 )
 
 // as posts JSON the way a program with this User-Agent does.
@@ -163,12 +164,12 @@ func TestCheckInRouteCarriesNothing(t *testing.T) {
 	added, e := r.offer(home, "tcp", "echo", "")
 	must(t, e)
 	route := home.State.Device.ID
-	roles := []byte{tunnel.RoleWorker, tunnel.RoleBurst, tunnel.RoleVisitor, tunnel.RoleStandby, tunnel.RoleProbe, tunnel.RolePresence, tunnel.RoleMonitor, 'Z'}
+	roles := []byte{wire.RoleWorker, wire.RoleBurst, wire.RoleVisitor, wire.RoleStandby, wire.RoleProbe, wire.RolePresence, wire.RoleMonitor, 'Z'}
 	silent := func(when string) {
 		t.Helper()
 		for who, m := range map[string]*agent.Machine{"设备自己": home, "同账号的设备": laptop, "别的账号的设备": theirs} {
 			for _, role := range roles {
-				if role == tunnel.RoleMonitor && m == home {
+				if role == wire.RoleMonitor && m == home {
 					continue // the one thing it is for
 				}
 				if _, b := r.knocked(m, route, role); b != 0 {
@@ -185,7 +186,7 @@ func TestCheckInRouteCarriesNothing(t *testing.T) {
 	r.ready(home, "echo")
 	eventually(t, func() bool { return r.seen(home).Device.Online })
 	silent("设备在线")
-	if _, b := r.knocked(home, route, tunnel.RoleMonitor); b != tunnel.CtlPing {
+	if _, b := r.knocked(home, route, wire.RoleMonitor); b != wire.CtlPing {
 		t.Fatalf("设备自己的在线连接应当被接受，得到 %q", b)
 	}
 	at := r.relay.Engine().Peek(route)
@@ -199,7 +200,7 @@ func TestCheckInRouteCarriesNothing(t *testing.T) {
 	// Nor from inside the hub, which is where addresses lead in from.
 	near, far := net.Pipe()
 	defer near.Close()
-	if why := r.relay.Engine().Carry(at, far, 8, nil, nil); why != tunnel.WhyPaused {
+	if why := r.relay.Engine().Carry(at, far, 8, nil, nil); why != wire.WhyPaused {
 		t.Fatalf("门户也不应能在这条线路上开流，得到 %q", why)
 	}
 	far.Close()
@@ -218,7 +219,7 @@ func TestCheckInRouteCarriesNothing(t *testing.T) {
 		m    *agent.Machine
 		role byte
 		want byte
-	}{{laptop, tunnel.RoleWorker, 0}, {laptop, tunnel.RoleMonitor, 0}, {laptop, tunnel.RoleProbe, tunnel.CtlReady}, {theirs, tunnel.RoleProbe, 0}, {theirs, tunnel.RoleWorker, 0}, {home, tunnel.RoleWorker, tunnel.CtlReady}} {
+	}{{laptop, wire.RoleWorker, 0}, {laptop, wire.RoleMonitor, 0}, {laptop, wire.RoleProbe, wire.CtlReady}, {theirs, wire.RoleProbe, 0}, {theirs, wire.RoleWorker, 0}, {home, wire.RoleWorker, wire.CtlReady}} {
 		if _, b := r.knocked(c.m, added.Seen.ID, c.role); b != c.want {
 			t.Errorf("%s 以 %c 接服务应当得到 %q，得到 %q", c.m.State.Device.Name, c.role, c.want, b)
 		}
@@ -280,7 +281,7 @@ func TestRevokedKeyEndsWhatItServes(t *testing.T) {
 	// The place has a key again, and it is not the old one.
 	refused(t, home.Renew(context.Background()), 410, "device_revoked")
 	for _, route := range []string{home.State.Device.ID, echo.ID} {
-		if _, b := r.knocked(home, route, tunnel.RoleMonitor); b != 0 {
+		if _, b := r.knocked(home, route, wire.RoleMonitor); b != 0 {
 			t.Fatalf("旧的密钥不应能接上 %s，得到 %q", route, b)
 		}
 	}
@@ -289,7 +290,7 @@ func TestRevokedKeyEndsWhatItServes(t *testing.T) {
 	r.run(second)
 	r.ready(second, "echo")
 	eventually(t, func() bool { return call(local, []byte("back")) == nil })
-	r.said(laptop, resting.ID, tunnel.WhyPaused)
+	r.said(laptop, resting.ID, wire.WhyPaused)
 	if code := r.do(alice, "PATCH", "/api/v1/services/"+resting.ID, map[string]any{"paused": false}, nil); code != 200 {
 		t.Fatalf("恢复返回 %d", code)
 	}
@@ -353,7 +354,7 @@ func TestRemovedDeviceTakesItsStreams(t *testing.T) {
 		}
 		_, e := cli.Resolved(context.Background(), laptop, echo.Seen.ID)
 		refused(t, e, 404, "not_found")
-		if _, b := w.knocked(laptop, echo.Seen.ID, tunnel.RoleProbe); b != 0 {
+		if _, b := w.knocked(laptop, echo.Seen.ID, wire.RoleProbe); b != 0 {
 			t.Fatalf("%s：没有了的服务应当被直接挂断，得到 %q", when, b)
 		}
 	}

@@ -14,6 +14,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"whalebridge/internal/wire"
 )
 
 // While the path gives no answer at all the prober rests only briefly, so the
@@ -173,7 +175,7 @@ func TestConnectionCutBeforeTheHandshakeCountsAsNoAnswer(t *testing.T) {
 		silent bool
 	}{{"close", true}, {"reset", true}, {"drop after the handshake", false}} {
 		behave <- c.how
-		conn, refused, e := g.enroll(tn, RoleMonitor, false)
+		conn, refused, e := g.enroll(tn, wire.RoleMonitor, false)
 		if conn != nil || e == nil {
 			t.Fatalf("%s：注册不应成功", c.how)
 		}
@@ -217,15 +219,15 @@ func TestPoolRegistersWhileAnOlderRelayDeclinesTheMonitor(t *testing.T) {
 					return
 				}
 				switch header[3] {
-				case RoleMonitor:
+				case wire.RoleMonitor:
 					monitors.Add(1)
 					if stale.Load() {
 						return // closes without a word, as receiveStatus of 0.2.0 does
 					}
-					send(c, CtlPing)
-				case RoleWorker:
+					send(c, wire.CtlPing)
+				case wire.RoleWorker:
 					slots.Add(1)
-					send(c, CtlReady)
+					send(c, wire.CtlReady)
 				}
 				c.SetDeadline(time.Time{})
 				io.Copy(io.Discard, c)
@@ -238,10 +240,10 @@ func TestPoolRegistersWhileAnOlderRelayDeclinesTheMonitor(t *testing.T) {
 	defer g.Stop(false)
 	tn := g.ByRoute["orca"]
 	monitor := make(chan *tls.Conn, 1)
-	go func() { monitor <- g.register(tn, RoleMonitor) }()
+	go func() { monitor <- g.register(tn, wire.RoleMonitor) }()
 	within(t, 5*time.Second, "监测连接被旧中继拒绝", func() bool { return monitors.Load() > 0 })
 	slot := make(chan *tls.Conn, 1)
-	go func() { slot <- g.register(tn, RoleWorker) }()
+	go func() { slot <- g.register(tn, wire.RoleWorker) }()
 	select {
 	case c := <-slot:
 		if c == nil {
@@ -633,16 +635,16 @@ func TestSlotRegistersWhileTheMonitorIsStillBeingAnswered(t *testing.T) {
 					return
 				}
 				switch header[3] {
-				case RoleMonitor:
-					if _, _, e := ReadHello(c); e != nil {
+				case wire.RoleMonitor:
+					if _, _, e := wire.ReadHello(c); e != nil {
 						return
 					}
 					time.Sleep(slow)
-					if writeHello(c, LocalHello(15*time.Second)) != nil || send(c, CtlPing) != nil {
+					if wire.WriteHello(c, wire.LocalHello(15*time.Second)) != nil || send(c, wire.CtlPing) != nil {
 						return
 					}
-				case RoleWorker:
-					if send(c, CtlReady) != nil {
+				case wire.RoleWorker:
+					if send(c, wire.CtlReady) != nil {
 						return
 					}
 				}
@@ -666,7 +668,7 @@ func TestSlotRegistersWhileTheMonitorIsStillBeingAnswered(t *testing.T) {
 		}()
 		return done
 	}
-	monitor, slot := registered(RoleMonitor), registered(RoleWorker)
+	monitor, slot := registered(wire.RoleMonitor), registered(wire.RoleWorker)
 	select {
 	case d := <-slot:
 		if d > slow*2/3 {

@@ -24,6 +24,7 @@ import (
 	"whalebridge/internal/cli"
 	"whalebridge/internal/hub"
 	"whalebridge/internal/tunnel"
+	"whalebridge/internal/wire"
 )
 
 // knocked goes to the relay with a machine's certificate and asks for a route
@@ -37,16 +38,16 @@ func (r *hubRig) knocked(m *agent.Machine, route string, role byte) (*tls.Conn, 
 	must(r.t, e)
 	r.t.Cleanup(func() { c.Close() })
 	tunnel.Timeout(c, 4*time.Second)
-	first := tunnel.Preface(role, route)
-	if role == tunnel.RoleMonitor || role == tunnel.RolePresence {
-		first = append(first, tunnel.HelloBytes(tunnel.LocalHello(0))...)
+	first := wire.Preface(role, route)
+	if role == wire.RoleMonitor || role == wire.RolePresence {
+		first = append(first, wire.HelloBytes(wire.LocalHello(0))...)
 	}
 	_, e = c.Write(first)
 	must(r.t, e)
 	var b byte
-	if role == tunnel.RoleMonitor || role == tunnel.RolePresence {
+	if role == wire.RoleMonitor || role == wire.RolePresence {
 		// The relay's hello comes before its first ping, or a reason instead.
-		_, b, e = tunnel.ReadHello(c)
+		_, b, e = wire.ReadHello(c)
 	}
 	if e == nil && b == 0 {
 		b, e = tunnel.One(c)
@@ -201,8 +202,8 @@ func TestQuotaShutsEveryWayIn(t *testing.T) {
 	if _, e = io.ReadAll(readPage); e == nil {
 		t.Fatal("进行中的网页应当中断，而不是像正常结束")
 	}
-	w.said(laptop, ids["echo"], tunnel.WhyQuota)
-	w.said(w.home, ids["other"], tunnel.WhyQuota)
+	w.said(laptop, ids["echo"], wire.WhyQuota)
+	w.said(w.home, ids["other"], wire.WhyQuota)
 	if res, body := w.fetch(w.within(link.Seen.Address), "Connection", "Upgrade", "Upgrade", "websocket"); res.StatusCode != 403 || !strings.Contains(body, "额度") {
 		t.Fatalf("地址应当说明额度用完：%d %q", res.StatusCode, body)
 	}
@@ -251,7 +252,7 @@ func TestQuotaShutsEveryWayIn(t *testing.T) {
 // a visitor can.
 func (r *hubRig) said(m *agent.Machine, route string, want byte) {
 	r.t.Helper()
-	for _, role := range []byte{tunnel.RoleVisitor, tunnel.RoleStandby, tunnel.RoleProbe} {
+	for _, role := range []byte{wire.RoleVisitor, wire.RoleStandby, wire.RoleProbe} {
 		if _, b := r.knocked(m, route, role); b != want {
 			r.t.Fatalf("%s 上的 %c 应当得到 %q，得到 %q", route, role, want, b)
 		}
@@ -332,7 +333,7 @@ func TestQuotaOutlivesARestart(t *testing.T) {
 	}
 	r.used(2001, quota+1)
 	r.restart(nil)
-	r.said(laptop, id, tunnel.WhyQuota)
+	r.said(laptop, id, wire.WhyQuota)
 	if call(local, []byte("x")) == nil {
 		t.Fatal("额度用完之后重新启动不应又放行")
 	}
@@ -341,11 +342,11 @@ func TestQuotaOutlivesARestart(t *testing.T) {
 	r.reconfigure(func(c *hub.Config) { c.Limits.Quota = 2 * quota })
 	eventually(t, func() bool { return call(local, []byte("more")) == nil })
 	r.reconfigure(func(c *hub.Config) { c.Limits.Quota = quota })
-	r.said(laptop, id, tunnel.WhyQuota)
+	r.said(laptop, id, wire.WhyQuota)
 	r.reconfigure(func(c *hub.Config) { c.Limits.Quota = 0 })
 	eventually(t, func() bool { return call(local, []byte("no limit")) == nil })
 	r.reconfigure(func(c *hub.Config) { c.Limits.Quota = quota })
-	r.said(laptop, id, tunnel.WhyQuota)
+	r.said(laptop, id, wire.WhyQuota)
 
 	// The month ends while the relay runs. The clock cannot be set from here;
 	// what was counted is dated back instead.
@@ -444,7 +445,7 @@ func TestQuotaReachedOnReload(t *testing.T) {
 	old.Adopt(id, false).Up.Add(10)
 	r.hub.Settle(old, true)
 	expectClosed(t, c, br)
-	r.said(laptop, id, tunnel.WhyQuota)
+	r.said(laptop, id, wire.WhyQuota)
 }
 
 // TestRateIsPerStream: limits.rate slows a stream down to what it says, each
@@ -547,15 +548,15 @@ func TestClosedWhileAtTheDoor(t *testing.T) {
 		why  byte
 		flip func(closed bool)
 	}{
-		{"暂停", tunnel.WhyPaused, func(closed bool) { h.Services[id].Paused = closed }},
-		{"额度", tunnel.WhyQuota, func(closed bool) {
+		{"暂停", wire.WhyPaused, func(closed bool) { h.Services[id].Paused = closed }},
+		{"额度", wire.WhyQuota, func(closed bool) {
 			h.Usage[2001] = 0
 			if closed {
 				h.Usage[2001] = quota
 			}
 		}},
 	} {
-		for _, role := range []byte{tunnel.RoleVisitor, tunnel.RoleStandby, tunnel.RoleProbe} {
+		for _, role := range []byte{wire.RoleVisitor, wire.RoleStandby, wire.RoleProbe} {
 			set := func(closed bool) { h.Mu.Lock(); c.flip(closed); h.Mu.Unlock() }
 			secure, e := laptop.Secure()
 			must(t, e)
@@ -563,7 +564,7 @@ func TestClosedWhileAtTheDoor(t *testing.T) {
 			m.Mu.Lock()
 			conn, e := tls.Dial("tcp", laptop.State.Relay, secure)
 			if e == nil {
-				_, e = conn.Write(tunnel.Preface(role, id))
+				_, e = conn.Write(wire.Preface(role, id))
 			}
 			time.Sleep(150 * time.Millisecond)
 			set(true)
@@ -579,7 +580,7 @@ func TestClosedWhileAtTheDoor(t *testing.T) {
 		}
 	}
 	// Open again, it is let in: the refusals above were for the reason given.
-	if _, b := r.knocked(laptop, id, tunnel.RoleProbe); b != tunnel.CtlReady {
+	if _, b := r.knocked(laptop, id, wire.RoleProbe); b != wire.CtlReady {
 		t.Fatalf("重新打开之后应当放行，得到 %q", b)
 	}
 	cfg, e := cli.AccessTo(laptop, id, "")

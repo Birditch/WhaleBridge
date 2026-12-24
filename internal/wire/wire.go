@@ -1,4 +1,11 @@
-package tunnel
+// Package wire is what travels on a connection before any traffic does: the
+// preface that says what the connection is for, the one-byte answers to it,
+// and the hello that newer peers exchange.
+//
+// WB1 is the only wire format. Every connection starts, inside TLS 1.3, with
+// 'W' 'B' 0x01, a role byte and a length-prefixed route ID. No host, port,
+// application credential or payload is ever accepted by the control plane.
+package wire
 
 import (
 	"crypto/tls"
@@ -12,12 +19,8 @@ import (
 	"whalebridge/internal/version"
 )
 
-// WB1 is the only wire format. Every connection starts, inside TLS 1.3, with
-// 'W' 'B' 0x01, a role byte and a length-prefixed route ID. No host, port,
-// application credential or payload is ever accepted by the control plane.
-//
-// Peers that negotiate the ALPN protocol below additionally exchange one hello
-// on presence connections. Everything else is byte-for-byte what 0.2.0 speaks,
+// ALPN is the protocol peers negotiate to additionally exchange one hello on
+// presence connections. Everything else is byte-for-byte what 0.2.0 speaks,
 // so either side may be upgraded first.
 const ALPN = "wb2"
 
@@ -35,9 +38,9 @@ const (
 	CtlReady    = '+' // registered / go ahead / target connected
 	CtlFailed   = '-' // target dial failed
 	CtlPing     = 'P'
-	ctlOpen     = 'O' // relay claims a device slot
-	ctlRetire   = 'R' // relay releases an idle temporary slot
-	ctlActivate = 'A' // access turns a warm connection into a visitor
+	CtlOpen     = 'O' // relay claims a device slot
+	CtlRetire   = 'R' // relay releases an idle temporary slot
+	CtlActivate = 'A' // access turns a warm connection into a visitor
 )
 
 // Refusal reasons are sent to an authenticated, authorised peer instead of the
@@ -46,8 +49,8 @@ const (
 const (
 	WhyPaused  = 'p' // route or identity paused in the management console
 	WhyCap     = 'c' // route concurrency cap reached
-	whyFull    = 'f' // relay limit, queue or pool is full
-	whyWait    = 'w' // no device slot became available in time
+	WhyFull    = 'f' // relay limit, queue or pool is full
+	WhyWait    = 'w' // no device slot became available in time
 	WhyOffline = 'o' // the device is not connected
 	WhyClosing = 'x' // relay is shutting down or reloading
 	WhyQuota   = 'q' // the account has used up what it may move this month
@@ -61,9 +64,9 @@ func Reason(b byte) string {
 		return "隧道或身份已在管理页暂停"
 	case WhyCap:
 		return "隧道并发上限已满"
-	case whyFull:
+	case WhyFull:
 		return "中继连接数或等待队列已满"
-	case whyWait:
+	case WhyWait:
 		return "等待设备空闲通道超时"
 	case WhyOffline:
 		return "被连接的电脑没有连上中继"
@@ -79,9 +82,9 @@ func Preface(role byte, name string) []byte {
 	return append([]byte{'W', 'B', 1, role, byte(len(name))}, name...) //nolint:gosec // G115: a route name is at most 40 bytes, checked when the configuration is read
 }
 
-// hello is exchanged once per presence connection when both ends speak wb2.
+// Hello is exchanged once per presence connection when both ends speak wb2.
 // Unknown fields are ignored so later releases can extend it.
-type hello struct {
+type Hello struct {
 	Version   string `json:"v"`
 	Platform  string `json:"os,omitempty"`
 	Heartbeat int64  `json:"hb,omitempty"` // relay heartbeat in milliseconds, authoritative for its peers
@@ -89,16 +92,16 @@ type hello struct {
 
 const helloLimit = 1024
 
-func LocalHello(heartbeat time.Duration) hello {
-	return hello{Version: version.Current, Platform: runtime.GOOS + "/" + runtime.GOARCH, Heartbeat: heartbeat.Milliseconds()}
+func LocalHello(heartbeat time.Duration) Hello {
+	return Hello{Version: version.Current, Platform: runtime.GOOS + "/" + runtime.GOARCH, Heartbeat: heartbeat.Milliseconds()}
 }
 
-func HelloBytes(h hello) []byte {
+func HelloBytes(h Hello) []byte {
 	b, _ := json.Marshal(h)
 	return append(binary.BigEndian.AppendUint16(nil, uint16(len(b))), b...) //nolint:gosec // G115: three short fields, far below helloLimit
 }
 
-func writeHello(c io.Writer, h hello) error {
+func WriteHello(c io.Writer, h Hello) error {
 	_, e := c.Write(HelloBytes(h))
 	return e
 }
@@ -107,7 +110,7 @@ func writeHello(c io.Writer, h hello) error {
 // peer sends one reason byte where the hello would start. Every reason is
 // larger than the high byte of the largest length, so the two cannot be
 // confused.
-func ReadHello(c io.Reader) (h hello, refused byte, err error) {
+func ReadHello(c io.Reader) (h Hello, refused byte, err error) {
 	var size [2]byte
 	if _, err = io.ReadFull(c, size[:1]); err != nil {
 		return h, 0, err
@@ -144,4 +147,4 @@ func Printable(s string) string {
 	return string(b)
 }
 
-func speaksV2(c *tls.Conn) bool { return c.ConnectionState().NegotiatedProtocol == ALPN }
+func SpeaksV2(c *tls.Conn) bool { return c.ConnectionState().NegotiatedProtocol == ALPN }

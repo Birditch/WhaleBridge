@@ -74,9 +74,9 @@ func (o *outage) RoundTrip(q *http.Request) (*http.Response, error) {
 	return o.inner.RoundTrip(q)
 }
 
-// wire puts an outage, which has not begun, in the way of every request this
+// lineOut puts an outage, which has not begun, in the way of every request this
 // test makes. It is called before anything of the test runs.
-func wire(t *testing.T) *outage {
+func lineOut(t *testing.T) *outage {
 	o := &outage{inner: http.DefaultTransport}
 	http.DefaultTransport = o
 	t.Cleanup(func() { http.DefaultTransport = o.inner })
@@ -122,7 +122,7 @@ func brisk(t *testing.T) {
 // by itself: the service asks the hub for a new one before it does anything
 // else, and waits where it is for as long as the hub cannot be asked.
 func TestServiceRenewsACertificateThatRanOut(t *testing.T) {
-	net := wire(t)
+	net := lineOut(t)
 	r := hubStage(t, nil)
 	d, dir, _ := enrolDesk(t, r, "mini")
 	ctx := context.Background()
@@ -212,7 +212,7 @@ func TestServiceRenewsACertificateThatRanOut(t *testing.T) {
 // How a renewal that failed is tried again depends on how much time is left,
 // and on whether waiting can help.
 func TestRenewalPressesWhenTheCertificateRunsOut(t *testing.T) {
-	net := wire(t)
+	net := lineOut(t)
 	said := overhear(t)
 	r := hubStage(t, nil)
 	d, dir, _ := enrolDesk(t, r, "mini")
@@ -338,7 +338,7 @@ func TestRenewalPressesWhenTheCertificateRunsOut(t *testing.T) {
 // about the service, and when it cannot, says what stands in the way instead
 // of starting a service that could only wait.
 func TestLoginRenewsACertificateThatRanOut(t *testing.T) {
-	net := wire(t)
+	net := lineOut(t)
 	r := hubStage(t, nil)
 	d, dir, m := enrolDesk(t, r, "mini")
 	wait := agent.ReachWait

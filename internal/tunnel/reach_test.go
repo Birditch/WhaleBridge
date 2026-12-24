@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"whalebridge/internal/wire"
 )
 
 // lapsing is a request budget that runs out right after reach has opened its
@@ -71,7 +73,7 @@ func TestReachReturnsWhenEveryPathFails(t *testing.T) {
 				defer raw.Close()
 				c := tls.Server(raw, relay.TLS)
 				b := make([]byte, 64)
-				if _, e := c.Read(b); e == nil && send(c, CtlReady) == nil {
+				if _, e := c.Read(b); e == nil && send(c, wire.CtlReady) == nil {
 					io.Copy(io.Discard, c)
 				}
 			}()
@@ -85,7 +87,7 @@ func TestReachReturnsWhenEveryPathFails(t *testing.T) {
 		g := NewEngine(s)
 		tn := g.ByRoute["orca"]
 		tn.hedge.Store(1)
-		c := g.register(tn, RoleStandby)
+		c := g.register(tn, wire.RoleStandby)
 		if c == nil {
 			t.Fatal("预热连接未能注册")
 		}

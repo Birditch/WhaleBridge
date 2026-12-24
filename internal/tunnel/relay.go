@@ -11,6 +11,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"whalebridge/internal/wire"
 )
 
 // The relay keeps every idle device connection as an explicit slot and reads
@@ -122,8 +124,8 @@ func (g *Engine) incoming(raw net.Conn, from string) {
 	kind := header[3]
 	var device bool
 	switch kind {
-	case RoleVisitor, RoleStandby, RoleProbe, RolePresence:
-	case RoleWorker, RoleBurst, RoleMonitor:
+	case wire.RoleVisitor, wire.RoleStandby, wire.RoleProbe, wire.RolePresence:
+	case wire.RoleWorker, wire.RoleBurst, wire.RoleMonitor:
 		device = true
 	default:
 		return
@@ -139,7 +141,7 @@ func (g *Engine) incoming(raw net.Conn, from string) {
 		}
 		// The route a device says it is there on takes that and nothing else.
 		beacon := g.dir.Presence(route)
-		if beacon && kind != RoleMonitor {
+		if beacon && kind != wire.RoleMonitor {
 			return
 		}
 		// State for a hub route exists only once an admitted peer shows up.
@@ -149,8 +151,8 @@ func (g *Engine) incoming(raw net.Conn, from string) {
 		limit = g.dir.Streams(route)
 		t.rate.Store(g.dir.Rate(route))
 	}
-	v2 := state.NegotiatedProtocol == ALPN
-	if kind == RolePresence && !v2 {
+	v2 := state.NegotiatedProtocol == wire.ALPN
+	if kind == wire.RolePresence && !v2 {
 		return
 	}
 	// The peer is authenticated and authorised for this route. From here on a
@@ -161,7 +163,7 @@ func (g *Engine) incoming(raw net.Conn, from string) {
 			return
 		}
 	}
-	if why := g.Management.enter(raw, peer{t.Name, name, kind == RoleVisitor || kind == RoleProbe, limit}); why != 0 {
+	if why := g.Management.enter(raw, peer{t.Name, name, kind == wire.RoleVisitor || kind == wire.RoleProbe, limit}); why != 0 {
 		refuse(c, why)
 		return
 	}
@@ -192,35 +194,35 @@ func (g *Engine) incoming(raw net.Conn, from string) {
 	defer expiry.Stop()
 	g.settled(from)
 	holding = false
-	var remote hello
-	if v2 && (kind == RoleMonitor || kind == RolePresence) {
+	var remote wire.Hello
+	if v2 && (kind == wire.RoleMonitor || kind == wire.RolePresence) {
 		var e error
 		var odd byte
-		if remote, odd, e = ReadHello(c); e != nil || odd != 0 || writeHello(c, LocalHello(g.Heartbeat)) != nil {
+		if remote, odd, e = wire.ReadHello(c); e != nil || odd != 0 || wire.WriteHello(c, wire.LocalHello(g.Heartbeat)) != nil {
 			return
 		}
 	}
-	if kind == RoleStandby {
+	if kind == wire.RoleStandby {
 		if !g.standby(t, c) {
 			return
 		}
-		kind = RoleVisitor
+		kind = wire.RoleVisitor
 	}
 	switch kind {
-	case RoleMonitor:
+	case wire.RoleMonitor:
 		g.serveMonitor(t, c, raw, name, remote)
-	case RolePresence:
+	case wire.RolePresence:
 		g.servePresence(t, c, name, remote)
-	case RoleWorker, RoleBurst:
+	case wire.RoleWorker, wire.RoleBurst:
 		if !acquire(g.limit) {
-			refuse(c, whyFull)
+			refuse(c, wire.WhyFull)
 			t.fail("device_limit", "设备连接达到上限")
 			return
 		}
 		defer release(g.limit)
-		g.serveWorker(t, c, raw, name, kind == RoleBurst)
-	case RoleVisitor, RoleProbe:
-		g.serveVisitor(t, c, kind == RoleProbe)
+		g.serveWorker(t, c, raw, name, kind == wire.RoleBurst)
+	case wire.RoleVisitor, wire.RoleProbe:
+		g.serveVisitor(t, c, kind == wire.RoleProbe)
 	}
 }
 
@@ -398,20 +400,20 @@ func (t *Tunnel) acquire(deadline time.Time) (*worker, byte) {
 		online := t.Status.Online
 		t.Mu.Unlock()
 		if g.ctx.Err() != nil {
-			return nil, WhyClosing
+			return nil, wire.WhyClosing
 		}
 		if online {
-			return nil, whyWait
+			return nil, wire.WhyWait
 		}
-		return nil, WhyOffline
+		return nil, wire.WhyOffline
 	}
 	if t.awayLocked(time.Now()) {
 		t.Mu.Unlock()
-		return nil, WhyOffline
+		return nil, wire.WhyOffline
 	}
 	if !acquire(g.waiting) {
 		t.Mu.Unlock()
-		return nil, whyFull
+		return nil, wire.WhyFull
 	}
 	defer release(g.waiting)
 	q := &waiter{slot: make(chan *worker, 1)}
@@ -420,20 +422,20 @@ func (t *Tunnel) acquire(deadline time.Time) (*worker, byte) {
 	t.Mu.Unlock()
 	timer := time.NewTimer(wait)
 	defer timer.Stop()
-	why := byte(whyWait)
+	why := byte(wire.WhyWait)
 	select {
 	case w := <-q.slot:
 		return w, 0
 	case <-timer.C:
 	case <-g.ctx.Done():
-		why = WhyClosing
+		why = wire.WhyClosing
 	}
 	t.Mu.Lock()
 	if i := slices.Index(t.waiters, q); i >= 0 {
 		t.waiters = slices.Delete(t.waiters, i, i+1)
 		t.Status.Waiting--
-		if why == whyWait && !t.Status.Online {
-			why = WhyOffline
+		if why == wire.WhyWait && !t.Status.Online {
+			why = wire.WhyOffline
 		}
 		t.Mu.Unlock()
 		return nil, why
@@ -473,7 +475,7 @@ func (t *Tunnel) suspectAll(reregistered bool) bool {
 func (g *Engine) serveWorker(t *Tunnel, c *tls.Conn, raw net.Conn, name string, extra bool) {
 	victim, ok := t.reserve(extra)
 	if !ok {
-		refuse(c, whyFull)
+		refuse(c, wire.WhyFull)
 		t.note("warn", name, "pool_full", "设备空闲通道数超出配置且顶替过于频繁，疑似同一身份有多个设备进程")
 		return
 	}
@@ -482,7 +484,7 @@ func (g *Engine) serveWorker(t *Tunnel, c *tls.Conn, raw net.Conn, name string, 
 		t.note("info", name, "slot_replaced", "空闲池已满，新注册的通道顶替了最久未确认的一条")
 	}
 	c.SetDeadline(time.Now().Add(g.Pong))
-	if send(c, CtlReady) != nil {
+	if send(c, wire.CtlReady) != nil {
 		t.unreserve(extra)
 		return
 	}
@@ -503,18 +505,18 @@ func (g *Engine) serveWorker(t *Tunnel, c *tls.Conn, raw net.Conn, name string, 
 			return
 		}
 		switch b {
-		case CtlPing:
+		case wire.CtlPing:
 			if !w.ponged() {
 				w.lost(nil)
 				return
 			}
-		case CtlReady, CtlFailed:
+		case wire.CtlReady, wire.CtlFailed:
 			cl := w.confirmed(b)
 			if cl == nil {
 				w.lost(nil)
 				return
 			}
-			if b == CtlReady && !cl.probe {
+			if b == wire.CtlReady && !cl.probe {
 				cl.sess.pump(cl.visitor, c, &t.Down)
 				_ = cl.sess.wait() // how the stream ended is reported by the side that carried the visitor
 			}
@@ -597,9 +599,9 @@ func (w *worker) probe(demand bool) {
 	}
 	w.c.SetWriteDeadline(time.Now().Add(g.Pong))
 	retire := w.extra && w.t.quiet(g.BurstHold)
-	b := byte(CtlPing)
+	b := byte(wire.CtlPing)
 	if retire {
-		b = ctlRetire
+		b = wire.CtlRetire
 	}
 	if send(w.c, b) != nil || retire {
 		w.state = slotDead
@@ -685,7 +687,7 @@ func (w *worker) open(cl *claim) bool {
 	}
 	w.ping.Stop()
 	w.c.SetWriteDeadline(time.Now().Add(w.g.Pong))
-	if send(w.c, ctlOpen) != nil {
+	if send(w.c, wire.CtlOpen) != nil {
 		w.state = slotDead
 		w.gone.Store(true)
 		w.kill()
@@ -703,7 +705,7 @@ func (w *worker) confirmed(b byte) *claim {
 		return nil
 	}
 	cl := w.claim
-	if b == CtlReady && !cl.probe {
+	if b == wire.CtlReady && !cl.probe {
 		w.state = slotStreaming
 	} else {
 		w.state = slotDead
@@ -739,7 +741,7 @@ func (w *worker) cancel() bool {
 func (g *Engine) claimSlot(t *Tunnel, probe bool, visitor net.Conn, told func() bool) (*worker, *claim, byte) {
 	began := time.Now()
 	deadline := began.Add(g.Wait)
-	why := byte(whyWait)
+	why := byte(wire.WhyWait)
 	for attempt := 0; attempt < claimAttempts; attempt++ {
 		w, refused := t.acquire(deadline)
 		if w == nil {
@@ -793,7 +795,7 @@ func (g *Engine) claimSlot(t *Tunnel, probe bool, visitor net.Conn, told func() 
 		delete(t.pending, cl)
 		t.Mu.Unlock()
 		switch {
-		case r == CtlReady:
+		case r == wire.CtlReady:
 			// The device has just connected to its target: that is the freshest
 			// proof there is, for the probe result and for the target state.
 			now := time.Now().UTC()
@@ -805,26 +807,26 @@ func (g *Engine) claimSlot(t *Tunnel, probe bool, visitor net.Conn, told func() 
 				t.setups.Add(1)
 				t.setupTime.Add(int64(time.Since(began)))
 			}
-			return w, cl, CtlReady
-		case r == CtlFailed:
+			return w, cl, wire.CtlReady
+		case r == wire.CtlFailed:
 			t.update(func(s *Status) { s.Target, s.Checked = "不可达", time.Now().UTC() })
-			return nil, nil, CtlFailed
+			return nil, nil, wire.CtlFailed
 		case closing:
-			return nil, nil, WhyClosing
+			return nil, nil, wire.WhyClosing
 		case late:
 			t.fail("confirm_timeout", "设备未在限期内确认通道，未发送任何业务数据")
 			t.suspectAll(false)
-			return nil, nil, whyWait
+			return nil, nil, wire.WhyWait
 		}
 		t.failover("空闲通道在设备确认前失效")
 	}
 	t.update(func(s *Status) { s.QueueTimeouts++ })
 	switch why {
-	case WhyOffline:
+	case wire.WhyOffline:
 		t.fail("device_offline", "设备离线，没有可用通道")
-	case whyFull:
+	case wire.WhyFull:
 		t.fail("queue_full", "等待队列已满")
-	case WhyClosing:
+	case wire.WhyClosing:
 	default:
 		t.fail("wait_timeout", "等待空闲通道超时")
 	}
@@ -839,7 +841,7 @@ func (t *Tunnel) failover(what string) {
 
 func (g *Engine) serveVisitor(t *Tunnel, c *tls.Conn, probe bool) {
 	if !acquire(g.visitors) {
-		refuse(c, whyFull)
+		refuse(c, wire.WhyFull)
 		t.fail("visitor_limit", "接入达到上限")
 		return
 	}
@@ -851,7 +853,7 @@ func (g *Engine) serveVisitor(t *Tunnel, c *tls.Conn, probe bool) {
 		// always precedes the first downstream business byte.
 		early = func() bool {
 			c.SetWriteDeadline(time.Now().Add(g.Pong))
-			told = send(c, CtlReady) == nil
+			told = send(c, wire.CtlReady) == nil
 			return told
 		}
 	}
@@ -864,7 +866,7 @@ func (g *Engine) serveVisitor(t *Tunnel, c *tls.Conn, probe bool) {
 	}
 	if probe {
 		c.SetWriteDeadline(time.Now().Add(g.Pong))
-		_ = send(c, CtlReady) // a probe that is gone has its own time limit
+		_ = send(c, wire.CtlReady) // a probe that is gone has its own time limit
 		return
 	}
 	t.Streams.Add(1)
@@ -895,7 +897,7 @@ const LinkPeer = "@link"
 func (g *Engine) Carry(t *Tunnel, c net.Conn, limit int, still func() bool, ready func()) byte {
 	if !acquire(g.visitors) {
 		t.fail("visitor_limit", "接入达到上限")
-		return whyFull
+		return wire.WhyFull
 	}
 	defer release(g.visitors)
 	if why := g.Management.enter(c, peer{t.Name, LinkPeer, true, limit}); why != 0 {
@@ -906,7 +908,7 @@ func (g *Engine) Carry(t *Tunnel, c net.Conn, limit int, still func() bool, read
 	// registered before its service is paused or removed and closed by that,
 	// or sees it here.
 	if t.dropped.Load() || t.Beacon || still != nil && !still() {
-		return WhyPaused
+		return wire.WhyPaused
 	}
 	if g.dir != nil {
 		if why := g.dir.Refusal(t.Name); why != 0 {
@@ -939,8 +941,8 @@ func (g *Engine) Carry(t *Tunnel, c net.Conn, limit int, still func() bool, read
 func (g *Engine) RunSelfTest(t *Tunnel) Probe {
 	begin := time.Now()
 	p := Probe{State: "ok"}
-	if _, _, r := g.claimSlot(t, true, nil, nil); r != CtlReady {
-		p.State, p.Error = "fail", Reason(r)
+	if _, _, r := g.claimSlot(t, true, nil, nil); r != wire.CtlReady {
+		p.State, p.Error = "fail", wire.Reason(r)
 	}
 	p.At, p.Ms = time.Now().UTC(), float64(time.Since(begin).Microseconds())/1000
 	t.update(func(s *Status) { s.Probe = p })
@@ -971,16 +973,16 @@ func (g *Engine) keepPresence(c *tls.Conn, report func(rtt time.Duration, state 
 	for {
 		c.SetDeadline(time.Now().Add(g.Pong))
 		begin := time.Now()
-		if e := send(c, CtlPing); e != nil {
+		if e := send(c, wire.CtlPing); e != nil {
 			return lapse(e)
 		}
-		if v, e := One(c); e != nil || v != CtlPing {
+		if v, e := One(c); e != nil || v != wire.CtlPing {
 			return lapse(e)
 		}
 		rtt := time.Since(begin)
 		c.SetReadDeadline(time.Now().Add(g.Dial + g.Pong))
 		state, e := One(c)
-		if e != nil || state != CtlReady && state != CtlFailed {
+		if e != nil || state != wire.CtlReady && state != wire.CtlFailed {
 			return lapse(e)
 		}
 		report(rtt, state)
@@ -991,7 +993,7 @@ func (g *Engine) keepPresence(c *tls.Conn, report func(rtt time.Duration, state 
 	}
 }
 
-func (g *Engine) serveMonitor(t *Tunnel, c *tls.Conn, raw net.Conn, name string, remote hello) {
+func (g *Engine) serveMonitor(t *Tunnel, c *tls.Conn, raw net.Conn, name string, remote wire.Hello) {
 	m := &presence{raw: raw}
 	t.Mu.Lock()
 	old := t.monitor
@@ -1020,7 +1022,7 @@ func (g *Engine) serveMonitor(t *Tunnel, c *tls.Conn, raw net.Conn, name string,
 		t.sample(rtt)
 		t.update(func(s *Status) {
 			s.RTTms, s.Checked = ms, time.Now().UTC()
-			if state == CtlReady {
+			if state == wire.CtlReady {
 				s.Target = "可达"
 			} else {
 				s.Target = "不可达"
@@ -1049,7 +1051,7 @@ func (g *Engine) serveMonitor(t *Tunnel, c *tls.Conn, raw net.Conn, name string,
 
 // servePresence tracks one access identity. It carries no authority: it only
 // tells the operator whether the access side is connected and how far away.
-func (g *Engine) servePresence(t *Tunnel, c *tls.Conn, name string, remote hello) {
+func (g *Engine) servePresence(t *Tunnel, c *tls.Conn, name string, remote wire.Hello) {
 	g.present(name, &remote)
 	defer g.present(name, nil)
 	g.keepPresence(c, func(rtt time.Duration, _ byte) {
@@ -1066,14 +1068,14 @@ func (g *Engine) servePresence(t *Tunnel, c *tls.Conn, name string, remote hello
 // settings agreeing.
 func (g *Engine) standby(t *Tunnel, c *tls.Conn) bool {
 	if !acquire(g.warmLimit) {
-		refuse(c, whyFull)
+		refuse(c, wire.WhyFull)
 		return false
 	}
 	defer release(g.warmLimit)
 	stop := context.AfterFunc(g.ctx, func() { c.NetConn().Close() })
 	defer stop()
 	c.SetWriteDeadline(time.Now().Add(g.Pong))
-	if send(c, CtlReady) != nil {
+	if send(c, wire.CtlReady) != nil {
 		return false
 	}
 	t.update(func(s *Status) { s.Warm++ })
@@ -1086,16 +1088,16 @@ func (g *Engine) standby(t *Tunnel, c *tls.Conn) bool {
 		}
 		c.SetWriteDeadline(time.Now().Add(g.Pong))
 		switch cmd {
-		case CtlPing:
-			if send(c, CtlPing) != nil {
+		case wire.CtlPing:
+			if send(c, wire.CtlPing) != nil {
 				return false
 			}
-		case ctlActivate:
+		case wire.CtlActivate:
 			if why := g.Management.activate(c.NetConn()); why != 0 {
 				refuse(c, why)
 				return false
 			}
-			return send(c, ctlActivate) == nil
+			return send(c, wire.CtlActivate) == nil
 		default:
 			return false
 		}

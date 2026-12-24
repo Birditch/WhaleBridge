@@ -7,6 +7,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"whalebridge/internal/wire"
 )
 
 // These tests pin down the defect this release exists to remove: a request
@@ -582,11 +584,11 @@ func TestSlotWelcomedSinceRegistrationIsKept(t *testing.T) {
 		if since {
 			rt.hailed = time.Now()
 		}
-		c, e := g.connect(rt, RoleWorker)
+		c, e := g.connect(rt, wire.RoleWorker)
 		must(t, e)
 		Timeout(c, 5*time.Second)
-		if b, e := One(c); e != nil || b != CtlReady {
-			t.Fatalf("设备通道入池：期望 %q，得到 %q（%v）", byte(CtlReady), b, e)
+		if b, e := One(c); e != nil || b != wire.CtlReady {
+			t.Fatalf("设备通道入池：期望 %q，得到 %q（%v）", byte(wire.CtlReady), b, e)
 		}
 		ended := make(chan time.Time, 1)
 		go func() {
@@ -637,11 +639,11 @@ func TestJoiningDuringReverifyIsPinged(t *testing.T) {
 	rt.Mu.Lock()
 	rt.suspect = w.relay.current.now() + int64(time.Minute)
 	rt.Mu.Unlock()
-	c, e := g.connect(g.ByRoute["orca"], RoleWorker)
+	c, e := g.connect(g.ByRoute["orca"], wire.RoleWorker)
 	must(t, e)
 	defer c.Close()
 	Timeout(c, 5*time.Second)
-	for _, want := range []byte{CtlReady, CtlPing} {
+	for _, want := range []byte{wire.CtlReady, wire.CtlPing} {
 		if b, e := One(c); e != nil || b != want {
 			t.Fatalf("设备通道入池：期望 %q，得到 %q（%v）", want, b, e)
 		}
@@ -650,7 +652,7 @@ func TestJoiningDuringReverifyIsPinged(t *testing.T) {
 	a := NewEngine(loadTest(t, w.path("access")))
 	defer a.Stop(false)
 	at := a.ByRoute["orca"]
-	c = a.register(at, RoleStandby)
+	c = a.register(at, wire.RoleStandby)
 	at.Mu.Lock()
 	at.doubt = a.now() + int64(time.Minute)
 	at.Mu.Unlock()

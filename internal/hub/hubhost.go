@@ -15,6 +15,7 @@ import (
 
 	"whalebridge/internal/hubapi"
 	"whalebridge/internal/tunnel"
+	"whalebridge/internal/wire"
 )
 
 // A service that speaks HTTP is given a host name of its own:
@@ -365,7 +366,7 @@ func (h *Hub) unpass(session string) {
 // declinedError is a stream the relay did not open, with its reason.
 type declinedError struct{ why byte }
 
-func (e *declinedError) Error() string { return tunnel.Reason(e.why) }
+func (e *declinedError) Error() string { return wire.Reason(e.why) }
 
 // newProxy builds what carries the requests of web services. A request is
 // rewritten and sent over a relay stream to the device; nothing in it names a
@@ -445,7 +446,7 @@ func (h *Hub) dialService(ctx context.Context, _, address string) (net.Conn, err
 	route := strings.TrimSuffix(host, ".whale")
 	g := h.svc.Engine()
 	if g == nil {
-		return nil, &declinedError{tunnel.WhyClosing}
+		return nil, &declinedError{wire.WhyClosing}
 	}
 	t := g.Peek(route)
 	// As for an address reached by link: a relay that has only just started
@@ -454,7 +455,7 @@ func (h *Hub) dialService(ctx context.Context, _, address string) (net.Conn, err
 		t = g.Adopt(route, false)
 	}
 	if t == nil {
-		return nil, &declinedError{tunnel.WhyOffline}
+		return nil, &declinedError{wire.WhyOffline}
 	}
 	// The service may be closed to the web while this stream is on its way.
 	still := func() bool {
