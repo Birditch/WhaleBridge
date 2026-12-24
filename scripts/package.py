@@ -53,7 +53,8 @@ ALLOW = re.compile("|".join(f"(?:{rule})" for rule in (
     r"internal/webui/dist/\.keep",
     r"embed\.go|install\.sh",  # the installer a hub hands out, and what embeds it from the root
     r"install\.ps1",
-    r"(?:README|SETUP|RELEASE|CHANGELOG|SECURITY|SUPPORT|CONTRIBUTING|CODE_OF_CONDUCT)\.md|LICENSE|NOTICE",
+    # README.en.md is the one translation at the root; the translated documents are under docs/en.
+    r"(?:README(?:\.en)?|SETUP|RELEASE|CHANGELOG|SECURITY|SUPPORT|CONTRIBUTING|CODE_OF_CONDUCT)\.md|LICENSE|NOTICE",
     r"Dockerfile|compose\.yaml|\.dockerignore|\.gitignore|\.gitattributes|\.golangci\.yml",
     r"\.github/(?:(?:workflows/[\w-]+|ISSUE_TEMPLATE/[\w-]+|dependabot)\.yml|PULL_REQUEST_TEMPLATE\.md|CODEOWNERS)",
     r"deploy/[\w@.-]+\.(?:yaml|conf|service|plist)|deploy/volume/\.keep",

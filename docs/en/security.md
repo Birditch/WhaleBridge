@@ -1,0 +1,220 @@
+# Security model, threat model and privacy
+
+> This is a translation of [the Chinese original](../security.md). Where the two differ, the Chinese text is the reference.
+
+This document says what WhaleBridge protects, what it relies on to do so, what it cannot protect, and which data it collects and does not collect.
+It describes the 0.4 implementation. Where something is not implemented, it says "there is none"; it is not written as a promise for the future.
+
+For how to report a vulnerability, see [SECURITY.md (in Chinese)](../../SECURITY.md) in the repository root.
+
+## 1. The one-paragraph version
+
+- Devices only connect outwards to the relay. They do not listen on any public port.
+- Every hop is TLS 1.3 with certificates on both sides. **The relay is one of those hops, and it can read what it forwards. WhaleBridge itself does not provide end-to-end encryption.**
+  When the relay must not be able to read the content either, let the application encrypt it (SSH, HTTPS to the target, and so on); that layer of encryption is end-to-end.
+- Deny by default: a newly added service can by default be reached only by other devices of the same account. Opening it to everyone must be stated explicitly on the device and confirmed.
+- Only the device itself can add services or widen access. The web console and API keys can only view, rename, pause, narrow, delete and change the address.
+- Where a service points (the target address) is stored only on the device. Neither the hub nor the relay knows it, and neither can make the device connect somewhere else.
+
+## 2. Components and trust
+
+| Party | What it holds | What you need to trust it for |
+|---|---|---|
+| Device (agent) | The device private key (Ed25519), its certificate, `whale.yaml` (services and targets) | The device itself is not compromised; whoever can read the state directory is this device |
+| Relay (data plane) | Its own server certificate; the plaintext of all traffic passes through it while forwarding | **It does not look at or tamper with the content it forwards**; availability |
+| Hub (control plane) | Accounts, the enrolment of devices and services, the CA private key that signs device certificates, digests of sessions and API keys | **It does not issue certificates to anyone who should not have one, and does not widen access on your behalf**; its database and CA private key do not leak |
+| GitHub | Account identity (OAuth) | The security of your GitHub account is the security of your WhaleBridge account |
+| Browser | The hub session cookie, the pass cookies of web services | The browser and its extensions are not compromised |
+| Release channel | The release signing private key (kept offline by the project owner; the copy used by the release workflow is a secret on GitHub, so GitHub can also get at it) | The program you received really comes from this repository (see 5.9) |
+
+Today the hub and the relay run in the same process, operated by the same operator, so "trusting the relay" and "trusting the hub" are the same thing:
+**the operator is technically able to read the traffic that passes through, and to issue a certificate for any device.** If you cannot accept that, host it yourself (see
+[self-hosting.md](self-hosting.md)); then you are the operator.
+
+## 3. Three kinds of "encryption" that are not the same thing
+
+| Term | What WhaleBridge actually does |
+|---|---|
+| **Transport encryption** | Yes. Device↔relay and access side↔relay are both TLS 1.3, both sides present certificates (mTLS), and the ALPN is `wb2`. An observer on the wire cannot read the content and cannot impersonate either side. |
+| **TLS ends at the relay** | Yes. Every TLS segment ends at the relay, and the relay writes the bytes that come out of one segment into the other. For the web domains of `login` and `public`, it is the relay (and the reverse proxy in front of it) that answers the browser over HTTPS, and it can see the plaintext of both requests and responses. |
+| **End-to-end encryption** | **There is none.** WhaleBridge does not wrap the traffic between the device and the access side in another layer that the relay cannot decrypt. The encryption of protocols such as SSH, the target's own HTTPS, or a database's built-in TLS is end-to-end; that is a capability of the application, not of WhaleBridge. |
+
+Therefore: when plaintext protocols (HTTP, unencrypted database protocols, VNC and so on) are forwarded through WhaleBridge, the relay operator is able to see the content.
+The documentation and the interface do not use "end-to-end encryption" to describe WhaleBridge.
+
+## 4. Ways of access and the boundary of each
+
+| Way | Who can reach it | On what basis | Protocol | Main risk |
+|---|---|---|---|---|
+| `private` | Other devices of the same account; an allow list can narrow this further to specific devices | The access side's own device certificate | tcp, http, ws | Any device in the account being compromised |
+| `login` | A browser that is logged in to the hub with the account that owns the service | A pass obtained with the hub session, valid only for that one domain name | http | TLS ends at the relay; sibling domains on the same site (see 5.6) |
+| `link` | Anyone who knows the address | The 26-character random string in the address | ws | Once the address leaks, the protection is gone; the address appears in the URL path |
+| `public` | Anyone | Nothing; the service does its own authentication | http | The service is directly exposed to the public internet |
+
+- `tcp` can only be `private`: services such as terminals, databases and remote desktops have no "public" option.
+- `login` and `public` require the operator to have configured `tunnel.domain` for the hub; otherwise they are refused.
+- When `public` is chosen, the command line prints a description of the risk and requires interactive confirmation or `--yes`; the hub records this in the audit log (`service.public`).
+
+## 5. Threats and countermeasures
+
+### 5.1 An unauthorised person connects to a private service
+
+- The relay only accepts connections that present a certificate issued by this hub's CA. The certificate CN is the device id, and each time the relay asks the control plane "may this device, at this moment, use this route in this role".
+- When another account asks about your service, the answer is the same as for "does not exist", and the connection is dropped after the handshake without any reply.
+- After registration, the identity and the service state are checked once more, so there is no gap between a revocation, a pause or an exhausted quota and a connection that is just coming in.
+- A device's check-in route (`d-…`) carries only the device's own monitoring connection; data channels cannot be opened on it.
+
+Residual risk: if any device in the account that is not excluded by an allow list is compromised, access has been obtained. For sensitive services, use `--allow` to narrow the allow list to specific devices.
+
+### 5.2 A device's key is stolen (lost computer, copied state directory)
+
+- The private key exists only on the device, with file permissions `0600` and directory permissions `0700`. For a system-level service it belongs to the unprivileged account `whalebridge` (Linux) or is open only to LocalService and administrators (Windows).
+- Revoking it from another device or on the web (`whale device revoke`, the console) takes effect immediately: existing connections are cut and renewal is refused.
+- Certificates are valid for one year and the background service renews them automatically. A renewal request is signed by the device private key and carries a timestamp and a one-time random number; a deviation of more than 10 minutes, or a replay, is refused.
+
+Residual risk: the private key is not protected by a passphrase, and it is not kept in the system keychain or a TPM. Until it is revoked, whoever can read the state directory is this device.
+
+### 5.3 An API key leaks
+
+- A key is shown only once, when it is created, and the hub stores only a digest. It has a scope (such as `enroll`, `manage`) and an expiry.
+- No key of any scope can add services or widen access. The worst that `manage` can do is pause, narrow, delete, change addresses and revoke devices: it can damage availability, but it cannot enlarge the exposure.
+- `read` returns the lists of devices and services, and these include `link` addresses.
+
+Residual risk: `enroll` can enrol the machine holding the key as a device in your account. Once enrolled it is a device and no longer bound by the limits of the key: it can reach the private services in the account that have no allow list,
+and it can offer its own services and decide who may access them. When it enrols with `replace`, it takes the place of the device with the same name, and that device's services, addresses and its places in the allow lists of other services all go to the new machine.
+Create this kind of key only when needed, set an expiry, and delete it after use.
+
+### 5.4 The hub's web pages: sessions, CSRF, XSS
+
+- Login is by GitHub OAuth only (with PKCE and state). The session cookie has the `__Host-` prefix, `HttpOnly`, `Secure` and `SameSite=Lax`, and is valid for 30 days.
+- Requests that change state must carry the `X-Whale-Hub: 1` header, and `Origin` must be the hub itself; cross-site requests are refused.
+- The pages do not insert data returned by the API as HTML; device names, service names and so on are all handled as text.
+
+Residual risk: if your GitHub account is taken over, your WhaleBridge account is taken over. WhaleBridge has no second factor of its own.
+
+### 5.5 A `link` address leaks
+
+- The secret in the address is a 26-character random string. Guessing is rate-limited by source (60 misses per minute and the source is limited).
+- `whale service address --renew` invalidates the old address immediately.
+
+Residual risk: the address is in the URL path and may appear in the logs of intermediate proxies or clients. It is a credential of the "knowing it is enough" kind; treat it like a password.
+
+### 5.6 Between web domains: the same-site problem
+
+The services under `<label>.<tunnel.domain>` are different origins, but to a browser they are **the same site**. Therefore:
+
+- A page of one service can set a cookie on the parent domain, and that cookie is sent to the other services under the same domain. All of the hub's own cookies use the
+  `__Host-` prefix, so other domains can neither set nor overwrite them.
+- The browser's `SameSite` rules do not stop requests with credentials that come from a sibling domain. So for `login`, **the hub itself blocks them**: form submissions, script reads, embedded frames and WebSockets that another origin
+  sends through the browser are never forwarded to the service. Opening a page by clicking a link elsewhere is allowed.
+- The pass cookie is not forwarded to the service; the service's own cookies are forwarded unchanged.
+
+Residual risk and advice: `public` has no pass that could protect it, and the service's own sessions may still be affected by sibling domains. For a relay that is open to public registration,
+`tunnel.domain` should be a **dedicated registrable domain**, with an application to have it listed in the Public Suffix List. This is an operational decision; see
+[operations.md (in Chinese)](../operations.md).
+
+### 5.7 Using a device as a stepping stone: arbitrary dialling, open proxy, SSRF
+
+- A target may only be an IP literal or `localhost`, and by default must be a loopback address. `--allow-lan` only opens up the private ranges and `100.64.0.0/10`.
+- Link-local addresses (including the cloud metadata address `169.254.169.254`), public, broadcast and unspecified addresses are always refused.
+- The decision is made **when the connection is actually dialled**, on the resolved IP, so it cannot be bypassed the way an earlier check could; a state file edited by hand is restricted in the same way.
+- The target is stored locally by the device, and a connection request carries no destination: neither the access side, nor the hub, nor the relay can specify where the device connects.
+- The program does not scan the local machine or the LAN, and does not expose any service automatically.
+
+### 5.8 Abuse and resource exhaustion
+
+What exists: request rate limits by source (login, API, address guessing and downloads each have a limit), limits on the number of devices per account, services per device and keys,
+a limit on simultaneous connections per service, a rate limit per stream (`limits.rate`), a monthly traffic quota per account (`limits.quota`, settled about every 30 seconds,
+so it may be exceeded by at most about 30 seconds of traffic), administrators disabling accounts, and handshake and idle timeouts.
+
+What does not exist: adjusting the quota for an individual account, block or allow lists by IP or country, automatic banning, DDoS scrubbing. Against high-volume attacks you have to rely on the hosting provider or upstream protection.
+
+### 5.9 Supply chain: installation and updates
+
+- Automatic updates only accept a release manifest that verifies against the built-in public key (Ed25519). The manifest contains the SHA-256 of the program for each platform. A new version is first tried on the local machine;
+  if it cannot connect to the relay, the previous version is put back automatically.
+- Programs installed by a package manager (Homebrew, deb, rpm, MSI) do not update themselves; that is left to the package manager.
+- When the installation scripts (`install.sh`, `install.ps1`) install from GitHub, they first check the release signature of `SHA256SUMS`, then the SHA-256 of the program and the version it reports about itself.
+  From 0.4.0 on, a version that should have a signature but does not is not installed. If the machine has no `ssh-keygen` that supports `-Y verify`, the script says explicitly that only the SHA-256 was checked.
+  The copy of the script served by a hub does not check the signature: what it installs is the program that hub provides.
+
+The limits need to be stated clearly: **a hash downloaded from the same place as the program can only prove that the transfer had no errors. It cannot prove who made the program.** The public key built into the installation script and
+the script itself come from the same place (the repository's `main` branch), so anyone able to tamper with the script can replace the public key as well. The truly independent sources of trust are: the signed repositories of the operating system's
+package manager (the repository keys of APT/YUM), GitHub's build provenance (attestation), and platform code signing. Of these, repository signing
+and code signing **are both not configured yet**, and the programs for Windows and macOS are unsigned. For details see [releasing.md (in Chinese)](../releasing.md).
+
+### 5.10 Losing contact because of incompatible versions
+
+- The wire protocol has not changed since 0.3, and the hub keeps the APIs used by 0.3 clients.
+- For programs that are too old, the hub returns 426 at login and enrolment and states the minimum version required; devices that are already enrolled are not disconnected because of this.
+- State files carry a version number: a file written by a newer version is not treated as damaged, and the program asks for an upgrade instead; settings it does not recognise are kept as they are and reported.
+
+### 5.11 Other users on the same computer
+
+`whale connect` listens on a loopback address, and **any local user on this computer can connect to that port**. On machines shared by several people, use
+`whale connect --stdio` instead (for example as the `ProxyCommand` of SSH); it does not open a listening port.
+
+### 5.12 Management interfaces
+
+- The relay's management console listens only on a loopback address and does not accept connections from other addresses. There is no anonymous management interface.
+- The hub's operator pages are open only to the accounts listed under `admins` in `hub.yaml`. If an entry is a username rather than a numeric ID, the program warns: GitHub
+  usernames can be changed, and anyone can register a name that has become free.
+
+## 6. Credentials at a glance
+
+| Credential | Where it is kept | Validity | How it is invalidated |
+|---|---|---|---|
+| Device private key + certificate | The device's state directory, `0600` | Certificate 1 year, renewed automatically | `whale logout`, `whale device revoke`, revoking in the console, removing the device |
+| Hub session | Browser cookie; the hub stores a digest | 30 days | Logging out (the passes of web services become invalid with it) |
+| Web service pass | Browser cookie (for one domain name only); the hub's memory | 12 hours; invalid once the hub restarts | Logging out of the hub |
+| Command-line login ticket | The hub's memory | 10 minutes, single use | Expiry |
+| API key | Kept by the user; the hub stores a digest | Set at creation | Deleting it in the console or through the API |
+| `link` address | The address itself | Until it is changed | `whale service address --renew`, deleting the service |
+| Hub CA | The operator's server, `0600` | 10 years | There is currently no rotation procedure (see section 9) |
+| Release signing private key | Kept offline by the project owner; the copy used by the release workflow is in GitHub's secrets | No expiry | Changing the key requires releasing a version with the new public key built in; there is no revocation mechanism |
+
+## 7. List of defaults
+
+- The way of access of a new service is the default of its template. Except for `orca` (by link) and `web` and `nas` (after login), that is `private`.
+- Public access is off by default and exists only for HTTP.
+- By default a target can only be a loopback address of the local machine.
+- The background service runs as the current user or as an unprivileged service account; it does not stay resident as root / Administrator.
+- The installers and packages do not modify the firewall, and do not turn off Gatekeeper, antivirus software or PowerShell's security mechanisms.
+- There is no telemetry.
+
+## 8. Privacy: what is collected and what is not
+
+**Not collected, not analysed, not written to disk:** the application content that passes through the tunnel. The relay only moves bytes in memory.
+
+**What the hub stores in order to run:**
+
+| Data | Purpose | Retention |
+|---|---|---|
+| GitHub numeric ID, username, display name, avatar address | Identifying the account | As long as the account exists |
+| Devices: name, system and architecture, program version, public key fingerprint, time of creation and time last online | Device management | As long as the device exists |
+| Services: name, protocol, way of access, allow list, whether paused | Authorisation | As long as the service exists |
+| Usage: bytes up and down and number of connections per route, monthly total per account | Quota and statistics | Merged into the site-wide total after the route is deleted |
+| Audit log: who did what and when, source IP | Auditing | 180 days |
+
+**Not stored:** the target addresses of services (only on the device), which paths visitors accessed, the content of requests and responses, DNS queries.
+
+**Logs:** only the ids of routes and devices appear. Source addresses, keys, fingerprints and transferred content do not appear (the source IP in the audit log is in the database, not in
+the runtime log).
+
+**Requests a device sends to the hub:** querying state, renewal, reconciliation, checking for updates. The request headers carry the program version (`User-Agent: whale/<version>`).
+Apart from this nothing is reported, and there is no optional telemetry switch either, because there is no telemetry.
+
+The statistics on the public home page are site-wide totals only and contain no figures for any individual account.
+
+## 9. Known limits
+
+The meaning of each item and the advice for it are in the table in [SECURITY.md (in Chinese)](../../SECURITY.md#已知限制); only the main points are listed here.
+
+- There is no end-to-end encryption (section 3).
+- The operator is a trusted party: it can read traffic and can issue certificates.
+- Device private keys are not protected by a passphrase, a keychain or hardware.
+- There is no rotation procedure for the hub CA. If the CA private key leaks, the CA has to be rebuilt and all devices have to log in again.
+- There is no second factor independent of GitHub, no device compliance check, and no access control by IP.
+- The background service on Windows has only been cross-compiled; **it has not been run and verified on Windows**.
+- The Windows and macOS programs have no code signature; the APT/YUM repositories and their signing have not been set up.
+- UDP, direct peer-to-peer connections and multiple relays are all not implemented, so there is no security design for them either.

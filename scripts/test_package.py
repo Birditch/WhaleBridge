@@ -23,7 +23,7 @@ ENV = {key: value for key, value in os.environ.items() if not key.startswith("GI
 ENV |= {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "PYTHONUTF8": "1"}
 FILES = {
     ".gitignore": "/dist/\n/.release/\n", ".dockerignore": "**\n", "Dockerfile": "FROM scratch\n",
-    "README.md": "# 示例\n", "RELEASE.md": "## 鲸桥\n\n说明\n",
+    "README.md": "# 示例\n", "README.en.md": "# Example\n", "docs/en/guide.md": "# Guide\n", "RELEASE.md": "## 鲸桥\n\n说明\n",
     "SETUP.md": "以稳定版本 v1.2.3 为例\ntag=v1.2.3\n导入 whalebridge:1.2.3-arm64\n", "LICENSE": "条款\n", "NOTICE": "声明\n",
     "SECURITY.md": "当前为 v1.2.3\n", ".github/CODEOWNERS": "* @x\n", ".github/ISSUE_TEMPLATE/bug_report.yml": "", "compose.yaml": "image: whalebridge:1.2.3\n",
     "go.mod": "module x\n", "go.sum": "", "cmd/whale/main.go": "package main\n",
@@ -181,7 +181,7 @@ class PackageTests(unittest.TestCase):
                   "packaging/repo.key", "packaging/windows/whale.exe", "packaging/windows/whalebridge.msi"]
         unlisted = ["bench/load/load", "bench/load/result.json", "docs/results/chart.svg", "docs/results/run.csv",
                     "notes.txt", "scripts/deep/x.py", "packaging/notes.txt", "packaging/scripts/x.py", "packaging/deep/er/x.yaml",
-                    "packaging/whalebridge.deb", "other.ps1"]
+                    "packaging/whalebridge.deb", "other.ps1", "README.fr.md", "SETUP.en.md"]
         bad = [*denied, *unlisted, "docs/with space.md", "docs/说明.md"]
         # DENY must name its reason by itself: it is the safety net for a wider ALLOW.
         self.assertEqual([name for name in denied if "白名单" in (package.path_problem(name) or "白名单")], [])
