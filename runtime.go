@@ -93,6 +93,12 @@ func (s *service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/diagnose":
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(s.report())
+	case "/metrics":
+		w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+		s.vitals().exposition(w)
+	case "/vitals":
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(s.vitals())
 	default:
 		s.admin(w, r)
 	}

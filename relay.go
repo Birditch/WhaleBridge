@@ -730,7 +730,8 @@ func (w *worker) cancel() bool {
 // false gives the slot back untouched. Until the confirmation arrives nothing
 // but control bytes has been written, so a slot that fails first is replaced.
 func (g *engine) claimSlot(t *tunnel, probe bool, visitor net.Conn, told func() bool) (*worker, *claim, byte) {
-	deadline := time.Now().Add(g.Wait)
+	began := time.Now()
+	deadline := began.Add(g.Wait)
 	why := byte(whyWait)
 	for attempt := 0; attempt < claimAttempts; attempt++ {
 		w, refused := t.acquire(deadline)
@@ -793,6 +794,10 @@ func (g *engine) claimSlot(t *tunnel, probe bool, visitor net.Conn, told func() 
 				s.Probe = Probe{State: "ok", At: now}
 				s.Target, s.Checked = "可达", now
 			})
+			if !probe {
+				t.setups.Add(1)
+				t.setupTime.Add(int64(time.Since(began)))
+			}
 			return w, cl, ctlReady
 		case r == ctlFailed:
 			t.update(func(s *Status) { s.Target, s.Checked = "不可达", time.Now().UTC() })

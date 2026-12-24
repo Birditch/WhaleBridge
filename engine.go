@@ -77,6 +77,8 @@ type tunnel struct {
 	up, down  atomic.Int64
 	forwarded atomic.Int64 // unix nanoseconds of the latest forwarded business byte
 	streams   atomic.Int64
+	setups    atomic.Int64 // relay: requests a device confirmed its target for
+	setupTime atomic.Int64 // relay: nanoseconds those took from the request to the confirmation
 
 	// Relay: the explicit idle pool. See relay.go.
 	idle      []*worker
