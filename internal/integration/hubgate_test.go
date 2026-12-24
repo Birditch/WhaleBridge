@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -53,7 +54,7 @@ func TestGateTurnsOldProgramsAway(t *testing.T) {
 	enrol03 := func() map[string]any {
 		return map[string]any{"bridge": "mini", "label": "mini", "role": "device", "create": true, "replace": true, "unique": false, "resume": "b-aaaaaaaaaaaa", "csr": requestFor(t)}
 	}
-	for _, client := range []string{"whale/0.3.0", "whale/0.3.99", "whale/0.1.0"} {
+	for _, client := range []string{"whale/0.3.0", "whale/0.3.99", "whale/0.1.0", "whale/0.3.99-rc.1"} {
 		for _, e := range []error{r.as(client, "", "/api/v1/cli/start", start, nil), r.as(client, key, "/api/v1/enroll", enrol03(), nil)} {
 			refused(t, e, 426, "upgrade_required")
 			if !strings.Contains(e.Error(), hub.MinimumClient) || !strings.Contains(e.Error(), "whale update") {
@@ -85,6 +86,31 @@ func TestGateTurnsOldProgramsAway(t *testing.T) {
 		if i < 4 {
 			must(t, r.as(client, key, "/api/v1/enroll", map[string]any{"name": "mini-" + itoa(int64(i)), "csr": requestFor(t)}, nil))
 		}
+	}
+
+	// A candidate for the lowest version speaks what that version speaks. The
+	// hub shows it under its own name, and keeps nothing that it cannot read
+	// as a version.
+	bob := browser()
+	r.signIn(bob, 2002, "bob", "")
+	key = r.newKey(bob, "enroll")
+	candidate := hub.MinimumClient + "-rc.1"
+	must(t, r.as("whale/"+candidate, "", "/api/v1/cli/start", start, nil))
+	for name, said := range map[string]string{"tried": candidate, "released": hub.MinimumClient, "odd": candidate + "+build"} {
+		must(t, r.as("whale/"+candidate, key, "/api/v1/enroll", map[string]any{"name": name, "version": said, "csr": requestFor(t)}, nil))
+	}
+	seen := map[string]string{}
+	for _, d := range r.devicesOf(bob) {
+		seen[d.Name] = d.Version
+	}
+	if len(seen) != 3 || seen["tried"] != candidate || seen["released"] != hub.MinimumClient || seen["odd"] != "" {
+		t.Fatalf("设备的版本应当照候选版本的原样记下：%v", seen)
+	}
+	// So does the page on which a person approves a sign-in.
+	code, pending := r.beginFrom("", map[string]any{"name": "desk", "platform": "darwin/arm64", "version": candidate})
+	var asked struct{ Version string }
+	if code != 201 || r.do(bob, "GET", "/api/v1/cli/request?code="+url.QueryEscape(pending.Code), nil, &asked) != 200 || asked.Version != candidate {
+		t.Fatalf("批准页应当看到候选版本的版本号：%d %+v", code, asked)
 	}
 }
 

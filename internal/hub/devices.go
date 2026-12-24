@@ -88,7 +88,7 @@ func (h *Hub) enrol(u *hubUser, ask enrolAsk, origin string) (*Device, []byte, *
 	if !validPlatform.MatchString(ask.platform) {
 		ask.platform = ""
 	}
-	if !version.Valid.MatchString(ask.version) {
+	if version.Base(ask.version) == "" {
 		ask.version = ""
 	}
 	h.Wmu.Lock()

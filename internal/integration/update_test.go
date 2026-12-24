@@ -206,6 +206,76 @@ func TestUpdateIsCheckedFirst(t *testing.T) {
 	untouched("手动更新没过预检")
 }
 
+// A program built from a candidate tag moves on to the release it was a
+// candidate for, by itself as by hand, and is what comes back when that
+// release cannot run this computer.
+func TestCandidateMovesOnToTheRelease(t *testing.T) {
+	r := hubStage(t, nil)
+	d, dir, _ := enrolDesk(t, r, "mini")
+	p, e := agent.NewPortal(r.base)
+	must(t, e)
+	ctx := context.Background()
+	shop := newPress(t, r)
+	was := version.Current
+	version.Current = "9.9.9-rc.2"
+	defer func() { version.Current = was }()
+	current := content(d.exe)
+
+	// The release before it is not later than it.
+	shop.publish("9.9.8", pretend("9.9.8", "ok", 0))
+	if line := agent.Refresh(ctx, dir, d.exe); line != "" || content(d.exe) != current {
+		t.Fatalf("候选版本不应退回到更早的正式版：%q", line)
+	}
+	// The hub keeps the candidate's name for the computer, and does not take
+	// it for a program from before the version it leads to.
+	now := agent.Survey(ctx, dir)
+	said := &bytes.Buffer{}
+	if now.Print(said); now.Version != "9.9.9-rc.2" || now.Offered != "9.9.8" || strings.Contains(said.String(), "有新版本") {
+		t.Fatalf("更早的正式版不应被说成新版本：%s\n%s", asText(now), said)
+	}
+
+	// The release it was a candidate for is.
+	shop.publish("9.9.9", pretend("9.9.9", "ok", 0))
+	now, said = agent.Survey(ctx, dir), &bytes.Buffer{}
+	if now.Print(said); now.Offered != "9.9.9" || !strings.Contains(said.String(), "有新版本 9.9.9") {
+		t.Fatalf("候选版本应当看到它对应的正式版：%s\n%s", asText(now), said)
+	}
+	if line := agent.Refresh(ctx, dir, d.exe); !strings.Contains(line, "已下载并校验新版本 9.9.9") {
+		t.Fatalf("候选版本应当自动更新到它对应的正式版：%q", line)
+	}
+	st := agent.ReadUpdate(dir)
+	if content(d.exe) != pretend("9.9.9", "ok", 0) || content(agent.PreviousOf(d.exe)) != current || st.Pending == nil || st.Pending.From != "9.9.9-rc.2" || st.Pending.To != "9.9.9" {
+		t.Fatalf("更新之后应当留着候选版本和待确认的记录：%+v", st)
+	}
+
+	// The release never reaches the relay: the candidate comes back, under
+	// its own name, and does not fetch that release again by itself.
+	for range agent.StartLimit {
+		agent.SettleUpdate(dir, d.exe, "9.9.9")
+	}
+	proving, reverted, note := agent.SettleUpdate(dir, d.exe, "9.9.9")
+	if st = agent.ReadUpdate(dir); proving || !reverted || !strings.Contains(note, "已换回 9.9.9-rc.2") || content(d.exe) != current || st.Pending != nil || st.Skip != "9.9.9" {
+		t.Fatalf("正式版一直连不上时应当换回候选版本：%q %+v", note, st)
+	}
+	if line := agent.Refresh(ctx, dir, d.exe); line != "" || content(d.exe) != current {
+		t.Fatalf("换回之后不应再自动尝试同一个版本：%q", line)
+	}
+	// Asked for by hand it is taken once more.
+	m, e := agent.Latest(ctx, p)
+	must(t, e)
+	_, e = agent.Upgrade(ctx, p, m, d.exe, dir, false)
+	must(t, e)
+	if st = agent.ReadUpdate(dir); st.Skip != "" || st.Pending == nil || st.Pending.From != "9.9.9-rc.2" || content(d.exe) != pretend("9.9.9", "ok", 0) {
+		t.Fatalf("手动更新应当从候选版本换到正式版：%+v", st)
+	}
+	// A candidate is never what an update leads to: a manifest that names one
+	// is not a release.
+	shop.publish("9.9.10-rc.1", pretend("9.9.10-rc.1", "ok", 0))
+	if _, e = agent.Latest(ctx, p); e == nil {
+		t.Fatal("清单里的版本是候选版本时不应被当作可更新的版本")
+	}
+}
+
 func mustOpen(t *testing.T, dir string) *agent.Machine {
 	t.Helper()
 	m, e := agent.OpenMachine(dir)

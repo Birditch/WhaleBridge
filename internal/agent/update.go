@@ -150,7 +150,8 @@ func ReadUpdate(dir string) (s UpdateState) {
 	if !version.Valid.MatchString(s.Doubted) || s.Doubts < 1 {
 		s.Doubted, s.Doubts = "", 0
 	}
-	if p := s.Pending; p != nil && (!version.Valid.MatchString(p.From) || !version.Valid.MatchString(p.To) || p.Starts < 0) {
+	// What was replaced may have been a candidate. What replaced it is a release.
+	if p := s.Pending; p != nil && (version.Base(p.From) == "" || !version.Valid.MatchString(p.To) || p.Starts < 0) {
 		s.Pending = nil
 	}
 	return s

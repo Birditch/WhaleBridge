@@ -47,7 +47,8 @@ var (
 // use the same API.
 func outdated(r *http.Request) bool {
 	v, ok := strings.CutPrefix(r.Header.Get("User-Agent"), "whale/")
-	return ok && version.Newer(MinimumClient, v)
+	// A candidate for a release speaks what that release speaks.
+	return ok && version.Newer(MinimumClient, version.Base(v))
 }
 
 var ErrOutdated = refusal(426, "upgrade_required", "这个版本的 whale 太旧，和这台服务器说不到一起。请升级到 "+MinimumClient+" 或更新的版本后重试：whale update，或重新运行安装命令。")
@@ -166,7 +167,7 @@ func (c *hubCall) cliStart() {
 	if !validPlatform.MatchString(in.Platform) {
 		in.Platform = ""
 	}
-	if !version.Valid.MatchString(in.Version) {
+	if version.Base(in.Version) == "" {
 		in.Version = ""
 	}
 	secret := "wbd_" + hubapi.Token(32)
