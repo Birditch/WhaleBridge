@@ -85,3 +85,11 @@ func (j *journal) count(code string) int64 {
 	defer j.mu.Unlock()
 	return j.counts[code]
 }
+
+// stamp renders a time for the API: RFC 3339 in UTC, or null when unset.
+func stamp(t time.Time) any {
+	if t.IsZero() || t.Unix() <= 0 {
+		return nil
+	}
+	return t.UTC().Format(time.RFC3339)
+}
