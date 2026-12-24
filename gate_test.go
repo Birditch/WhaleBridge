@@ -84,7 +84,7 @@ func TestProberPaceFollowsTheAgeOfTheOutage(t *testing.T) {
 		gt.fails, gt.unheard = fails, unheard
 		lo = time.Hour
 		for range 400 {
-			d := gt.pace(shut)
+			d := gt.pace(shut, 0)
 			lo, hi = min(lo, d), max(hi, d)
 		}
 		return
@@ -109,6 +109,17 @@ func TestProberPaceFollowsTheAgeOfTheOutage(t *testing.T) {
 		if lo, hi := span(c.fails, c.unheard, c.shut); lo < c.lo || hi > c.hi || hi-lo < (c.hi-c.lo)/2 {
 			t.Errorf("%s：歇 %v–%v，应当在 %v–%v 之间散开", c.what, lo, hi, c.lo, c.hi)
 		}
+	}
+	// The rest of an unanswered attempt counts from where it set out. What
+	// the relay answered rests in full, however long the attempt took.
+	gt.mu.Lock()
+	gt.fails, gt.unheard = 3, true
+	early, late := gt.pace(time.Second, 100*ms), gt.pace(20*time.Second, 5*time.Second)
+	gt.unheard = false
+	answered := gt.pace(20*time.Second, 5*time.Second)
+	gt.mu.Unlock()
+	if early < 25*ms || early > 150*ms || late != 0 || answered < 1000*ms {
+		t.Errorf("已经用掉 100 毫秒后歇 %v，等满拨号时限后歇 %v，中继应答过的歇 %v", early, late, answered)
 	}
 	// A retry_min below 400 ms does not take the rest of the first seconds
 	// under 100 ms, and it is never longer than retry_min itself.
@@ -409,6 +420,41 @@ func TestStaggeredAttemptsWhileThePathIsSilent(t *testing.T) {
 	settled("始终没有应答")
 	if took := time.Since(began); c != nil || !unheard(e) || took < 6*beat || took > 8*beat || attempts.Load() < 4 || attempts.Load() > 9 {
 		t.Fatalf("始终没有应答：%v %v，拨了 %d 次，用了 %v", c, e, attempts.Load(), took)
+	}
+}
+
+// An attempt on a silent path listens for the whole dial timeout. A rest on
+// top of that is a hole in which the path may return unnoticed, so the next
+// attempt follows at once. An attempt that was turned away at once still
+// rests, and so does one the relay answered.
+func TestSilentAttemptIsPacedFromWhereItSetOut(t *testing.T) {
+	l := setup(t, 8)
+	s := loadTest(t, l.path("device"))
+	s.RetryMin, s.RetryMax = 100*time.Millisecond, 400*time.Millisecond
+	g := newEngine(s)
+	defer g.stop(false)
+	gt := g.routes["orca"].gate
+	attempt := func(lasting time.Duration, e error) time.Duration {
+		t.Helper()
+		begun := time.Now()
+		if probe, ok := gt.enter(true); !probe || !ok {
+			t.Fatalf("闸门关着，却没有轮到探测：%v %v", probe, ok)
+		}
+		rested := time.Since(begun)
+		time.Sleep(lasting)
+		gt.settle(true, false, e, "")
+		return rested
+	}
+	silent := &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ETIMEDOUT}
+	attempt(0, silent)
+	if d := attempt(300*time.Millisecond, silent); d < 90*time.Millisecond {
+		t.Fatalf("立即失败之后只歇了 %v", d)
+	}
+	if d := attempt(300*time.Millisecond, io.EOF); d > 50*time.Millisecond {
+		t.Fatalf("上一次拨号已经等了 300 毫秒没有回音，下一次之前又歇了 %v", d)
+	}
+	if d := attempt(0, silent); d < 190*time.Millisecond {
+		t.Fatalf("中继应答过的那次用了 300 毫秒，之后只歇了 %v，应当照常退避", d)
 	}
 }
 

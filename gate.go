@@ -57,6 +57,7 @@ type gate struct {
 	old     bool      // the relay last heard from predates wb2: the pool probes, not the presence connection
 	unheard bool      // the last probe never reached the relay
 	since   time.Time // when the gate shut
+	begun   time.Time // when the prober's latest attempt set out
 	live    int       // registered connections whose liveness is being supervised
 	first   bool      // the gate has opened and no waiting slot has gone through yet
 	wake    chan struct{}
@@ -105,9 +106,13 @@ func (gt *gate) enter(lead bool) (probe, ok bool) {
 		}
 		if !gt.probing && (!gt.leader || lead != gt.old) {
 			gt.probing = true
-			wait := gt.pace(time.Since(gt.since))
+			now := time.Now()
+			wait := gt.pace(now.Sub(gt.since), now.Sub(gt.begun))
 			gt.mu.Unlock()
 			if gt.rest(wait) {
+				gt.mu.Lock()
+				gt.begun = time.Now()
+				gt.mu.Unlock()
 				return true, true
 			}
 			gt.mu.Lock()
@@ -136,21 +141,30 @@ func (gt *gate) enter(lead bool) (probe, ok bool) {
 }
 
 // pace is how long the prober rests before its next attempt, the gate having
-// been shut for the given time. The caller holds the lock.
-func (gt *gate) pace(shut time.Duration) time.Duration {
+// been shut for the given time and the previous attempt having set out spent
+// ago. The caller holds the lock.
+func (gt *gate) pace(shut, spent time.Duration) time.Duration {
 	g := gt.g
 	between := func(lo time.Duration) time.Duration { return lo + time.Duration(rand.Int64N(int64(lo)+1)) }
+	var d time.Duration
 	switch {
 	case gt.fails == 0:
 		return 0
 	case gt.unheard && shut < keen:
-		return between(min(max(g.RetryMin/4, 100*time.Millisecond), g.RetryMin))
+		d = between(min(max(g.RetryMin/4, 100*time.Millisecond), g.RetryMin))
 	case gt.fails == 1:
 		return between(g.RetryMin / 2)
 	case gt.unheard && shut < eager:
-		return min(g.RetryMax, between(g.RetryMin))
+		d = min(g.RetryMax, between(g.RetryMin))
+	default:
+		return g.backoff(gt.fails - 2)
 	}
-	return g.backoff(gt.fails - 2)
+	// An attempt nobody answered is paced from where it set out. One that was
+	// turned away at once rests as long as before. One that listened to a
+	// silent path for the whole dial timeout has done its resting, and a
+	// pause on top of it would be a hole in which the path may come back
+	// unnoticed.
+	return max(0, d-spent)
 }
 
 func (gt *gate) rest(d time.Duration) bool {
@@ -194,6 +208,7 @@ func (gt *gate) settle(probe, ok bool, e error, why string) {
 	case gt.live == 0:
 		gt.shut, gt.fails, closed = true, 1, true
 		gt.unheard, gt.since = unheard(e), time.Now()
+		gt.begun = gt.since
 	}
 	if old := gt.g.relayOld(); old != gt.old {
 		gt.old = old
