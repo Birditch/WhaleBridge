@@ -7,6 +7,7 @@ import (
 	"net"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -164,5 +165,97 @@ func TestConnectionCutBeforeTheHandshakeCountsAsNoAnswer(t *testing.T) {
 		if why := g.diagnose(refused, e); c.silent != strings.Contains(why, "未等到握手应答") {
 			t.Fatalf("%s：诊断是“%s”", c.how, why)
 		}
+	}
+}
+
+// A 0.2.0 relay turns a new monitor connection down for as long as it believes
+// the previous one alive, which after a crash of the device is until its next
+// heartbeat, up to 15 seconds. It admits slots all the while. A device that
+// let only the monitor connection test the gate had no slot for that long.
+func TestPoolRegistersWhileAnOlderRelayDeclinesTheMonitor(t *testing.T) {
+	l := listener(t)
+	defer l.Close()
+	addr := l.Addr().String()
+	o := options{dir: filepath.Join(t.TempDir(), "kit"), server: addr, listen: addr, target: "127.0.0.1:1", local: "127.0.0.1:1", admin: "127.0.0.1:1", route: "orca"}
+	must(t, initialize(o))
+	relay := loadTest(t, filepath.Join(o.dir, "relay", "bridge.yaml"))
+	before := relay.tls.Clone()
+	before.NextProtos = nil // 0.2.0 negotiates no protocol
+	var monitors, slots atomic.Int32
+	var stale atomic.Bool
+	stale.Store(true)
+	go func() {
+		for {
+			raw, e := l.Accept()
+			if e != nil {
+				return
+			}
+			go func() {
+				defer raw.Close()
+				c := tls.Server(raw, before)
+				timeout(c, 5*time.Second)
+				header := make([]byte, 5+len("orca"))
+				if _, e := io.ReadFull(c, header); e != nil {
+					return
+				}
+				switch header[3] {
+				case roleMonitor:
+					monitors.Add(1)
+					if stale.Load() {
+						return // closes without a word, as receiveStatus of 0.2.0 does
+					}
+					send(c, ctlPing)
+				case roleWorker:
+					slots.Add(1)
+					send(c, ctlReady)
+				}
+				c.SetDeadline(time.Time{})
+				io.Copy(io.Discard, c)
+			}()
+		}
+	}()
+	s := loadTest(t, filepath.Join(o.dir, "device", "bridge.yaml"))
+	s.RetryMin, s.RetryMax = 100*time.Millisecond, time.Second
+	g := newEngine(s)
+	defer g.stop(false)
+	tn := g.routes["orca"]
+	monitor := make(chan *tls.Conn, 1)
+	go func() { monitor <- g.register(tn, roleMonitor) }()
+	within(t, 5*time.Second, "监测连接被旧中继拒绝", func() bool { return monitors.Load() > 0 })
+	slot := make(chan *tls.Conn, 1)
+	go func() { slot <- g.register(tn, roleWorker) }()
+	select {
+	case c := <-slot:
+		if c == nil {
+			t.Fatal("通道没有注册上")
+		}
+		defer c.Close()
+	case <-time.After(5 * time.Second):
+		t.Fatalf("旧中继拒绝监测连接期间，通道一直没有注册（监测连接试了 %d 次）", monitors.Load())
+	}
+	if shut, live := tn.gate.state(); shut || live != 1 {
+		t.Fatalf("通道注册之后闸门应当打开：shut=%v live=%d", shut, live)
+	}
+	// The monitor connection keeps trying at its own pace and gets in once the
+	// relay has let go of the old one.
+	tried := monitors.Load()
+	stale.Store(false)
+	select {
+	case c := <-monitor:
+		if c == nil {
+			t.Fatal("监测连接没有注册上")
+		}
+		c.Close()
+	case <-time.After(5 * time.Second):
+		t.Fatal("旧中继放开之后，监测连接仍未注册")
+	}
+	if n := monitors.Load() - tried; n > 3 {
+		t.Fatalf("放开之后监测连接又试了 %d 次才成功", n)
+	}
+	// Once a wb2 relay answers, the monitor connection leads again.
+	g.relaySpeaks(true)
+	tn.gate.settle(false, false, io.EOF, "")
+	if tn.gate.old {
+		t.Fatal("中继已经说 wb2，闸门仍按旧中继处理")
 	}
 }

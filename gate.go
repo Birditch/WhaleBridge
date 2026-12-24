@@ -30,6 +30,12 @@ var errSilent = errors.New("connection ended before the relay answered")
 // On a device only the presence connection probes, which also makes it the
 // first to register and to learn the relay's heartbeat.
 //
+// A relay older than wb2 admits the presence connection and the pool
+// independently of each other, and keeps turning a new presence connection
+// down until its own heartbeat has noticed that the previous one is gone. A
+// refusal there says nothing about the pool. Against such a relay the roles
+// swap: the pool tests the gate and the presence connection follows.
+//
 // How long the prober rests depends on how far the last attempt got. One that
 // was answered and turned down, or that failed after the relay had taken part
 // in the handshake, cost the relay something: those back off to retry_max.
@@ -48,6 +54,7 @@ type gate struct {
 	shut    bool
 	probing bool
 	fails   int
+	old     bool      // the relay last heard from predates wb2: the pool probes, not the presence connection
 	unheard bool      // the last probe never reached the relay
 	since   time.Time // when the gate shut
 	live    int       // registered connections whose liveness is being supervised
@@ -95,7 +102,7 @@ func (gt *gate) enter(lead bool) (probe, ok bool) {
 			gt.mu.Unlock()
 			return false, g.ctx.Err() == nil
 		}
-		if !gt.probing && (lead || !gt.leader) {
+		if !gt.probing && (!gt.leader || lead != gt.old) {
 			gt.probing = true
 			wait := gt.pace(time.Since(gt.since))
 			gt.mu.Unlock()
@@ -180,6 +187,14 @@ func (gt *gate) settle(probe, ok bool, e error, why string) {
 	case gt.live == 0:
 		gt.shut, gt.fails, closed = true, 1, true
 		gt.unheard, gt.since = unheard(e), time.Now()
+	}
+	if old := gt.g.relayOld(); old != gt.old {
+		gt.old = old
+		if gt.shut {
+			// Who may test the gate has changed. Let the waiting slots look again.
+			close(gt.wake)
+			gt.wake = make(chan struct{})
+		}
 	}
 	gt.mu.Unlock()
 	if opened {
@@ -399,7 +414,9 @@ func (g *engine) learn(h hello) {
 // relaySpeaks tracks whether the relay negotiated wb2 on the latest dial and
 // wakes whoever waits for that.
 func (g *engine) relaySpeaks(v2 bool) {
-	if g.relayV2.Swap(v2) == v2 {
+	was := g.relayV2.Swap(v2)
+	g.relaySeen.Store(true) // after the swap: in between the relay counts as unknown, not as old
+	if was == v2 {
 		return
 	}
 	g.pmu.Lock()
@@ -409,6 +426,9 @@ func (g *engine) relaySpeaks(v2 bool) {
 	}
 	g.pmu.Unlock()
 }
+
+// relayOld reports whether the relay last heard from predates wb2.
+func (g *engine) relayOld() bool { return g.relaySeen.Load() && !g.relayV2.Load() }
 
 // awaitV2 blocks until the relay is known to speak wb2.
 func (g *engine) awaitV2() bool {

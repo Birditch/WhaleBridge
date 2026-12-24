@@ -188,6 +188,7 @@ type engine struct {
 	// Device and access: what the relay told us about itself.
 	relayBeat atomic.Int64 // relay heartbeat in nanoseconds, 0 while unknown
 	relayV2   atomic.Bool
+	relaySeen atomic.Bool // a handshake with the relay has completed, so relayV2 says something
 	relayInfo atomic.Pointer[hello]
 
 	pmu   sync.Mutex
