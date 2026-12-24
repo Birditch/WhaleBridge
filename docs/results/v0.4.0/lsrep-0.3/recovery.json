@@ -1,0 +1,267 @@
+{
+ "schema": 1,
+ "label": "lsrep-0.3",
+ "started": "2026-12-24T20:09:01+00:00",
+ "ended": "2026-12-24T20:25:52+00:00",
+ "jobs": 4,
+ "seed": 20261224,
+ "overrides": {},
+ "net": {
+  "id": "recovery",
+  "title": "RTT 50 ms",
+  "rtt": 50,
+  "queue_ms": 100,
+  "jp_rtt": 4,
+  "netem_cn_each_end": "delay 25ms limit 200000",
+  "netem_jp_each_end": "delay 2ms limit 200000"
+ },
+ "probe": {
+  "interval_ms": 400,
+  "timeout_ms": 15000,
+  "typing_ms": 200
+ },
+ "ping": {
+  "cn": {
+   "sent": 20,
+   "received": 20,
+   "min_ms": 50.1,
+   "p50_ms": 55.6,
+   "p95_ms": 61.2,
+   "max_ms": 63.4
+  },
+  "jp": {
+   "sent": 20,
+   "received": 20,
+   "min_ms": 4.1,
+   "p50_ms": 5.35,
+   "p95_ms": 6.25,
+   "max_ms": 6.26
+  }
+ },
+ "env": {
+  "mode": "docker",
+  "tunnels": 1,
+  "binaries": {
+   "access": {
+    "sha256": "30e42e4cdba30731957755981abd62990ef7f320c90f9cc423b2daf933a55239",
+    "version": "WhaleBridge 0.3.0 linux arm64 go1.27.5",
+    "debug_stats": false
+   },
+   "relay": {
+    "sha256": "30e42e4cdba30731957755981abd62990ef7f320c90f9cc423b2daf933a55239",
+    "version": "WhaleBridge 0.3.0 linux arm64 go1.27.5",
+    "debug_stats": false
+   },
+   "device": {
+    "sha256": "30e42e4cdba30731957755981abd62990ef7f320c90f9cc423b2daf933a55239",
+    "version": "WhaleBridge 0.3.0 linux arm64 go1.27.5",
+    "debug_stats": false
+   }
+  },
+  "config": {
+   "access": {
+    "pool": "8",
+    "burst_hold": "45s",
+    "limit": "256",
+    "queue": "32",
+    "rate": "536870912",
+    "dial": "5s",
+    "handshake": "8s",
+    "wait": "12s",
+    "heartbeat": "15s",
+    "pong": "6s",
+    "idle": "12h0m0s",
+    "drain": "20s",
+    "retry_min": "500ms",
+    "retry_max": "5s"
+   },
+   "relay": {
+    "pool": "8",
+    "burst_pool": "16",
+    "burst_hold": "45s",
+    "limit": "256",
+    "queue": "32",
+    "rate": "536870912",
+    "dial": "5s",
+    "handshake": "8s",
+    "wait": "12s",
+    "heartbeat": "15s",
+    "pong": "6s",
+    "idle": "12h0m0s",
+    "drain": "20s",
+    "retry_min": "500ms",
+    "retry_max": "5s"
+   },
+   "device": {
+    "pool": "8",
+    "burst_pool": "16",
+    "burst_hold": "45s",
+    "limit": "256",
+    "queue": "32",
+    "rate": "536870912",
+    "dial": "5s",
+    "handshake": "8s",
+    "wait": "12s",
+    "heartbeat": "15s",
+    "pong": "6s",
+    "idle": "12h0m0s",
+    "drain": "20s",
+    "retry_min": "500ms",
+    "retry_max": "5s"
+   }
+  },
+  "host": {
+   "os": "Darwin 27.2.0",
+   "arch": "arm64",
+   "cpus": 12,
+   "python": "3.15.3",
+   "cpu": "Apple M6",
+   "memory_gib": 32.0
+  },
+  "docker": {
+   "server": "29.5.2",
+   "kernel": "6.8.0-117-generic",
+   "cpus": 8,
+   "memory_gib": 13.6,
+   "arch": "arm64",
+   "cgroup": "2"
+  },
+  "relay_limits": {
+   "cpus": "0.7",
+   "memory": "160m",
+   "pids": "96",
+   "cgroup": {
+    "cpu.max": "70000 100000",
+    "memory.max": "167772160",
+    "memory.swap.max": "0",
+    "pids.max": "96"
+   }
+  },
+  "tcp": {
+   "congestion_control": "cubic",
+   "rmem": "4096 131072 6291456",
+   "wmem": "4096 16384 4194304",
+   "slow_start_after_idle": "1"
+  },
+  "noise": {
+   "host_load": {
+    "median": 4.315,
+    "min": 3.3,
+    "max": 5.42,
+    "rounds": 10
+   },
+   "vm_load": {
+    "median": 2.325,
+    "min": 0.87,
+    "max": 4.34,
+    "rounds": 10
+   },
+   "vm_cpu_wait_pct": {
+    "median": 4.3,
+    "min": 4.0,
+    "max": 4.5,
+    "rounds": 10
+   }
+  }
+ },
+ "rounds": 10,
+ "crashes": {},
+ "scenarios": {
+  "latency-spike": {
+   "title": "中继—设备延迟突增：RTT 4 → 约 500 毫秒，持续 20 秒",
+   "steps": ["mark:fault", "shape:jp:delay_498ms_limit_200000", "wait:20s", "heal:jp", "mark:clear"],
+   "clear": "延迟恢复",
+   "tunnels": 1,
+   "rounds": 10,
+   "metrics": {
+    "detect_online_s": null,
+    "detect_ready_s": null,
+    "relay_unreachable_s": null,
+    "settled_s": {
+     "median": 0.0,
+     "min": 0.0,
+     "max": 0.0,
+     "rounds": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    },
+    "first_ok_s": {
+     "median": 0.117,
+     "min": 0.042,
+     "max": 0.237,
+     "rounds": [0.117, 0.237, 0.042, 0.213, 0.069, 0.196, 0.175, 0.079, 0.117, 0.052]
+    },
+    "stable_ok_s": {
+     "median": 1.153,
+     "min": 0.977,
+     "max": 1.229,
+     "rounds": [1.18, 1.039, 1.194, 1.021, 1.139, 0.999, 0.977, 1.229, 1.167, 1.191]
+    },
+    "last_fail_s": null,
+    "gap_s": {
+     "median": 1.352,
+     "min": 0.892,
+     "max": 1.362,
+     "rounds": [1.358, 1.355, 1.36, 1.347, 1.339, 1.357, 1.344, 0.892, 1.362, 1.349]
+    },
+    "ready_but_failed_s": {
+     "median": 0.0,
+     "min": 0.0,
+     "max": 0.0,
+     "rounds": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    },
+    "max_ok_ms": {
+     "median": 1075.912,
+     "min": 1071.785,
+     "max": 1091.783,
+     "rounds": [1091.783, 1072.724, 1071.785, 1075.678, 1075.947, 1077.79, 1075.877, 1077.071, 1072.726, 1077.157]
+    },
+    "fail_ms": null,
+    "exit_s": null,
+    "fault_to_clear_s": {
+     "median": 20.017,
+     "min": 20.006,
+     "max": 20.033,
+     "rounds": [20.006, 20.015, 20.025, 20.007, 20.012, 20.025, 20.02, 20.007, 20.021, 20.033]
+    },
+    "session_lost_after_s": null,
+    "session_usable_again_s": {
+     "median": 0.66,
+     "min": 0.017,
+     "max": 1.09,
+     "rounds": [0.134, 0.017, 0.661, 1.083, 0.591, 0.659, 0.85, 1.09, 1.046, 0.657]
+    },
+    "session_stall_s": null
+   },
+   "during": {
+    "requests": 503,
+    "failed": 0,
+    "errors": {}
+   },
+   "after": {
+    "requests": 527,
+    "failed": 0,
+    "errors": {}
+   },
+   "ready_but_failed": 0,
+   "rounds_with_ready_but_failed": 0,
+   "ok_but_not_ready": 0,
+   "rounds_with_ok_but_not_ready": 0,
+   "slow_ok": 487,
+   "never_recovered": 0,
+   "repeated": 0,
+   "sessions": {
+    "survived": 10,
+    "lost": 0,
+    "hanging": 0
+   },
+   "ledger": {
+    "attempted": 1249,
+    "client_failed": 0,
+    "delivered": 1249,
+    "replayed": 0,
+    "lost_after_success": 0,
+    "delivered_failed": 0,
+    "partial": 0
+   }
+  }
+ }
+}
