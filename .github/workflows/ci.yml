@@ -85,6 +85,9 @@ jobs:
       - run: ${{ matrix.python }} scripts/setup.py demo --seconds 1
         env:
           PYTHONUTF8: '1'
+      - run: ${{ matrix.python }} scripts/${{ runner.os == 'Windows' && 'test_install_ps1.py' || 'test_install.py' }}
+        env:
+          PYTHONUTF8: '1'
 
   cross-build:
     runs-on: ubuntu-latest
@@ -138,6 +141,12 @@ jobs:
           python3 scripts/package.py notes "$TAG" | tee "$RUNNER_TEMP/release/notes.md"
           # The keys these programs accept under an update manifest, for the job that signs it.
           python3 scripts/package.py signers | tee "$RUNNER_TEMP/release/signers"
+          # What release.yml hands to WinGet and Scoop, neither of which takes a pre-release.
+          if [[ $TAG != *-* ]]; then
+            for channel in winget scoop; do
+              python3 scripts/channels.py "$channel" "$TAG" "$RUNNER_TEMP/release/assets" -o "$RUNNER_TEMP/release/channels"
+            done
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release
@@ -192,11 +201,98 @@ jobs:
           image=$(docker compose config --images)
           docker compose build
           docker run --rm --network none "$image" version
-          docker load -i "$RUNNER_TEMP/release/assets/whalebridge-docker-linux-$ARCH.tar.gz"
+          # The name ends in the version of the tag, which for a release candidate is not that of compose.yaml.
+          loaded=$(docker load -i "$RUNNER_TEMP/release/assets/whalebridge-docker-linux-$ARCH.tar.gz" | sed -n 's/^Loaded image: //p')
           # compose_smoke.py starts the default image name of compose.yaml.
-          docker tag "$image-$ARCH" "$image"
+          docker tag "$loaded" "$image"
           # Generated credentials are readable by their owner only, and the container runs as
           # 65532. On Linux the smoke test must therefore create them as that user.
           sudo chown -R 65532:65532 .
           sudo setpriv --reuid=65532 --regid=65532 --groups="$(stat -c %g /var/run/docker.sock)" \
             env HOME="$DIR" python3 scripts/compose_smoke.py
+
+  # Installs and removes the deb and rpm on the distributions they are meant for.
+  packages:
+    name: packages (${{ matrix.image }})
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ['debian:12', 'ubuntu:24.04', 'fedora:latest', 'rockylinux/rockylinux:9', 'almalinux:9']
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: ${{ runner.temp }}/release
+      - name: Install, look, remove
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          docker run --rm -i -v "$RUNNER_TEMP/release/assets:/assets:ro" "$IMAGE" bash -euxs <<'END'
+          state=/var/lib/whalebridge
+          if command -v apt-get; then
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update -qq
+            apt-get install -y -qq systemd /assets/whalebridge_*_amd64.deb < /dev/null
+          else
+            dnf install -y -q systemd /assets/whalebridge-*.x86_64.rpm < /dev/null
+          fi
+          whale version
+          test "$(readlink /usr/bin/whalebridge)" = whale
+          test "$(stat -c '%a %U:%G' /usr/bin/whale)" = '755 root:root'
+          getent passwd whalebridge | grep nologin
+          test "$(systemctl is-enabled whalebridge)" = disabled
+          systemd-analyze verify /usr/lib/systemd/system/whalebridge.service
+          mkdir "$state"
+          touch "$state/identity"
+          if command -v apt-get; then
+            grep -qx deb /usr/lib/whalebridge/managed
+            apt-get remove -y -qq whalebridge < /dev/null
+            test -e "$state/identity"
+            apt-get purge -y -qq whalebridge < /dev/null
+            test ! -e "$state"
+          else
+            grep -qx rpm /usr/lib/whalebridge/managed
+            dnf remove -y -q whalebridge < /dev/null
+            test -e "$state/identity"
+          fi
+          test ! -e /usr/bin/whale
+          END
+
+  # The only place where the Windows package meets Windows. Not a release gate, like native above.
+  windows-package:
+    if: ${{ !inputs.tag }}
+    needs: package
+    runs-on: windows-latest
+    continue-on-error: true
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
+      - name: Install, look, remove
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function Invoke-Msi([string]$How, [string]$Package) {
+            $code = (Start-Process msiexec -Wait -PassThru -ArgumentList $How, "`"$Package`"", '/qn', '/l*v', "`"$PWD\msi.log`"").ExitCode
+            if ($code -ne 0) { Get-Content msi.log -Tail 60; throw "msiexec $How returned $code" }
+          }
+          $msi = (Get-Item release/assets/whalebridge-*-x64.msi).FullName
+          $dir = "$env:ProgramFiles\WhaleBridge"
+          Invoke-Msi /i $msi
+          & "$dir\whale.exe" version
+          if ($LASTEXITCODE -ne 0) { throw 'does not run' }
+          if ((Get-Content "$dir\managed") -ne 'msi') { throw 'no marker' }
+          $path = { [Environment]::GetEnvironmentVariable('Path', 'Machine') -split ';' -contains "$dir\" }
+          if (-not (& $path)) { throw 'not on PATH' }
+          New-Service WhaleBridge -BinaryPathName "`"$dir\whale.exe`" daemon" | Out-Null
+          New-Item -ItemType Directory "$env:ProgramData\WhaleBridge" -Force | Out-Null
+          Invoke-Msi /x $msi
+          if (Test-Path "$dir\whale.exe") { throw 'still there' }
+          if (& $path) { throw 'still on PATH' }
+          if (Get-Service WhaleBridge -ErrorAction SilentlyContinue) { throw 'service still there' }
+          if (-not (Test-Path "$env:ProgramData\WhaleBridge")) { throw 'state is gone' }

@@ -24,7 +24,9 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Require vMAJOR.MINOR.PATCH, equal to the source version, on main
+      # vMAJOR.MINOR.PATCH-rc.N is a candidate for that version. It becomes a pre-release on
+      # GitHub, never the latest release, and no other channel gets it.
+      - name: Require vMAJOR.MINOR.PATCH[-rc.N], equal to the source version, on main
         env:
           TAG: ${{ github.ref_name }}
         run: |
@@ -66,9 +68,10 @@ jobs:
             echo "::error::发布资产与 SHA256SUMS 的清单不一致，未发布"
             exit 1
           fi
-      - name: Sign the update manifest
+      - name: Sign the update manifest and the checksums
         # A running program takes a newer version only from a manifest signed with a key it was
-        # built with. The key is used here and nowhere else in the workflow: this job runs no
+        # built with. SHA256SUMS gets a signature that people and install.sh check with
+        # ssh-keygen. The key is used here and nowhere else in the workflow: this job runs no
         # code from the repository.
         env:
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
@@ -92,7 +95,36 @@ jobs:
           openssl pkey -in "$key" -pubout -out "$key.pub"
           base64 -d release/assets/RELEASE.json.sig > "$key.sig"
           openssl pkeyutl -verify -rawin -pubin -inkey "$key.pub" -in release/assets/RELEASE.json -sigfile "$key.sig"
-          rm -f "$key.pub" "$key.sig"
+          # The same bytes as "ssh-keygen -Y sign", and as scripts/sign-release.go. The ssh-keygen
+          # of Ubuntu 24.04 does not read an Ed25519 key in this format, so openssl signs.
+          python3 - "$key" "$public" release/assets/SHA256SUMS <<'END'
+          import base64, hashlib, subprocess, sys
+
+          key, public, name = sys.argv[1:]
+
+          def text(data):
+              return len(data).to_bytes(4, "big") + data
+
+          with open(name, "rb") as file:
+              digest = hashlib.sha512(file.read()).digest()
+          about = text(b"whalebridge-release") + text(b"") + text(b"sha512")
+          with open(key + ".msg", "wb") as file:
+              file.write(b"SSHSIG" + about + text(digest))
+          signature = subprocess.run(["openssl", "pkeyutl", "-sign", "-rawin", "-inkey", key, "-in", key + ".msg"],
+                                     stdout=subprocess.PIPE, check=True).stdout
+          kind = text(b"ssh-ed25519")
+          public = kind + text(base64.b64decode(public))
+          blob = b"SSHSIG" + (1).to_bytes(4, "big") + text(public) + about + text(kind + text(signature))
+          encoded = base64.b64encode(blob).decode()
+          lines = [encoded[at:at + 70] for at in range(0, len(encoded), 70)]
+          with open(name + ".sig", "w", encoding="ascii") as file:
+              file.write("\n".join(["-----BEGIN SSH SIGNATURE-----", *lines, "-----END SSH SIGNATURE-----", ""]))
+          with open(key + ".allowed", "w", encoding="ascii") as file:
+              file.write(f'whalebridge-release namespaces="whalebridge-release" ssh-ed25519 {base64.b64encode(public).decode()}\n')
+          END
+          ssh-keygen -Y verify -f "$key.allowed" -I whalebridge-release -n whalebridge-release \
+            -s release/assets/SHA256SUMS.sig < release/assets/SHA256SUMS
+          rm -f "$key.pub" "$key.sig" "$key.msg" "$key.allowed"
       - name: Attest build provenance
         # Optional evidence. A signing outage must not hold back a verified release.
         continue-on-error: true
@@ -109,6 +141,200 @@ jobs:
             echo "::error::标签 $TAG 已不指向通过检查的提交 ${GITHUB_SHA}，未发布"
             exit 1
           fi
+          case $TAG in
+            *-*) kind=(--prerelease --latest=false) ;;
+            *) kind=(--latest) ;;
+          esac
           # gh uploads to a draft, publishes it once complete and refuses an existing release.
           gh release create "$TAG" --verify-tag --repo "$GITHUB_REPOSITORY" \
-            --title "WhaleBridge 鲸桥 $TAG" --notes-file release/notes.md --latest release/assets/*
+            --title "WhaleBridge 鲸桥 $TAG" --notes-file release/notes.md "${kind[@]}" release/assets/*
+
+  # The other places the release goes to, each on its own. One that is not set up is skipped and
+  # says so: the packages are attached to the release in any case. Settings and the permissions
+  # they need are listed in packaging/README.md.
+  channels:
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: channels
+    permissions: {}
+    outputs:
+      homebrew: ${{ steps.ready.outputs.homebrew }}
+      linux: ${{ steps.ready.outputs.linux }}
+      winget: ${{ steps.ready.outputs.winget }}
+      scoop: ${{ steps.ready.outputs.scoop }}
+    steps:
+      - name: See which channels are set up
+        id: ready
+        env:
+          TAG: ${{ github.ref_name }}
+          # Only whether they are set. The values stay with the jobs that use them.
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN != '' }}
+          LINUX_REPO_GPG_KEY: ${{ secrets.LINUX_REPO_GPG_KEY != '' }}
+          LINUX_REPO_SSH_KEY: ${{ secrets.LINUX_REPO_SSH_KEY != '' }}
+          LINUX_REPO_BASE_URL: ${{ vars.LINUX_REPO_BASE_URL != '' }}
+          LINUX_REPO_TARGET: ${{ vars.LINUX_REPO_TARGET != '' }}
+          LINUX_REPO_KNOWN_HOSTS: ${{ vars.LINUX_REPO_KNOWN_HOSTS != '' }}
+          WINGET_TOKEN: ${{ secrets.WINGET_TOKEN != '' }}
+          SCOOP_BUCKET_TOKEN: ${{ secrets.SCOOP_BUCKET_TOKEN != '' }}
+        run: |
+          channel() {
+            local id=$1 title=$2 missing='' name
+            shift 2
+            for name; do [ "${!name}" = true ] || missing="$missing $name"; done
+            if [[ $TAG == *-* ]]; then
+              echo "::notice title=${title} 未发布::${TAG} 是预发布版本，不进入稳定渠道"
+            elif [ -n "$missing" ]; then
+              echo "::notice title=${title} 未发布::这一版没有发布到 ${title}。缺少设置：${missing# }。软件包仍附在 GitHub Release 里，设置方法见 packaging/README.md"
+            else
+              echo "$id=true" >> "$GITHUB_OUTPUT"
+            fi
+          }
+          channel homebrew 'Homebrew tap' HOMEBREW_TAP_TOKEN
+          channel linux 'APT 与 YUM/DNF 仓库' LINUX_REPO_GPG_KEY LINUX_REPO_SSH_KEY LINUX_REPO_BASE_URL LINUX_REPO_TARGET LINUX_REPO_KNOWN_HOSTS
+          channel winget WinGet WINGET_TOKEN
+          channel scoop 'Scoop bucket' SCOOP_BUCKET_TOKEN
+
+  homebrew:
+    needs: channels
+    if: ${{ needs.channels.outputs.homebrew == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: channels
+    permissions: {}
+    concurrency: { group: whalebridge-channel-homebrew, cancel-in-progress: false }
+    steps:
+      # No checkout here either: the file was made together with the release.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
+      - name: Put the file into the other repository
+        env:
+          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          REPO: ${{ vars.HOMEBREW_TAP || 'Birditch/homebrew-tap' }}
+          FILE: release/assets/whalebridge.rb
+          TO: Formula/whalebridge.rb
+          TAG: ${{ github.ref_name }}
+        run: |
+          fields=(-f message="whalebridge ${TAG#v}" -f content="$(base64 -w 0 "$FILE")")
+          # The interface wants the identity of the file that is replaced.
+          if at=$(gh api "repos/$REPO/contents/$TO" --jq .sha 2>/dev/null); then fields+=(-f sha="$at"); fi
+          gh api -X PUT "repos/$REPO/contents/$TO" "${fields[@]}" --silent
+          gh api "repos/$REPO/contents/$TO" -H 'Accept: application/vnd.github.raw' | cmp - "$FILE"
+          echo "$REPO 里的 $TO 已是 $TAG"
+
+  linux:
+    needs: channels
+    if: ${{ needs.channels.outputs.linux == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: channels
+    permissions:
+      contents: read
+    concurrency: { group: whalebridge-channel-linux, cancel-in-progress: false }
+    steps:
+      # Unlike the others this job runs code of the repository, scripts/repo.sh, at the tag that
+      # passed the checks. It has the key of the package repositories and not the release key.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: ${{ runner.temp }}/release
+      - name: Build the signed repositories
+        env:
+          REPO_GPG_KEY: ${{ secrets.LINUX_REPO_GPG_KEY }}
+          REPO_GPG_PASSPHRASE: ${{ secrets.LINUX_REPO_GPG_PASSPHRASE }}
+          REPO_BASE_URL: ${{ vars.LINUX_REPO_BASE_URL }}
+        run: |
+          mkdir "$RUNNER_TEMP/packages"
+          cp "$RUNNER_TEMP"/release/assets/*.{deb,rpm} "$RUNNER_TEMP/packages/"
+          ./scripts/repo.sh "$RUNNER_TEMP/packages" "$RUNNER_TEMP/repo"
+      - name: Upload and compare with what is served
+        env:
+          SSH_KEY: ${{ secrets.LINUX_REPO_SSH_KEY }}
+          KNOWN_HOSTS: ${{ vars.LINUX_REPO_KNOWN_HOSTS }}
+          TARGET: ${{ vars.LINUX_REPO_TARGET }}
+          BASE: ${{ vars.LINUX_REPO_BASE_URL }}
+        run: |
+          umask 077
+          ssh=$(mktemp -d)
+          trap 'rm -rf "$ssh"' EXIT
+          printf '%s\n' "$SSH_KEY" > "$ssh/key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$ssh/known_hosts"
+          export RSYNC_RSH="ssh -i $ssh/key -o UserKnownHostsFile=$ssh/known_hosts -o StrictHostKeyChecking=yes -o BatchMode=yes"
+          # First what the signed lists refer to, then the lists. Old packages stay for computers
+          # that still have an old list.
+          rsync -rt --chmod=D755,F644 --exclude='InRelease' --exclude='Release*' --exclude='repomd.xml*' "$RUNNER_TEMP/repo/" "$TARGET/"
+          rsync -rt --chmod=D755,F644 "$RUNNER_TEMP/repo/" "$TARGET/"
+          for file in whalebridge.asc whalebridge.list whalebridge.repo apt/dists/stable/InRelease rpm/{x86_64,aarch64}/repodata/repomd.xml{,.asc}; do
+            curl -fsSL --retry 3 -H 'Cache-Control: no-cache' "$BASE/$file" | cmp - "$RUNNER_TEMP/repo/$file"
+          done
+          echo "$BASE 上提供的就是这一版"
+
+  winget:
+    needs: channels
+    if: ${{ needs.channels.outputs.winget == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: channels
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
+      - name: Propose the manifests to microsoft/winget-pkgs
+        env:
+          GH_TOKEN: ${{ secrets.WINGET_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          version=${TAG#v}
+          upstream=microsoft/winget-pkgs
+          package=manifests/b/Birditch/WhaleBridge
+          branch=Birditch.WhaleBridge-$version
+          fork=$(gh api user --jq .login)/winget-pkgs
+          kind='New version'
+          gh api "repos/$upstream/contents/$package" --silent 2>/dev/null || kind='New package'
+          gh repo fork "$upstream" --clone=false
+          gh repo sync "$fork" --source "$upstream" --branch master
+          base=$(gh api "repos/$fork/git/ref/heads/master" --jq .object.sha)
+          gh api "repos/$fork/git/refs" -f ref="refs/heads/$branch" -f sha="$base" --silent
+          for file in "release/channels/$package/$version"/*.yaml; do
+            gh api -X PUT "repos/$fork/contents/$package/$version/${file##*/}" -f branch="$branch" \
+              -f message="Birditch.WhaleBridge $version" -f content="$(base64 -w 0 "$file")" --silent
+          done
+          address=$(gh pr create --repo "$upstream" --base master --head "${fork%/*}:$branch" \
+            --title "$kind: Birditch.WhaleBridge version $version" \
+            --body "https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG")
+          echo "::notice title=WinGet 等待审核::已提交 ${address}。微软合并之前，winget 里还没有这一版"
+
+  scoop:
+    needs: channels
+    if: ${{ needs.channels.outputs.scoop == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: channels
+    permissions: {}
+    concurrency: { group: whalebridge-channel-scoop, cancel-in-progress: false }
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
+      - name: Put the file into the other repository
+        env:
+          GH_TOKEN: ${{ secrets.SCOOP_BUCKET_TOKEN }}
+          REPO: ${{ vars.SCOOP_BUCKET || 'Birditch/scoop-bucket' }}
+          FILE: release/channels/bucket/whalebridge.json
+          TO: bucket/whalebridge.json
+          TAG: ${{ github.ref_name }}
+        run: |
+          fields=(-f message="whalebridge ${TAG#v}" -f content="$(base64 -w 0 "$FILE")")
+          # The interface wants the identity of the file that is replaced.
+          if at=$(gh api "repos/$REPO/contents/$TO" --jq .sha 2>/dev/null); then fields+=(-f sha="$at"); fi
+          gh api -X PUT "repos/$REPO/contents/$TO" "${fields[@]}" --silent
+          gh api "repos/$REPO/contents/$TO" -H 'Accept: application/vnd.github.raw' | cmp - "$FILE"
+          echo "$REPO 里的 $TO 已是 $TAG"
