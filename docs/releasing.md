@@ -200,6 +200,28 @@ go run scripts/sign-release.go -key <发布签名私钥> -dir dist -version 0.4.
 
 结果在 `.release/`，没有签名。目录已存在时脚本拒绝运行。`--allow-dirty` 只用于演练。
 
+## 每个版本都必须保留的更新接口
+
+已经装在用户电脑上的旧版本，靠下面两条命令判断新版本能不能换上。**以后每个版本都必须保留它们，输出的格式也不能变。** 改掉的话，旧版本会把新版本当成坏的，不采用，并且以后不再自动尝试那个版本。
+
+| 命令 | 旧版本怎样看 |
+|---|---|
+| `whale version` | 20 秒内退出码为 0，输出以 `WhaleBridge X.Y.Z ` 开头，版本号与清单一致 |
+| `whale daemon --check` | 1 分钟内结束，标准输出的最后一行是 `whale-check: …` |
+
+`whale daemon --check` 由旧版本带着 `WHALE_HOME` 运行，在用户的登记上做只读检查，不得改动任何文件，也不得影响正在工作的后台服务。最后一行只有这几种：
+
+| 最后一行 | 退出码 | 含义 |
+|---|---|---|
+| `whale-check: ok` | 0 | 可以换上。没有登记的电脑也回答这一行 |
+| `whale-check: state` | 非 0 | 读不了本机的登记或配置 |
+| `whale-check: relay` | 非 0 | 连不上中继，或者中继不接受证书 |
+| `whale-check: hub <原因>` | 非 0 | 门户没有认可签名的请求。原因是 `whale status --json` 里 `reason` 的那些代码 |
+
+退出码与最后一行对不上，或者没有这一行，都按“没有给出检查结果”处理，那个版本会被直接跳过。
+
+同样的道理，新版本必须读得懂旧版本写下的状态目录（`whale.yaml`、`update.json`，以及 0.3 留下的 `bridge.yaml` 与 `join.json`）；换回时旧版本还要接着用这个目录，所以新版本也不能把它改成旧版本读不懂的样子。
+
 ## 切一个版本
 
 ### 一、准备
@@ -207,7 +229,7 @@ go run scripts/sign-release.go -key <发布签名私钥> -dir dist -version 0.4.
 1. 改 `internal/version/version.go` 的 `Current`。
 2. 改引用它的文件：`compose.yaml`、`deploy/compose.device.yaml`、`deploy/compose.hub.yaml`、`scripts/compose_smoke.py`、`scripts/check-deploy.sh`、`SETUP.md`、`SECURITY.md`，以及 `web/package.json` 和 `web/package-lock.json` 里网页自己的版本号（在 `web/` 里运行 `npm version X.Y.Z --no-git-tag-version` 会两处一起改）。漏了哪个，`python3 scripts/package.py audit` 会指出来。网页是按这个版本号命名的，发布时靠它确认每个程序都带着这一版的网页。
 3. 在 `CHANGELOG.md` 写 `## [X.Y.Z]` 小节，更新 `RELEASE.md`。Release 的正文就是 `RELEASE.md` 全文加上变更记录里这个版本的小节。候选版本按 `X.Y.Z-rc.N` 找小节，找不到就只用 `RELEASE.md`。
-4. 确认旧版本还能升上来：`whale version` 的格式和 `whale daemon --check` 的结论行不能变，新版本要读得懂旧版本的状态目录。
+4. 确认旧版本还能升上来，见[每个版本都必须保留的更新接口](#每个版本都必须保留的更新接口)。
 5. 数据库的表结构变了的，写清楚迁移和回滚。
 6. `./scripts/check.sh` 全部通过，再用 `./scripts/release.sh vX.Y.Z` 演练一遍。
 
@@ -242,9 +264,12 @@ go run scripts/sign-release.go -key <发布签名私钥> -dir dist -version 0.4.
 
 ### 四、发布之后核对
 
-- [ ] 从 Release 下载，按[上面的命令](#一个-release-里有什么)核对校验和与签名。
+- [ ] Release 页面恰好 22 个资产。从 Release 下载，按[上面的命令](#一个-release-里有什么)核对校验和与签名。
+- [ ] 正文是 `RELEASE.md` 加上变更记录里这个版本的小节，没有残留上一个版本的内容。
 - [ ] 用 `install.sh` 在一台干净的机器上安装。
-- [ ] 在一台测试设备上 `whale update --check` 看到新版本，更新后 `whale status` 正常。
+- [ ] 门户的 `/dl/RELEASE.json` 是新版本，`/dl/RELEASE.json.sig` 存在；首页、控制台和 `/link` 打得开。
+- [ ] 在一台测试设备上 `whale update --check` 看到新版本，更新后 `whale version` 与 `whale status` 正常。
+- [ ] 那台设备的日志里有“新版本 X.Y.Z 已经连上服务器，更新完成”，程序目录里的 `.whale-previous` 已经删除，没有“没有通过预检”。
 - [ ] 各个已配置的渠道装得上。WinGet 要等微软合并 PR 才有。
 
 ## 出了问题怎样退回去
