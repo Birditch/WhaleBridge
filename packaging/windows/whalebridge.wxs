@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The Windows Installer package, built by scripts/msi.sh with wixl from msitools.
+  Defined there: Version (three numbers), ProductCode (one for each release and
+  architecture), Source (whale.exe), Managed (the marker file).
+
+  The program registers its own service, "WhaleBridge", when somebody signs in.
+  The package never creates it. It stops it while files are replaced, starts it
+  again after an upgrade (scripts/msi.sh adds that step, which wixl has no words
+  for), and deletes it when the package is removed for good.
+  %ProgramData%\WhaleBridge, the identity of the computer, is never touched:
+  "whale uninstall" is what removes that.
+-->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <!-- UpgradeCode ties all versions together and must never change. -->
+  <Product Id="$(var.ProductCode)" Name="WhaleBridge" Version="$(var.Version)" Language="1033"
+           Manufacturer="Birditch" UpgradeCode="6F0B4B7E-0E0C-4B0B-9D43-6B7C0E6C2A51">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine"
+             Description="WhaleBridge" Manufacturer="Birditch" />
+    <Media Id="1" Cabinet="whale.cab" EmbedCab="yes" />
+
+    <!-- The version itself is included, because a release candidate has the number of the release
+         it leads up to: Windows Installer knows nothing but numbers. -->
+    <Upgrade Id="6F0B4B7E-0E0C-4B0B-9D43-6B7C0E6C2A51">
+      <UpgradeVersion Minimum="0.0.0" IncludeMinimum="yes" Maximum="$(var.Version)" IncludeMaximum="yes"
+                      Property="OLDERFOUND" />
+      <UpgradeVersion Minimum="$(var.Version)" IncludeMinimum="no" OnlyDetect="yes" Property="NEWERFOUND" />
+    </Upgrade>
+    <Condition Message="A newer version of WhaleBridge is already installed.">Installed OR NOT NEWERFOUND</Condition>
+    <!-- Every file is replaced on an upgrade. The program carries no version resource to compare. -->
+    <Property Id="REINSTALLMODE" Value="amus" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/Birditch/WhaleBridge" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLDIR" Name="WhaleBridge">
+          <!-- The identifiers of the components stay the same in every version, see below. -->
+          <Component Id="Program" Guid="0D3C1D0A-6C8E-4C53-8E0B-6B6F3C1B7E11" Win64="yes">
+            <File Id="WhaleExe" Name="whale.exe" Source="$(var.Source)" KeyPath="yes" />
+            <ServiceControl Id="Service" Name="WhaleBridge" Stop="both" Remove="uninstall" Wait="yes" />
+          </Component>
+          <Component Id="Managed" Guid="5B1F2C3D-9A47-4E0F-8D0C-2E5B7A9C4F22" Win64="yes">
+            <File Id="ManagedFile" Name="managed" Source="$(var.Managed)" KeyPath="yes" />
+          </Component>
+          <Component Id="SearchPath" Guid="A7E4D9B2-3C15-4F68-B0E1-7D2A8C6F5E33" Win64="yes">
+            <RegistryValue Root="HKLM" Key="Software\WhaleBridge" Name="InstallDir" Type="string"
+                           Value="[INSTALLDIR]" KeyPath="yes" />
+            <Environment Id="Path" Name="PATH" Value="[INSTALLDIR]" Action="set" Part="last"
+                         Permanent="no" System="yes" />
+          </Component>
+        </Directory>
+      </Directory>
+    </Directory>
+
+    <Feature Id="Main" Title="WhaleBridge" Level="1">
+      <ComponentRef Id="Program" />
+      <ComponentRef Id="Managed" />
+      <ComponentRef Id="SearchPath" />
+    </Feature>
+
+    <InstallExecuteSequence>
+      <!-- After the new version is in place. Both versions hold the same components, so taking the
+           old one away leaves them, and with them the registration of the service, as they are.
+           Removing the old version first would delete the service on every upgrade. -->
+      <RemoveExistingProducts After="InstallFinalize" />
+    </InstallExecuteSequence>
+  </Product>
+</Wix>
