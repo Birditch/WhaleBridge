@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { call, HubError, messageOf, now } from '@/lib/api'
 import { reloadWhenRestored, useSearch } from '@/lib/browser'
 import { stamp } from '@/lib/format'
-import { same, tidy } from '@/lib/request'
+import { above, same, tidy } from '@/lib/request'
 import { signin } from '@/lib/routes'
 import type { Me, Request } from '@/lib/types'
 
@@ -28,7 +28,7 @@ async function lookUp(code: string, notice = ''): Promise<State> {
   try {
     const request = await call<Request>('GET', requestAt(code))
     const me = await call<Me>('GET', '/api/v1/me')
-    return { at: 'review', request, login: me.login, notice }
+    return { at: 'review', request, login: me.login, notice: above(request, notice) }
   } catch (e) {
     const status = e instanceof HubError ? e.status : 0
     if (status === 401) return { at: 'signin' }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { installCommand, loginCommand } from '../src/lib/commands.ts'
-import { same, tidy } from '../src/lib/request.ts'
+import { above, same, tidy } from '../src/lib/request.ts'
 import type { Request } from '../src/lib/types.ts'
 
 test('a code is read however it was typed', () => {
@@ -20,6 +20,15 @@ test('an approval is asked again when it would mean something else', () => {
   assert.ok(!same(q, { ...q, place: undefined, blocked: 'full' }))
   // Another device that happens to look the same is another outcome: the hub names it differently.
   assert.ok(!same(q, { ...q, place: { ...place, seen: 'fedcba9876543210' } }))
+})
+
+test('a reason the request itself gives is not said a second time above it', () => {
+  const q: Request = { code: 'A', name: 'mac', platform: 'p', version: 'v', from: '::1', same_origin: true, expires: '' }
+  const full = '每个账号最多 5 台设备'
+  assert.equal(above({ ...q, blocked: full }, full), '')
+  assert.equal(above({ ...q, blocked: full }, '账号里的设备有了变化'), '账号里的设备有了变化')
+  assert.equal(above({ ...q, place: { kind: 'new', name: 'mac', online: false, services: null } }, full), full)
+  assert.equal(above(q, ''), '')
 })
 
 test('only another hub has to be named when signing in', () => {
