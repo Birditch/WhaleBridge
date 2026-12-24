@@ -19,13 +19,18 @@ import (
 	"whalebridge/internal/hub"
 	"whalebridge/internal/logs"
 	"whalebridge/internal/version"
+	"whalebridge/internal/webui"
 )
 
 // TestPreview serves the hub's pages with something in them, for a person or
 // a browser under automation to look at. It is no check of anything and does
 // not run unless asked to:
 //
-//	WHALE_PREVIEW=1 go test . -run TestPreview -timeout 60m -count=1 -v
+//	(cd web && npm ci && npm run build)
+//	WHALE_PREVIEW=1 go test ./internal/integration -run TestPreview -timeout 60m -count=1 -v
+//
+// The pages are the real ones, as the build of web/ left them in this
+// program; every other test serves a small site of its own instead.
 //
 // Everything is on loopback and made through the same API the command line
 // and the console use. GitHub is replaced by a stand-in that signs a browser
@@ -33,6 +38,12 @@ import (
 func TestPreview(t *testing.T) {
 	if os.Getenv("WHALE_PREVIEW") == "" {
 		t.Skip("只在 WHALE_PREVIEW 设置时运行")
+	}
+	staged := hub.Pages
+	hub.Pages = webui.Embedded
+	t.Cleanup(func() { hub.Pages = staged })
+	if site, e := webui.Embedded(); e != nil || !site.Built() {
+		t.Fatalf("预览要用真实的网页，而这次编译里没有：先在 web/ 里运行 npm ci && npm run build（%v）", e)
 	}
 	const quota = 4 << 20
 	r := hubStage(t, func(c *hub.Config) {

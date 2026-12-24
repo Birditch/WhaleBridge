@@ -17,22 +17,16 @@ import (
 // the addresses of services reached by link.
 func (h *Hub) handler() http.Handler {
 	mux := http.NewServeMux()
-	page := func(body []byte, kind string) http.HandlerFunc {
-		return func(w http.ResponseWriter, r *http.Request) {
-			cfg := h.Cfg.Load()
-			secure(w, cfg)
-			w.Header().Set("Content-Security-Policy", CSP)
-			w.Header().Set("Content-Type", kind)
-			w.Write(body)
-		}
-	}
-	mux.HandleFunc("GET /{$}", page(hubHome, "text/html; charset=utf-8"))
-	mux.HandleFunc("GET /app", page(hubPanel, "text/html; charset=utf-8"))
-	mux.HandleFunc("GET /link", page(hubLink, "text/html; charset=utf-8"))
+	mux.HandleFunc("GET /{$}", h.document("/"))
+	mux.HandleFunc("GET /app", h.document("/app"))
+	mux.HandleFunc("GET /link", h.document("/link"))
+	mux.HandleFunc("GET /admin", h.document("/admin"))
 	mux.HandleFunc("GET /setup.md", func(w http.ResponseWriter, r *http.Request) {
 		cfg := h.Cfg.Load()
-		text := strings.NewReplacer("{{HUB}}", cfg.Origin, "{{RELAY}}", cfg.Relay, "{{REPO}}", cfg.Repo, "{{VERSION}}", version.Current).Replace(hubGuide)
-		page([]byte(text), "text/markdown; charset=utf-8")(w, r)
+		secure(w, cfg)
+		w.Header().Set("Content-Security-Policy", PlainPolicy)
+		w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
+		w.Write([]byte(strings.NewReplacer("{{HUB}}", cfg.Origin, "{{RELAY}}", cfg.Relay, "{{REPO}}", cfg.Repo, "{{VERSION}}", version.Current).Replace(hubGuide)))
 	})
 	mux.HandleFunc("GET /install.sh", h.installer)
 	mux.HandleFunc("GET /dl/{name}", h.download)
@@ -42,7 +36,7 @@ func (h *Hub) handler() http.Handler {
 	})
 	mux.HandleFunc("GET /robots.txt", func(w http.ResponseWriter, r *http.Request) {
 		secure(w, h.Cfg.Load())
-		w.Write([]byte("User-agent: *\nDisallow: /app\nDisallow: /api/\nDisallow: /auth/\n"))
+		w.Write([]byte("User-agent: *\nDisallow: /app\nDisallow: /admin\nDisallow: /link\nDisallow: /api/\nDisallow: /auth/\nDisallow: /t/\n"))
 	})
 	mux.HandleFunc("GET /auth/github", h.login)
 	mux.HandleFunc("GET /auth/github/callback", h.callback)
@@ -98,6 +92,10 @@ func (h *Hub) handler() http.Handler {
 			return
 		}
 		if _, pattern := mux.Handler(r); pattern == "" {
+			// Not an address of the hub's own: a file of the pages, or nothing.
+			if h.asset(w, r) || h.lost(w, r) {
+				return
+			}
 			cfg := h.Cfg.Load()
 			secure(w, cfg)
 			c := &hubCall{h: h, w: w, r: r, cfg: cfg}

@@ -7,6 +7,7 @@ import (
 	"crypto/x509"
 	"database/sql"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httputil"
 	"path/filepath"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"whalebridge/internal/tunnel"
+	"whalebridge/internal/webui"
 )
 
 type hubUser struct {
@@ -116,6 +118,7 @@ type Hub struct {
 	capped   map[int64]bool  // accounts over their quota, whose streams have been closed
 
 	web      *http.Server
+	site     *webui.Site            // the pages
 	proxy    *httputil.ReverseProxy // carries the requests of mapped web services
 	github   *http.Client
 	Endpoint struct{ Authorize, Token, User string }
@@ -208,6 +211,12 @@ func openHub(cfg *hubSettings, relay *tunnel.Settings, dir string, svc *tunnel.S
 	h.github = &http.Client{Timeout: 12 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	h.proxy = h.newProxy()
 	fail := func(e error) (*Hub, error) { store.DB.Close(); return nil, e }
+	if h.site, e = Pages(); e != nil {
+		return fail(fmt.Errorf("这个程序里的网页是坏的，请重新构建：%w", e))
+	}
+	if !h.site.Built() && svc != nil {
+		svc.Journal.Add("warn", "", "", "no_pages", "这个程序编译时没有带上网页：首页、控制台和批准设备登录的页面都打不开，命令行和 API 不受影响。请使用发布页上的程序，或先在 web/ 里构建网页再编译")
+	}
 	born, e := store.meta("born", strconv.FormatInt(time.Now().Unix(), 10))
 	if e != nil {
 		return fail(errHubStore)

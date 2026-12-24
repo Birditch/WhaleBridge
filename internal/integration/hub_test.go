@@ -571,7 +571,7 @@ func TestHubSessionRules(t *testing.T) {
 	res, e = http.Get(r.base + "/")
 	must(t, e)
 	res.Body.Close()
-	if res.StatusCode != 200 || res.Header.Get("Content-Security-Policy") != hub.CSP || res.Header.Get("X-Frame-Options") != "DENY" || res.Header.Get("Cache-Control") != "no-store" {
+	if res.StatusCode != 200 || res.Header.Get("Content-Security-Policy") != stagePolicy() || res.Header.Get("X-Frame-Options") != "DENY" || res.Header.Get("Cache-Control") != "no-cache" {
 		t.Fatalf("首页响应头不对：%d %v", res.StatusCode, res.Header)
 	}
 	var fail struct{ Error struct{ Code string } }

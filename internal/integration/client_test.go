@@ -491,7 +491,7 @@ func TestWhaleUp(t *testing.T) {
 	}
 
 	// The page a person confirms on is served like the others.
-	if res, body := r.fetch("/link?code=ABCD-EFGH"); res.StatusCode != 200 || res.Header.Get("Content-Security-Policy") != hub.CSP || !strings.Contains(body, "验证码") {
+	if res, body := r.fetch("/link?code=ABCD-EFGH"); res.StatusCode != 200 || res.Header.Get("Content-Security-Policy") != stagePolicy() || !strings.Contains(body, "批准设备登录") {
 		t.Fatalf("批准页不对：%d", res.StatusCode)
 	}
 
