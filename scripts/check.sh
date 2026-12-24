@@ -119,6 +119,8 @@ stage_scripts() {
     need_tool actionlint
     sources '*.py' | xargs -0 python3 -m compileall -q
     python3 scripts/test_package.py
+    python3 scripts/test_install.py
+    python3 scripts/test_install_ps1.py # skips itself where there is no PowerShell
     sources '*.sh' ':(exclude)bench' | xargs -0 shellcheck
     # Benchmark helpers: defects only, no style hints.
     sources 'bench/*.sh' > "$tmp/helpers"
