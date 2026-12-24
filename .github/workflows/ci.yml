@@ -27,6 +27,8 @@ defaults:
 
 env:
   GO_VERSION: '1.27.5' # the only place that sets the toolchain for checks and releases
+  NODE_VERSION: '26.15.1' # builds the pages of the hub; nothing of it runs where the program runs
+  NEXT_TELEMETRY_DISABLED: '1'
 
 jobs:
   lint:
@@ -58,6 +60,25 @@ jobs:
           go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: go.sum
       - run: ./scripts/check.sh test race integration
+
+  # The pages of the hub: their own checks, then whether the program takes what was built.
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: go.sum
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: ./scripts/check.sh web
 
   # Runs the platform-specific code where it is used. Not a release gate until these runners
   # have proven stable: skipped on tags, reported elsewhere. Then drop if and continue-on-error.
@@ -129,6 +150,15 @@ jobs:
           cache-dependency-path: go.sum
           # Released binaries are compiled from source, never taken from a shared cache.
           cache: ${{ !inputs.tag }}
+      # release.sh builds the pages that go into every program, and lists what they are made of.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          # npm ci checks every package against package-lock.json wherever it comes from. A
+          # release still fetches them itself, like the Go modules above.
+          cache: ${{ !inputs.tag && 'npm' || '' }}
+          package-manager-cache: false
+          cache-dependency-path: web/package-lock.json
       - name: Build and verify every release asset
         env:
           TAG: ${{ inputs.tag }}
