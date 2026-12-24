@@ -18,6 +18,8 @@ import (
 	"time"
 
 	"whalebridge/internal/version"
+
+	"whalebridge/internal/exit"
 )
 
 const day = 24 * time.Hour
@@ -366,7 +368,7 @@ func TestLoginRenewsACertificateThatRanOut(t *testing.T) {
 	expire()
 	net.all.Store(true)
 	code, out, said = typed(t, "login")
-	if code != exitOffline || d.live || d.ran("launchctl bootstrap") != 1 || left() > 0 {
+	if code != exit.Offline || d.live || d.ran("launchctl bootstrap") != 1 || left() > 0 {
 		t.Fatalf("证书过期又续不上时不应去装后台服务：%d %q %q", code, out, said)
 	}
 	for _, want := range []string{"证书已于", "过期", "续期没有成功", "连不上门户", "登记没有改动", "网络恢复后再运行 whale login"} {
@@ -395,7 +397,7 @@ func TestLoginRenewsACertificateThatRanOut(t *testing.T) {
 	expire()
 	account(true)
 	code, _, said = typed(t, "login", "--no-service")
-	if code != exitDenied || left() > 0 || !strings.Contains(said, "续期没有成功") || !strings.Contains(said, "账号") || !strings.Contains(said, "账号恢复后再运行 whale login") {
+	if code != exit.Denied || left() > 0 || !strings.Contains(said, "续期没有成功") || !strings.Contains(said, "账号") || !strings.Contains(said, "账号恢复后再运行 whale login") {
 		t.Fatalf("账号被停用时应当说明证书为什么续不上：%d %q", code, said)
 	}
 	account(false)
@@ -430,7 +432,7 @@ func TestLoginRenewsACertificateThatRanOut(t *testing.T) {
 	starts := d.ran("launchctl bootstrap")
 	must(t, os.Remove((&background{home: d.home}).plist()))
 	d.live = false
-	if code, _, said = typed(t, "start"); code != exitOffline || d.live || d.ran("launchctl bootstrap") != starts || !strings.Contains(said, "登记没有改动") {
+	if code, _, said = typed(t, "start"); code != exit.Offline || d.live || d.ran("launchctl bootstrap") != starts || !strings.Contains(said, "登记没有改动") {
 		t.Fatalf("证书过期又续不上时 whale start 也不应装后台服务：%d %q", code, said)
 	}
 	net.all.Store(false)
@@ -439,7 +441,7 @@ func TestLoginRenewsACertificateThatRanOut(t *testing.T) {
 	// about that is said with commands that exist.
 	r.reissueAs(dir, now.Add(-400*day), now.Add(-35*day), nil)
 	code, _, said = typed(t, "login")
-	if code != exitDenied || d.live || !strings.Contains(said, "（whale update）") || !strings.Contains(said, "登记没有改动") {
+	if code != exit.Denied || d.live || !strings.Contains(said, "（whale update）") || !strings.Contains(said, "登记没有改动") {
 		t.Fatalf("门户不认可这张证书时应当说明怎么办：%d %q", code, said)
 	}
 }
@@ -454,7 +456,7 @@ func TestCheckWithACertificateThatRanOut(t *testing.T) {
 	var e error
 	out := printed(t, func() { e = selfCheck(context.Background()) })
 	lines := strings.Split(strings.TrimSpace(out), "\n")
-	if line := lines[len(lines)-1]; !errors.Is(e, errSaid) || line != "whale-check: relay" {
+	if line := lines[len(lines)-1]; !errors.Is(e, exit.ErrSaid) || line != "whale-check: relay" {
 		t.Fatalf("证书过期时应当报告连不上中继，而不是读不了本机的登记：%q %v", line, e)
 	}
 	// Which is no reason to give a version up, while the service at work is

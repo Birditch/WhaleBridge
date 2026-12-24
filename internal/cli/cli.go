@@ -18,6 +18,8 @@ import (
 	"time"
 
 	"whalebridge/internal/version"
+
+	"whalebridge/internal/exit"
 )
 
 // The command line of a signed-in computer. Every command here does what its
@@ -30,7 +32,7 @@ import (
 // exitStatus turns the outcome of a command into the exit status of the
 // process. Asking for help is not a failure.
 func exitStatus(e error) int {
-	var use *usageError
+	var use *exit.UsageError
 	var fail *apiError
 	var off *offlineError
 	var denied *deniedError
@@ -38,28 +40,28 @@ func exitStatus(e error) int {
 	case e == nil, errors.Is(e, flag.ErrHelp):
 		return 0
 	case errors.As(e, &use):
-		return exitUsage
+		return exit.Usage
 	case errors.As(e, &denied):
-		return exitDenied
+		return exit.Denied
 	case errors.Is(e, errNotEnrolled), errors.Is(e, errLoggedOut):
-		return exitSignedOut
+		return exit.SignedOut
 	case errors.As(e, &off):
-		return exitOffline
+		return exit.Offline
 	case errors.As(e, &fail):
 		switch fail.status {
 		case 401, 403:
-			return exitDenied
+			return exit.Denied
 		case 404, 410:
-			return exitNotFound
+			return exit.NotFound
 		case 409:
-			return exitConflict
+			return exit.Conflict
 		case 422:
-			return exitUsage
+			return exit.Usage
 		case 429, 502, 503, 504:
-			return exitOffline
+			return exit.Offline
 		}
 	}
-	return exitFailed
+	return exit.Failed
 }
 
 // guide is what a command says about itself when asked.
@@ -273,20 +275,20 @@ func command(args []string) error {
 		if len(rest) == 0 || rest[0] == "-h" || rest[0] == "--help" || rest[0] == "help" {
 			fmt.Println(groupText(cmd))
 			if len(rest) == 0 {
-				return misuse("请写明要做什么，例如 whale %s list", cmd)
+				return exit.Misuse("请写明要做什么，例如 whale %s list", cmd)
 			}
 			return flag.ErrHelp
 		}
 		run := table[cmd+" "+rest[0]]
 		if run == nil {
-			return misuse("没有 whale %s %s 这个命令。\n\n%s", cmd, plain(rest[0]), groupText(cmd))
+			return exit.Misuse("没有 whale %s %s 这个命令。\n\n%s", cmd, plain(rest[0]), groupText(cmd))
 		}
 		return run(ctx, rest[1:])
 	}
 	if run := table[cmd]; run != nil {
 		return run(ctx, rest)
 	}
-	return misuse("没有 %s 这个命令。\n\n%s", plain(cmd), usageText())
+	return exit.Misuse("没有 %s 这个命令。\n\n%s", plain(cmd), usageText())
 }
 
 // --- signing in and out ---------------------------------------------------------------------
@@ -330,7 +332,7 @@ func cmdLogin(ctx context.Context, args []string) error {
 		return e
 	}
 	if len(rest) != 0 {
-		return misuse("多余参数，请查看 whale login -h")
+		return exit.Misuse("多余参数，请查看 whale login -h")
 	}
 	now, e := runLogin(ctx, f, o, *asJSON)
 	if e != nil {
@@ -355,13 +357,13 @@ func cmdUp(ctx context.Context, args []string) error {
 		return e
 	}
 	if len(rest) > 2 {
-		return misuse("多余参数，请查看 whale up -h")
+		return exit.Misuse("多余参数，请查看 whale up -h")
 	}
 	if len(rest) > 0 && !knownTemplate(rest[0]) {
 		if why, ok := planned[rest[0]]; ok {
-			return misuse("%s", why)
+			return exit.Misuse("%s", why)
 		}
-		return misuse("没有 %s 这个模板。可用的模板见 whale service templates", plain(rest[0]))
+		return exit.Misuse("没有 %s 这个模板。可用的模板见 whale service templates", plain(rest[0]))
 	}
 	now, e := runLogin(ctx, f, o, *asJSON)
 	if e != nil {
@@ -415,7 +417,7 @@ func cmdLogout(ctx context.Context, args []string) error {
 		return e
 	}
 	if len(rest) != 0 {
-		return misuse("多余参数，请查看 whale logout -h")
+		return exit.Misuse("多余参数，请查看 whale logout -h")
 	}
 	done, e := logout(ctx, *force)
 	for _, line := range done {
@@ -432,7 +434,7 @@ func cmdStatus(ctx context.Context, args []string) error {
 		return e
 	}
 	if len(rest) != 0 {
-		return misuse("多余参数，请查看 whale status -h")
+		return exit.Misuse("多余参数，请查看 whale status -h")
 	}
 	dir, e := stateDir()
 	if e != nil {
@@ -466,7 +468,7 @@ func cmdPair(ctx context.Context, args []string) error {
 				rest = append(rest, plain(a))
 			}
 		}
-		return misuse("%v\n要传给 orca 的选项请写在 -- 之后：%s", e, strings.Join(append(own, rest...), " "))
+		return exit.Misuse("%v\n要传给 orca 的选项请写在 -- 之后：%s", e, strings.Join(append(own, rest...), " "))
 	}
 	return pair(ctx, *mobile, f.Args())
 }
@@ -479,11 +481,11 @@ func cmdUninstall(ctx context.Context, args []string) error {
 		return e
 	}
 	if len(rest) != 0 {
-		return misuse("多余参数，请查看 whale uninstall -h")
+		return exit.Misuse("多余参数，请查看 whale uninstall -h")
 	}
 	if !*yes {
 		if !interactive() {
-			return misuse("卸载会把这台设备从账号里移除，它提供的服务和地址全部作废。确认要继续，请加 --yes")
+			return exit.Misuse("卸载会把这台设备从账号里移除，它提供的服务和地址全部作废。确认要继续，请加 --yes")
 		}
 		if !confirm("这会把这台设备从账号里移除（它提供的服务和地址全部作废），并删除本程序的全部文件。继续吗？") {
 			return errors.New("已取消，什么都没有改动")
@@ -505,7 +507,7 @@ func cmdUninstall(ctx context.Context, args []string) error {
 	if len(trouble) > 0 {
 		// Each line has said what is left. The command still did not do all it
 		// was asked to.
-		return errSaid
+		return exit.ErrSaid
 	}
 	return nil
 }
@@ -519,10 +521,10 @@ func cmdSetup(ctx context.Context, args []string) error {
 		return e
 	}
 	if len(rest) != 0 {
-		return misuse("多余参数，请查看 whale setup -h")
+		return exit.Misuse("多余参数，请查看 whale setup -h")
 	}
 	if !interactive() {
-		return misuse("whale setup 需要在终端里一步一步回答。脚本里请直接用 whale login 和 whale service add")
+		return exit.Misuse("whale setup 需要在终端里一步一步回答。脚本里请直接用 whale login 和 whale service add")
 	}
 	in := bufio.NewReader(os.Stdin)
 	ask := func(question, fallback string) string {
@@ -562,7 +564,7 @@ func cmdSetup(ctx context.Context, args []string) error {
 		return nil
 	}
 	if !knownTemplate(name) {
-		return misuse("没有 %s 这个模板", plain(name))
+		return exit.Misuse("没有 %s 这个模板", plain(name))
 	}
 	t := templateOf(name)
 	hint := ""
@@ -686,7 +688,7 @@ func noArgs(name string, args []string) error {
 		return e
 	}
 	if len(rest) != 0 {
-		return misuse("多余参数，请查看 whale %s -h", name)
+		return exit.Misuse("多余参数，请查看 whale %s -h", name)
 	}
 	return nil
 }
@@ -700,7 +702,7 @@ func cmdLogs(ctx context.Context, args []string) error {
 		return e
 	}
 	if len(rest) != 0 || *n < 0 || *n > 100000 {
-		return misuse("请查看 whale logs -h")
+		return exit.Misuse("请查看 whale logs -h")
 	}
 	b, e := newBackground()
 	if e != nil {
@@ -799,10 +801,10 @@ func updateCommand(ctx context.Context, f *flag.FlagSet, args []string) error {
 		return e
 	}
 	if f.NArg() != 0 {
-		return misuse("多余参数，请查看 whale update -h")
+		return exit.Misuse("多余参数，请查看 whale update -h")
 	}
 	if *auto != "" && *auto != "on" && *auto != "off" {
-		return misuse("auto 请填 on 或 off")
+		return exit.Misuse("auto 请填 on 或 off")
 	}
 	dir, e := stateDir()
 	if e != nil {

@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"go.yaml.in/yaml/v3"
+
+	"whalebridge/internal/exit"
 )
 
 // attentive has the service look around, and ask the hub, as often as a test
@@ -135,7 +137,7 @@ func TestLogoutWithoutTheHub(t *testing.T) {
 	}
 	net.all.Store(true)
 	code, _, said := typed(t, "logout")
-	if code != exitOffline || !strings.Contains(said, "什么都没有改动") || !strings.Contains(said, "--force") {
+	if code != exit.Offline || !strings.Contains(said, "什么都没有改动") || !strings.Contains(said, "--force") {
 		t.Fatalf("连不上门户时不应退出登录：%d %q", code, said)
 	}
 	for name, text := range before {
@@ -171,7 +173,7 @@ func TestLogoutWithoutTheHub(t *testing.T) {
 		t.Fatalf("没有批准的登录不应改动任何东西：%v", e)
 	}
 	t.Setenv("WHALE_KEY", key)
-	if code, _, said = typed(t, "login", "--no-service"); code != exitConflict || !strings.Contains(said, "--replace") {
+	if code, _, said = typed(t, "login", "--no-service"); code != exit.Conflict || !strings.Contains(said, "--replace") {
 		t.Fatalf("门户还记着原来的密钥，不加 --replace 不应接替：%d %q", code, said)
 	}
 	if _, e := openMachine(dir); !errors.Is(e, errLoggedOut) {
@@ -469,7 +471,7 @@ func TestTargetsStayInScope(t *testing.T) {
 		{"100.64.0.5:80", false, "--allow-lan"},
 	} {
 		_, e := addService(ctx, m, addOptions{template: "web", mode: "private", target: c.target, lan: c.lan})
-		var use *usageError
+		var use *exit.UsageError
 		if !errors.As(e, &use) || !strings.Contains(e.Error(), c.want) {
 			t.Fatalf("目标 %s（allow-lan=%v）应当被拒绝并提到 %q：%v", c.target, c.lan, c.want, e)
 		}

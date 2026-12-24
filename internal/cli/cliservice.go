@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"whalebridge/internal/exit"
 )
 
 // The commands about services and devices. Each change is made at the hub
@@ -43,7 +45,7 @@ func consent(yes bool) error {
 		return nil
 	}
 	if !interactive() {
-		return misuse("%s\n确认要公开，请加 --yes", publicWarning)
+		return exit.Misuse("%s\n确认要公开，请加 --yes", publicWarning)
 	}
 	fmt.Println(publicWarning)
 	if !confirm("确认公开吗？") {
@@ -56,10 +58,10 @@ func consent(yes bool) error {
 // first; what it made is taken back when it cannot be written down here.
 func addService(ctx context.Context, m *machine, o addOptions) (*addition, error) {
 	if why, ok := planned[o.template]; ok {
-		return nil, misuse("%s", why)
+		return nil, exit.Misuse("%s", why)
 	}
 	if !knownTemplate(o.template) {
-		return nil, misuse("没有 %s 这个模板。可用的模板见 whale service templates", plain(o.template))
+		return nil, exit.Misuse("没有 %s 这个模板。可用的模板见 whale service templates", plain(o.template))
 	}
 	t := templateOf(o.template)
 	target, e := targetFrom(o.target, t)
@@ -68,10 +70,10 @@ func addService(ctx context.Context, m *machine, o addOptions) (*addition, error
 	}
 	v := localService{Target: target, Template: t.name, Pool: o.pool, LAN: o.lan, Proto: t.proto}
 	if e = permitted(target, v.scope()); e != nil {
-		return nil, misuse("%s", e.Error())
+		return nil, exit.Misuse("%s", e.Error())
 	}
 	if o.pool < 0 || o.pool > 64 {
-		return nil, misuse("pool 请填 1 到 64，或不填")
+		return nil, exit.Misuse("pool 请填 1 到 64，或不填")
 	}
 	name, mode := o.name, o.mode
 	if name == "" {
@@ -168,7 +170,7 @@ func cmdServiceAdd(ctx context.Context, args []string) error {
 		return e
 	}
 	if len(rest) < 1 || len(rest) > 2 {
-		return misuse("请写明模板，例如 whale service add ssh。模板见 whale service templates")
+		return exit.Misuse("请写明模板，例如 whale service add ssh。模板见 whale service templates")
 	}
 	if o.template = rest[0]; len(rest) == 2 {
 		o.target = rest[1]
@@ -266,7 +268,7 @@ func cmdServiceList(ctx context.Context, args []string) error {
 		return e
 	}
 	if len(rest) != 0 {
-		return misuse("多余参数，请查看 whale service list -h")
+		return exit.Misuse("多余参数，请查看 whale service list -h")
 	}
 	m, e := signedIn()
 	if e != nil {
@@ -396,7 +398,7 @@ func cmdServiceInfo(ctx context.Context, args []string) error {
 		return e
 	}
 	if len(rest) != 1 {
-		return misuse("请写明是哪个服务，例如 whale service info ssh")
+		return exit.Misuse("请写明是哪个服务，例如 whale service info ssh")
 	}
 	m, e := signedIn()
 	if e != nil {
@@ -443,7 +445,7 @@ func cmdServiceTemplates(_ context.Context, args []string) error {
 		return e
 	}
 	if len(rest) != 0 {
-		return misuse("多余参数，请查看 whale service templates -h")
+		return exit.Misuse("多余参数，请查看 whale service templates -h")
 	}
 	if *asJSON {
 		var out []map[string]any
@@ -498,15 +500,15 @@ func cmdServiceUpdate(ctx context.Context, args []string) error {
 		return e
 	}
 	if len(rest) != 1 {
-		return misuse("请写明是哪个服务，例如 whale service update web --mode login")
+		return exit.Misuse("请写明是哪个服务，例如 whale service update web --mode login")
 	}
 	given := map[string]bool{}
 	f.Visit(func(fl *flag.Flag) { given[fl.Name] = true })
 	if !given["name"] && !given["mode"] && !given["allow"] && !given["target"] && !given["allow-lan"] && !given["pool"] {
-		return misuse("请给出要改什么：--name、--mode、--allow、--target、--allow-lan 或 --pool")
+		return exit.Misuse("请给出要改什么：--name、--mode、--allow、--target、--allow-lan 或 --pool")
 	}
 	if given["pool"] && (*pool < 1 || *pool > 64) {
-		return misuse("pool 请填 1 到 64")
+		return exit.Misuse("pool 请填 1 到 64")
 	}
 	m, e := signedIn()
 	if e != nil {
@@ -537,7 +539,7 @@ func cmdServiceUpdate(ctx context.Context, args []string) error {
 	}
 	if next.Target != "" {
 		if e = permitted(next.Target, next.scope()); e != nil {
-			return misuse("%s", e.Error())
+			return exit.Misuse("%s", e.Error())
 		}
 	}
 	edit := map[string]any{"service": s.ID}
@@ -615,7 +617,7 @@ func cmdServicePause(ctx context.Context, cmd string, args []string, paused bool
 		return e
 	}
 	if len(rest) != 1 {
-		return misuse("请写明是哪个服务，例如 whale %s ssh", cmd)
+		return exit.Misuse("请写明是哪个服务，例如 whale %s ssh", cmd)
 	}
 	m, e := signedIn()
 	if e != nil {
@@ -646,7 +648,7 @@ func cmdServiceRemove(ctx context.Context, args []string) error {
 		return e
 	}
 	if len(rest) != 1 {
-		return misuse("请写明是哪个服务，例如 whale service remove web")
+		return exit.Misuse("请写明是哪个服务，例如 whale service remove web")
 	}
 	m, e := signedIn()
 	if e != nil {
@@ -659,7 +661,7 @@ func cmdServiceRemove(ctx context.Context, args []string) error {
 	}
 	if !*yes {
 		if !interactive() {
-			return misuse("移除服务 %s 会让它的地址永久作废。确认要继续，请加 --yes", s.Name)
+			return exit.Misuse("移除服务 %s 会让它的地址永久作废。确认要继续，请加 --yes", s.Name)
 		}
 		if !confirm("移除服务 " + s.Name + "？它的地址会永久作废，进行中的连接立刻断开。") {
 			return errors.New("已取消，什么都没有改动")
@@ -690,7 +692,7 @@ func cmdServiceAddress(ctx context.Context, args []string) error {
 		return e
 	}
 	if len(rest) != 1 {
-		return misuse("请写明是哪个服务，例如 whale service address web")
+		return exit.Misuse("请写明是哪个服务，例如 whale service address web")
 	}
 	m, e := signedIn()
 	if e != nil {
@@ -704,11 +706,11 @@ func cmdServiceAddress(ctx context.Context, args []string) error {
 	seen := *s
 	if *renew {
 		if s.Mode == "private" {
-			return misuse("服务 %s 是私有的，没有地址：同账号的设备用 whale connect 访问", s.Name)
+			return exit.Misuse("服务 %s 是私有的，没有地址：同账号的设备用 whale connect 访问", s.Name)
 		}
 		if !*yes {
 			if !interactive() {
-				return misuse("换地址会让旧地址立刻作废，用它连着的连接全部断开。确认要继续，请加 --yes")
+				return exit.Misuse("换地址会让旧地址立刻作废，用它连着的连接全部断开。确认要继续，请加 --yes")
 			}
 			if !confirm("给服务 " + s.Name + " 换一个新地址？旧地址立刻作废。") {
 				return errors.New("已取消，什么都没有改动")
@@ -777,7 +779,7 @@ func cmdDeviceList(ctx context.Context, args []string) error {
 		return e
 	}
 	if len(rest) != 0 {
-		return misuse("多余参数，请查看 whale device list -h")
+		return exit.Misuse("多余参数，请查看 whale device list -h")
 	}
 	m, e := signedIn()
 	if e != nil {
@@ -816,7 +818,7 @@ func cmdDeviceInfo(ctx context.Context, args []string) error {
 		return e
 	}
 	if len(rest) > 1 {
-		return misuse("多余参数，请查看 whale device info -h")
+		return exit.Misuse("多余参数，请查看 whale device info -h")
 	}
 	m, e := signedIn()
 	if e != nil {
@@ -861,7 +863,7 @@ func cmdDeviceRename(ctx context.Context, args []string) error {
 		return e
 	}
 	if len(rest) != 1 {
-		return misuse("请写明新的名字，例如 whale device rename office-mac")
+		return exit.Misuse("请写明新的名字，例如 whale device rename office-mac")
 	}
 	m, e := signedIn()
 	if e != nil {
@@ -891,7 +893,7 @@ func cmdDeviceRevoke(ctx context.Context, args []string) error {
 		return e
 	}
 	if len(rest) > 1 {
-		return misuse("多余参数，请查看 whale device revoke -h")
+		return exit.Misuse("多余参数，请查看 whale device revoke -h")
 	}
 	m, e := signedIn()
 	if e != nil {
@@ -908,7 +910,7 @@ func cmdDeviceRevoke(ctx context.Context, args []string) error {
 	}
 	if !*yes {
 		if !interactive() {
-			return misuse("吊销会让设备 %s 立刻断开，直到它重新登录。确认要继续，请加 --yes", d.Name)
+			return exit.Misuse("吊销会让设备 %s 立刻断开，直到它重新登录。确认要继续，请加 --yes", d.Name)
 		}
 		if !confirm("吊销设备 " + d.Name + " 的密钥？它立刻断开，重新登录后才能再用。") {
 			return errors.New("已取消，什么都没有改动")
@@ -953,7 +955,7 @@ func cmdRelayList(ctx context.Context, args []string) error {
 		return e
 	}
 	if len(rest) != 0 {
-		return misuse("多余参数，请查看 whale relay list -h")
+		return exit.Misuse("多余参数，请查看 whale relay list -h")
 	}
 	m, e := signedIn()
 	if e != nil {
@@ -991,7 +993,7 @@ func cmdRelayStatus(ctx context.Context, args []string) error {
 		return e
 	}
 	if len(rest) != 0 {
-		return misuse("多余参数，请查看 whale relay status -h")
+		return exit.Misuse("多余参数，请查看 whale relay status -h")
 	}
 	m, e := signedIn()
 	if e != nil {
@@ -1007,7 +1009,7 @@ func cmdRelayStatus(ctx context.Context, args []string) error {
 	}
 	if !r.OK {
 		if *asJSON {
-			return errSaid
+			return exit.ErrSaid
 		}
 		return &offlineError{r.Error}
 	}

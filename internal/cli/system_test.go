@@ -8,6 +8,8 @@ import (
 	"runtime"
 	"testing"
 	"time"
+
+	"whalebridge/internal/exit"
 )
 
 // scoped sets what --system or --user would have said, for one test.
@@ -41,7 +43,7 @@ func TestScopeIsSaidInFront(t *testing.T) {
 		t.Fatalf("命令后面的 --system 不应当被拿走：%q %v", scopeAsked, rest)
 	}
 	t.Setenv("WHALE_SCOPE", "everywhere")
-	var use *usageError
+	var use *exit.UsageError
 	if e := enterScope(false); !errors.As(e, &use) {
 		t.Fatalf("WHALE_SCOPE 写错应当是用法错误：%v", e)
 	}
@@ -49,8 +51,8 @@ func TestScopeIsSaidInFront(t *testing.T) {
 	if e := enterScope(false); e != nil || systemScope() {
 		t.Fatalf("WHALE_SCOPE=user 应当就是当前用户的：%v", e)
 	}
-	if got := exitStatus(&deniedError{"不行"}); got != exitDenied {
-		t.Fatalf("没有权限应当以 %d 结束：%d", exitDenied, got)
+	if got := exitStatus(&deniedError{"不行"}); got != exit.Denied {
+		t.Fatalf("没有权限应当以 %d 结束：%d", exit.Denied, got)
 	}
 }
 
@@ -72,7 +74,7 @@ func TestStateOfTheMachine(t *testing.T) {
 		}
 	default:
 		// No such service here, and saying so is a mistake in the command.
-		var use *usageError
+		var use *exit.UsageError
 		if e := enterScope(false); !errors.As(e, &use) {
 			t.Fatalf("这个系统没有系统级的服务，应当是用法错误：%v", e)
 		}
@@ -141,8 +143,8 @@ func TestServiceOfTheMachineStopsWithNothingToRun(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	e := daemonIn(ctx, dir, filepath.Join(dir, "whale"), true)
-	var told *said
-	if !errors.As(e, &told) || told.status != exitIdle || exitIdle != 78 {
+	var told *exit.Said
+	if !errors.As(e, &told) || told.Status != exit.Idle || exit.Idle != 78 {
 		t.Fatalf("没有登录的系统级服务应当以 78 结束：%v", e)
 	}
 	if finish(e, os.Stderr) != 78 {

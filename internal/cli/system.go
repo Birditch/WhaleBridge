@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+
+	"whalebridge/internal/exit"
 )
 
 // A background service belongs either to the person who signed in or to the
@@ -52,7 +54,7 @@ func takeScope(args []string) []string {
 // gives up what rights the command does not need, see stepDown.
 func enterScope(daemon bool) error {
 	if v := os.Getenv("WHALE_SCOPE"); scopeAsked == "" && v != "" && v != "system" && v != "user" {
-		return misuse("环境变量 WHALE_SCOPE 请填 system 或 user")
+		return exit.Misuse("环境变量 WHALE_SCOPE 请填 system 或 user")
 	}
 	if !systemScope() {
 		return nil

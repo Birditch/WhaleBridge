@@ -26,6 +26,8 @@ import (
 	"time"
 
 	"whalebridge/internal/version"
+
+	"whalebridge/internal/exit"
 )
 
 // press publishes versions on a test hub, signed with a key this test's
@@ -747,14 +749,14 @@ func TestCheckOfANewProgram(t *testing.T) {
 	elsewhere.Relay = gone.Addr().String()
 	gone.Close()
 	must(t, elsewhere.save(dir))
-	if line, e := verdict(); !errors.Is(e, errSaid) || line != "whale-check: relay" {
+	if line, e := verdict(); !errors.Is(e, exit.ErrSaid) || line != "whale-check: relay" {
 		t.Fatalf("连不上中继时应当这样报告：%q %v", line, e)
 	}
 	// What this computer is signed in with cannot be read, or was written by a
 	// later version than the one that is asked.
 	for _, text := range []string{"schema: 2\nhub: [\n", "schema: 3\n", strings.Replace(good, "schema: 2", "schema: 3", 1)} {
 		must(t, os.WriteFile(path, []byte(text), 0600))
-		if line, e := verdict(); !errors.Is(e, errSaid) || line != "whale-check: state" {
+		if line, e := verdict(); !errors.Is(e, exit.ErrSaid) || line != "whale-check: state" {
 			t.Fatalf("登记读不了时应当这样报告：%q %v", line, e)
 		}
 		if code, _, _ := typed(t, "daemon", "--check"); code != 1 {
@@ -777,7 +779,7 @@ func TestCheckOfANewProgram(t *testing.T) {
 		if off {
 			want = "whale-check: hub account_disabled"
 		}
-		if line, e := verdict(); errors.Is(e, errSaid) != off || line != want {
+		if line, e := verdict(); errors.Is(e, exit.ErrSaid) != off || line != want {
 			t.Fatalf("账号停用=%v 时应当报告 %q：%q %v", off, want, line, e)
 		}
 	}
@@ -788,13 +790,13 @@ func TestCheckOfANewProgram(t *testing.T) {
 	if code := r.do(owner, "DELETE", device+"/key", nil, nil); code/100 != 2 {
 		t.Fatalf("面板里吊销密钥返回 %d", code)
 	}
-	if line, e := verdict(); !errors.Is(e, errSaid) || line != "whale-check: hub device_revoked" {
+	if line, e := verdict(); !errors.Is(e, exit.ErrSaid) || line != "whale-check: hub device_revoked" {
 		t.Fatalf("门户吊销了这台电脑的密钥时应当原样报告：%q %v", line, e)
 	}
 	if code := r.do(owner, "DELETE", device, nil, nil); code != 204 {
 		t.Fatalf("面板里移除返回 %d", code)
 	}
-	if line, e := verdict(); !errors.Is(e, errSaid) || line != "whale-check: hub device_removed" {
+	if line, e := verdict(); !errors.Is(e, exit.ErrSaid) || line != "whale-check: hub device_removed" {
 		t.Fatalf("门户不认这台电脑时应当原样报告：%q %v", line, e)
 	}
 	// A computer that is not enrolled has nothing to check.

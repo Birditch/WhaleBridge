@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"whalebridge/internal/version"
+
+	"whalebridge/internal/exit"
 )
 
 // The daemon is what the background service runs: this computer's end of
@@ -700,7 +702,7 @@ func daemonIn(ctx context.Context, dir, exe string, brewed bool) error {
 			// with the status its service manager does not answer by starting
 			// it again.
 			log.Print("这台机器还没有登录，后台服务没有可以运行的，先停下。管理员运行 whale login 之后它会自己启动")
-			return errSaidAs(exitIdle)
+			return exit.SaidAs(exit.Idle)
 		}
 		if errors.Is(e, errLoggedOut) {
 			log.Print("这台电脑已经退出登录，后台服务自行移除。运行 whale login 重新登录")

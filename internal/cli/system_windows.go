@@ -13,6 +13,8 @@ import (
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc"
 	"golang.org/x/sys/windows/svc/mgr"
+
+	"whalebridge/internal/exit"
 )
 
 // The machine's service on Windows is a service of the system's own kind,
@@ -223,8 +225,8 @@ func (h *serviceRun) Execute(_ []string, asked <-chan svc.ChangeRequest, state c
 		select {
 		case h.err = <-done:
 			state <- svc.Status{State: svc.StopPending}
-			var told *said
-			if h.err == nil || errors.As(h.err, &told) && told.status == exitIdle {
+			var told *exit.Said
+			if h.err == nil || errors.As(h.err, &told) && told.Status == exit.Idle {
 				// Nothing to run, or nothing more: stopped, and not started again.
 				h.err = nil
 				return false, 0

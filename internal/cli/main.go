@@ -13,6 +13,8 @@ import (
 	"syscall"
 
 	"whalebridge/internal/version"
+
+	"whalebridge/internal/exit"
 )
 
 func Main() {
@@ -23,14 +25,14 @@ func Main() {
 // finish turns the outcome of a command into the exit status of the process.
 // Asking for help is not a failure. What the status means is in exit.go.
 func finish(e error, w io.Writer) int {
-	var told *said
+	var told *exit.Said
 	switch {
 	case e == nil, errors.Is(e, flag.ErrHelp):
 		return 0
-	case errors.Is(e, errSaid):
-		return exitFailed
+	case errors.Is(e, exit.ErrSaid):
+		return exit.Failed
 	case errors.As(e, &told):
-		return told.status
+		return told.Status
 	}
 	_, _ = fmt.Fprintln(w, e)
 	return exitStatus(e)
@@ -61,14 +63,14 @@ func parse(f *flag.FlagSet, args []string) error {
 		}
 		return flag.ErrHelp
 	case e != nil:
-		return misuse("选项不对：%v\n查看可用的选项：whale %s -h", e, f.Name())
+		return exit.Misuse("选项不对：%v\n查看可用的选项：whale %s -h", e, f.Name())
 	}
 	return nil
 }
 
 func execute(args []string) error {
 	if args = takeScope(args); len(args) == 0 {
-		return misuse("%s", usageText())
+		return exit.Misuse("%s", usageText())
 	}
 	switch cmd := args[0]; {
 	case cmd == "--version" || cmd == "-v":
@@ -101,7 +103,7 @@ func execute(args []string) error {
 		}
 		return command(args)
 	case cmd == "join":
-		return misuse("whale join 在 0.4 里没有了：它只存在于没有发布过的 0.3 开发版。\n现在两台电脑都用 whale login 登录；提供服务的一台运行 whale service add，访问的一台运行 whale connect")
+		return exit.Misuse("whale join 在 0.4 里没有了：它只存在于没有发布过的 0.3 开发版。\n现在两台电脑都用 whale login 登录；提供服务的一台运行 whale service add，访问的一台运行 whale connect")
 	}
 	return byHand(args)
 }
@@ -156,7 +158,7 @@ func byHand(args []string) error {
 		return e
 	}
 	if !slices.Contains([]string{"doctor", "probe", "check", "health", "diagnose", "run"}, cmd) {
-		return misuse("没有 %s 这个命令。\n\n%s", plain(cmd), usageText())
+		return exit.Misuse("没有 %s 这个命令。\n\n%s", plain(cmd), usageText())
 	}
 	path := f.String("config", "bridge.yaml", "配置文件")
 	container := f.Bool("container", false, "仅限专用 Docker bridge 网络的中继")
@@ -206,5 +208,5 @@ func byHand(args []string) error {
 		defer stop()
 		return run(ctx, s, *path, *container)
 	}
-	return misuse("%s", usageText())
+	return exit.Misuse("%s", usageText())
 }

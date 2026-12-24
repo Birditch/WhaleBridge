@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"whalebridge/internal/version"
+
+	"whalebridge/internal/exit"
 )
 
 // Reaching a service, and finding out why one cannot be reached.
@@ -189,7 +191,7 @@ func cmdPing(ctx context.Context, args []string) error {
 		return e
 	}
 	if len(rest) != 1 || *count < 1 || *count > 100 {
-		return misuse("请写明要探测哪个服务，例如 whale ping ssh；-c 可以是 1 到 100")
+		return exit.Misuse("请写明要探测哪个服务，例如 whale ping ssh；-c 可以是 1 到 100")
 	}
 	m, e := signedIn()
 	if e != nil {
@@ -277,10 +279,10 @@ func cmdPing(ctx context.Context, args []string) error {
 		if failed == len(tries) && last != nil {
 			var off *offlineError
 			if errors.As(last, &off) {
-				return errSaidAs(exitOffline)
+				return exit.SaidAs(exit.Offline)
 			}
 		}
-		return errSaid
+		return exit.ErrSaid
 	}
 	return nil
 }
@@ -296,13 +298,13 @@ func cmdConnect(ctx context.Context, args []string) error {
 		return e
 	}
 	if len(rest) != 1 {
-		return misuse("请写明要连哪个服务，例如 whale connect office-mac/ssh")
+		return exit.Misuse("请写明要连哪个服务，例如 whale connect office-mac/ssh")
 	}
 	if *stdio && *listen != "" {
-		return misuse("--stdio 和 --listen 只能用一个")
+		return exit.Misuse("--stdio 和 --listen 只能用一个")
 	}
 	if *listen != "" && !addr(*listen, true) {
-		return misuse("--listen 只能是这台电脑的回环地址，例如 127.0.0.1:2222。鲸桥不会把别人的私有服务开在你的局域网上")
+		return exit.Misuse("--listen 只能是这台电脑的回环地址，例如 127.0.0.1:2222。鲸桥不会把别人的私有服务开在你的局域网上")
 	}
 	m, e := signedIn()
 	if e != nil {
@@ -411,7 +413,7 @@ func cmdNetcheck(ctx context.Context, args []string) error {
 		return e
 	}
 	if len(rest) != 0 {
-		return misuse("多余参数，请查看 whale netcheck -h")
+		return exit.Misuse("多余参数，请查看 whale netcheck -h")
 	}
 	var r netReport
 	dir, e := stateDir()
@@ -502,7 +504,7 @@ func cmdNetcheck(ctx context.Context, args []string) error {
 		}
 	}
 	if !r.Hub.OK || r.Relay != nil && !r.Relay.OK {
-		return errSaidAs(exitOffline)
+		return exit.SaidAs(exit.Offline)
 	}
 	return nil
 }
@@ -671,7 +673,7 @@ func cmdDoctor(ctx context.Context, args []string) error {
 		return e
 	}
 	if len(rest) != 0 {
-		return misuse("多余参数，请查看 whale doctor -h")
+		return exit.Misuse("多余参数，请查看 whale doctor -h")
 	}
 	list := examineAll(ctx)
 	bad := 0
@@ -702,7 +704,7 @@ func cmdDoctor(ctx context.Context, args []string) error {
 		}
 	}
 	if bad > 0 {
-		return errSaid
+		return exit.ErrSaid
 	}
 	return nil
 }

@@ -5,6 +5,8 @@ package cli
 import (
 	"context"
 	"errors"
+
+	"whalebridge/internal/exit"
 )
 
 // Elsewhere a service belongs to the person who signed in.
@@ -16,7 +18,7 @@ func machineWide() bool { return false }
 func systemHome() string { return "" }
 
 func enterSystem(bool) error {
-	return misuse("这个系统上的后台服务属于登录的用户，没有系统级的：请去掉 --system（或 WHALE_SCOPE=system）")
+	return exit.Misuse("这个系统上的后台服务属于登录的用户，没有系统级的：请去掉 --system（或 WHALE_SCOPE=system）")
 }
 
 func (b *background) systemState() (installed, running bool, pid int) { return false, false, 0 }

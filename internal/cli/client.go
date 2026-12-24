@@ -21,6 +21,8 @@ import (
 	"time"
 
 	"whalebridge/internal/version"
+
+	"whalebridge/internal/exit"
 )
 
 // What a person types on a computer that offers something:
@@ -676,7 +678,7 @@ func enlist(ctx context.Context, dir string, o loginOptions, prior *localState, 
 	if named {
 		var ok bool
 		if name, ok = cleanName(o.name, 48); !ok {
-			return nil, misuse("name 需要 1–48 个字符")
+			return nil, exit.Misuse("name 需要 1–48 个字符")
 		}
 	}
 	bearer := strings.TrimSpace(os.Getenv("WHALE_KEY"))

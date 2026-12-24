@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"whalebridge/internal/version"
+
+	"whalebridge/internal/exit"
 )
 
 // printed runs f and returns what it wrote to standard output.
@@ -56,13 +58,13 @@ func TestHelpIsNotAFailure(t *testing.T) {
 		var said bytes.Buffer
 		code := -1
 		out := printed(t, func() { code = finish(execute(args), &said) })
-		if code != exitUsage || !strings.Contains(said.String(), "whale "+args[0]+" -h") || strings.Contains(said.String(), "help requested") || out != "" {
+		if code != exit.Usage || !strings.Contains(said.String(), "whale "+args[0]+" -h") || strings.Contains(said.String(), "help requested") || out != "" {
 			t.Fatalf("whale %s 应当失败并指出怎么查看选项：%d %q %q", strings.Join(args, " "), code, said.String(), out)
 		}
 	}
 	// A command that has said what went wrong is not said again.
 	var said bytes.Buffer
-	if code := finish(errSaid, &said); code != 1 || said.Len() != 0 {
+	if code := finish(exit.ErrSaid, &said); code != 1 || said.Len() != 0 {
 		t.Fatalf("已经说明过的失败不应再打印：%d %q", code, said.String())
 	}
 }
@@ -127,7 +129,7 @@ func TestStatusSaysWhatTheHubSaid(t *testing.T) {
 func TestJoinSaysWhatTookItsPlace(t *testing.T) {
 	d := sit(t, "mini")
 	code, out, said := typed(t, "join", "--hub", "https://hub.invalid", "orca")
-	if code != exitUsage || out != "" || !strings.Contains(said, "whale login") || !strings.Contains(said, "whale service add") || !strings.Contains(said, "whale connect") {
+	if code != exit.Usage || out != "" || !strings.Contains(said, "whale login") || !strings.Contains(said, "whale service add") || !strings.Contains(said, "whale connect") {
 		t.Fatalf("whale join 应当说明现在怎么做：%d %q %q", code, out, said)
 	}
 	if dir, _ := stateDir(); exists(dir) || len(d.seen) != 0 || len(d.calls) != 0 {
@@ -156,23 +158,23 @@ func TestExitStatuses(t *testing.T) {
 		want int
 		args []string
 	}{
-		{exitUsage, nil},
-		{exitUsage, []string{"frobnicate"}},
-		{exitUsage, []string{"service", "frobnicate"}},
-		{exitUsage, []string{"service"}},
-		{exitUsage, []string{"login", "extra"}},
-		{exitUsage, []string{"service", "add"}},
-		{exitUsage, []string{"up", "nosuchtemplate"}},
-		{exitUsage, []string{"up", "udp"}},
-		{exitUsage, []string{"uninstall"}},
-		{exitSignedOut, []string{"service", "list"}},
-		{exitSignedOut, []string{"service", "add", "ssh"}},
-		{exitSignedOut, []string{"device", "list"}},
-		{exitSignedOut, []string{"start"}},
-		{exitSignedOut, []string{"logout"}},
-		{exitSignedOut, []string{"connect", "db"}},
-		{exitSignedOut, []string{"pair"}},
-		{exitSignedOut, []string{"update", "--auto", "off"}},
+		{exit.Usage, nil},
+		{exit.Usage, []string{"frobnicate"}},
+		{exit.Usage, []string{"service", "frobnicate"}},
+		{exit.Usage, []string{"service"}},
+		{exit.Usage, []string{"login", "extra"}},
+		{exit.Usage, []string{"service", "add"}},
+		{exit.Usage, []string{"up", "nosuchtemplate"}},
+		{exit.Usage, []string{"up", "udp"}},
+		{exit.Usage, []string{"uninstall"}},
+		{exit.SignedOut, []string{"service", "list"}},
+		{exit.SignedOut, []string{"service", "add", "ssh"}},
+		{exit.SignedOut, []string{"device", "list"}},
+		{exit.SignedOut, []string{"start"}},
+		{exit.SignedOut, []string{"logout"}},
+		{exit.SignedOut, []string{"connect", "db"}},
+		{exit.SignedOut, []string{"pair"}},
+		{exit.SignedOut, []string{"update", "--auto", "off"}},
 		{0, []string{"status"}},
 		{0, []string{"version"}},
 		{0, []string{"service", "templates"}},
@@ -191,20 +193,20 @@ func TestExitStatuses(t *testing.T) {
 		want int
 		args []string
 	}{
-		{exitUsage, []string{"service", "add", "web"}},
-		{exitUsage, []string{"service", "add", "web", "notaport"}},
-		{exitUsage, []string{"service", "add", "web", "70000"}},
-		{exitUsage, []string{"service", "add", "web", "8.8.8.8:80"}},
-		{exitUsage, []string{"service", "add", "web", "example.com:80"}},
-		{exitUsage, []string{"service", "add", "web", "192.168.1.1:80"}},
-		{exitUsage, []string{"service", "add", "nosuchtemplate", "3000"}},
-		{exitUsage, []string{"service", "add", "web", "3000", "--mode", "public"}}, // nobody to ask, and no --yes
-		{exitUsage, []string{"service", "add", "tcp", "3000", "--name", "Not A Name"}},
-		{exitUsage, []string{"service", "remove", "orca"}}, // no --yes
-		{exitUsage, []string{"service", "update", "orca", "--target", "8.8.8.8:80"}},
-		{exitNotFound, []string{"service", "info", "nosuch"}},
-		{exitNotFound, []string{"ping", "nosuch"}},
-		{exitConflict, []string{"service", "add", "orca", r.echo.Addr().String()}}, // there is one of that name
+		{exit.Usage, []string{"service", "add", "web"}},
+		{exit.Usage, []string{"service", "add", "web", "notaport"}},
+		{exit.Usage, []string{"service", "add", "web", "70000"}},
+		{exit.Usage, []string{"service", "add", "web", "8.8.8.8:80"}},
+		{exit.Usage, []string{"service", "add", "web", "example.com:80"}},
+		{exit.Usage, []string{"service", "add", "web", "192.168.1.1:80"}},
+		{exit.Usage, []string{"service", "add", "nosuchtemplate", "3000"}},
+		{exit.Usage, []string{"service", "add", "web", "3000", "--mode", "public"}}, // nobody to ask, and no --yes
+		{exit.Usage, []string{"service", "add", "tcp", "3000", "--name", "Not A Name"}},
+		{exit.Usage, []string{"service", "remove", "orca"}}, // no --yes
+		{exit.Usage, []string{"service", "update", "orca", "--target", "8.8.8.8:80"}},
+		{exit.NotFound, []string{"service", "info", "nosuch"}},
+		{exit.NotFound, []string{"ping", "nosuch"}},
+		{exit.Conflict, []string{"service", "add", "orca", r.echo.Addr().String()}}, // there is one of that name
 	} {
 		if code := status(c.args...); code != c.want {
 			t.Fatalf("whale %s 应当以 %d 结束，得到 %d", strings.Join(c.args, " "), c.want, code)
@@ -218,8 +220,8 @@ func TestExitStatuses(t *testing.T) {
 	if code := status("logout"); code != 0 {
 		t.Fatalf("whale logout 以 %d 结束", code)
 	}
-	if code := status("service", "list"); code != exitSignedOut {
-		t.Fatalf("退出登录之后应当以 %d 结束，得到 %d", exitSignedOut, code)
+	if code := status("service", "list"); code != exit.SignedOut {
+		t.Fatalf("退出登录之后应当以 %d 结束，得到 %d", exit.SignedOut, code)
 	}
 	// Nobody answers at the hub's address.
 	_, dir, m = enrolDesk(t, r, "另一台")
@@ -228,8 +230,8 @@ func TestExitStatuses(t *testing.T) {
 	m.state.Hub = "http://" + gone.Addr().String()
 	must(t, m.state.save(dir))
 	for _, args := range [][]string{{"service", "add", "ssh"}, {"device", "list"}} {
-		if code := status(args...); code != exitOffline {
-			t.Fatalf("连不上门户时 whale %s 应当以 %d 结束，得到 %d", strings.Join(args, " "), exitOffline, code)
+		if code := status(args...); code != exit.Offline {
+			t.Fatalf("连不上门户时 whale %s 应当以 %d 结束，得到 %d", strings.Join(args, " "), exit.Offline, code)
 		}
 	}
 }

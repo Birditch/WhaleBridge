@@ -21,6 +21,8 @@ import (
 	"time"
 
 	"whalebridge/internal/version"
+
+	"whalebridge/internal/exit"
 )
 
 // A new version is taken only when its manifest carries a signature from one
@@ -596,7 +598,7 @@ func selfCheck(ctx context.Context) error {
 	fail := func(stage string, e error) error {
 		fmt.Fprintln(os.Stderr, e)
 		fmt.Println("whale-check: " + stage)
-		return errSaid
+		return exit.ErrSaid
 	}
 	dir, e := stateDir()
 	if e != nil {

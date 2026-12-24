@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"whalebridge/internal/exit"
 )
 
 // A template is a shorthand for offering a kind of program: which protocol
@@ -68,19 +70,19 @@ func targetFrom(written string, t template) (string, error) {
 	written = strings.TrimSpace(written)
 	switch {
 	case written == "" && t.port == 0:
-		return "", misuse("请写明它在这台电脑上的端口，例如 3000 或 127.0.0.1:3000")
+		return "", exit.Misuse("请写明它在这台电脑上的端口，例如 3000 或 127.0.0.1:3000")
 	case written == "":
 		return net.JoinHostPort("127.0.0.1", strconv.Itoa(t.port)), nil
 	}
 	if n, e := strconv.Atoi(strings.TrimPrefix(written, ":")); e == nil {
 		if n < 1 || n > 65535 {
-			return "", misuse("端口请写 1 到 65535 之间的数")
+			return "", exit.Misuse("端口请写 1 到 65535 之间的数")
 		}
 		return net.JoinHostPort("127.0.0.1", strconv.Itoa(n)), nil
 	}
 	host, port, e := net.SplitHostPort(written)
 	if e != nil {
-		return "", misuse("目标请写成 端口 或 主机:端口，例如 3000 或 127.0.0.1:3000")
+		return "", exit.Misuse("目标请写成 端口 或 主机:端口，例如 3000 或 127.0.0.1:3000")
 	}
 	if strings.EqualFold(host, "localhost") {
 		host = "127.0.0.1"

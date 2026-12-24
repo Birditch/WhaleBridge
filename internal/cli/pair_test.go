@@ -11,6 +11,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"whalebridge/internal/exit"
 )
 
 // orcaStub puts a pretend Orca command line on the desk. It writes down what
@@ -56,14 +58,14 @@ func TestPairLeavesTheServiceAsItIs(t *testing.T) {
 	// started: no sign-in, no service, no link.
 	d.agree = r.approve(alice, true, nil)
 	code, out, said := typed(t, "pair")
-	if code != exitSignedOut || !strings.Contains(said, "whale login") || !strings.Contains(said, "whale up orca") || len(d.seen) != 0 || d.live || d.ran("launchctl bootstrap") != 0 || called() != "" || exists(dir) {
+	if code != exit.SignedOut || !strings.Contains(said, "whale login") || !strings.Contains(said, "whale up orca") || len(d.seen) != 0 || d.live || d.ran("launchctl bootstrap") != 0 || called() != "" || exists(dir) {
 		t.Fatalf("没有登录时 whale pair 应当说明怎么做，什么都不动：%d %q %q %v", code, out, said, d.calls)
 	}
 	// Signed in, and Orca is not offered yet: the same.
 	if code, out, said = typed(t, "login"); code != 0 || said != "" || len(d.seen) != 1 || !d.live || d.ran("launchctl bootstrap") != 1 {
 		t.Fatalf("whale login 应当登录并装好后台服务：%d %q %q %v", code, out, said, d.calls)
 	}
-	if code, _, said = typed(t, "pair"); code != exitFailed || !strings.Contains(said, "还没有接出 Orca") || !strings.Contains(said, "whale service add orca") || called() != "" || len(r.roster(alice)[0].Services) != 0 {
+	if code, _, said = typed(t, "pair"); code != exit.Failed || !strings.Contains(said, "还没有接出 Orca") || !strings.Contains(said, "whale service add orca") || called() != "" || len(r.roster(alice)[0].Services) != 0 {
 		t.Fatalf("没有接出 Orca 时 whale pair 应当说明怎么做：%d %q", code, said)
 	}
 	// One command does both, and pairing hands Orca the address it was given.
@@ -160,7 +162,7 @@ func TestPairLeavesTheServiceAsItIs(t *testing.T) {
 		if code, out, said = typed(t, c.change...); code != 0 || said != "" {
 			t.Fatalf("%v：%d %q %q", c.change, code, out, said)
 		}
-		if code, _, said = typed(t, "pair"); code != exitFailed || !strings.Contains(said, c.want) || called() != "" {
+		if code, _, said = typed(t, "pair"); code != exit.Failed || !strings.Contains(said, c.want) || called() != "" {
 			t.Fatalf("%v 之后 whale pair 应当说明 %q 而不生成链接：%d %q", c.change, c.want, code, said)
 		}
 		if code, out, said = typed(t, c.undo...); code != 0 || said != "" {
@@ -175,7 +177,7 @@ func TestPairLeavesTheServiceAsItIs(t *testing.T) {
 		t.Fatalf("面板里移除返回 %d", code)
 	}
 	code, _, said = typed(t, "pair")
-	if code != exitFailed || !strings.Contains(said, "whale login") || len(d.seen) != 1 || d.live || d.ran("launchctl bootstrap") != 3 || parked(dir) != parkedManual || called() != "" {
+	if code != exit.Failed || !strings.Contains(said, "whale login") || len(d.seen) != 1 || d.live || d.ran("launchctl bootstrap") != 3 || parked(dir) != parkedManual || called() != "" {
 		t.Fatalf("被移除后 whale pair 应当说明，并且什么都不动：%d %q %v", code, said, d.calls)
 	}
 	if code, out, said = typed(t, "up", "orca", orca, "--no-service"); code != 0 || said != "" || len(d.seen) != 2 || d.live || d.ran("launchctl bootstrap") != 3 || parked(dir) != parkedManual {
@@ -275,10 +277,10 @@ func TestPairSaysWhereOrcaOptionsGo(t *testing.T) {
 	d, _, _ := enrolDesk(t, r, "mini")
 	called := d.orcaStub()
 	code, out, said := typed(t, "pair", "--rotate")
-	if code != exitUsage || out != "" || !strings.Contains(said, "选项不对") || !strings.Contains(said, "要传给 orca 的选项请写在 -- 之后：whale pair -- --rotate\n") || called() != "" {
+	if code != exit.Usage || out != "" || !strings.Contains(said, "选项不对") || !strings.Contains(said, "要传给 orca 的选项请写在 -- 之后：whale pair -- --rotate\n") || called() != "" {
 		t.Fatalf("不认识的选项应当提示写在 -- 之后：%d %q %q", code, out, said)
 	}
-	if code, _, said = typed(t, "pair", "--mobile", "--rotate", "x"); code != exitUsage || !strings.Contains(said, "whale pair --mobile -- --rotate x\n") {
+	if code, _, said = typed(t, "pair", "--mobile", "--rotate", "x"); code != exit.Usage || !strings.Contains(said, "whale pair --mobile -- --rotate x\n") {
 		t.Fatalf("提示里 whale 自己的选项应当留在前面：%d %q", code, said)
 	}
 	// Written after --, it reaches orca untouched.
