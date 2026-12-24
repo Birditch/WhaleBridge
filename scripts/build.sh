@@ -2,6 +2,7 @@
 # Cross-compile the six release targets, or only the os/arch pairs given as arguments.
 #   VERSION=x.y.z[-rc.n]  override the version in the source    DIST=dir  write there instead of dist
 #   REVISION=id    override the source revision shown by "whale version"
+#   WHALE_WEB=build|skip|auto   the pages a hub serves, see below
 set -eu
 cd "$(dirname "$0")/.."
 out=${DIST:-dist}
@@ -37,6 +38,32 @@ for target in "$@"; do
         *) echo "不支持的目标 $target" >&2; exit 2 ;;
     esac
 done
+
+# The pages of a hub are a Next.js application in web/. It is built to plain files in
+# internal/webui/dist, which the compiler puts into the program. A program compiled without
+# them does everything except show pages, and says so where they would be.
+#   build  build them now, and fail where that cannot be done. What a release uses.
+#   skip   compile with whatever is there, built or not.
+#   auto   build them when npm is there, otherwise go on as skip does. The default.
+pages=internal/webui/dist/index.html
+case ${WHALE_WEB:-auto} in
+    build | auto)
+        if command -v npm >/dev/null 2>&1; then
+            # A lockfile install: the versions that were reviewed, and no others.
+            npm --prefix web ci --no-audit --no-fund
+            # next.config.ts says the same. Here it holds whatever that file comes to say.
+            NEXT_TELEMETRY_DISABLED=1 npm --prefix web run build
+        elif [ "${WHALE_WEB:-auto}" = build ]; then
+            echo "构建网页需要 Node.js 22.18 或更新（npm）。只编译不带网页的程序：WHALE_WEB=skip" >&2
+            exit 1
+        fi ;;
+    skip) ;;
+    *) echo "WHALE_WEB 请填 build、skip 或 auto" >&2; exit 2 ;;
+esac
+if [ ! -f "$pages" ]; then
+    echo "注意：这次编译没有带上门户的网页（$pages 不存在）。命令行、中继和 API 不受影响；" >&2
+    echo "      要带上网页，请安装 Node.js 22.18 或更新后重新运行，或在 web/ 里运行 npm ci && npm run build。" >&2
+fi
 
 mkdir -p "$out"
 # Replace old outputs only after every target has compiled.

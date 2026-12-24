@@ -167,7 +167,8 @@ stage_race() {
 
 stage_build() {
     need_go
-    DIST=$tmp/build ./scripts/build.sh
+    # Whether the six targets compile. The pages are the business of the web stage.
+    WHALE_WEB=skip DIST=$tmp/build ./scripts/build.sh
 }
 
 stage_integration() {
@@ -195,7 +196,7 @@ stage_docker() {
     copy_tree "$tree"
     (
         cd "$tree"
-        ./scripts/build.sh linux/amd64 linux/arm64
+        WHALE_WEB=skip ./scripts/build.sh linux/amd64 linux/arm64
         # Decoys that must never reach a build context, next to the three files that may.
         mkdir -p kit/relay
         touch .env kit/relay/identity.key dist/backup.tar.gz deploy/volume/management.db

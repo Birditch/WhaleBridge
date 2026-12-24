@@ -25,7 +25,8 @@ trap 'exit 130' INT TERM
 version=${tag#v}
 SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct)}
 export SOURCE_DATE_EPOCH
-VERSION=$version ./scripts/build.sh
+# A released program always carries the pages, built here from web/ and nowhere else.
+WHALE_WEB=build VERSION=$version ./scripts/build.sh
 reported=$("dist/whalebridge-$(go env GOHOSTOS)-$(go env GOHOSTARCH)" version)
 if [[ $reported != "WhaleBridge $version "* ]]; then
     echo "程序报告的版本不是 ${version}：$reported" >&2
