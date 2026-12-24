@@ -199,7 +199,7 @@ func byHand(args []string) error {
 		return nil
 	case "check":
 		fmt.Printf("配置有效，角色 %s，隧道 %d，证书到期 %s\n", s.Role, len(s.Routes), s.leaf.NotAfter.Format("2006-01-02"))
-		if p := s.portal; p != nil {
+		if p := hubSettingsOf(s); p != nil {
 			sign, store := "未配置（填好 github.client_id 和 github.secret 后才能登录）", "自带 SQLite"
 			if p.secret != "" {
 				sign = "已配置"

@@ -73,8 +73,8 @@ type settings struct {
 	digest [32]byte
 	dir    string
 	leaf   *x509.Certificate
-	caPEM  []byte       // the trust root as read, for the hub to hand to enrolled peers
-	portal *hubSettings // relay only: the hub beside it, nil without one
+	caPEM  []byte // the trust root as read, for the hub to hand to enrolled peers
+	portal any    // relay only: the settings of the hub beside it, as the hub read them; nil without one
 }
 
 func defaults() Config {
@@ -239,8 +239,13 @@ func load(path string) (*settings, error) {
 	if s.Role == "relay" {
 		// The hub has its own digest: changing its policy must not restart the
 		// data path.
-		if s.portal, e = loadHub(s.dir); e != nil {
-			return nil, e
+		if controls.load != nil {
+			if s.portal, e = controls.load(s.dir); e != nil {
+				return nil, e
+			}
+		} else if _, e := os.Stat(filepath.Join(s.dir, "hub.yaml")); e == nil {
+			// Left unread, a relay would run as if nobody had to sign in.
+			return nil, errors.New("这个程序没有带门户，不能使用 hub.yaml")
 		}
 		s.hub = s.portal != nil
 	}

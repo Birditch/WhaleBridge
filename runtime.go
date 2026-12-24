@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/subtle"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -25,7 +26,37 @@ type service struct {
 	bad        bool
 	management *management
 	journal    *journal
-	hub        *hub
+	hub        control
+}
+
+// control is the hub a relay runs beside itself: the part that knows
+// accounts, and answers the engine's questions about who may do what. The
+// relay knows it by what it asks of it and by nothing else, so the two can
+// be built, read and replaced apart.
+type control interface {
+	directory
+	// authority is where the certificates of enrolled devices come from. The
+	// relay accepts them beside those of its own configuration.
+	authority() *x509.Certificate
+	// listen opens the hub's own address, start begins its housekeeping.
+	listen(container bool) error
+	start()
+	// apply takes settings read anew, as load handed them over. It refuses
+	// what cannot change while running.
+	apply(next any) error
+	// settle is called with an engine that has stopped serving, final when
+	// its routes are not coming back, to account for what it carried.
+	settle(old *engine, final bool)
+	close()
+}
+
+// controls is how a relay comes by its hub: load reads the hub's settings
+// from the directory of a relay's configuration, nil when there are none,
+// and open starts a hub with them. The hub's own source fills both in. A
+// program built without it runs relays that have no hub.
+var controls struct {
+	load func(dir string) (any, error)
+	open func(with any, relay *settings, dir string, svc *service) (control, error)
 }
 
 // engine returns the engine currently serving, nil while shutting down.
@@ -155,14 +186,14 @@ func serve(cfg *settings, container bool) (*service, error) {
 		s.management = m
 		s.current.management = m
 		if cfg.portal != nil {
-			h, e := openHub(cfg.portal, cfg, dir, s)
+			h, e := controls.open(cfg.portal, cfg, dir, s)
 			if e != nil {
 				s.close()
 				return nil, e
 			}
 			s.hub = h
 			s.current.dir = h
-			cfg.tls.ClientCAs.AddCert(h.ca.cert)
+			cfg.tls.ClientCAs.AddCert(h.authority())
 		}
 	}
 	for name, addr := range endpoints(cfg.Config) {
@@ -243,7 +274,7 @@ func (s *service) reload(path string) error {
 	s.current.management = s.management
 	if s.hub != nil {
 		s.current.dir = s.hub
-		next.tls.ClientCAs.AddCert(s.hub.ca.cert)
+		next.tls.ClientCAs.AddCert(s.hub.authority())
 	}
 	s.current.start()
 	s.mu.Unlock()

@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
+	"crypto/x509"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -630,6 +631,42 @@ func randomID(prefix string, n int) string {
 	return prefix + string(b)
 }
 
+// The hub makes itself known to the relay it runs beside. Everything the
+// relay does with a hub goes through what is set here, see controls.
+func init() {
+	controls.load = func(dir string) (any, error) {
+		cfg, e := loadHub(dir)
+		if cfg == nil {
+			// Not a nil of this package's type inside an interface: that
+			// would not compare equal to nil where the relay asks.
+			return nil, e
+		}
+		return cfg, e
+	}
+	controls.open = func(with any, relay *settings, dir string, svc *service) (control, error) {
+		cfg, ok := with.(*hubSettings)
+		if !ok {
+			return nil, errors.New("hub.yaml 没有读出来")
+		}
+		return openHub(cfg, relay, dir, svc)
+	}
+}
+
+// hubOf is the hub a relay runs, nil when it has none.
+func hubOf(svc *service) *hub {
+	h, _ := svc.hub.(*hub)
+	return h
+}
+
+// hubSettingsOf is what a relay's configuration says about its hub, nil
+// when it has none.
+func hubSettingsOf(s *settings) *hubSettings {
+	cfg, _ := s.portal.(*hubSettings)
+	return cfg
+}
+
+func (h *hub) authority() *x509.Certificate { return h.ca.cert }
+
 func openHub(cfg *hubSettings, relay *settings, dir string, svc *service) (*hub, error) {
 	store, e := openHubStore(cfg.dsn, dir)
 	if e != nil {
@@ -825,7 +862,11 @@ func (h *hub) caution(cfg *hubSettings) {
 
 // apply takes over a changed hub.yaml. Policy takes effect at once; what the
 // process is bound to needs a restart.
-func (h *hub) apply(next *hubSettings) error {
+func (h *hub) apply(read any) error {
+	next, ok := read.(*hubSettings)
+	if !ok {
+		return errors.New("hub.yaml 没有读出来，请重新启动")
+	}
 	old := h.cfg.Load()
 	if old.digest == next.digest {
 		return nil

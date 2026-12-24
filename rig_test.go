@@ -105,7 +105,7 @@ func hubStage(t *testing.T, tune func(*HubConfig)) *hubRig {
 	must(t, os.WriteFile(filepath.Join(dir, "hub.yaml"), raw, 0600))
 	if c.Database != "" {
 		s := loadTest(t, filepath.Join(dir, "bridge.yaml"))
-		store, e := openHubStore(s.portal.dsn, "")
+		store, e := openHubStore(hubSettingsOf(s).dsn, "")
 		must(t, e)
 		for _, table := range []string{"wb_meta", "wb_users", "wb_sessions", "wb_keys", "wb_devices", "wb_services", "wb_totals", "wb_usage", "wb_audit", "wb_bridges", "wb_identities"} {
 			if !store.missing(table) {
@@ -133,7 +133,7 @@ func hubStage(t *testing.T, tune func(*HubConfig)) *hubRig {
 		r.echo.Close()
 	})
 	r.relay = launch(t, filepath.Join(dir, "bridge.yaml"))
-	r.hub = r.relay.hub
+	r.hub = hubOf(r.relay)
 	r.hub.endpoint.authorize, r.hub.endpoint.token, r.hub.endpoint.user = r.github.URL+"/authorize", r.github.URL+"/token", r.github.URL+"/user"
 	return r
 }
@@ -160,7 +160,7 @@ func (r *hubRig) restart(change func(*Config)) {
 		writeTest(r.t, path, c)
 	}
 	r.relay = launch(r.t, path)
-	r.hub = r.relay.hub
+	r.hub = hubOf(r.relay)
 	r.hub.endpoint.authorize, r.hub.endpoint.token, r.hub.endpoint.user = r.github.URL+"/authorize", r.github.URL+"/token", r.github.URL+"/user"
 }
 

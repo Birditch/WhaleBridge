@@ -324,7 +324,7 @@ func TestMigrationKeepsMachinesConnected(t *testing.T) {
 	}
 	d.db.Close()
 	r.relay = launch(t, filepath.Join(r.root, "kit", "relay", "bridge.yaml"))
-	r.hub = r.relay.hub
+	r.hub = hubOf(r.relay)
 	if got, _ := r.deviceOf(alice, "h-desk"); got.Name != "改过的" {
 		t.Fatalf("再次启动后改过的名字丢了：%+v", got)
 	}
@@ -380,7 +380,7 @@ func TestMigrationIsOneChange(t *testing.T) {
 	d.exec("DROP TRIGGER halfway")
 	d.db.Close()
 	r.relay = launch(t, path)
-	r.hub = r.relay.hub
+	r.hub = hubOf(r.relay)
 	if len(r.hub.devices) != 2 || len(r.hub.services) != 2 || !r.admitted(one, "b-one", true) || !r.admitted(two, "b-two", true) {
 		t.Fatalf("障碍排除后应当完整迁移：%d 台设备，%d 个服务", len(r.hub.devices), len(r.hub.services))
 	}
@@ -491,7 +491,7 @@ func TestUpgradeAfterGoingBack(t *testing.T) {
 	if e != nil {
 		t.Fatalf("退回 0.3 之后再升级，门户起不来：%v", e)
 	}
-	r.relay, r.hub = s, s.hub
+	r.relay, r.hub = s, hubOf(s)
 	if s := r.hub.services["b-desk"]; s == nil || !strings.HasPrefix(r.hub.devices[s.Device].Name, "回退期间") {
 		t.Fatalf("再次升级应当以 0.3 期间的记录为准：%+v", s)
 	}
