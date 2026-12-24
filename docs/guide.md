@@ -1,0 +1,377 @@
+# 使用指南
+
+本文从安装写到卸载，对应 `whale` 0.4。每条命令的全部选项见[命令行参考](cli.md)，出了问题见[故障排查](troubleshooting.md)。
+
+> **0.4 还没有发布。** 目前能用的安装方式是从源码构建，或者从一个已经运行 0.4 的门户安装。GitHub Releases 上的 v0.2.0 是旧版本，用法完全不同，不适用本文。
+
+几个词：
+
+- **设备**：登录了 `whale` 的电脑。
+- **服务**：设备上的一个程序入口，例如 22 端口的 SSH。你点名接出哪个，别人才能连哪个。
+- **门户**：管理账号、设备和服务的网站，也提供控制台。官方门户的地址是 `https://bridge.birditch.net`，也可以[自建](self-hosting.md)。
+- **中继**：转发流量的服务器。现在它和门户在同一台机器上。
+
+目录：[安装](#安装) · [登录](#登录) · [接出服务](#接出服务) · [选择访问方式](#选择访问方式) · [访问服务](#访问服务) · [管理设备和服务](#管理设备和服务) · [后台服务](#后台服务) · [检查状态](#检查状态) · [更新](#更新) · [退出登录与卸载](#退出登录与卸载) · [文件位置](#文件位置) · [隐私](#隐私)
+
+## 安装
+
+| 方式 | 平台 | 状态 |
+|---|---|---|
+| [从源码构建](#从源码构建) | 全部 | 已实现，现在就能用 |
+| [从门户安装](#从门户安装) | macOS、Linux | 已实现、待发布：那个门户要先运行 0.4 |
+| [从 GitHub 安装脚本或 Release 下载](#从-github-安装) | macOS、Linux | 已实现、待发布。现在下载到的是旧版 v0.2.0 |
+| [PowerShell 安装脚本](#windows) | Windows | 实验性、待发布 |
+| [deb、rpm 安装包](#debrpm-安装包) | Linux | 已实现、待发布 |
+| APT、YUM 软件源 | Linux | 计划中，没有可用的仓库地址 |
+| [Homebrew](#homebrewwingetscoop) | macOS、Linux | 公式已实现、待发布；存放它的 tap 仓库还没有建立 |
+| [MSI 安装包](#windows) | Windows | 实验性、待发布：没有代码签名，没有在 Windows 上验证 |
+| [WinGet、Scoop](#homebrewwingetscoop) | Windows | 清单已写好、待发布，都没有提交 |
+
+各渠道的准确进度见[发布说明](releasing.md)。
+
+### 从源码构建
+
+需要 Go，最低版本见 `go.mod`。检出含有 0.4 的源码后：
+
+```sh
+go build -o whale .
+./whale version          # 应当显示 WhaleBridge 0.4.0
+mkdir -p ~/.local/bin && mv whale ~/.local/bin/whale
+```
+
+自己把 `~/.local/bin` 加进 `PATH`。
+
+### 从门户安装
+
+```sh
+curl -fsSL https://bridge.example.com/install.sh | sh                 # 只安装
+curl -fsSL https://bridge.example.com/install.sh | sh -s -- login     # 安装后接着登录
+```
+
+换成你的门户地址。脚本下载对应系统的程序，核对 SHA-256，装到 `~/.local/bin/whale`，不需要管理员权限。这个目录不在 `PATH` 里时，它在你的 shell 配置文件里加一小段带标记的设置，新开的终端里生效，卸载时会去掉。
+
+`login`（或 `up`）后面可以接着写它的选项。从自建门户安装时，脚本会自动让 `whale` 登录到那个门户。
+
+SHA-256 文件和程序来自同一个门户，它只能说明下载完整，不能说明程序是谁做的。
+
+### 从 GitHub 安装
+
+**待发布。** 0.4 发布之后：
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Birditch/WhaleBridge/main/install.sh | sh
+```
+
+加 `-s -- --version v0.4.0` 指定版本。从 0.4.0 起，脚本还会用 `ssh-keygen` 核对发布签名；签名不对就不安装，本机没有合适的 `ssh-keygen` 时会明确说明只核对了 SHA-256。
+
+安装脚本读取的环境变量：
+
+| 变量 | 作用 |
+|---|---|
+| `WHALE_BIN` | 安装目录，默认 `~/.local/bin`。写在 `sh` 前面：`curl … \| WHALE_BIN=目录 sh` |
+| `WHALE_NO_PATH` | 非空时不改 shell 配置文件 |
+| `WHALE_VERSION`、`WHALE_RELEASES` | 只对从 GitHub 安装有效：指定版本；从发布页的镜像下载 |
+
+### deb、rpm 安装包
+
+**待发布。** 适合服务器：后台服务属于整台机器，开机就运行，以没有特权的 `whalebridge` 账户运行。
+
+```sh
+sudo apt-get install ./whalebridge_0.4.0_amd64.deb        # Debian、Ubuntu
+sudo dnf install ./whalebridge-0.4.0-1.x86_64.rpm         # Fedora、RHEL 系
+sudo whale --system login
+```
+
+安装本身不启用服务，登录时才启用。这种安装由包管理器更新，`whale` 不会自己替换程序。
+
+### Homebrew、WinGet、Scoop
+
+**现在都不能用。** 发布脚本能生成 Homebrew 公式，预定的命令是 `brew install birditch/tap/whalebridge`，但 tap 仓库还不存在。WinGet（`Birditch.WhaleBridge`）和 Scoop 的清单已经写好，没有提交，也没有验证过。
+
+### Windows
+
+程序能编译出 Windows 的 amd64 和 arm64 版本，但**没有在 Windows 上完整运行验证过**，下面的内容来自代码。
+
+- 发布后可以用安装脚本装到用户目录：`irm https://raw.githubusercontent.com/Birditch/WhaleBridge/main/install.ps1 | iex`。
+- 也可以直接下载 `whalebridge-windows-amd64.exe`（或 `arm64`），用 `Get-FileHash -Algorithm SHA256` 对照 `SHA256SUMS`，改名为 `whale.exe`。
+- **普通终端**：`whale login` 能登录，但没有自动的后台服务，要自己让 `whale daemon` 一直运行。
+- **管理员终端**：`whale login` 会登记一个 Windows 服务（实验性）。程序必须放在服务账户读得到的地方，也就是用 MSI 装进 Program Files；安装脚本放进用户目录的程序不行。不想装服务，用 `whale --user login`，再运行 `whale --user daemon`。
+
+## 登录
+
+```sh
+whale login
+```
+
+终端打开浏览器，或者显示一个地址，用哪台设备打开都行。在页面上用 GitHub 登录，**核对验证码和终端里的一致**，再批准。验证码 10 分钟内有效。只批准你自己刚刚发起的登录，别人发来的链接和验证码一律拒绝。
+
+批准以后，`whale` 安装并启动后台服务，显示状态和下一步。
+
+常用选项：
+
+```sh
+whale login --name 书房的电脑                      # 指定设备名，默认取电脑名
+whale login --hub https://bridge.example.com      # 使用自建门户
+```
+
+设备名会出现在命令里（`whale connect 设备名/服务名`），用不带空格的短名字最方便。
+
+### 没有浏览器的机器
+
+不需要特别的选项。通过 SSH 登录 Mac，或者在没有图形界面的 Linux 上，`whale login` 只显示地址和验证码，在手机或另一台电脑上打开即可。也可以设置 `WHALE_NO_BROWSER=1`。
+
+### 无人值守
+
+1. 在控制台的“API 密钥”页创建一把密钥，权限只选“登录设备”（`enroll`），有效期选短的。
+2. 在那台机器上：
+
+   ```sh
+   WHALE_KEY='wbk_…' whale login --name build-box
+   ```
+
+3. 登录成功后就可以吊销这把密钥，设备不受影响。
+
+密钥不会保存在设备上。请从你的密钥管理工具注入它，不要写进脚本文件或命令行参数。容器里通常再加 `--no-service`，并把 `whale daemon` 作为主进程。
+
+### 重装或换电脑
+
+门户上已经有同名设备时：
+
+- 就是这一台（重装、恢复）：`whale login --replace`。原来的密钥立即失效，设备、服务和地址都保留。
+- 是另一台：用 `--name` 换个名字。
+
+换到新电脑上，服务的目标不会跟过来，因为门户不知道目标在哪里。逐个补上：`whale service update <服务> --target 端口`。
+
+## 接出服务
+
+```sh
+whale service add <模板> [端口|主机:端口] [选项]
+```
+
+模板只是一组默认值。先把程序在本机跑起来，再接出它：
+
+```sh
+whale service add ssh                       # 本机 22 端口的 SSH
+whale service add web 3000                  # 网页应用、开发服务器
+whale service add api 8080                  # 给程序调用的 HTTP 接口
+whale service add ws 9000 --name events     # WebSocket 服务
+whale service add nas 192.168.1.20:5000 --allow-lan   # 局域网里 NAS 的管理页
+whale service add rdp                       # Windows 远程桌面，3389
+whale service add vnc                       # VNC、macOS 屏幕共享，5900
+whale service add tcp 5432 --name db        # 其他任何 TCP，例如数据库
+whale service add orca                      # Orca，见 Orca 模板
+```
+
+说明：
+
+- 鲸桥只连接目标，不负责启动或配置它。SSH 要先在系统里打开，macOS 是“系统设置 → 通用 → 共享 → 远程登录”。
+- 名字默认用模板名，同一台设备上不能重名，再加一个就用 `--name`。
+- 目标默认只能是这台电脑自己。接局域网里的另一台机器要加 `--allow-lan`，并写 IP 地址。公网地址永远不行。
+- 数据库、Redis 一类的服务用 `tcp`，并且保留它们自己的密码。
+- gRPC 可以用 `tcp` 接出，没有单独测试过。
+- UDP 没有实现。
+- 自动化测试用的是模拟的 TCP、HTTP 和 WebSocket 服务，没有拿这些真实应用逐个验证过。
+
+[Orca 模板](orca-integration.md)有单独的说明。
+
+## 选择访问方式
+
+| 方式 | 谁能用 | 适用协议 | 有没有地址 |
+|---|---|---|---|
+| `private` | 你账号里的其他设备，用 `whale connect` | tcp、http、ws | 没有 |
+| `login` | 只有登录了**你**账号的浏览器 | http | `https://…` |
+| `link` | 拿到地址的任何人 | ws | `wss://…`，等同于密码 |
+| `public` | 任何人 | http | `https://…` |
+
+怎么选：
+
+| 情况 | 用 |
+|---|---|
+| 自己的电脑之间互连 | `private` |
+| 终端、数据库、远程桌面 | `private`。它们是 tcp，也只有这一种 |
+| 只想在自己的浏览器里打开网页，对方电脑不装东西 | `login` |
+| 某个支持 WebSocket 的应用只能填地址 | `link` |
+| 网站本来就要给所有人看 | `public` |
+
+**`login` 和 `public` 需要门户的运营者配置了网页域名。** 没有配置时，`web`、`nas` 模板会自动改为 `private`，并说明原因；明确写 `--mode login` 或 `public` 会被拒绝。官方门户会不会提供网页域名还没有决定。看 `whale status --json` 里有没有 `tunnel` 就知道你的门户有没有。
+
+关于 `public`：
+
+- 它没有任何门槛，服务自己必须有可靠的登录或鉴权。
+- **不要公开管理界面、网页终端、数据库管理页和开发服务器。** 它们往往默认信任访问者，被人打开就等于交出这台电脑。
+- 命令会先警告并要求确认，脚本里要加 `--yes`。
+- 收回：`whale service update <服务> --mode private`。
+
+放宽访问（新增服务、改成更开放的方式、加入更多设备）只能在提供服务的设备上做。控制台和 API 密钥只能查看、改名、暂停、收紧和删除，所以它们泄露时不会让你的服务暴露得更多。
+
+### 只允许某几台设备
+
+`private` 默认对账号里的全部设备开放。收窄：
+
+```sh
+whale service update db --allow laptop,office-mac
+whale service update db --allow all                # 恢复
+```
+
+## 访问服务
+
+访问的设备也要安装 `whale` 并登录同一个账号，除非服务是 `login`、`link` 或 `public`。
+
+### 开一个本机端口
+
+```sh
+whale connect mini/db --listen 127.0.0.1:15432
+```
+
+命令运行期间，连这台电脑的 `127.0.0.1:15432` 就是连 mini 上的数据库。不写 `--listen` 时由系统挑端口。只能监听回环地址；同一台电脑上的其他用户也能连这个端口，多人共用的机器请用 `--stdio`。
+
+私有的网页也这样用，端口开好以后在浏览器里打开 `http://127.0.0.1:端口`。
+
+### SSH
+
+```sh
+ssh -o ProxyCommand='whale connect mini/ssh --stdio' alice@mini
+```
+
+经常用就写进 `~/.ssh/config`：
+
+```text
+Host mini
+    User alice
+    ProxyCommand whale connect mini/ssh --stdio
+```
+
+之后直接 `ssh mini`，`scp`、`rsync` 和编辑器的远程功能也跟着能用。`ssh` 找不到 `whale` 时，把 `whale` 写成完整路径。SSH 自己的加密和主机密钥核对照常生效，中继看不到内容。
+
+### 凭地址连接（WebSocket）
+
+```sh
+whale service add ws 9000 --name events --mode link
+whale service address events
+```
+
+把 `wss://…` 地址填进支持 WebSocket 的应用，对方不需要安装鲸桥。
+
+- 地址等同于密码，不要发到公开的地方。
+- 它只接受 WebSocket 握手，用浏览器打开会得到 426，这是正常的。
+- 泄露了就换：`whale service address events --renew`，旧地址立即失效。
+
+### 用浏览器访问（网页）
+
+```sh
+whale service add web 3000                       # login
+whale service update web --mode public           # 或者公开
+```
+
+地址形如 `https://web-随机串.网页域名`。`login` 的地址会先让访问者登录门户，只有服务主人的账号能进，通过一次管 12 小时。脚本和命令行工具打不开 `login` 的地址，会得到 401，请改用 `whale connect`。WebSocket 升级会一并转发。
+
+应用收到的请求带有 `X-Forwarded-For`、`X-Forwarded-Proto` 和 `X-Forwarded-Host`。以 `/_whale/` 开头的路径由门户保留。有些开发服务器会检查 `Host`，需要在它的设置里放行这个域名。
+
+## 管理设备和服务
+
+| 想做的事 | 命令 |
+|---|---|
+| 看这台设备的服务 | `whale service list` |
+| 看账号里全部设备和服务 | `whale service list --all` |
+| 改名、改端口 | `whale service update web --name site --target 8080` |
+| 暂停、恢复 | `whale service disable web`、`whale service enable web` |
+| 移除 | `whale service remove web` |
+| 看设备 | `whale device list`、`whale device info mini` |
+| 给这台设备改名 | `whale device rename 新名字` |
+
+别的设备的服务，在控制台（`<门户>/app`）里暂停、改名、收紧或删除。
+
+**电脑丢了**：立即在控制台里吊销它的密钥，它马上断开，手里的密钥不能再用。也可以用带 `manage` 权限的 API 密钥运行 `whale device revoke 设备名`。确定不会找回来，再在控制台里移除设备，它的服务和地址随之作废。
+
+## 后台服务
+
+`whale login` 会装好它，平时不用管。
+
+| | 用户的 | 整台机器的 |
+|---|---|---|
+| 平台 | macOS、Linux | Linux（deb、rpm 安装）、Windows（实验性） |
+| 什么时候运行 | 你登录系统之后 | 开机之后，不需要有人登录 |
+| 需要管理员权限 | 不需要 | 需要，命令写成 `sudo whale …` |
+| 适合 | 自己的电脑 | 服务器 |
+
+```sh
+whale stop       # 停止，并取消自动启动。登录保留
+whale start      # 启动，并恢复自动启动
+whale restart
+whale logs -f    # 持续查看日志
+```
+
+**macOS。** 它是一个登录项，在“系统设置 → 通用 → 登录项与扩展”里能看到，也能在那里关掉。关掉以后 `whale status` 会指出来，重新打开或者运行 `whale start` 即可。Mac 重启后停在登录界面时它没有运行。
+
+**Linux。** 用户服务默认在你退出登录后停止。要让它一直运行：
+
+```sh
+sudo loginctl enable-linger "$USER"
+```
+
+没有 systemd 用户会话的环境（例如多数容器）装不了后台服务，请自己保持 `whale daemon` 运行。
+
+**睡眠。** 睡着的电脑连不上，唤醒后自己恢复。macOS 接着电源时，后台服务阻止闲置睡眠；用电池时只在有人连接期间保持唤醒；合上盖子仍然会睡。不想让它这样做：`whale login --allow-sleep`，改回来加 `=false`。Linux 和 Windows 上它不干预睡眠。
+
+## 检查状态
+
+**“连上中继”不等于“服务能用”。** 一条连接要经过访问者、中继、设备、目标程序四处，各条命令看的范围不同：
+
+| 命令 | 说明了什么 | 没有说明什么 |
+|---|---|---|
+| `whale status` | 设备连没连上中继，每个服务的目标通不通 | 访问者到中继的那一段 |
+| `whale ping 设备/服务` | 在**访问的那台设备**上运行，从这里经中继一直到目标端口都通 | 目标程序工作是否正常 |
+| `whale doctor` | 逐层检查这台设备，从中继回头探测每个服务，指出坏在哪一层 | 访问者到中继的那一段 |
+| `whale netcheck` | 到门户和中继的 DNS、TCP、TLS、时钟。登录之前就能用 | 服务和目标 |
+
+服务连不上时，先在访问的设备上 `whale ping`。不通，再到提供服务的设备上 `whale doctor`，照着没通过的那一行处理。
+
+`whale status` 里服务的“状态”一行是“可以访问”才算就绪。“目标没有在运行”说明鲸桥正常，是那个程序没有启动或者端口不对。
+
+## 更新
+
+安装脚本装的、手动放置的和自己编译的程序默认自动更新：后台服务大约每 6 到 7 小时问一次门户，核对发布签名和 SHA-256，先让新程序在本机预检，再在没有人连接时换上。换上后启动 3 次都连不上中继，就自动换回旧版本，并跳过那个版本。
+
+```sh
+whale update               # 立即更新
+whale update --check       # 只看有没有
+whale update --auto off    # 关闭自动更新，on 打开
+```
+
+Homebrew、deb、rpm、MSI、Scoop 安装的程序由包管理器更新，`whale update` 只告诉你该用哪条命令。
+
+自动更新和自动换回有自动化测试，还没有对真实的正式版本运行过。
+
+## 退出登录与卸载
+
+| | `whale stop` | `whale logout` | `whale uninstall` |
+|---|---|---|---|
+| 后台服务 | 停止 | 停止 | 删除 |
+| 本机密钥 | 保留 | 删除，门户同时吊销 | 删除 |
+| 账号里的设备、服务和地址 | 保留 | 保留 | **永久删除** |
+| 本机的服务设置 | 保留 | 保留 | 删除 |
+| 程序 | 保留 | 保留 | 删除（包管理器安装的由包管理器删） |
+| 恢复 | `whale start` | `whale login` | 重新安装、登录、添加服务，地址会变 |
+
+不要用直接删除程序文件代替卸载，那样设备还留在账号里。已经删掉的话，重新安装后运行 `whale uninstall`，或者在控制台里移除设备。
+
+用包管理器安装的，先运行 `whale uninstall`，再用包管理器卸载。deb 的 `apt-get purge` 会删除 `/var/lib/whalebridge`，rpm 不会。
+
+## 文件位置
+
+| | macOS | Linux，用户的 | Linux，机器的 | Windows（未验证） |
+|---|---|---|---|---|
+| 程序 | `~/.local/bin/whale` | `~/.local/bin/whale` | `/usr/bin/whale` | 你放置的位置；MSI 装进 Program Files |
+| 状态目录 | `~/Library/Application Support/WhaleBridge` | `$XDG_DATA_HOME/whalebridge`，默认 `~/.local/share/whalebridge` | `/var/lib/whalebridge` | `%LocalAppData%\WhaleBridge`；系统级 `%ProgramData%\WhaleBridge` |
+| 日志 | `~/Library/Logs/WhaleBridge/whale.log` | `journalctl --user -u whalebridge.service` | `sudo journalctl -u whalebridge.service` | 用 `whale logs` 查看 |
+| 后台服务 | `~/Library/LaunchAgents/net.birditch.whalebridge.plist` | `~/.config/systemd/user/whalebridge.service` | `/usr/lib/systemd/system/whalebridge.service` | 服务 `WhaleBridge` |
+
+状态目录里：`whale.yaml` 是登录和服务的设置，`identity.key` 是这台设备的私钥，`identity.crt`、`ca.crt`、`issuer.crt` 是证书。能读到这个目录的人就能冒充这台设备，不要复制、同步或备份到不可信的地方。环境变量 `WHALE_HOME` 可以换位置；macOS 上换了位置以后，日志在 `<WHALE_HOME>/logs/whale.log`。
+
+平时用命令修改设置，不需要手工编辑 `whale.yaml`。它的格式见[配置参考](configuration.md)。
+
+## 隐私
+
+鲸桥不分析、不保存经过隧道的内容，也没有遥测。门户保存运行所需的登记：你的 GitHub 数字 ID、用户名和头像地址，设备与服务的名字、版本和最近在线时间，流量计数，以及带来源 IP 的操作记录（180 天）。服务指向哪个端口只存在设备上，门户不知道。
+
+但**鲸桥不提供端到端加密**。每一段都用 TLS 1.3 加密，中继在中间解开再转发，所以中继的运营者在技术上能读到经过的内容。SSH、HTTPS 这类自己加密的协议不受影响。明文的 HTTP、VNC、未开启 TLS 的数据库，请让应用自己加密，或者[自建中继](self-hosting.md)。完整说明见[安全模型](security.md)。
