@@ -58,7 +58,7 @@ WHALE_HOME=$(mktemp -d) ./whale status
 | `vet` | `go vet`，darwin、linux、windows 各一遍 | Go |
 | `lint` | `golangci-lint`，同样三遍，规则在 `.golangci.yml` | 固定版本的工具 |
 | `vuln` | `govulncheck`，同样三遍 | 工具，联网 |
-| `scripts` | Python 语法、打包脚本与安装脚本的自测、shellcheck、actionlint | Python、shellcheck、actionlint。`install.ps1` 的测试在没有 PowerShell 的机器上自动跳过 |
+| `scripts` | Python 语法，打包脚本、安装脚本与部署脚本的自测，shellcheck、actionlint | Python、shellcheck、actionlint。`install.ps1` 的测试在没有 PowerShell 的机器上自动跳过 |
 | `web` | 在一份源码副本里：`npm ci`、ESLint、类型检查、网页自己的测试、构建、运行时依赖的漏洞审计，最后让 Go 核对构建结果（每个页面有自己的内容安全策略，引用的文件齐全） | Go、Node.js，联网 |
 | `deploy` | 各份 Compose 文件与 launchd 清单的语法。**不检查 nginx 配置和 systemd 单元** | Docker CLI，不需要守护进程 |
 | `package` | 发布文件白名单、敏感内容、各处版本号一致 | Python |

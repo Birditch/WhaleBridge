@@ -122,6 +122,7 @@ stage_scripts() {
     python3 scripts/test_package.py
     python3 scripts/test_install.py
     python3 scripts/test_install_ps1.py # skips itself where there is no PowerShell
+    python3 scripts/test_deploy_hub.py
     sources '*.sh' ':(exclude)bench' | xargs -0 shellcheck
     # Benchmark helpers: defects only, no style hints.
     sources 'bench/*.sh' > "$tmp/helpers"

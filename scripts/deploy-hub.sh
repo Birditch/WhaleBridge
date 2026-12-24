@@ -154,5 +154,20 @@ if [ -z "$previous" ]; then
 fi
 echo "新版本没有起来，换回 $previous" >&2
 exchange
-run "$previous" || echo "换回也没有成功，请立即人工处理" >&2
+if ! run "$previous"; then
+    echo "换回也没有成功，门户现在没有在运行，请立即人工处理。" >&2
+    # A version does not start on a database that a later one has converted. This script
+    # leaves the database alone: what was done to it since is lost by going back.
+    if docker logs --tail 80 "$name" 2>&1 | grep -q -F "门户数据库来自更新的版本"; then
+        cat >&2 <<EOF
+原因：新版本在出问题之前已经把数据库转成了新的格式，上一个版本不认识它。
+上一个版本的镜像和下载文件已经换回到位（${previous}），只差数据库。两条路：
+  向前修：按更上面的日志查明新版本为什么没有起来，修好之后重新运行本脚本部署它。
+  退回去：先备份数据库，再按 docs/operations.md 的回滚一节把 wb_meta 里的 schema 改回去，然后运行
+            docker compose --project-directory $home up -d
+          新版本期间的改动会丢失，那一节列出了是哪些。
+不要运行 deploy-hub.sh --rollback：这次部署没有成功，没有记下可以回到的版本。
+EOF
+    fi
+fi
 exit 1
