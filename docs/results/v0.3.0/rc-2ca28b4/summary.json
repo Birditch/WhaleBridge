@@ -1,0 +1,4752 @@
+{
+ "schema": 1,
+ "label": "rc-2ca28b4",
+ "profile": "quick",
+ "rounds": 3,
+ "started": "2026-12-23T20:41:29+00:00",
+ "ended": "2026-12-23T20:47:52+00:00",
+ "env": {
+  "mode": "docker",
+  "tunnels": 1,
+  "binaries": {
+   "access": {
+    "sha256": "3159fd0f3b9158ad50cdd4e354206a8aa58b82b7c0a7a57b012244dba8169638",
+    "version": "WhaleBridge 0.3.0 (2ca28b4af06e) linux arm64 go1.27.5",
+    "debug_stats": false
+   },
+   "relay": {
+    "sha256": "3159fd0f3b9158ad50cdd4e354206a8aa58b82b7c0a7a57b012244dba8169638",
+    "version": "WhaleBridge 0.3.0 (2ca28b4af06e) linux arm64 go1.27.5",
+    "debug_stats": false
+   },
+   "device": {
+    "sha256": "3159fd0f3b9158ad50cdd4e354206a8aa58b82b7c0a7a57b012244dba8169638",
+    "version": "WhaleBridge 0.3.0 (2ca28b4af06e) linux arm64 go1.27.5",
+    "debug_stats": false
+   }
+  },
+  "config": {
+   "access": {
+    "pool": "8",
+    "burst_hold": "45s",
+    "limit": "256",
+    "queue": "32",
+    "rate": "536870912",
+    "dial": "5s",
+    "handshake": "8s",
+    "wait": "12s",
+    "heartbeat": "15s",
+    "pong": "6s",
+    "idle": "12h0m0s",
+    "drain": "20s",
+    "retry_min": "500ms",
+    "retry_max": "5s"
+   },
+   "relay": {
+    "pool": "8",
+    "burst_pool": "16",
+    "burst_hold": "45s",
+    "limit": "256",
+    "queue": "32",
+    "rate": "536870912",
+    "dial": "5s",
+    "handshake": "8s",
+    "wait": "12s",
+    "heartbeat": "15s",
+    "pong": "6s",
+    "idle": "12h0m0s",
+    "drain": "20s",
+    "retry_min": "500ms",
+    "retry_max": "5s"
+   },
+   "device": {
+    "pool": "8",
+    "burst_pool": "16",
+    "burst_hold": "45s",
+    "limit": "256",
+    "queue": "32",
+    "rate": "536870912",
+    "dial": "5s",
+    "handshake": "8s",
+    "wait": "12s",
+    "heartbeat": "15s",
+    "pong": "6s",
+    "idle": "12h0m0s",
+    "drain": "20s",
+    "retry_min": "500ms",
+    "retry_max": "5s"
+   }
+  },
+  "host": {
+   "os": "Darwin 27.2.0",
+   "arch": "arm64",
+   "cpus": 12,
+   "python": "3.15.3",
+   "cpu": "Apple M6",
+   "memory_gib": 32.0
+  },
+  "docker": {
+   "server": "29.5.2",
+   "kernel": "6.8.0-117-generic",
+   "cpus": 8,
+   "memory_gib": 13.6,
+   "arch": "arm64",
+   "cgroup": "2"
+  },
+  "relay_limits": {
+   "cpus": "0.7",
+   "memory": "160m",
+   "pids": "96",
+   "cgroup": {
+    "cpu.max": "70000 100000",
+    "memory.max": "167772160",
+    "memory.swap.max": "0",
+    "pids.max": "96"
+   }
+  },
+  "tcp": {
+   "congestion_control": "cubic",
+   "rmem": "4096 131072 6291456",
+   "wmem": "4096 16384 4194304",
+   "slow_start_after_idle": "1"
+  },
+  "noise": {
+   "host_load": {
+    "median": 3.21,
+    "min": 2.39,
+    "max": 4.25,
+    "rounds": 48
+   },
+   "vm_load": {
+    "median": 2.24,
+    "min": 1.04,
+    "max": 3.94,
+    "rounds": 48
+   },
+   "vm_cpu_wait_pct": {
+    "median": 4.0,
+    "min": 2.5,
+    "max": 18.2,
+    "rounds": 48
+   }
+  }
+ },
+ "pings": {
+  "rtt050": {
+   "cn": {
+    "sent": 20,
+    "received": 20,
+    "min_ms": 50.1,
+    "p50_ms": 55.3,
+    "p95_ms": 62.6,
+    "max_ms": 64.6
+   },
+   "jp": {
+    "sent": 20,
+    "received": 20,
+    "min_ms": 4.13,
+    "p50_ms": 5.18,
+    "p95_ms": 6.14,
+    "max_ms": 6.14
+   }
+  },
+  "rtt200": {
+   "cn": {
+    "sent": 20,
+    "received": 20,
+    "min_ms": 200.0,
+    "p50_ms": 204.0,
+    "p95_ms": 219.0,
+    "max_ms": 220.0
+   },
+   "jp": {
+    "sent": 20,
+    "received": 20,
+    "min_ms": 4.39,
+    "p50_ms": 6.12,
+    "p95_ms": 6.17,
+    "max_ms": 6.17
+   }
+  },
+  "loss2": {
+   "cn": {
+    "sent": 20,
+    "received": 19,
+    "min_ms": 50.3,
+    "p50_ms": 56.3,
+    "p95_ms": 60.2,
+    "max_ms": 60.2
+   },
+   "jp": {
+    "sent": 20,
+    "received": 20,
+    "min_ms": 4.07,
+    "p50_ms": 5.85,
+    "p95_ms": 6.15,
+    "max_ms": 6.17
+   }
+  },
+  "bw10": {
+   "cn": {
+    "sent": 20,
+    "received": 20,
+    "min_ms": 50.2,
+    "p50_ms": 53.2,
+    "p95_ms": 61.6,
+    "max_ms": 62.4
+   },
+   "jp": {
+    "sent": 20,
+    "received": 20,
+    "min_ms": 4.13,
+    "p50_ms": 5.38,
+    "p95_ms": 6.17,
+    "max_ms": 6.18
+   }
+  },
+  "rtt030": {
+   "cn": {
+    "sent": 20,
+    "received": 20,
+    "min_ms": 30.1,
+    "p50_ms": 34.0,
+    "p95_ms": 39.0,
+    "max_ms": 41.1
+   },
+   "jp": {
+    "sent": 20,
+    "received": 20,
+    "min_ms": 4.18,
+    "p50_ms": 5.38,
+    "p95_ms": 6.14,
+    "max_ms": 6.21
+   }
+  }
+ },
+ "crashes": {},
+ "overrides": {},
+ "nets": {
+  "rtt050": {
+   "id": "rtt050",
+   "title": "RTT 50 ms",
+   "rtt": 50,
+   "queue_ms": 100,
+   "jp_rtt": 4,
+   "netem_cn_each_end": "delay 25ms limit 200000",
+   "netem_jp_each_end": "delay 2ms limit 200000"
+  },
+  "rtt200": {
+   "id": "rtt200",
+   "title": "RTT 200 ms",
+   "rtt": 200,
+   "queue_ms": 100,
+   "jp_rtt": 4,
+   "netem_cn_each_end": "delay 100ms limit 200000",
+   "netem_jp_each_end": "delay 2ms limit 200000"
+  },
+  "loss2": {
+   "id": "loss2",
+   "title": "RTT 50 ms，每方向丢包 2%",
+   "rtt": 50,
+   "loss": 2,
+   "queue_ms": 100,
+   "jp_rtt": 4,
+   "netem_cn_each_end": "delay 25ms loss 2% limit 200000",
+   "netem_jp_each_end": "delay 2ms limit 200000"
+  },
+  "bw10": {
+   "id": "bw10",
+   "title": "RTT 50 ms，带宽 10 Mbit/s，瓶颈缓冲 100 ms",
+   "rtt": 50,
+   "rate": 10,
+   "queue_ms": 100,
+   "jp_rtt": 4,
+   "netem_cn_each_end": "delay 25ms rate 10mbit limit 104",
+   "netem_jp_each_end": "delay 2ms limit 200000"
+  },
+  "rtt030": {
+   "id": "rtt030",
+   "title": "RTT 30 ms",
+   "rtt": 30,
+   "queue_ms": 100,
+   "jp_rtt": 4,
+   "netem_cn_each_end": "delay 15ms limit 200000",
+   "netem_jp_each_end": "delay 2ms limit 200000"
+  }
+ },
+ "netem_active": {
+  "rtt050": {
+   "cn/client": "netem limit 200000 delay 25ms",
+   "cn/relay": "netem limit 200000 delay 25ms",
+   "jp/device": "netem limit 200000 delay 2ms",
+   "jp/relay": "netem limit 200000 delay 2ms"
+  },
+  "rtt200": {
+   "cn/client": "netem limit 200000 delay 100ms",
+   "cn/relay": "netem limit 200000 delay 100ms",
+   "jp/device": "netem limit 200000 delay 2ms",
+   "jp/relay": "netem limit 200000 delay 2ms"
+  },
+  "loss2": {
+   "cn/client": "netem limit 200000 delay 25ms loss 2%",
+   "cn/relay": "netem limit 200000 delay 25ms loss 2%",
+   "jp/device": "netem limit 200000 delay 2ms",
+   "jp/relay": "netem limit 200000 delay 2ms"
+  },
+  "bw10": {
+   "cn/client": "netem limit 104 delay 25ms rate 10Mbit",
+   "cn/relay": "netem limit 104 delay 25ms rate 10Mbit",
+   "jp/device": "netem limit 200000 delay 2ms",
+   "jp/relay": "netem limit 200000 delay 2ms"
+  },
+  "rtt030": {
+   "cn/client": "netem limit 200000 delay 15ms",
+   "cn/relay": "netem limit 200000 delay 15ms",
+   "jp/device": "netem limit 200000 delay 2ms",
+   "jp/relay": "netem limit 200000 delay 2ms"
+  }
+ },
+ "cells": {
+  "rtt050/short": {
+   "group": "rtt",
+   "scenario": "short",
+   "net": "rtt050",
+   "concurrency": 4,
+   "params": {
+    "concurrency": 4,
+    "duration_s": 5,
+    "interval_ms": 0,
+    "min": 60,
+    "size": 64,
+    "timeout_s": 20
+   },
+   "wide": false,
+   "rounds": 3,
+   "attempts": 552,
+   "failed": 0,
+   "errors": {},
+   "ledger": {
+    "attempted": 555,
+    "client_failed": 0,
+    "delivered": 555,
+    "replayed": 0,
+    "lost_after_success": 0,
+    "delivered_failed": 0,
+    "partial": 0
+   },
+   "ping_p50_ms": {
+    "median": 53.8,
+    "min": 53.5,
+    "max": 55.3,
+    "rounds": [55.3, 53.8, 53.5]
+   },
+   "pooled": {
+    "short.connect_ms": {
+     "n": 552,
+     "p50": 0.112,
+     "p95": 0.238,
+     "p99": 0.335,
+     "max": 0.598
+    },
+    "short.first_byte_ms": {
+     "n": 552,
+     "p50": 109.053,
+     "p95": 113.614,
+     "p99": 115.207,
+     "max": 128.93
+    },
+    "short.total_ms": {
+     "n": 552,
+     "p50": 109.099,
+     "p95": 113.639,
+     "p99": 115.243,
+     "max": 128.998
+    }
+   },
+   "metrics": {
+    "access.cpu_ms_per_op": {
+     "median": 1.522,
+     "min": 1.467,
+     "max": 1.63,
+     "rounds": [1.63, 1.467, 1.522]
+    },
+    "access.cpu_pct": {
+     "median": 5.4,
+     "min": 5.2,
+     "max": 5.8,
+     "rounds": [5.8, 5.2, 5.4]
+    },
+    "access.fds_peak": {
+     "median": 28,
+     "min": 28,
+     "max": 32,
+     "rounds": [28, 32, 28]
+    },
+    "access.rss_kb_peak": {
+     "median": 17716,
+     "min": 17576,
+     "max": 17980,
+     "rounds": [17576, 17716, 17980]
+    },
+    "access.threads_peak": {
+     "median": 13,
+     "min": 13,
+     "max": 13,
+     "rounds": [13, 13, 13]
+    },
+    "device.cpu_ms_per_op": {
+     "median": 1.522,
+     "min": 1.467,
+     "max": 1.63,
+     "rounds": [1.63, 1.522, 1.467]
+    },
+    "device.cpu_pct": {
+     "median": 5.4,
+     "min": 5.2,
+     "max": 5.7,
+     "rounds": [5.7, 5.4, 5.2]
+    },
+    "device.fds_peak": {
+     "median": 39,
+     "min": 39,
+     "max": 39,
+     "rounds": [39, 39, 39]
+    },
+    "device.rss_kb_peak": {
+     "median": 18512,
+     "min": 18124,
+     "max": 18564,
+     "rounds": [18564, 18124, 18512]
+    },
+    "device.threads_peak": {
+     "median": 13,
+     "min": 13,
+     "max": 14,
+     "rounds": [13, 13, 14]
+    },
+    "relay.cpu_ms_per_op": {
+     "median": 1.141,
+     "min": 1.087,
+     "max": 1.359,
+     "rounds": [1.359, 1.141, 1.087]
+    },
+    "relay.cpu_pct": {
+     "median": 4.0,
+     "min": 3.9,
+     "max": 4.8,
+     "rounds": [4.8, 4.0, 3.9]
+    },
+    "relay.fds_peak": {
+     "median": 51,
+     "min": 51,
+     "max": 51,
+     "rounds": [51, 51, 51]
+    },
+    "relay.rss_kb_peak": {
+     "median": 18996,
+     "min": 18916,
+     "max": 19072,
+     "rounds": [18996, 18916, 19072]
+    },
+    "relay.threads_peak": {
+     "median": 7,
+     "min": 7,
+     "max": 7,
+     "rounds": [7, 7, 7]
+    },
+    "relay.throttled_ms": {
+     "median": 0.0,
+     "min": 0.0,
+     "max": 0.0,
+     "rounds": [0.0, 0.0, 0.0]
+    },
+    "short.connect_ms.max": {
+     "median": 0.442,
+     "min": 0.309,
+     "max": 0.598,
+     "rounds": [0.442, 0.598, 0.309]
+    },
+    "short.connect_ms.p50": {
+     "median": 0.112,
+     "min": 0.094,
+     "max": 0.122,
+     "rounds": [0.122, 0.094, 0.112]
+    },
+    "short.connect_ms.p95": {
+     "median": 0.219,
+     "min": 0.212,
+     "max": 0.282,
+     "rounds": [0.212, 0.282, 0.219]
+    },
+    "short.connect_ms.p99": {
+     "median": 0.283,
+     "min": 0.281,
+     "max": 0.58,
+     "rounds": [0.281, 0.58, 0.283]
+    },
+    "short.failure_rate": {
+     "median": 0,
+     "min": 0,
+     "max": 0,
+     "rounds": [0, 0, 0]
+    },
+    "short.first_byte_ms.max": {
+     "median": 115.211,
+     "min": 112.819,
+     "max": 128.93,
+     "rounds": [128.93, 115.211, 112.819]
+    },
+    "short.first_byte_ms.p50": {
+     "median": 109.132,
+     "min": 108.539,
+     "max": 109.445,
+     "rounds": [109.132, 109.445, 108.539]
+    },
+    "short.first_byte_ms.p95": {
+     "median": 113.709,
+     "min": 112.043,
+     "max": 113.929,
+     "rounds": [113.709, 113.929, 112.043]
+    },
+    "short.first_byte_ms.p99": {
+     "median": 115.207,
+     "min": 112.817,
+     "max": 128.923,
+     "rounds": [128.923, 115.207, 112.817]
+    },
+    "short.ok_per_second": {
+     "median": 36.45,
+     "min": 36.428,
+     "max": 36.772,
+     "rounds": [36.428, 36.45, 36.772]
+    },
+    "short.total_ms.max": {
+     "median": 115.246,
+     "min": 112.853,
+     "max": 128.998,
+     "rounds": [128.998, 115.246, 112.853]
+    },
+    "short.total_ms.p50": {
+     "median": 109.21,
+     "min": 108.572,
+     "max": 109.501,
+     "rounds": [109.21, 109.501, 108.572]
+    },
+    "short.total_ms.p95": {
+     "median": 113.76,
+     "min": 112.079,
+     "max": 113.992,
+     "rounds": [113.76, 113.992, 112.079]
+    },
+    "short.total_ms.p99": {
+     "median": 115.243,
+     "min": 112.845,
+     "max": 128.975,
+     "rounds": [128.975, 115.243, 112.845]
+    }
+   }
+  },
+  "rtt050/keys": {
+   "group": "rtt",
+   "scenario": "keys",
+   "net": "rtt050",
+   "concurrency": 4,
+   "params": {
+    "concurrency": 4,
+    "duration_s": 5,
+    "interval_ms": 50,
+    "min": 0,
+    "size": 64,
+    "timeout_s": 20
+   },
+   "wide": false,
+   "rounds": 3,
+   "attempts": 1174,
+   "failed": 0,
+   "errors": {},
+   "ledger": {
+    "attempted": 15,
+    "client_failed": 0,
+    "delivered": 15,
+    "replayed": 0,
+    "lost_after_success": 0,
+    "delivered_failed": 0,
+    "partial": 0
+   },
+   "ping_p50_ms": {
+    "median": 53.8,
+    "min": 53.5,
+    "max": 55.3,
+    "rounds": [55.3, 53.8, 53.5]
+   },
+   "pooled": {
+    "keys.connect_ms": {
+     "n": 12,
+     "p50": 0.068,
+     "p95": 0.239,
+     "p99": 0.239,
+     "max": 0.239
+    },
+    "keys.echo_ms": {
+     "n": 1174,
+     "p50": 56.499,
+     "p95": 58.729,
+     "p99": 60.534,
+     "max": 65.724
+    },
+    "keys.setup_ms": {
+     "n": 12,
+     "p50": 109.421,
+     "p95": 112.954,
+     "p99": 112.954,
+     "max": 112.954
+    }
+   },
+   "metrics": {
+    "access.cpu_ms_per_op": {
+     "median": 0.153,
+     "min": 0.128,
+     "max": 0.153,
+     "rounds": [0.153, 0.128, 0.153]
+    },
+    "access.cpu_pct": {
+     "median": 1.1,
+     "min": 1.0,
+     "max": 1.1,
+     "rounds": [1.1, 1.0, 1.1]
+    },
+    "access.fds_peak": {
+     "median": 24,
+     "min": 24,
+     "max": 24,
+     "rounds": [24, 24, 24]
+    },
+    "access.rss_kb_peak": {
+     "median": 16204,
+     "min": 16116,
+     "max": 16220,
+     "rounds": [16220, 16116, 16204]
+    },
+    "access.threads_peak": {
+     "median": 13,
+     "min": 12,
+     "max": 13,
+     "rounds": [13, 12, 13]
+    },
+    "device.cpu_ms_per_op": {
+     "median": 0.128,
+     "min": 0.077,
+     "max": 0.128,
+     "rounds": [0.128, 0.077, 0.128]
+    },
+    "device.cpu_pct": {
+     "median": 0.9,
+     "min": 0.6,
+     "max": 0.9,
+     "rounds": [0.9, 0.6, 0.9]
+    },
+    "device.fds_peak": {
+     "median": 23,
+     "min": 23,
+     "max": 23,
+     "rounds": [23, 23, 23]
+    },
+    "device.rss_kb_peak": {
+     "median": 15300,
+     "min": 15212,
+     "max": 15436,
+     "rounds": [15300, 15212, 15436]
+    },
+    "device.threads_peak": {
+     "median": 13,
+     "min": 12,
+     "max": 13,
+     "rounds": [13, 12, 13]
+    },
+    "keys.connect_ms.max": {
+     "median": 0.122,
+     "min": 0.071,
+     "max": 0.239,
+     "rounds": [0.239, 0.071, 0.122]
+    },
+    "keys.connect_ms.p50": {
+     "median": 0.059,
+     "min": 0.054,
+     "max": 0.091,
+     "rounds": [0.091, 0.054, 0.059]
+    },
+    "keys.connect_ms.p95": {
+     "median": 0.122,
+     "min": 0.071,
+     "max": 0.239,
+     "rounds": [0.239, 0.071, 0.122]
+    },
+    "keys.connect_ms.p99": {
+     "median": 0.122,
+     "min": 0.071,
+     "max": 0.239,
+     "rounds": [0.239, 0.071, 0.122]
+    },
+    "keys.echo_ms.max": {
+     "median": 61.821,
+     "min": 61.447,
+     "max": 65.724,
+     "rounds": [61.447, 61.821, 65.724]
+    },
+    "keys.echo_ms.p50": {
+     "median": 56.587,
+     "min": 56.199,
+     "max": 56.778,
+     "rounds": [56.778, 56.199, 56.587]
+    },
+    "keys.echo_ms.p95": {
+     "median": 58.598,
+     "min": 58.335,
+     "max": 59.131,
+     "rounds": [59.131, 58.335, 58.598]
+    },
+    "keys.echo_ms.p99": {
+     "median": 60.534,
+     "min": 59.813,
+     "max": 61.158,
+     "rounds": [60.534, 59.813, 61.158]
+    },
+    "keys.failure_rate": {
+     "median": 0,
+     "min": 0,
+     "max": 0,
+     "rounds": [0, 0, 0]
+    },
+    "keys.ok_per_second": {
+     "median": 76.689,
+     "min": 76.685,
+     "max": 76.738,
+     "rounds": [76.685, 76.738, 76.689]
+    },
+    "keys.setup_ms.max": {
+     "median": 112.848,
+     "min": 110.802,
+     "max": 112.954,
+     "rounds": [110.802, 112.848, 112.954]
+    },
+    "keys.setup_ms.p50": {
+     "median": 108.545,
+     "min": 107.482,
+     "max": 109.421,
+     "rounds": [109.421, 107.482, 108.545]
+    },
+    "keys.setup_ms.p95": {
+     "median": 112.848,
+     "min": 110.802,
+     "max": 112.954,
+     "rounds": [110.802, 112.848, 112.954]
+    },
+    "keys.setup_ms.p99": {
+     "median": 112.848,
+     "min": 110.802,
+     "max": 112.954,
+     "rounds": [110.802, 112.848, 112.954]
+    },
+    "relay.cpu_ms_per_op": {
+     "median": 0.128,
+     "min": 0.128,
+     "max": 0.128,
+     "rounds": [0.128, 0.128, 0.128]
+    },
+    "relay.cpu_pct": {
+     "median": 0.9,
+     "min": 0.9,
+     "max": 1.0,
+     "rounds": [0.9, 1.0, 0.9]
+    },
+    "relay.fds_peak": {
+     "median": 35,
+     "min": 35,
+     "max": 35,
+     "rounds": [35, 35, 35]
+    },
+    "relay.rss_kb_peak": {
+     "median": 16824,
+     "min": 16756,
+     "max": 16908,
+     "rounds": [16824, 16756, 16908]
+    },
+    "relay.threads_peak": {
+     "median": 7,
+     "min": 7,
+     "max": 7,
+     "rounds": [7, 7, 7]
+    },
+    "relay.throttled_ms": {
+     "median": 0.0,
+     "min": 0.0,
+     "max": 0.0,
+     "rounds": [0.0, 0.0, 0.0]
+    }
+   }
+  },
+  "rtt050/bulk": {
+   "group": "rtt",
+   "scenario": "bulk",
+   "net": "rtt050",
+   "concurrency": 1,
+   "params": {
+    "concurrency": 1,
+    "direction": "both",
+    "duration_s": 5,
+    "interval_ms": 0,
+    "min": 0,
+    "size": 32,
+    "timeout_s": 20
+   },
+   "wide": false,
+   "rounds": 3,
+   "attempts": 6,
+   "failed": 0,
+   "errors": {},
+   "ledger": {
+    "attempted": 9,
+    "client_failed": 0,
+    "delivered": 9,
+    "replayed": 0,
+    "lost_after_success": 0,
+    "delivered_failed": 0,
+    "partial": 0
+   },
+   "ping_p50_ms": {
+    "median": 53.8,
+    "min": 53.5,
+    "max": 55.3,
+    "rounds": [55.3, 53.8, 53.5]
+   },
+   "pooled": {
+    "down.first_byte_ms": {
+     "n": 3,
+     "p50": 167.297,
+     "p95": 170.252,
+     "p99": 170.252,
+     "max": 170.252
+    },
+    "down.mib_s": {
+     "n": 3,
+     "p50": 16.214,
+     "p95": 20.18,
+     "p99": 20.18,
+     "max": 20.18
+    },
+    "down.steady_mib_s": {
+     "n": 3,
+     "p50": 27.507,
+     "p95": 35.152,
+     "p99": 35.152,
+     "max": 35.152
+    },
+    "down.total_ms": {
+     "n": 3,
+     "p50": 2143.843,
+     "p95": 2393.274,
+     "p99": 2393.274,
+     "max": 2393.274
+    },
+    "up.mib_s": {
+     "n": 3,
+     "p50": 23.493,
+     "p95": 26.111,
+     "p99": 26.111,
+     "max": 26.111
+    },
+    "up.steady_mib_s": {
+     "n": 3,
+     "p50": 30.225,
+     "p95": 38.783,
+     "p99": 38.783,
+     "max": 38.783
+    },
+    "up.total_ms": {
+     "n": 3,
+     "p50": 1533.003,
+     "p95": 1602.037,
+     "p99": 1602.037,
+     "max": 1602.037
+    }
+   },
+   "metrics": {
+    "access.cpu_ms_per_op": {
+     "median": 50.0,
+     "min": 45.0,
+     "max": 55.0,
+     "rounds": [50.0, 45.0, 55.0]
+    },
+    "access.cpu_pct": {
+     "median": 2.6,
+     "min": 2.6,
+     "max": 2.8,
+     "rounds": [2.6, 2.6, 2.8]
+    },
+    "access.cpu_s_per_gib": {
+     "median": 1.6,
+     "min": 1.44,
+     "max": 1.76,
+     "rounds": [1.6, 1.44, 1.76]
+    },
+    "access.fds_peak": {
+     "median": 18,
+     "min": 18,
+     "max": 18,
+     "rounds": [18, 18, 18]
+    },
+    "access.rss_kb_peak": {
+     "median": 16084,
+     "min": 16068,
+     "max": 16368,
+     "rounds": [16368, 16084, 16068]
+    },
+    "access.threads_peak": {
+     "median": 13,
+     "min": 12,
+     "max": 13,
+     "rounds": [13, 12, 13]
+    },
+    "device.cpu_ms_per_op": {
+     "median": 55.0,
+     "min": 45.0,
+     "max": 55.0,
+     "rounds": [55.0, 45.0, 55.0]
+    },
+    "device.cpu_pct": {
+     "median": 2.8,
+     "min": 2.6,
+     "max": 2.9,
+     "rounds": [2.9, 2.6, 2.8]
+    },
+    "device.cpu_s_per_gib": {
+     "median": 1.76,
+     "min": 1.44,
+     "max": 1.76,
+     "rounds": [1.76, 1.44, 1.76]
+    },
+    "device.fds_peak": {
+     "median": 17,
+     "min": 17,
+     "max": 17,
+     "rounds": [17, 17, 17]
+    },
+    "device.rss_kb_peak": {
+     "median": 15180,
+     "min": 14964,
+     "max": 15232,
+     "rounds": [15232, 15180, 14964]
+    },
+    "device.threads_peak": {
+     "median": 13,
+     "min": 10,
+     "max": 13,
+     "rounds": [13, 10, 13]
+    },
+    "down.failure_rate": {
+     "median": 0,
+     "min": 0,
+     "max": 0,
+     "rounds": [0, 0, 0]
+    },
+    "down.first_byte_ms.max": {
+     "median": 167.297,
+     "min": 163.911,
+     "max": 170.252,
+     "rounds": [170.252, 167.297, 163.911]
+    },
+    "down.first_byte_ms.p50": {
+     "median": 167.297,
+     "min": 163.911,
+     "max": 170.252,
+     "rounds": [170.252, 167.297, 163.911]
+    },
+    "down.first_byte_ms.p95": {
+     "median": 167.297,
+     "min": 163.911,
+     "max": 170.252,
+     "rounds": [170.252, 167.297, 163.911]
+    },
+    "down.first_byte_ms.p99": {
+     "median": 167.297,
+     "min": 163.911,
+     "max": 170.252,
+     "rounds": [170.252, 167.297, 163.911]
+    },
+    "down.mib_s.max": {
+     "median": 16.214,
+     "min": 14.354,
+     "max": 20.18,
+     "rounds": [16.214, 20.18, 14.354]
+    },
+    "down.mib_s.p50": {
+     "median": 16.214,
+     "min": 14.354,
+     "max": 20.18,
+     "rounds": [16.214, 20.18, 14.354]
+    },
+    "down.mib_s.p95": {
+     "median": 16.214,
+     "min": 14.354,
+     "max": 20.18,
+     "rounds": [16.214, 20.18, 14.354]
+    },
+    "down.mib_s.p99": {
+     "median": 16.214,
+     "min": 14.354,
+     "max": 20.18,
+     "rounds": [16.214, 20.18, 14.354]
+    },
+    "down.ok_per_second": {
+     "median": 0.272,
+     "min": 0.264,
+     "max": 0.298,
+     "rounds": [0.272, 0.298, 0.264]
+    },
+    "down.steady_mib_s.max": {
+     "median": 27.507,
+     "min": 22.552,
+     "max": 35.152,
+     "rounds": [27.507, 35.152, 22.552]
+    },
+    "down.steady_mib_s.p50": {
+     "median": 27.507,
+     "min": 22.552,
+     "max": 35.152,
+     "rounds": [27.507, 35.152, 22.552]
+    },
+    "down.steady_mib_s.p95": {
+     "median": 27.507,
+     "min": 22.552,
+     "max": 35.152,
+     "rounds": [27.507, 35.152, 22.552]
+    },
+    "down.steady_mib_s.p99": {
+     "median": 27.507,
+     "min": 22.552,
+     "max": 35.152,
+     "rounds": [27.507, 35.152, 22.552]
+    },
+    "down.total_ms.max": {
+     "median": 2143.843,
+     "min": 1753.027,
+     "max": 2393.274,
+     "rounds": [2143.843, 1753.027, 2393.274]
+    },
+    "down.total_ms.p50": {
+     "median": 2143.843,
+     "min": 1753.027,
+     "max": 2393.274,
+     "rounds": [2143.843, 1753.027, 2393.274]
+    },
+    "down.total_ms.p95": {
+     "median": 2143.843,
+     "min": 1753.027,
+     "max": 2393.274,
+     "rounds": [2143.843, 1753.027, 2393.274]
+    },
+    "down.total_ms.p99": {
+     "median": 2143.843,
+     "min": 1753.027,
+     "max": 2393.274,
+     "rounds": [2143.843, 1753.027, 2393.274]
+    },
+    "relay.cpu_ms_per_op": {
+     "median": 85.0,
+     "min": 75.0,
+     "max": 85.0,
+     "rounds": [85.0, 75.0, 85.0]
+    },
+    "relay.cpu_pct": {
+     "median": 4.3,
+     "min": 4.3,
+     "max": 4.4,
+     "rounds": [4.4, 4.3, 4.3]
+    },
+    "relay.cpu_s_per_gib": {
+     "median": 2.72,
+     "min": 2.4,
+     "max": 2.72,
+     "rounds": [2.72, 2.4, 2.72]
+    },
+    "relay.fds_peak": {
+     "median": 29,
+     "min": 29,
+     "max": 29,
+     "rounds": [29, 29, 29]
+    },
+    "relay.rss_kb_peak": {
+     "median": 16700,
+     "min": 16572,
+     "max": 16916,
+     "rounds": [16572, 16916, 16700]
+    },
+    "relay.threads_peak": {
+     "median": 7,
+     "min": 7,
+     "max": 8,
+     "rounds": [7, 8, 7]
+    },
+    "relay.throttled_ms": {
+     "median": 0.0,
+     "min": 0.0,
+     "max": 0.0,
+     "rounds": [0.0, 0.0, 0.0]
+    },
+    "up.failure_rate": {
+     "median": 0,
+     "min": 0,
+     "max": 0,
+     "rounds": [0, 0, 0]
+    },
+    "up.mib_s.max": {
+     "median": 23.493,
+     "min": 22.212,
+     "max": 26.111,
+     "rounds": [23.493, 22.212, 26.111]
+    },
+    "up.mib_s.p50": {
+     "median": 23.493,
+     "min": 22.212,
+     "max": 26.111,
+     "rounds": [23.493, 22.212, 26.111]
+    },
+    "up.mib_s.p95": {
+     "median": 23.493,
+     "min": 22.212,
+     "max": 26.111,
+     "rounds": [23.493, 22.212, 26.111]
+    },
+    "up.mib_s.p99": {
+     "median": 23.493,
+     "min": 22.212,
+     "max": 26.111,
+     "rounds": [23.493, 22.212, 26.111]
+    },
+    "up.ok_per_second": {
+     "median": 0.652,
+     "min": 0.624,
+     "max": 0.719,
+     "rounds": [0.652, 0.624, 0.719]
+    },
+    "up.steady_mib_s.max": {
+     "median": 30.225,
+     "min": 29.986,
+     "max": 38.783,
+     "rounds": [29.986, 30.225, 38.783]
+    },
+    "up.steady_mib_s.p50": {
+     "median": 30.225,
+     "min": 29.986,
+     "max": 38.783,
+     "rounds": [29.986, 30.225, 38.783]
+    },
+    "up.steady_mib_s.p95": {
+     "median": 30.225,
+     "min": 29.986,
+     "max": 38.783,
+     "rounds": [29.986, 30.225, 38.783]
+    },
+    "up.steady_mib_s.p99": {
+     "median": 30.225,
+     "min": 29.986,
+     "max": 38.783,
+     "rounds": [29.986, 30.225, 38.783]
+    },
+    "up.total_ms.max": {
+     "median": 1533.003,
+     "min": 1390.987,
+     "max": 1602.037,
+     "rounds": [1533.003, 1602.037, 1390.987]
+    },
+    "up.total_ms.p50": {
+     "median": 1533.003,
+     "min": 1390.987,
+     "max": 1602.037,
+     "rounds": [1533.003, 1602.037, 1390.987]
+    },
+    "up.total_ms.p95": {
+     "median": 1533.003,
+     "min": 1390.987,
+     "max": 1602.037,
+     "rounds": [1533.003, 1602.037, 1390.987]
+    },
+    "up.total_ms.p99": {
+     "median": 1533.003,
+     "min": 1390.987,
+     "max": 1602.037,
+     "rounds": [1533.003, 1602.037, 1390.987]
+    }
+   }
+  },
+  "rtt050/burst-c24": {
+   "group": "extra",
+   "scenario": "burst",
+   "net": "rtt050",
+   "concurrency": 24,
+   "params": {
+    "bursts": 3,
+    "concurrency": 24,
+    "duration_s": 10,
+    "interval_ms": 0,
+    "min": 0,
+    "quiet_s": 3,
+    "size": 64,
+    "timeout_s": 20
+   },
+   "wide": false,
+   "rounds": 3,
+   "attempts": 216,
+   "failed": 0,
+   "errors": {},
+   "ledger": {
+    "attempted": 219,
+    "client_failed": 0,
+    "delivered": 219,
+    "replayed": 0,
+    "lost_after_success": 0,
+    "delivered_failed": 0,
+    "partial": 0
+   },
+   "ping_p50_ms": {
+    "median": 53.8,
+    "min": 53.5,
+    "max": 55.3,
+    "rounds": [55.3, 53.8, 53.5]
+   },
+   "pooled": {
+    "burst.all_done_ms": {
+     "n": 9,
+     "p50": 218.963,
+     "p95": 241.307,
+     "p99": 241.307,
+     "max": 241.307
+    },
+    "burst.connect_ms": {
+     "n": 216,
+     "p50": 0.094,
+     "p95": 0.688,
+     "p99": 0.817,
+     "max": 0.898
+    },
+    "burst.first_byte_ms": {
+     "n": 216,
+     "p50": 215.74,
+     "p95": 240.813,
+     "p99": 241.011,
+     "max": 241.098
+    },
+    "burst.total_ms": {
+     "n": 216,
+     "p50": 215.774,
+     "p95": 240.829,
+     "p99": 241.022,
+     "max": 241.106
+    }
+   },
+   "metrics": {
+    "access.cpu_ms_per_op": {
+     "median": 1.389,
+     "min": 1.25,
+     "max": 1.528,
+     "rounds": [1.389, 1.528, 1.25]
+    },
+    "access.cpu_pct": {
+     "median": 1.0,
+     "min": 0.9,
+     "max": 1.1,
+     "rounds": [1.0, 1.1, 0.9]
+    },
+    "access.fds_peak": {
+     "median": 64,
+     "min": 64,
+     "max": 64,
+     "rounds": [64, 64, 64]
+    },
+    "access.rss_kb_peak": {
+     "median": 20224,
+     "min": 19544,
+     "max": 20456,
+     "rounds": [20224, 19544, 20456]
+    },
+    "access.threads_peak": {
+     "median": 13,
+     "min": 13,
+     "max": 13,
+     "rounds": [13, 13, 13]
+    },
+    "burst.all_done_ms.max": {
+     "median": 226.91,
+     "min": 220.178,
+     "max": 241.307,
+     "rounds": [241.307, 220.178, 226.91]
+    },
+    "burst.all_done_ms.p50": {
+     "median": 218.963,
+     "min": 218.919,
+     "max": 221.322,
+     "rounds": [221.322, 218.963, 218.919]
+    },
+    "burst.all_done_ms.p95": {
+     "median": 226.91,
+     "min": 220.178,
+     "max": 241.307,
+     "rounds": [241.307, 220.178, 226.91]
+    },
+    "burst.all_done_ms.p99": {
+     "median": 226.91,
+     "min": 220.178,
+     "max": 241.307,
+     "rounds": [241.307, 220.178, 226.91]
+    },
+    "burst.connect_ms.max": {
+     "median": 0.807,
+     "min": 0.387,
+     "max": 0.898,
+     "rounds": [0.807, 0.387, 0.898]
+    },
+    "burst.connect_ms.p50": {
+     "median": 0.085,
+     "min": 0.081,
+     "max": 0.209,
+     "rounds": [0.085, 0.081, 0.209]
+    },
+    "burst.connect_ms.p95": {
+     "median": 0.688,
+     "min": 0.347,
+     "max": 0.776,
+     "rounds": [0.688, 0.347, 0.776]
+    },
+    "burst.connect_ms.p99": {
+     "median": 0.807,
+     "min": 0.387,
+     "max": 0.898,
+     "rounds": [0.807, 0.387, 0.898]
+    },
+    "burst.failure_rate": {
+     "median": 0,
+     "min": 0,
+     "max": 0,
+     "rounds": [0, 0, 0]
+    },
+    "burst.first_byte_ms.max": {
+     "median": 226.705,
+     "min": 219.665,
+     "max": 241.098,
+     "rounds": [241.098, 219.665, 226.705]
+    },
+    "burst.first_byte_ms.p50": {
+     "median": 215.851,
+     "min": 212.101,
+     "max": 216.012,
+     "rounds": [216.012, 215.851, 212.101]
+    },
+    "burst.first_byte_ms.p95": {
+     "median": 226.591,
+     "min": 218.475,
+     "max": 240.954,
+     "rounds": [240.954, 218.475, 226.591]
+    },
+    "burst.first_byte_ms.p99": {
+     "median": 226.705,
+     "min": 219.665,
+     "max": 241.098,
+     "rounds": [241.098, 219.665, 226.705]
+    },
+    "burst.ok_per_second": {
+     "median": 7.447,
+     "min": 7.433,
+     "max": 7.449,
+     "rounds": [7.433, 7.447, 7.449]
+    },
+    "burst.total_ms.max": {
+     "median": 226.721,
+     "min": 219.715,
+     "max": 241.106,
+     "rounds": [241.106, 219.715, 226.721]
+    },
+    "burst.total_ms.p50": {
+     "median": 215.884,
+     "min": 212.128,
+     "max": 216.051,
+     "rounds": [216.051, 215.884, 212.128]
+    },
+    "burst.total_ms.p95": {
+     "median": 226.599,
+     "min": 218.488,
+     "max": 240.962,
+     "rounds": [240.962, 218.488, 226.599]
+    },
+    "burst.total_ms.p99": {
+     "median": 226.721,
+     "min": 219.715,
+     "max": 241.106,
+     "rounds": [241.106, 219.715, 226.721]
+    },
+    "device.cpu_ms_per_op": {
+     "median": 1.528,
+     "min": 1.389,
+     "max": 1.667,
+     "rounds": [1.528, 1.667, 1.389]
+    },
+    "device.cpu_pct": {
+     "median": 1.1,
+     "min": 1.0,
+     "max": 1.2,
+     "rounds": [1.1, 1.2, 1.0]
+    },
+    "device.fds_peak": {
+     "median": 63,
+     "min": 63,
+     "max": 63,
+     "rounds": [63, 63, 63]
+    },
+    "device.rss_kb_peak": {
+     "median": 20844,
+     "min": 19992,
+     "max": 21460,
+     "rounds": [21460, 20844, 19992]
+    },
+    "device.threads_peak": {
+     "median": 13,
+     "min": 13,
+     "max": 14,
+     "rounds": [13, 14, 13]
+    },
+    "relay.cpu_ms_per_op": {
+     "median": 1.25,
+     "min": 1.111,
+     "max": 1.25,
+     "rounds": [1.25, 1.25, 1.111]
+    },
+    "relay.cpu_pct": {
+     "median": 0.9,
+     "min": 0.8,
+     "max": 0.9,
+     "rounds": [0.9, 0.9, 0.8]
+    },
+    "relay.fds_peak": {
+     "median": 75,
+     "min": 75,
+     "max": 75,
+     "rounds": [75, 75, 75]
+    },
+    "relay.rss_kb_peak": {
+     "median": 20944,
+     "min": 20236,
+     "max": 21668,
+     "rounds": [20236, 20944, 21668]
+    },
+    "relay.threads_peak": {
+     "median": 7,
+     "min": 7,
+     "max": 7,
+     "rounds": [7, 7, 7]
+    },
+    "relay.throttled_ms": {
+     "median": 0.0,
+     "min": 0.0,
+     "max": 0.0,
+     "rounds": [0.0, 0.0, 0.0]
+    }
+   }
+  },
+  "rtt200/short": {
+   "group": "rtt",
+   "scenario": "short",
+   "net": "rtt200",
+   "concurrency": 4,
+   "params": {
+    "concurrency": 4,
+    "duration_s": 5,
+    "interval_ms": 0,
+    "min": 60,
+    "size": 64,
+    "timeout_s": 20
+   },
+   "wide": false,
+   "rounds": 3,
+   "attempts": 180,
+   "failed": 0,
+   "errors": {},
+   "ledger": {
+    "attempted": 183,
+    "client_failed": 0,
+    "delivered": 183,
+    "replayed": 0,
+    "lost_after_success": 0,
+    "delivered_failed": 0,
+    "partial": 0
+   },
+   "ping_p50_ms": {
+    "median": 204.0,
+    "min": 203.0,
+    "max": 204.0,
+    "rounds": [204.0, 203.0, 204.0]
+   },
+   "pooled": {
+    "short.connect_ms": {
+     "n": 180,
+     "p50": 0.117,
+     "p95": 0.272,
+     "p99": 0.346,
+     "max": 0.349
+    },
+    "short.first_byte_ms": {
+     "n": 180,
+     "p50": 411.801,
+     "p95": 423.696,
+     "p99": 426.085,
+     "max": 426.386
+    },
+    "short.total_ms": {
+     "n": 180,
+     "p50": 411.88,
+     "p95": 423.762,
+     "p99": 426.128,
+     "max": 426.403
+    }
+   },
+   "metrics": {
+    "access.cpu_ms_per_op": {
+     "median": 1.667,
+     "min": 1.667,
+     "max": 2.0,
+     "rounds": [2.0, 1.667, 1.667]
+    },
+    "access.cpu_pct": {
+     "median": 1.5,
+     "min": 1.5,
+     "max": 1.8,
+     "rounds": [1.8, 1.5, 1.5]
+    },
+    "access.fds_peak": {
+     "median": 32,
+     "min": 28,
+     "max": 32,
+     "rounds": [32, 32, 28]
+    },
+    "access.rss_kb_peak": {
+     "median": 17392,
+     "min": 16756,
+     "max": 17744,
+     "rounds": [16756, 17744, 17392]
+    },
+    "access.threads_peak": {
+     "median": 13,
+     "min": 13,
+     "max": 13,
+     "rounds": [13, 13, 13]
+    },
+    "device.cpu_ms_per_op": {
+     "median": 2.0,
+     "min": 1.833,
+     "max": 2.167,
+     "rounds": [2.167, 1.833, 2.0]
+    },
+    "device.cpu_pct": {
+     "median": 1.8,
+     "min": 1.7,
+     "max": 2.0,
+     "rounds": [2.0, 1.7, 1.8]
+    },
+    "device.fds_peak": {
+     "median": 39,
+     "min": 39,
+     "max": 39,
+     "rounds": [39, 39, 39]
+    },
+    "device.rss_kb_peak": {
+     "median": 17768,
+     "min": 17600,
+     "max": 17840,
+     "rounds": [17600, 17840, 17768]
+    },
+    "device.threads_peak": {
+     "median": 13,
+     "min": 13,
+     "max": 13,
+     "rounds": [13, 13, 13]
+    },
+    "relay.cpu_ms_per_op": {
+     "median": 1.5,
+     "min": 1.333,
+     "max": 1.667,
+     "rounds": [1.333, 1.667, 1.5]
+    },
+    "relay.cpu_pct": {
+     "median": 1.4,
+     "min": 1.2,
+     "max": 1.5,
+     "rounds": [1.2, 1.5, 1.4]
+    },
+    "relay.fds_peak": {
+     "median": 47,
+     "min": 47,
+     "max": 47,
+     "rounds": [47, 47, 47]
+    },
+    "relay.rss_kb_peak": {
+     "median": 19012,
+     "min": 18884,
+     "max": 19112,
+     "rounds": [19112, 19012, 18884]
+    },
+    "relay.threads_peak": {
+     "median": 7,
+     "min": 7,
+     "max": 8,
+     "rounds": [8, 7, 7]
+    },
+    "relay.throttled_ms": {
+     "median": 0.0,
+     "min": 0.0,
+     "max": 0.0,
+     "rounds": [0.0, 0.0, 0.0]
+    },
+    "short.connect_ms.max": {
+     "median": 0.306,
+     "min": 0.22,
+     "max": 0.349,
+     "rounds": [0.306, 0.22, 0.349]
+    },
+    "short.connect_ms.p50": {
+     "median": 0.11,
+     "min": 0.11,
+     "max": 0.126,
+     "rounds": [0.11, 0.11, 0.126]
+    },
+    "short.connect_ms.p95": {
+     "median": 0.214,
+     "min": 0.193,
+     "max": 0.314,
+     "rounds": [0.214, 0.193, 0.314]
+    },
+    "short.connect_ms.p99": {
+     "median": 0.306,
+     "min": 0.22,
+     "max": 0.349,
+     "rounds": [0.306, 0.22, 0.349]
+    },
+    "short.failure_rate": {
+     "median": 0,
+     "min": 0,
+     "max": 0,
+     "rounds": [0, 0, 0]
+    },
+    "short.first_byte_ms.max": {
+     "median": 423.873,
+     "min": 423.793,
+     "max": 426.386,
+     "rounds": [426.386, 423.873, 423.793]
+    },
+    "short.first_byte_ms.p50": {
+     "median": 412.333,
+     "min": 409.824,
+     "max": 412.535,
+     "rounds": [412.535, 409.824, 412.333]
+    },
+    "short.first_byte_ms.p95": {
+     "median": 423.696,
+     "min": 423.686,
+     "max": 425.932,
+     "rounds": [425.932, 423.696, 423.686]
+    },
+    "short.first_byte_ms.p99": {
+     "median": 423.873,
+     "min": 423.793,
+     "max": 426.386,
+     "rounds": [426.386, 423.873, 423.793]
+    },
+    "short.ok_per_second": {
+     "median": 9.69,
+     "min": 9.681,
+     "max": 9.715,
+     "rounds": [9.69, 9.715, 9.681]
+    },
+    "short.total_ms.max": {
+     "median": 423.887,
+     "min": 423.802,
+     "max": 426.403,
+     "rounds": [426.403, 423.887, 423.802]
+    },
+    "short.total_ms.p50": {
+     "median": 412.424,
+     "min": 409.852,
+     "max": 412.571,
+     "rounds": [412.571, 409.852, 412.424]
+    },
+    "short.total_ms.p95": {
+     "median": 423.75,
+     "min": 423.724,
+     "max": 425.998,
+     "rounds": [425.998, 423.75, 423.724]
+    },
+    "short.total_ms.p99": {
+     "median": 423.887,
+     "min": 423.802,
+     "max": 426.403,
+     "rounds": [426.403, 423.887, 423.802]
+    }
+   }
+  },
+  "rtt200/keys": {
+   "group": "rtt",
+   "scenario": "keys",
+   "net": "rtt200",
+   "concurrency": 4,
+   "params": {
+    "concurrency": 4,
+    "duration_s": 5,
+    "interval_ms": 50,
+    "min": 0,
+    "size": 64,
+    "timeout_s": 20
+   },
+   "wide": false,
+   "rounds": 3,
+   "attempts": 1101,
+   "failed": 0,
+   "errors": {},
+   "ledger": {
+    "attempted": 15,
+    "client_failed": 0,
+    "delivered": 15,
+    "replayed": 0,
+    "lost_after_success": 0,
+    "delivered_failed": 0,
+    "partial": 0
+   },
+   "ping_p50_ms": {
+    "median": 204.0,
+    "min": 203.0,
+    "max": 204.0,
+    "rounds": [204.0, 203.0, 204.0]
+   },
+   "pooled": {
+    "keys.connect_ms": {
+     "n": 12,
+     "p50": 0.18,
+     "p95": 0.27,
+     "p99": 0.27,
+     "max": 0.27
+    },
+    "keys.echo_ms": {
+     "n": 1101,
+     "p50": 206.105,
+     "p95": 207.907,
+     "p99": 209.424,
+     "max": 215.33
+    },
+    "keys.setup_ms": {
+     "n": 12,
+     "p50": 412.049,
+     "p95": 416.329,
+     "p99": 416.329,
+     "max": 416.329
+    }
+   },
+   "metrics": {
+    "access.cpu_ms_per_op": {
+     "median": 0.136,
+     "min": 0.136,
+     "max": 0.136,
+     "rounds": [0.136, 0.136, 0.136]
+    },
+    "access.cpu_pct": {
+     "median": 0.8,
+     "min": 0.8,
+     "max": 0.9,
+     "rounds": [0.8, 0.8, 0.9]
+    },
+    "access.fds_peak": {
+     "median": 24,
+     "min": 24,
+     "max": 24,
+     "rounds": [24, 24, 24]
+    },
+    "access.rss_kb_peak": {
+     "median": 16184,
+     "min": 16092,
+     "max": 16228,
+     "rounds": [16228, 16092, 16184]
+    },
+    "access.threads_peak": {
+     "median": 13,
+     "min": 12,
+     "max": 13,
+     "rounds": [12, 13, 13]
+    },
+    "device.cpu_ms_per_op": {
+     "median": 0.136,
+     "min": 0.136,
+     "max": 0.136,
+     "rounds": [0.136, 0.136, 0.136]
+    },
+    "device.cpu_pct": {
+     "median": 0.8,
+     "min": 0.8,
+     "max": 0.9,
+     "rounds": [0.8, 0.8, 0.9]
+    },
+    "device.fds_peak": {
+     "median": 23,
+     "min": 23,
+     "max": 23,
+     "rounds": [23, 23, 23]
+    },
+    "device.rss_kb_peak": {
+     "median": 15216,
+     "min": 15128,
+     "max": 16020,
+     "rounds": [16020, 15216, 15128]
+    },
+    "device.threads_peak": {
+     "median": 12,
+     "min": 11,
+     "max": 13,
+     "rounds": [13, 12, 11]
+    },
+    "keys.connect_ms.max": {
+     "median": 0.216,
+     "min": 0.201,
+     "max": 0.27,
+     "rounds": [0.201, 0.216, 0.27]
+    },
+    "keys.connect_ms.p50": {
+     "median": 0.162,
+     "min": 0.106,
+     "max": 0.19,
+     "rounds": [0.162, 0.106, 0.19]
+    },
+    "keys.connect_ms.p95": {
+     "median": 0.216,
+     "min": 0.201,
+     "max": 0.27,
+     "rounds": [0.201, 0.216, 0.27]
+    },
+    "keys.connect_ms.p99": {
+     "median": 0.216,
+     "min": 0.201,
+     "max": 0.27,
+     "rounds": [0.201, 0.216, 0.27]
+    },
+    "keys.echo_ms.max": {
+     "median": 210.372,
+     "min": 209.813,
+     "max": 215.33,
+     "rounds": [210.372, 215.33, 209.813]
+    },
+    "keys.echo_ms.p50": {
+     "median": 206.157,
+     "min": 205.902,
+     "max": 206.173,
+     "rounds": [206.157, 206.173, 205.902]
+    },
+    "keys.echo_ms.p95": {
+     "median": 208.003,
+     "min": 207.571,
+     "max": 208.226,
+     "rounds": [208.003, 208.226, 207.571]
+    },
+    "keys.echo_ms.p99": {
+     "median": 209.445,
+     "min": 208.299,
+     "max": 210.499,
+     "rounds": [209.445, 210.499, 208.299]
+    },
+    "keys.failure_rate": {
+     "median": 0,
+     "min": 0,
+     "max": 0,
+     "rounds": [0, 0, 0]
+    },
+    "keys.ok_per_second": {
+     "median": 67.836,
+     "min": 67.683,
+     "max": 67.854,
+     "rounds": [67.836, 67.683, 67.854]
+    },
+    "keys.setup_ms.max": {
+     "median": 416.167,
+     "min": 413.003,
+     "max": 416.329,
+     "rounds": [416.167, 413.003, 416.329]
+    },
+    "keys.setup_ms.p50": {
+     "median": 411.58,
+     "min": 410.793,
+     "max": 412.822,
+     "rounds": [411.58, 410.793, 412.822]
+    },
+    "keys.setup_ms.p95": {
+     "median": 416.167,
+     "min": 413.003,
+     "max": 416.329,
+     "rounds": [416.167, 413.003, 416.329]
+    },
+    "keys.setup_ms.p99": {
+     "median": 416.167,
+     "min": 413.003,
+     "max": 416.329,
+     "rounds": [416.167, 413.003, 416.329]
+    },
+    "relay.cpu_ms_per_op": {
+     "median": 0.109,
+     "min": 0.109,
+     "max": 0.136,
+     "rounds": [0.109, 0.109, 0.136]
+    },
+    "relay.cpu_pct": {
+     "median": 0.7,
+     "min": 0.7,
+     "max": 0.9,
+     "rounds": [0.7, 0.7, 0.9]
+    },
+    "relay.fds_peak": {
+     "median": 35,
+     "min": 35,
+     "max": 35,
+     "rounds": [35, 35, 35]
+    },
+    "relay.rss_kb_peak": {
+     "median": 16864,
+     "min": 16716,
+     "max": 16968,
+     "rounds": [16716, 16968, 16864]
+    },
+    "relay.threads_peak": {
+     "median": 7,
+     "min": 7,
+     "max": 7,
+     "rounds": [7, 7, 7]
+    },
+    "relay.throttled_ms": {
+     "median": 0.0,
+     "min": 0.0,
+     "max": 0.0,
+     "rounds": [0.0, 0.0, 0.0]
+    }
+   }
+  },
+  "rtt200/bulk": {
+   "group": "rtt",
+   "scenario": "bulk",
+   "net": "rtt200",
+   "concurrency": 1,
+   "params": {
+    "concurrency": 1,
+    "direction": "both",
+    "duration_s": 5,
+    "interval_ms": 0,
+    "min": 0,
+    "size": 32,
+    "timeout_s": 20
+   },
+   "wide": false,
+   "rounds": 3,
+   "attempts": 6,
+   "failed": 0,
+   "errors": {},
+   "ledger": {
+    "attempted": 9,
+    "client_failed": 0,
+    "delivered": 9,
+    "replayed": 0,
+    "lost_after_success": 0,
+    "delivered_failed": 0,
+    "partial": 0
+   },
+   "ping_p50_ms": {
+    "median": 204.0,
+    "min": 203.0,
+    "max": 204.0,
+    "rounds": [204.0, 203.0, 204.0]
+   },
+   "pooled": {
+    "down.first_byte_ms": {
+     "n": 3,
+     "p50": 621.903,
+     "p95": 624.028,
+     "p99": 624.028,
+     "max": 624.028
+    },
+    "down.mib_s": {
+     "n": 3,
+     "p50": 5.404,
+     "p95": 6.651,
+     "p99": 6.651,
+     "max": 6.651
+    },
+    "down.steady_mib_s": {
+     "n": 3,
+     "p50": 10.683,
+     "p95": 10.725,
+     "p99": 10.725,
+     "max": 10.725
+    },
+    "down.total_ms": {
+     "n": 3,
+     "p50": 5001.872,
+     "p95": 5005.818,
+     "p99": 5005.818,
+     "max": 5005.818
+    },
+    "up.mib_s": {
+     "n": 3,
+     "p50": 6.481,
+     "p95": 6.707,
+     "p99": 6.707,
+     "max": 6.707
+    },
+    "up.steady_mib_s": {
+     "n": 3,
+     "p50": 8.741,
+     "p95": 10.53,
+     "p99": 10.53,
+     "max": 10.53
+    },
+    "up.total_ms": {
+     "n": 3,
+     "p50": 5003.22,
+     "p95": 5008.787,
+     "p99": 5008.787,
+     "max": 5008.787
+    }
+   },
+   "metrics": {
+    "access.cpu_ms_per_op": {
+     "median": 60.0,
+     "min": 55.0,
+     "max": 60.0,
+     "rounds": [55.0, 60.0, 60.0]
+    },
+    "access.cpu_pct": {
+     "median": 1.1,
+     "min": 1.1,
+     "max": 1.1,
+     "rounds": [1.1, 1.1, 1.1]
+    },
+    "access.cpu_s_per_gib": {
+     "median": 2.143,
+     "min": 2.141,
+     "max": 2.324,
+     "rounds": [2.143, 2.141, 2.324]
+    },
+    "access.fds_peak": {
+     "median": 19,
+     "min": 19,
+     "max": 19,
+     "rounds": [19, 19, 19]
+    },
+    "access.rss_kb_peak": {
+     "median": 16196,
+     "min": 16192,
+     "max": 16392,
+     "rounds": [16392, 16192, 16196]
+    },
+    "access.threads_peak": {
+     "median": 13,
+     "min": 12,
+     "max": 13,
+     "rounds": [13, 12, 13]
+    },
+    "device.cpu_ms_per_op": {
+     "median": 60.0,
+     "min": 55.0,
+     "max": 60.0,
+     "rounds": [60.0, 55.0, 60.0]
+    },
+    "device.cpu_pct": {
+     "median": 1.1,
+     "min": 1.1,
+     "max": 1.1,
+     "rounds": [1.1, 1.1, 1.1]
+    },
+    "device.cpu_s_per_gib": {
+     "median": 2.324,
+     "min": 1.963,
+     "max": 2.337,
+     "rounds": [2.337, 1.963, 2.324]
+    },
+    "device.fds_peak": {
+     "median": 17,
+     "min": 17,
+     "max": 17,
+     "rounds": [17, 17, 17]
+    },
+    "device.rss_kb_peak": {
+     "median": 15276,
+     "min": 15248,
+     "max": 15456,
+     "rounds": [15248, 15276, 15456]
+    },
+    "device.threads_peak": {
+     "median": 13,
+     "min": 12,
+     "max": 13,
+     "rounds": [13, 12, 13]
+    },
+    "down.failure_rate": {
+     "median": 0,
+     "min": 0,
+     "max": 0,
+     "rounds": [0, 0, 0]
+    },
+    "down.first_byte_ms.max": {
+     "median": 621.903,
+     "min": 620.659,
+     "max": 624.028,
+     "rounds": [620.659, 621.903, 624.028]
+    },
+    "down.first_byte_ms.p50": {
+     "median": 621.903,
+     "min": 620.659,
+     "max": 624.028,
+     "rounds": [620.659, 621.903, 624.028]
+    },
+    "down.first_byte_ms.p95": {
+     "median": 621.903,
+     "min": 620.659,
+     "max": 624.028,
+     "rounds": [620.659, 621.903, 624.028]
+    },
+    "down.first_byte_ms.p99": {
+     "median": 621.903,
+     "min": 620.659,
+     "max": 624.028,
+     "rounds": [620.659, 621.903, 624.028]
+    },
+    "down.mib_s.max": {
+     "median": 5.404,
+     "min": 5.325,
+     "max": 6.651,
+     "rounds": [5.404, 6.651, 5.325]
+    },
+    "down.mib_s.p50": {
+     "median": 5.404,
+     "min": 5.325,
+     "max": 6.651,
+     "rounds": [5.404, 6.651, 5.325]
+    },
+    "down.mib_s.p95": {
+     "median": 5.404,
+     "min": 5.325,
+     "max": 6.651,
+     "rounds": [5.404, 6.651, 5.325]
+    },
+    "down.mib_s.p99": {
+     "median": 5.404,
+     "min": 5.325,
+     "max": 6.651,
+     "rounds": [5.404, 6.651, 5.325]
+    },
+    "down.ok_per_second": {
+     "median": 0.1,
+     "min": 0.1,
+     "max": 0.1,
+     "rounds": [0.1, 0.1, 0.1]
+    },
+    "down.steady_mib_s.max": {
+     "median": 10.683,
+     "min": 10.068,
+     "max": 10.725,
+     "rounds": [10.068, 10.725, 10.683]
+    },
+    "down.steady_mib_s.p50": {
+     "median": 10.683,
+     "min": 10.068,
+     "max": 10.725,
+     "rounds": [10.068, 10.725, 10.683]
+    },
+    "down.steady_mib_s.p95": {
+     "median": 10.683,
+     "min": 10.068,
+     "max": 10.725,
+     "rounds": [10.068, 10.725, 10.683]
+    },
+    "down.steady_mib_s.p99": {
+     "median": 10.683,
+     "min": 10.068,
+     "max": 10.725,
+     "rounds": [10.068, 10.725, 10.683]
+    },
+    "down.total_ms.max": {
+     "median": 5001.872,
+     "min": 5000.505,
+     "max": 5005.818,
+     "rounds": [5001.872, 5000.505, 5005.818]
+    },
+    "down.total_ms.p50": {
+     "median": 5001.872,
+     "min": 5000.505,
+     "max": 5005.818,
+     "rounds": [5001.872, 5000.505, 5005.818]
+    },
+    "down.total_ms.p95": {
+     "median": 5001.872,
+     "min": 5000.505,
+     "max": 5005.818,
+     "rounds": [5001.872, 5000.505, 5005.818]
+    },
+    "down.total_ms.p99": {
+     "median": 5001.872,
+     "min": 5000.505,
+     "max": 5005.818,
+     "rounds": [5001.872, 5000.505, 5005.818]
+    },
+    "relay.cpu_ms_per_op": {
+     "median": 100.0,
+     "min": 95.0,
+     "max": 110.0,
+     "rounds": [95.0, 110.0, 100.0]
+    },
+    "relay.cpu_pct": {
+     "median": 1.9,
+     "min": 1.8,
+     "max": 2.1,
+     "rounds": [1.8, 2.1, 1.9]
+    },
+    "relay.cpu_s_per_gib": {
+     "median": 3.873,
+     "min": 3.701,
+     "max": 3.926,
+     "rounds": [3.701, 3.926, 3.873]
+    },
+    "relay.fds_peak": {
+     "median": 29,
+     "min": 29,
+     "max": 29,
+     "rounds": [29, 29, 29]
+    },
+    "relay.rss_kb_peak": {
+     "median": 16896,
+     "min": 16876,
+     "max": 17032,
+     "rounds": [16876, 17032, 16896]
+    },
+    "relay.threads_peak": {
+     "median": 7,
+     "min": 7,
+     "max": 8,
+     "rounds": [7, 8, 7]
+    },
+    "relay.throttled_ms": {
+     "median": 0.0,
+     "min": 0.0,
+     "max": 0.0,
+     "rounds": [0.0, 0.0, 0.0]
+    },
+    "up.failure_rate": {
+     "median": 0,
+     "min": 0,
+     "max": 0,
+     "rounds": [0, 0, 0]
+    },
+    "up.mib_s.max": {
+     "median": 6.481,
+     "min": 6.45,
+     "max": 6.707,
+     "rounds": [6.481, 6.45, 6.707]
+    },
+    "up.mib_s.p50": {
+     "median": 6.481,
+     "min": 6.45,
+     "max": 6.707,
+     "rounds": [6.481, 6.45, 6.707]
+    },
+    "up.mib_s.p95": {
+     "median": 6.481,
+     "min": 6.45,
+     "max": 6.707,
+     "rounds": [6.481, 6.45, 6.707]
+    },
+    "up.mib_s.p99": {
+     "median": 6.481,
+     "min": 6.45,
+     "max": 6.707,
+     "rounds": [6.481, 6.45, 6.707]
+    },
+    "up.ok_per_second": {
+     "median": 0.2,
+     "min": 0.2,
+     "max": 0.2,
+     "rounds": [0.2, 0.2, 0.2]
+    },
+    "up.steady_mib_s.max": {
+     "median": 8.741,
+     "min": 8.58,
+     "max": 10.53,
+     "rounds": [8.58, 8.741, 10.53]
+    },
+    "up.steady_mib_s.p50": {
+     "median": 8.741,
+     "min": 8.58,
+     "max": 10.53,
+     "rounds": [8.58, 8.741, 10.53]
+    },
+    "up.steady_mib_s.p95": {
+     "median": 8.741,
+     "min": 8.58,
+     "max": 10.53,
+     "rounds": [8.58, 8.741, 10.53]
+    },
+    "up.steady_mib_s.p99": {
+     "median": 8.741,
+     "min": 8.58,
+     "max": 10.53,
+     "rounds": [8.58, 8.741, 10.53]
+    },
+    "up.total_ms.max": {
+     "median": 5003.22,
+     "min": 5000.699,
+     "max": 5008.787,
+     "rounds": [5003.22, 5000.699, 5008.787]
+    },
+    "up.total_ms.p50": {
+     "median": 5003.22,
+     "min": 5000.699,
+     "max": 5008.787,
+     "rounds": [5003.22, 5000.699, 5008.787]
+    },
+    "up.total_ms.p95": {
+     "median": 5003.22,
+     "min": 5000.699,
+     "max": 5008.787,
+     "rounds": [5003.22, 5000.699, 5008.787]
+    },
+    "up.total_ms.p99": {
+     "median": 5003.22,
+     "min": 5000.699,
+     "max": 5008.787,
+     "rounds": [5003.22, 5000.699, 5008.787]
+    }
+   }
+  },
+  "loss2/short-c8": {
+   "group": "weak",
+   "scenario": "short",
+   "net": "loss2",
+   "concurrency": 8,
+   "params": {
+    "concurrency": 8,
+    "duration_s": 5,
+    "interval_ms": 0,
+    "min": 60,
+    "size": 64,
+    "timeout_s": 20
+   },
+   "wide": false,
+   "rounds": 3,
+   "attempts": 647,
+   "failed": 0,
+   "errors": {},
+   "ledger": {
+    "attempted": 650,
+    "client_failed": 0,
+    "delivered": 650,
+    "replayed": 0,
+    "lost_after_success": 0,
+    "delivered_failed": 0,
+    "partial": 0
+   },
+   "ping_p50_ms": {
+    "median": 55.4,
+    "min": 54.6,
+    "max": 56.3,
+    "rounds": [56.3, 54.6, 55.4]
+   },
+   "pooled": {
+    "short.connect_ms": {
+     "n": 647,
+     "p50": 0.086,
+     "p95": 0.173,
+     "p99": 0.235,
+     "max": 0.293
+    },
+    "short.first_byte_ms": {
+     "n": 647,
+     "p50": 109.59,
+     "p95": 466.049,
+     "p99": 1221.888,
+     "max": 1583.442
+    },
+    "short.total_ms": {
+     "n": 647,
+     "p50": 109.658,
+     "p95": 466.08,
+     "p99": 1221.918,
+     "max": 1583.463
+    }
+   },
+   "metrics": {
+    "access.cpu_ms_per_op": {
+     "median": 1.395,
+     "min": 1.312,
+     "max": 1.469,
+     "rounds": [1.312, 1.469, 1.395]
+    },
+    "access.cpu_pct": {
+     "median": 5.2,
+     "min": 4.8,
+     "max": 5.5,
+     "rounds": [5.2, 5.5, 4.8]
+    },
+    "access.fds_peak": {
+     "median": 38,
+     "min": 38,
+     "max": 40,
+     "rounds": [38, 38, 40]
+    },
+    "access.rss_kb_peak": {
+     "median": 18016,
+     "min": 17948,
+     "max": 18304,
+     "rounds": [18016, 18304, 17948]
+    },
+    "access.threads_peak": {
+     "median": 13,
+     "min": 13,
+     "max": 14,
+     "rounds": [14, 13, 13]
+    },
+    "device.cpu_ms_per_op": {
+     "median": 1.517,
+     "min": 1.403,
+     "max": 1.814,
+     "rounds": [1.403, 1.517, 1.814]
+    },
+    "device.cpu_pct": {
+     "median": 5.6,
+     "min": 5.5,
+     "max": 6.2,
+     "rounds": [5.5, 5.6, 6.2]
+    },
+    "device.fds_peak": {
+     "median": 47,
+     "min": 47,
+     "max": 47,
+     "rounds": [47, 47, 47]
+    },
+    "device.rss_kb_peak": {
+     "median": 19036,
+     "min": 18468,
+     "max": 19056,
+     "rounds": [18468, 19036, 19056]
+    },
+    "device.threads_peak": {
+     "median": 13,
+     "min": 13,
+     "max": 13,
+     "rounds": [13, 13, 13]
+    },
+    "relay.cpu_ms_per_op": {
+     "median": 1.302,
+     "min": 1.222,
+     "max": 1.422,
+     "rounds": [1.222, 1.422, 1.302]
+    },
+    "relay.cpu_pct": {
+     "median": 4.8,
+     "min": 4.5,
+     "max": 5.3,
+     "rounds": [4.8, 5.3, 4.5]
+    },
+    "relay.fds_peak": {
+     "median": 54,
+     "min": 53,
+     "max": 57,
+     "rounds": [53, 54, 57]
+    },
+    "relay.rss_kb_peak": {
+     "median": 19232,
+     "min": 19192,
+     "max": 19616,
+     "rounds": [19232, 19616, 19192]
+    },
+    "relay.threads_peak": {
+     "median": 7,
+     "min": 7,
+     "max": 8,
+     "rounds": [7, 8, 7]
+    },
+    "relay.throttled_ms": {
+     "median": 0.0,
+     "min": 0.0,
+     "max": 0.0,
+     "rounds": [0.0, 0.0, 0.0]
+    },
+    "short.connect_ms.max": {
+     "median": 0.276,
+     "min": 0.225,
+     "max": 0.293,
+     "rounds": [0.225, 0.276, 0.293]
+    },
+    "short.connect_ms.p50": {
+     "median": 0.082,
+     "min": 0.078,
+     "max": 0.099,
+     "rounds": [0.078, 0.099, 0.082]
+    },
+    "short.connect_ms.p95": {
+     "median": 0.16,
+     "min": 0.158,
+     "max": 0.202,
+     "rounds": [0.16, 0.202, 0.158]
+    },
+    "short.connect_ms.p99": {
+     "median": 0.235,
+     "min": 0.213,
+     "max": 0.268,
+     "rounds": [0.213, 0.235, 0.268]
+    },
+    "short.failure_rate": {
+     "median": 0,
+     "min": 0,
+     "max": 0,
+     "rounds": [0, 0, 0]
+    },
+    "short.first_byte_ms.max": {
+     "median": 1264.963,
+     "min": 1262.043,
+     "max": 1583.442,
+     "rounds": [1262.043, 1583.442, 1264.963]
+    },
+    "short.first_byte_ms.p50": {
+     "median": 109.376,
+     "min": 108.74,
+     "max": 110.614,
+     "rounds": [109.376, 108.74, 110.614]
+    },
+    "short.first_byte_ms.p95": {
+     "median": 469.979,
+     "min": 463.457,
+     "max": 513.89,
+     "rounds": [469.979, 513.89, 463.457]
+    },
+    "short.first_byte_ms.p99": {
+     "median": 1211.04,
+     "min": 770.746,
+     "max": 1245.505,
+     "rounds": [1211.04, 770.746, 1245.505]
+    },
+    "short.ok_per_second": {
+     "median": 38.239,
+     "min": 35.422,
+     "max": 40.332,
+     "rounds": [40.332, 38.239, 35.422]
+    },
+    "short.total_ms.max": {
+     "median": 1265.025,
+     "min": 1262.059,
+     "max": 1583.463,
+     "rounds": [1262.059, 1583.463, 1265.025]
+    },
+    "short.total_ms.p50": {
+     "median": 109.416,
+     "min": 108.759,
+     "max": 110.664,
+     "rounds": [109.416, 108.759, 110.664]
+    },
+    "short.total_ms.p95": {
+     "median": 470.02,
+     "min": 463.477,
+     "max": 513.899,
+     "rounds": [470.02, 513.899, 463.477]
+    },
+    "short.total_ms.p99": {
+     "median": 1211.068,
+     "min": 770.8,
+     "max": 1245.545,
+     "rounds": [1211.068, 770.8, 1245.545]
+    }
+   }
+  },
+  "loss2/keys": {
+   "group": "weak",
+   "scenario": "keys",
+   "net": "loss2",
+   "concurrency": 4,
+   "params": {
+    "concurrency": 4,
+    "duration_s": 5,
+    "interval_ms": 50,
+    "min": 0,
+    "size": 64,
+    "timeout_s": 20
+   },
+   "wide": false,
+   "rounds": 3,
+   "attempts": 1170,
+   "failed": 0,
+   "errors": {},
+   "ledger": {
+    "attempted": 15,
+    "client_failed": 0,
+    "delivered": 15,
+    "replayed": 0,
+    "lost_after_success": 0,
+    "delivered_failed": 0,
+    "partial": 0
+   },
+   "ping_p50_ms": {
+    "median": 55.4,
+    "min": 54.6,
+    "max": 56.3,
+    "rounds": [56.3, 54.6, 55.4]
+   },
+   "pooled": {
+    "keys.connect_ms": {
+     "n": 12,
+     "p50": 0.126,
+     "p95": 0.199,
+     "p99": 0.199,
+     "max": 0.199
+    },
+    "keys.echo_ms": {
+     "n": 1170,
+     "p50": 56.659,
+     "p95": 108.844,
+     "p99": 158.866,
+     "max": 473.34
+    },
+    "keys.setup_ms": {
+     "n": 12,
+     "p50": 107.837,
+     "p95": 366.974,
+     "p99": 366.974,
+     "max": 366.974
+    }
+   },
+   "metrics": {
+    "access.cpu_ms_per_op": {
+     "median": 0.129,
+     "min": 0.128,
+     "max": 0.153,
+     "rounds": [0.129, 0.153, 0.128]
+    },
+    "access.cpu_pct": {
+     "median": 0.9,
+     "min": 0.9,
+     "max": 1.1,
+     "rounds": [0.9, 1.1, 0.9]
+    },
+    "access.fds_peak": {
+     "median": 24,
+     "min": 24,
+     "max": 24,
+     "rounds": [24, 24, 24]
+    },
+    "access.rss_kb_peak": {
+     "median": 16104,
+     "min": 15880,
+     "max": 16248,
+     "rounds": [16104, 15880, 16248]
+    },
+    "access.threads_peak": {
+     "median": 13,
+     "min": 12,
+     "max": 13,
+     "rounds": [13, 12, 13]
+    },
+    "device.cpu_ms_per_op": {
+     "median": 0.128,
+     "min": 0.102,
+     "max": 0.129,
+     "rounds": [0.129, 0.128, 0.102]
+    },
+    "device.cpu_pct": {
+     "median": 0.9,
+     "min": 0.8,
+     "max": 0.9,
+     "rounds": [0.9, 0.9, 0.8]
+    },
+    "device.fds_peak": {
+     "median": 23,
+     "min": 23,
+     "max": 23,
+     "rounds": [23, 23, 23]
+    },
+    "device.rss_kb_peak": {
+     "median": 15056,
+     "min": 15048,
+     "max": 15248,
+     "rounds": [15056, 15248, 15048]
+    },
+    "device.threads_peak": {
+     "median": 12,
+     "min": 12,
+     "max": 13,
+     "rounds": [12, 12, 13]
+    },
+    "keys.connect_ms.max": {
+     "median": 0.195,
+     "min": 0.11,
+     "max": 0.199,
+     "rounds": [0.195, 0.11, 0.199]
+    },
+    "keys.connect_ms.p50": {
+     "median": 0.126,
+     "min": 0.097,
+     "max": 0.138,
+     "rounds": [0.126, 0.097, 0.138]
+    },
+    "keys.connect_ms.p95": {
+     "median": 0.195,
+     "min": 0.11,
+     "max": 0.199,
+     "rounds": [0.195, 0.11, 0.199]
+    },
+    "keys.connect_ms.p99": {
+     "median": 0.195,
+     "min": 0.11,
+     "max": 0.199,
+     "rounds": [0.195, 0.11, 0.199]
+    },
+    "keys.echo_ms.max": {
+     "median": 208.763,
+     "min": 204.367,
+     "max": 473.34,
+     "rounds": [473.34, 208.763, 204.367]
+    },
+    "keys.echo_ms.p50": {
+     "median": 56.691,
+     "min": 56.489,
+     "max": 56.755,
+     "rounds": [56.489, 56.691, 56.755]
+    },
+    "keys.echo_ms.p95": {
+     "median": 109.35,
+     "min": 108.293,
+     "max": 114.229,
+     "rounds": [114.229, 109.35, 108.293]
+    },
+    "keys.echo_ms.p99": {
+     "median": 159.419,
+     "min": 158.752,
+     "max": 162.315,
+     "rounds": [162.315, 159.419, 158.752]
+    },
+    "keys.failure_rate": {
+     "median": 0,
+     "min": 0,
+     "max": 0,
+     "rounds": [0, 0, 0]
+    },
+    "keys.ok_per_second": {
+     "median": 76.615,
+     "min": 71.538,
+     "max": 76.73,
+     "rounds": [71.538, 76.73, 76.615]
+    },
+    "keys.setup_ms.max": {
+     "median": 116.16,
+     "min": 109.733,
+     "max": 366.974,
+     "rounds": [366.974, 116.16, 109.733]
+    },
+    "keys.setup_ms.p50": {
+     "median": 107.197,
+     "min": 106.904,
+     "max": 107.837,
+     "rounds": [107.197, 107.837, 106.904]
+    },
+    "keys.setup_ms.p95": {
+     "median": 116.16,
+     "min": 109.733,
+     "max": 366.974,
+     "rounds": [366.974, 116.16, 109.733]
+    },
+    "keys.setup_ms.p99": {
+     "median": 116.16,
+     "min": 109.733,
+     "max": 366.974,
+     "rounds": [366.974, 116.16, 109.733]
+    },
+    "relay.cpu_ms_per_op": {
+     "median": 0.129,
+     "min": 0.128,
+     "max": 0.153,
+     "rounds": [0.129, 0.128, 0.153]
+    },
+    "relay.cpu_pct": {
+     "median": 0.9,
+     "min": 0.9,
+     "max": 1.1,
+     "rounds": [0.9, 0.9, 1.1]
+    },
+    "relay.fds_peak": {
+     "median": 35,
+     "min": 35,
+     "max": 35,
+     "rounds": [35, 35, 35]
+    },
+    "relay.rss_kb_peak": {
+     "median": 16920,
+     "min": 16824,
+     "max": 16952,
+     "rounds": [16920, 16952, 16824]
+    },
+    "relay.threads_peak": {
+     "median": 7,
+     "min": 7,
+     "max": 7,
+     "rounds": [7, 7, 7]
+    },
+    "relay.throttled_ms": {
+     "median": 0.0,
+     "min": 0.0,
+     "max": 0.0,
+     "rounds": [0.0, 0.0, 0.0]
+    }
+   }
+  },
+  "loss2/mixed": {
+   "group": "weak",
+   "scenario": "mixed",
+   "net": "loss2",
+   "concurrency": 4,
+   "params": {
+    "concurrency": 4,
+    "duration_s": 5,
+    "interval_ms": 50,
+    "min": 0,
+    "size": 64,
+    "streams": 1,
+    "timeout_s": 20
+   },
+   "wide": false,
+   "rounds": 3,
+   "attempts": 1174,
+   "failed": 0,
+   "errors": {},
+   "ledger": {
+    "attempted": 18,
+    "client_failed": 0,
+    "delivered": 18,
+    "replayed": 0,
+    "lost_after_success": 0,
+    "delivered_failed": 0,
+    "partial": 0
+   },
+   "ping_p50_ms": {
+    "median": 55.4,
+    "min": 54.6,
+    "max": 56.3,
+    "rounds": [56.3, 54.6, 55.4]
+   },
+   "pooled": {
+    "down.first_byte_ms": {
+     "n": 3,
+     "p50": 165.478,
+     "p95": 167.347,
+     "p99": 167.347,
+     "max": 167.347
+    },
+    "down.mib_s": {
+     "n": 3,
+     "p50": 0.2,
+     "p95": 0.214,
+     "p99": 0.214,
+     "max": 0.214
+    },
+    "down.steady_mib_s": {
+     "n": 3,
+     "p50": 0.167,
+     "p95": 0.197,
+     "p99": 0.197,
+     "max": 0.197
+    },
+    "down.total_ms": {
+     "n": 3,
+     "p50": 6113.938,
+     "p95": 6136.692,
+     "p99": 6136.692,
+     "max": 6136.692
+    },
+    "keys.connect_ms": {
+     "n": 12,
+     "p50": 0.096,
+     "p95": 0.291,
+     "p99": 0.291,
+     "max": 0.291
+    },
+    "keys.echo_ms": {
+     "n": 1171,
+     "p50": 56.606,
+     "p95": 108.818,
+     "p99": 158.739,
+     "max": 256.561
+    },
+    "keys.setup_ms": {
+     "n": 12,
+     "p50": 107.484,
+     "p95": 369.369,
+     "p99": 369.369,
+     "max": 369.369
+    }
+   },
+   "metrics": {
+    "access.cpu_ms_per_op": {
+     "median": 0.155,
+     "min": 0.153,
+     "max": 0.178,
+     "rounds": [0.155, 0.178, 0.153]
+    },
+    "access.cpu_pct": {
+     "median": 1.0,
+     "min": 0.9,
+     "max": 1.1,
+     "rounds": [0.9, 1.1, 1.0]
+    },
+    "access.fds_peak": {
+     "median": 26,
+     "min": 26,
+     "max": 26,
+     "rounds": [26, 26, 26]
+    },
+    "access.rss_kb_peak": {
+     "median": 16208,
+     "min": 16196,
+     "max": 16492,
+     "rounds": [16492, 16208, 16196]
+    },
+    "access.threads_peak": {
+     "median": 13,
+     "min": 13,
+     "max": 13,
+     "rounds": [13, 13, 13]
+    },
+    "device.cpu_ms_per_op": {
+     "median": 0.153,
+     "min": 0.127,
+     "max": 0.155,
+     "rounds": [0.155, 0.153, 0.127]
+    },
+    "device.cpu_pct": {
+     "median": 0.9,
+     "min": 0.8,
+     "max": 1.0,
+     "rounds": [0.9, 1.0, 0.8]
+    },
+    "device.fds_peak": {
+     "median": 25,
+     "min": 25,
+     "max": 25,
+     "rounds": [25, 25, 25]
+    },
+    "device.rss_kb_peak": {
+     "median": 15448,
+     "min": 15348,
+     "max": 15960,
+     "rounds": [15960, 15448, 15348]
+    },
+    "device.threads_peak": {
+     "median": 13,
+     "min": 11,
+     "max": 13,
+     "rounds": [13, 13, 11]
+    },
+    "down.failure_rate": {
+     "median": 0,
+     "min": 0,
+     "max": 0,
+     "rounds": [0, 0, 0]
+    },
+    "down.first_byte_ms.max": {
+     "median": 165.478,
+     "min": 160.479,
+     "max": 167.347,
+     "rounds": [167.347, 160.479, 165.478]
+    },
+    "down.first_byte_ms.p50": {
+     "median": 165.478,
+     "min": 160.479,
+     "max": 167.347,
+     "rounds": [167.347, 160.479, 165.478]
+    },
+    "down.first_byte_ms.p95": {
+     "median": 165.478,
+     "min": 160.479,
+     "max": 167.347,
+     "rounds": [167.347, 160.479, 165.478]
+    },
+    "down.first_byte_ms.p99": {
+     "median": 165.478,
+     "min": 160.479,
+     "max": 167.347,
+     "rounds": [167.347, 160.479, 165.478]
+    },
+    "down.mib_s.max": {
+     "median": 0.2,
+     "min": 0.166,
+     "max": 0.214,
+     "rounds": [0.166, 0.2, 0.214]
+    },
+    "down.mib_s.p50": {
+     "median": 0.2,
+     "min": 0.166,
+     "max": 0.214,
+     "rounds": [0.166, 0.2, 0.214]
+    },
+    "down.mib_s.p95": {
+     "median": 0.2,
+     "min": 0.166,
+     "max": 0.214,
+     "rounds": [0.166, 0.2, 0.214]
+    },
+    "down.mib_s.p99": {
+     "median": 0.2,
+     "min": 0.166,
+     "max": 0.214,
+     "rounds": [0.166, 0.2, 0.214]
+    },
+    "down.ok_per_second": {
+     "median": 0.164,
+     "min": 0.163,
+     "max": 0.164,
+     "rounds": [0.164, 0.163, 0.164]
+    },
+    "down.steady_mib_s.max": {
+     "median": 0.167,
+     "min": 0.143,
+     "max": 0.197,
+     "rounds": [0.143, 0.167, 0.197]
+    },
+    "down.steady_mib_s.p50": {
+     "median": 0.167,
+     "min": 0.143,
+     "max": 0.197,
+     "rounds": [0.143, 0.167, 0.197]
+    },
+    "down.steady_mib_s.p95": {
+     "median": 0.167,
+     "min": 0.143,
+     "max": 0.197,
+     "rounds": [0.143, 0.167, 0.197]
+    },
+    "down.steady_mib_s.p99": {
+     "median": 0.167,
+     "min": 0.143,
+     "max": 0.197,
+     "rounds": [0.143, 0.167, 0.197]
+    },
+    "down.total_ms.max": {
+     "median": 6113.938,
+     "min": 6109.896,
+     "max": 6136.692,
+     "rounds": [6113.938, 6136.692, 6109.896]
+    },
+    "down.total_ms.p50": {
+     "median": 6113.938,
+     "min": 6109.896,
+     "max": 6136.692,
+     "rounds": [6113.938, 6136.692, 6109.896]
+    },
+    "down.total_ms.p95": {
+     "median": 6113.938,
+     "min": 6109.896,
+     "max": 6136.692,
+     "rounds": [6113.938, 6136.692, 6109.896]
+    },
+    "down.total_ms.p99": {
+     "median": 6113.938,
+     "min": 6109.896,
+     "max": 6136.692,
+     "rounds": [6113.938, 6136.692, 6109.896]
+    },
+    "keys.connect_ms.max": {
+     "median": 0.142,
+     "min": 0.096,
+     "max": 0.291,
+     "rounds": [0.096, 0.291, 0.142]
+    },
+    "keys.connect_ms.p50": {
+     "median": 0.086,
+     "min": 0.076,
+     "max": 0.155,
+     "rounds": [0.076, 0.155, 0.086]
+    },
+    "keys.connect_ms.p95": {
+     "median": 0.142,
+     "min": 0.096,
+     "max": 0.291,
+     "rounds": [0.096, 0.291, 0.142]
+    },
+    "keys.connect_ms.p99": {
+     "median": 0.142,
+     "min": 0.096,
+     "max": 0.291,
+     "rounds": [0.096, 0.291, 0.142]
+    },
+    "keys.echo_ms.max": {
+     "median": 200.787,
+     "min": 160.776,
+     "max": 256.561,
+     "rounds": [160.776, 256.561, 200.787]
+    },
+    "keys.echo_ms.p50": {
+     "median": 56.593,
+     "min": 56.589,
+     "max": 56.633,
+     "rounds": [56.589, 56.593, 56.633]
+    },
+    "keys.echo_ms.p95": {
+     "median": 109.252,
+     "min": 107.501,
+     "max": 154.838,
+     "rounds": [109.252, 154.838, 107.501]
+    },
+    "keys.echo_ms.p99": {
+     "median": 159.038,
+     "min": 158.739,
+     "max": 159.11,
+     "rounds": [159.11, 159.038, 158.739]
+    },
+    "keys.failure_rate": {
+     "median": 0,
+     "min": 0,
+     "max": 0,
+     "rounds": [0, 0, 0]
+    },
+    "keys.ok_per_second": {
+     "median": 76.36,
+     "min": 75.675,
+     "max": 76.722,
+     "rounds": [75.675, 76.36, 76.722]
+    },
+    "keys.setup_ms.max": {
+     "median": 107.96,
+     "min": 107.888,
+     "max": 369.369,
+     "rounds": [369.369, 107.888, 107.96]
+    },
+    "keys.setup_ms.p50": {
+     "median": 106.371,
+     "min": 106.329,
+     "max": 108.424,
+     "rounds": [108.424, 106.371, 106.329]
+    },
+    "keys.setup_ms.p95": {
+     "median": 107.96,
+     "min": 107.888,
+     "max": 369.369,
+     "rounds": [369.369, 107.888, 107.96]
+    },
+    "keys.setup_ms.p99": {
+     "median": 107.96,
+     "min": 107.888,
+     "max": 369.369,
+     "rounds": [369.369, 107.888, 107.96]
+    },
+    "relay.cpu_ms_per_op": {
+     "median": 0.153,
+     "min": 0.129,
+     "max": 0.153,
+     "rounds": [0.129, 0.153, 0.153]
+    },
+    "relay.cpu_pct": {
+     "median": 1.0,
+     "min": 0.8,
+     "max": 1.0,
+     "rounds": [0.8, 1.0, 1.0]
+    },
+    "relay.fds_peak": {
+     "median": 37,
+     "min": 37,
+     "max": 37,
+     "rounds": [37, 37, 37]
+    },
+    "relay.rss_kb_peak": {
+     "median": 17044,
+     "min": 16844,
+     "max": 17112,
+     "rounds": [16844, 17112, 17044]
+    },
+    "relay.threads_peak": {
+     "median": 7,
+     "min": 7,
+     "max": 7,
+     "rounds": [7, 7, 7]
+    },
+    "relay.throttled_ms": {
+     "median": 0.0,
+     "min": 0.0,
+     "max": 0.0,
+     "rounds": [0.0, 0.0, 0.0]
+    }
+   }
+  },
+  "bw10/mixed": {
+   "group": "weak",
+   "scenario": "mixed",
+   "net": "bw10",
+   "concurrency": 4,
+   "params": {
+    "concurrency": 4,
+    "duration_s": 5,
+    "interval_ms": 50,
+    "min": 0,
+    "size": 64,
+    "streams": 1,
+    "timeout_s": 20
+   },
+   "wide": false,
+   "rounds": 3,
+   "attempts": 1152,
+   "failed": 0,
+   "errors": {},
+   "ledger": {
+    "attempted": 18,
+    "client_failed": 0,
+    "delivered": 18,
+    "replayed": 0,
+    "lost_after_success": 0,
+    "delivered_failed": 0,
+    "partial": 0
+   },
+   "ping_p50_ms": {
+    "median": 53.6,
+    "min": 53.2,
+    "max": 54.3,
+    "rounds": [53.2, 53.6, 54.3]
+   },
+   "pooled": {
+    "down.first_byte_ms": {
+     "n": 3,
+     "p50": 174.69,
+     "p95": 182.84,
+     "p99": 182.84,
+     "max": 182.84
+    },
+    "down.mib_s": {
+     "n": 3,
+     "p50": 1.127,
+     "p95": 1.128,
+     "p99": 1.128,
+     "max": 1.128
+    },
+    "down.steady_mib_s": {
+     "n": 3,
+     "p50": 1.132,
+     "p95": 1.132,
+     "p99": 1.132,
+     "max": 1.132
+    },
+    "down.total_ms": {
+     "n": 3,
+     "p50": 6233.168,
+     "p95": 6264.908,
+     "p99": 6264.908,
+     "max": 6264.908
+    },
+    "keys.connect_ms": {
+     "n": 12,
+     "p50": 0.115,
+     "p95": 0.296,
+     "p99": 0.296,
+     "max": 0.296
+    },
+    "keys.echo_ms": {
+     "n": 1149,
+     "p50": 115.426,
+     "p95": 138.82,
+     "p99": 142.976,
+     "max": 145.082
+    },
+    "keys.setup_ms": {
+     "n": 12,
+     "p50": 236.815,
+     "p95": 251.044,
+     "p99": 251.044,
+     "max": 251.044
+    }
+   },
+   "metrics": {
+    "access.cpu_ms_per_op": {
+     "median": 0.471,
+     "min": 0.439,
+     "max": 0.496,
+     "rounds": [0.439, 0.471, 0.496]
+    },
+    "access.cpu_pct": {
+     "median": 2.8,
+     "min": 2.7,
+     "max": 3.0,
+     "rounds": [2.7, 2.8, 3.0]
+    },
+    "access.fds_peak": {
+     "median": 26,
+     "min": 26,
+     "max": 26,
+     "rounds": [26, 26, 26]
+    },
+    "access.rss_kb_peak": {
+     "median": 16200,
+     "min": 16160,
+     "max": 16404,
+     "rounds": [16404, 16200, 16160]
+    },
+    "access.threads_peak": {
+     "median": 13,
+     "min": 13,
+     "max": 13,
+     "rounds": [13, 13, 13]
+    },
+    "device.cpu_ms_per_op": {
+     "median": 0.155,
+     "min": 0.131,
+     "max": 0.157,
+     "rounds": [0.155, 0.131, 0.157]
+    },
+    "device.cpu_pct": {
+     "median": 0.9,
+     "min": 0.8,
+     "max": 0.9,
+     "rounds": [0.9, 0.8, 0.9]
+    },
+    "device.fds_peak": {
+     "median": 25,
+     "min": 25,
+     "max": 25,
+     "rounds": [25, 25, 25]
+    },
+    "device.rss_kb_peak": {
+     "median": 15672,
+     "min": 15248,
+     "max": 16288,
+     "rounds": [16288, 15248, 15672]
+    },
+    "device.threads_peak": {
+     "median": 12,
+     "min": 10,
+     "max": 13,
+     "rounds": [12, 10, 13]
+    },
+    "down.failure_rate": {
+     "median": 0,
+     "min": 0,
+     "max": 0,
+     "rounds": [0, 0, 0]
+    },
+    "down.first_byte_ms.max": {
+     "median": 174.69,
+     "min": 172.182,
+     "max": 182.84,
+     "rounds": [172.182, 174.69, 182.84]
+    },
+    "down.first_byte_ms.p50": {
+     "median": 174.69,
+     "min": 172.182,
+     "max": 182.84,
+     "rounds": [172.182, 174.69, 182.84]
+    },
+    "down.first_byte_ms.p95": {
+     "median": 174.69,
+     "min": 172.182,
+     "max": 182.84,
+     "rounds": [172.182, 174.69, 182.84]
+    },
+    "down.first_byte_ms.p99": {
+     "median": 174.69,
+     "min": 172.182,
+     "max": 182.84,
+     "rounds": [172.182, 174.69, 182.84]
+    },
+    "down.mib_s.max": {
+     "median": 1.127,
+     "min": 1.123,
+     "max": 1.128,
+     "rounds": [1.123, 1.127, 1.128]
+    },
+    "down.mib_s.p50": {
+     "median": 1.127,
+     "min": 1.123,
+     "max": 1.128,
+     "rounds": [1.123, 1.127, 1.128]
+    },
+    "down.mib_s.p95": {
+     "median": 1.127,
+     "min": 1.123,
+     "max": 1.128,
+     "rounds": [1.123, 1.127, 1.128]
+    },
+    "down.mib_s.p99": {
+     "median": 1.127,
+     "min": 1.123,
+     "max": 1.128,
+     "rounds": [1.123, 1.127, 1.128]
+    },
+    "down.ok_per_second": {
+     "median": 0.16,
+     "min": 0.16,
+     "max": 0.161,
+     "rounds": [0.161, 0.16, 0.16]
+    },
+    "down.steady_mib_s.max": {
+     "median": 1.132,
+     "min": 1.132,
+     "max": 1.132,
+     "rounds": [1.132, 1.132, 1.132]
+    },
+    "down.steady_mib_s.p50": {
+     "median": 1.132,
+     "min": 1.132,
+     "max": 1.132,
+     "rounds": [1.132, 1.132, 1.132]
+    },
+    "down.steady_mib_s.p95": {
+     "median": 1.132,
+     "min": 1.132,
+     "max": 1.132,
+     "rounds": [1.132, 1.132, 1.132]
+    },
+    "down.steady_mib_s.p99": {
+     "median": 1.132,
+     "min": 1.132,
+     "max": 1.132,
+     "rounds": [1.132, 1.132, 1.132]
+    },
+    "down.total_ms.max": {
+     "median": 6233.168,
+     "min": 6212.542,
+     "max": 6264.908,
+     "rounds": [6212.542, 6233.168, 6264.908]
+    },
+    "down.total_ms.p50": {
+     "median": 6233.168,
+     "min": 6212.542,
+     "max": 6264.908,
+     "rounds": [6212.542, 6233.168, 6264.908]
+    },
+    "down.total_ms.p95": {
+     "median": 6233.168,
+     "min": 6212.542,
+     "max": 6264.908,
+     "rounds": [6212.542, 6233.168, 6264.908]
+    },
+    "down.total_ms.p99": {
+     "median": 6233.168,
+     "min": 6212.542,
+     "max": 6264.908,
+     "rounds": [6212.542, 6233.168, 6264.908]
+    },
+    "keys.connect_ms.max": {
+     "median": 0.179,
+     "min": 0.09,
+     "max": 0.296,
+     "rounds": [0.09, 0.296, 0.179]
+    },
+    "keys.connect_ms.p50": {
+     "median": 0.115,
+     "min": 0.063,
+     "max": 0.153,
+     "rounds": [0.063, 0.153, 0.115]
+    },
+    "keys.connect_ms.p95": {
+     "median": 0.179,
+     "min": 0.09,
+     "max": 0.296,
+     "rounds": [0.09, 0.296, 0.179]
+    },
+    "keys.connect_ms.p99": {
+     "median": 0.179,
+     "min": 0.09,
+     "max": 0.296,
+     "rounds": [0.09, 0.296, 0.179]
+    },
+    "keys.echo_ms.max": {
+     "median": 138.726,
+     "min": 137.311,
+     "max": 145.082,
+     "rounds": [145.082, 138.726, 137.311]
+    },
+    "keys.echo_ms.p50": {
+     "median": 121.965,
+     "min": 110.525,
+     "max": 128.171,
+     "rounds": [121.965, 110.525, 128.171]
+    },
+    "keys.echo_ms.p95": {
+     "median": 132.893,
+     "min": 118.601,
+     "max": 142.194,
+     "rounds": [142.194, 118.601, 132.893]
+    },
+    "keys.echo_ms.p99": {
+     "median": 135.658,
+     "min": 135.534,
+     "max": 144.017,
+     "rounds": [144.017, 135.534, 135.658]
+    },
+    "keys.failure_rate": {
+     "median": 0,
+     "min": 0,
+     "max": 0,
+     "rounds": [0, 0, 0]
+    },
+    "keys.ok_per_second": {
+     "median": 72.808,
+     "min": 72.555,
+     "max": 74.057,
+     "rounds": [74.057, 72.808, 72.555]
+    },
+    "keys.setup_ms.max": {
+     "median": 238.578,
+     "min": 176.177,
+     "max": 251.044,
+     "rounds": [176.177, 251.044, 238.578]
+    },
+    "keys.setup_ms.p50": {
+     "median": 236.815,
+     "min": 172.779,
+     "max": 246.894,
+     "rounds": [172.779, 246.894, 236.815]
+    },
+    "keys.setup_ms.p95": {
+     "median": 238.578,
+     "min": 176.177,
+     "max": 251.044,
+     "rounds": [176.177, 251.044, 238.578]
+    },
+    "keys.setup_ms.p99": {
+     "median": 238.578,
+     "min": 176.177,
+     "max": 251.044,
+     "rounds": [176.177, 251.044, 238.578]
+    },
+    "relay.cpu_ms_per_op": {
+     "median": 0.157,
+     "min": 0.157,
+     "max": 0.181,
+     "rounds": [0.181, 0.157, 0.157]
+    },
+    "relay.cpu_pct": {
+     "median": 0.9,
+     "min": 0.9,
+     "max": 1.1,
+     "rounds": [1.1, 0.9, 0.9]
+    },
+    "relay.fds_peak": {
+     "median": 37,
+     "min": 37,
+     "max": 37,
+     "rounds": [37, 37, 37]
+    },
+    "relay.rss_kb_peak": {
+     "median": 16936,
+     "min": 16892,
+     "max": 17012,
+     "rounds": [16936, 16892, 17012]
+    },
+    "relay.threads_peak": {
+     "median": 7,
+     "min": 7,
+     "max": 7,
+     "rounds": [7, 7, 7]
+    },
+    "relay.throttled_ms": {
+     "median": 0.0,
+     "min": 0.0,
+     "max": 0.0,
+     "rounds": [0.0, 0.0, 0.0]
+    }
+   }
+  },
+  "rtt030/short-c1": {
+   "group": "load",
+   "scenario": "short",
+   "net": "rtt030",
+   "concurrency": 1,
+   "params": {
+    "concurrency": 1,
+    "duration_s": 5,
+    "interval_ms": 0,
+    "min": 60,
+    "size": 64,
+    "timeout_s": 20
+   },
+   "wide": true,
+   "rounds": 3,
+   "attempts": 221,
+   "failed": 0,
+   "errors": {},
+   "ledger": {
+    "attempted": 224,
+    "client_failed": 0,
+    "delivered": 224,
+    "replayed": 0,
+    "lost_after_success": 0,
+    "delivered_failed": 0,
+    "partial": 0
+   },
+   "ping_p50_ms": {
+    "median": 35.6,
+    "min": 34.0,
+    "max": 35.6,
+    "rounds": [34.0, 35.6, 35.6]
+   },
+   "pooled": {
+    "short.connect_ms": {
+     "n": 221,
+     "p50": 0.126,
+     "p95": 0.186,
+     "p99": 0.236,
+     "max": 0.432
+    },
+    "short.first_byte_ms": {
+     "n": 221,
+     "p50": 68.244,
+     "p95": 71.344,
+     "p99": 74.971,
+     "max": 75.595
+    },
+    "short.total_ms": {
+     "n": 221,
+     "p50": 68.294,
+     "p95": 71.402,
+     "p99": 75.037,
+     "max": 75.637
+    }
+   },
+   "metrics": {
+    "access.cpu_ms_per_op": {
+     "median": 1.757,
+     "min": 1.622,
+     "max": 1.781,
+     "rounds": [1.781, 1.757, 1.622]
+    },
+    "access.cpu_pct": {
+     "median": 2.5,
+     "min": 2.3,
+     "max": 2.5,
+     "rounds": [2.5, 2.5, 2.3]
+    },
+    "access.fds_peak": {
+     "median": 20,
+     "min": 19,
+     "max": 20,
+     "rounds": [20, 19, 20]
+    },
+    "access.rss_kb_peak": {
+     "median": 17308,
+     "min": 17284,
+     "max": 17328,
+     "rounds": [17284, 17308, 17328]
+    },
+    "access.threads_peak": {
+     "median": 13,
+     "min": 13,
+     "max": 13,
+     "rounds": [13, 13, 13]
+    },
+    "device.cpu_ms_per_op": {
+     "median": 1.892,
+     "min": 1.892,
+     "max": 1.918,
+     "rounds": [1.918, 1.892, 1.892]
+    },
+    "device.cpu_pct": {
+     "median": 2.7,
+     "min": 2.7,
+     "max": 2.7,
+     "rounds": [2.7, 2.7, 2.7]
+    },
+    "device.fds_peak": {
+     "median": 33,
+     "min": 33,
+     "max": 33,
+     "rounds": [33, 33, 33]
+    },
+    "device.rss_kb_peak": {
+     "median": 17480,
+     "min": 17248,
+     "max": 17544,
+     "rounds": [17480, 17544, 17248]
+    },
+    "device.threads_peak": {
+     "median": 13,
+     "min": 13,
+     "max": 13,
+     "rounds": [13, 13, 13]
+    },
+    "relay.cpu_ms_per_op": {
+     "median": 1.622,
+     "min": 1.622,
+     "max": 1.781,
+     "rounds": [1.781, 1.622, 1.622]
+    },
+    "relay.cpu_pct": {
+     "median": 2.3,
+     "min": 2.3,
+     "max": 2.5,
+     "rounds": [2.5, 2.3, 2.3]
+    },
+    "relay.fds_peak": {
+     "median": 45,
+     "min": 45,
+     "max": 45,
+     "rounds": [45, 45, 45]
+    },
+    "relay.rss_kb_peak": {
+     "median": 18892,
+     "min": 18876,
+     "max": 18944,
+     "rounds": [18892, 18876, 18944]
+    },
+    "relay.threads_peak": {
+     "median": 7,
+     "min": 7,
+     "max": 7,
+     "rounds": [7, 7, 7]
+    },
+    "relay.throttled_ms": {
+     "median": 0.0,
+     "min": 0.0,
+     "max": 0.0,
+     "rounds": [0.0, 0.0, 0.0]
+    },
+    "short.connect_ms.max": {
+     "median": 0.248,
+     "min": 0.224,
+     "max": 0.432,
+     "rounds": [0.432, 0.248, 0.224]
+    },
+    "short.connect_ms.p50": {
+     "median": 0.124,
+     "min": 0.122,
+     "max": 0.131,
+     "rounds": [0.131, 0.124, 0.122]
+    },
+    "short.connect_ms.p95": {
+     "median": 0.172,
+     "min": 0.172,
+     "max": 0.228,
+     "rounds": [0.228, 0.172, 0.172]
+    },
+    "short.connect_ms.p99": {
+     "median": 0.248,
+     "min": 0.224,
+     "max": 0.432,
+     "rounds": [0.432, 0.248, 0.224]
+    },
+    "short.failure_rate": {
+     "median": 0,
+     "min": 0,
+     "max": 0,
+     "rounds": [0, 0, 0]
+    },
+    "short.first_byte_ms.max": {
+     "median": 75.544,
+     "min": 74.971,
+     "max": 75.595,
+     "rounds": [74.971, 75.595, 75.544]
+    },
+    "short.first_byte_ms.p50": {
+     "median": 68.221,
+     "min": 68.197,
+     "max": 68.313,
+     "rounds": [68.313, 68.197, 68.221]
+    },
+    "short.first_byte_ms.p95": {
+     "median": 70.611,
+     "min": 70.584,
+     "max": 71.682,
+     "rounds": [71.682, 70.584, 70.611]
+    },
+    "short.first_byte_ms.p99": {
+     "median": 75.544,
+     "min": 74.971,
+     "max": 75.595,
+     "rounds": [74.971, 75.595, 75.544]
+    },
+    "short.ok_per_second": {
+     "median": 14.634,
+     "min": 14.578,
+     "max": 14.673,
+     "rounds": [14.578, 14.673, 14.634]
+    },
+    "short.total_ms.max": {
+     "median": 75.579,
+     "min": 75.037,
+     "max": 75.637,
+     "rounds": [75.037, 75.637, 75.579]
+    },
+    "short.total_ms.p50": {
+     "median": 68.267,
+     "min": 68.238,
+     "max": 68.372,
+     "rounds": [68.372, 68.238, 68.267]
+    },
+    "short.total_ms.p95": {
+     "median": 70.666,
+     "min": 70.637,
+     "max": 71.7,
+     "rounds": [71.7, 70.637, 70.666]
+    },
+    "short.total_ms.p99": {
+     "median": 75.579,
+     "min": 75.037,
+     "max": 75.637,
+     "rounds": [75.037, 75.637, 75.579]
+    }
+   }
+  },
+  "rtt030/short-c32": {
+   "group": "load",
+   "scenario": "short",
+   "net": "rtt030",
+   "concurrency": 32,
+   "params": {
+    "concurrency": 32,
+    "duration_s": 5,
+    "interval_ms": 0,
+    "min": 60,
+    "size": 64,
+    "timeout_s": 20
+   },
+   "wide": true,
+   "rounds": 3,
+   "attempts": 4228,
+   "failed": 0,
+   "errors": {},
+   "ledger": {
+    "attempted": 4231,
+    "client_failed": 0,
+    "delivered": 4231,
+    "replayed": 0,
+    "lost_after_success": 0,
+    "delivered_failed": 0,
+    "partial": 0
+   },
+   "ping_p50_ms": {
+    "median": 35.6,
+    "min": 34.0,
+    "max": 35.6,
+    "rounds": [34.0, 35.6, 35.6]
+   },
+   "pooled": {
+    "short.connect_ms": {
+     "n": 4228,
+     "p50": 0.054,
+     "p95": 0.171,
+     "p99": 0.298,
+     "max": 1.48
+    },
+    "short.first_byte_ms": {
+     "n": 4228,
+     "p50": 126.87,
+     "p95": 130.356,
+     "p99": 136.542,
+     "max": 159.786
+    },
+    "short.total_ms": {
+     "n": 4228,
+     "p50": 126.889,
+     "p95": 130.368,
+     "p99": 136.557,
+     "max": 159.797
+    }
+   },
+   "metrics": {
+    "access.cpu_ms_per_op": {
+     "median": 0.903,
+     "min": 0.9,
+     "max": 0.928,
+     "rounds": [0.903, 0.9, 0.928]
+    },
+    "access.cpu_pct": {
+     "median": 24.4,
+     "min": 24.3,
+     "max": 25.0,
+     "rounds": [24.3, 24.4, 25.0]
+    },
+    "access.fds_peak": {
+     "median": 142,
+     "min": 125,
+     "max": 144,
+     "rounds": [142, 144, 125]
+    },
+    "access.rss_kb_peak": {
+     "median": 24400,
+     "min": 24164,
+     "max": 25092,
+     "rounds": [24400, 25092, 24164]
+    },
+    "access.threads_peak": {
+     "median": 14,
+     "min": 14,
+     "max": 14,
+     "rounds": [14, 14, 14]
+    },
+    "device.cpu_ms_per_op": {
+     "median": 0.946,
+     "min": 0.921,
+     "max": 0.999,
+     "rounds": [0.946, 0.921, 0.999]
+    },
+    "device.cpu_pct": {
+     "median": 25.4,
+     "min": 25.0,
+     "max": 26.8,
+     "rounds": [25.4, 25.0, 26.8]
+    },
+    "device.fds_peak": {
+     "median": 95,
+     "min": 93,
+     "max": 95,
+     "rounds": [93, 95, 95]
+    },
+    "device.rss_kb_peak": {
+     "median": 24296,
+     "min": 24244,
+     "max": 25028,
+     "rounds": [24296, 25028, 24244]
+    },
+    "device.threads_peak": {
+     "median": 14,
+     "min": 14,
+     "max": 14,
+     "rounds": [14, 14, 14]
+    },
+    "relay.cpu_ms_per_op": {
+     "median": 0.768,
+     "min": 0.758,
+     "max": 0.815,
+     "rounds": [0.768, 0.758, 0.815]
+    },
+    "relay.cpu_pct": {
+     "median": 20.6,
+     "min": 20.6,
+     "max": 21.9,
+     "rounds": [20.6, 20.6, 21.9]
+    },
+    "relay.fds_peak": {
+     "median": 103,
+     "min": 103,
+     "max": 104,
+     "rounds": [103, 104, 103]
+    },
+    "relay.rss_kb_peak": {
+     "median": 24972,
+     "min": 24532,
+     "max": 24976,
+     "rounds": [24972, 24976, 24532]
+    },
+    "relay.threads_peak": {
+     "median": 8,
+     "min": 8,
+     "max": 8,
+     "rounds": [8, 8, 8]
+    },
+    "relay.throttled_ms": {
+     "median": 0.0,
+     "min": 0.0,
+     "max": 0.0,
+     "rounds": [0.0, 0.0, 0.0]
+    },
+    "short.connect_ms.max": {
+     "median": 1.019,
+     "min": 0.537,
+     "max": 1.48,
+     "rounds": [1.019, 0.537, 1.48]
+    },
+    "short.connect_ms.p50": {
+     "median": 0.054,
+     "min": 0.052,
+     "max": 0.058,
+     "rounds": [0.054, 0.052, 0.058]
+    },
+    "short.connect_ms.p95": {
+     "median": 0.16,
+     "min": 0.155,
+     "max": 0.195,
+     "rounds": [0.16, 0.155, 0.195]
+    },
+    "short.connect_ms.p99": {
+     "median": 0.259,
+     "min": 0.25,
+     "max": 0.366,
+     "rounds": [0.259, 0.25, 0.366]
+    },
+    "short.failure_rate": {
+     "median": 0,
+     "min": 0,
+     "max": 0,
+     "rounds": [0, 0, 0]
+    },
+    "short.first_byte_ms.max": {
+     "median": 146.735,
+     "min": 144.235,
+     "max": 159.786,
+     "rounds": [144.235, 146.735, 159.786]
+    },
+    "short.first_byte_ms.p50": {
+     "median": 126.932,
+     "min": 126.755,
+     "max": 126.966,
+     "rounds": [126.932, 126.966, 126.755]
+    },
+    "short.first_byte_ms.p95": {
+     "median": 130.391,
+     "min": 129.726,
+     "max": 130.558,
+     "rounds": [129.726, 130.391, 130.558]
+    },
+    "short.first_byte_ms.p99": {
+     "median": 136.542,
+     "min": 132.126,
+     "max": 140.387,
+     "rounds": [132.126, 136.542, 140.387]
+    },
+    "short.ok_per_second": {
+     "median": 275.696,
+     "min": 274.96,
+     "max": 277.891,
+     "rounds": [274.96, 277.891, 275.696]
+    },
+    "short.total_ms.max": {
+     "median": 146.748,
+     "min": 144.245,
+     "max": 159.797,
+     "rounds": [144.245, 146.748, 159.797]
+    },
+    "short.total_ms.p50": {
+     "median": 126.947,
+     "min": 126.77,
+     "max": 126.983,
+     "rounds": [126.947, 126.983, 126.77]
+    },
+    "short.total_ms.p95": {
+     "median": 130.408,
+     "min": 129.737,
+     "max": 130.568,
+     "rounds": [129.737, 130.408, 130.568]
+    },
+    "short.total_ms.p99": {
+     "median": 136.557,
+     "min": 132.131,
+     "max": 140.397,
+     "rounds": [132.131, 136.557, 140.397]
+    }
+   }
+  },
+  "rtt030/short-c256": {
+   "group": "load",
+   "scenario": "short",
+   "net": "rtt030",
+   "concurrency": 256,
+   "params": {
+    "concurrency": 256,
+    "duration_s": 5,
+    "interval_ms": 0,
+    "min": 60,
+    "size": 64,
+    "timeout_s": 20
+   },
+   "wide": true,
+   "rounds": 3,
+   "attempts": 25598,
+   "failed": 0,
+   "errors": {},
+   "ledger": {
+    "attempted": 25601,
+    "client_failed": 0,
+    "delivered": 25601,
+    "replayed": 0,
+    "lost_after_success": 0,
+    "delivered_failed": 0,
+    "partial": 0
+   },
+   "ping_p50_ms": {
+    "median": 35.6,
+    "min": 34.0,
+    "max": 35.6,
+    "rounds": [34.0, 35.6, 35.6]
+   },
+   "pooled": {
+    "short.connect_ms": {
+     "n": 25598,
+     "p50": 0.03,
+     "p95": 0.153,
+     "p99": 0.432,
+     "max": 26.315
+    },
+    "short.first_byte_ms": {
+     "n": 25598,
+     "p50": 149.616,
+     "p95": 186.671,
+     "p99": 234.652,
+     "max": 274.639
+    },
+    "short.total_ms": {
+     "n": 25598,
+     "p50": 149.633,
+     "p95": 186.699,
+     "p99": 234.66,
+     "max": 274.645
+    }
+   },
+   "metrics": {
+    "access.cpu_ms_per_op": {
+     "median": 0.476,
+     "min": 0.475,
+     "max": 0.482,
+     "rounds": [0.475, 0.482, 0.476]
+    },
+    "access.cpu_pct": {
+     "median": 77.5,
+     "min": 77.1,
+     "max": 77.9,
+     "rounds": [77.1, 77.9, 77.5]
+    },
+    "access.fds_peak": {
+     "median": 666,
+     "min": 662,
+     "max": 668,
+     "rounds": [668, 666, 662]
+    },
+    "access.rss_kb_peak": {
+     "median": 47664,
+     "min": 47008,
+     "max": 47988,
+     "rounds": [47664, 47008, 47988]
+    },
+    "access.threads_peak": {
+     "median": 14,
+     "min": 14,
+     "max": 16,
+     "rounds": [16, 14, 14]
+    },
+    "device.cpu_ms_per_op": {
+     "median": 0.488,
+     "min": 0.488,
+     "max": 0.489,
+     "rounds": [0.488, 0.488, 0.489]
+    },
+    "device.cpu_pct": {
+     "median": 79.1,
+     "min": 78.7,
+     "max": 79.5,
+     "rounds": [79.1, 78.7, 79.5]
+    },
+    "device.fds_peak": {
+     "median": 275,
+     "min": 275,
+     "max": 279,
+     "rounds": [275, 279, 275]
+    },
+    "device.rss_kb_peak": {
+     "median": 43316,
+     "min": 42812,
+     "max": 43348,
+     "rounds": [43348, 42812, 43316]
+    },
+    "device.threads_peak": {
+     "median": 15,
+     "min": 15,
+     "max": 15,
+     "rounds": [15, 15, 15]
+    },
+    "relay.cpu_ms_per_op": {
+     "median": 0.409,
+     "min": 0.407,
+     "max": 0.412,
+     "rounds": [0.407, 0.409, 0.412]
+    },
+    "relay.cpu_pct": {
+     "median": 66.0,
+     "min": 66.0,
+     "max": 67.0,
+     "rounds": [66.0, 66.0, 67.0]
+    },
+    "relay.fds_peak": {
+     "median": 391,
+     "min": 370,
+     "max": 391,
+     "rounds": [370, 391, 391]
+    },
+    "relay.rss_kb_peak": {
+     "median": 49144,
+     "min": 49104,
+     "max": 49204,
+     "rounds": [49104, 49144, 49204]
+    },
+    "relay.threads_peak": {
+     "median": 8,
+     "min": 8,
+     "max": 8,
+     "rounds": [8, 8, 8]
+    },
+    "relay.throttled_ms": {
+     "median": 605.1,
+     "min": 515.4,
+     "max": 711.2,
+     "rounds": [515.4, 605.1, 711.2]
+    },
+    "short.connect_ms.max": {
+     "median": 16.252,
+     "min": 13.168,
+     "max": 26.315,
+     "rounds": [13.168, 16.252, 26.315]
+    },
+    "short.connect_ms.p50": {
+     "median": 0.03,
+     "min": 0.03,
+     "max": 0.031,
+     "rounds": [0.03, 0.031, 0.03]
+    },
+    "short.connect_ms.p95": {
+     "median": 0.147,
+     "min": 0.145,
+     "max": 0.168,
+     "rounds": [0.147, 0.168, 0.145]
+    },
+    "short.connect_ms.p99": {
+     "median": 0.415,
+     "min": 0.363,
+     "max": 0.541,
+     "rounds": [0.363, 0.541, 0.415]
+    },
+    "short.failure_rate": {
+     "median": 0,
+     "min": 0,
+     "max": 0,
+     "rounds": [0, 0, 0]
+    },
+    "short.first_byte_ms.max": {
+     "median": 266.348,
+     "min": 264.171,
+     "max": 274.639,
+     "rounds": [266.348, 264.171, 274.639]
+    },
+    "short.first_byte_ms.p50": {
+     "median": 149.877,
+     "min": 148.252,
+     "max": 150.793,
+     "rounds": [150.793, 148.252, 149.877]
+    },
+    "short.first_byte_ms.p95": {
+     "median": 181.652,
+     "min": 179.253,
+     "max": 201.586,
+     "rounds": [179.253, 201.586, 181.652]
+    },
+    "short.first_byte_ms.p99": {
+     "median": 220.495,
+     "min": 217.861,
+     "max": 241.351,
+     "rounds": [220.495, 241.351, 217.861]
+    },
+    "short.ok_per_second": {
+     "median": 1661.175,
+     "min": 1650.07,
+     "max": 1664.613,
+     "rounds": [1661.175, 1650.07, 1664.613]
+    },
+    "short.total_ms.max": {
+     "median": 266.358,
+     "min": 264.181,
+     "max": 274.645,
+     "rounds": [266.358, 264.181, 274.645]
+    },
+    "short.total_ms.p50": {
+     "median": 149.886,
+     "min": 148.258,
+     "max": 150.801,
+     "rounds": [150.801, 148.258, 149.886]
+    },
+    "short.total_ms.p95": {
+     "median": 181.659,
+     "min": 179.257,
+     "max": 201.593,
+     "rounds": [179.257, 201.593, 181.659]
+    },
+    "short.total_ms.p99": {
+     "median": 220.5,
+     "min": 217.869,
+     "max": 241.366,
+     "rounds": [220.5, 241.366, 217.869]
+    }
+   }
+  },
+  "rtt030/ws-c64": {
+   "group": "load",
+   "scenario": "ws",
+   "net": "rtt030",
+   "concurrency": 64,
+   "params": {
+    "concurrency": 64,
+    "duration_s": 5,
+    "interval_ms": 200,
+    "min": 0,
+    "size": 64,
+    "timeout_s": 20
+   },
+   "wide": true,
+   "rounds": 3,
+   "attempts": 4800,
+   "failed": 0,
+   "errors": {},
+   "ledger": {
+    "attempted": 195,
+    "client_failed": 0,
+    "delivered": 195,
+    "replayed": 0,
+    "lost_after_success": 0,
+    "delivered_failed": 0,
+    "partial": 0
+   },
+   "ping_p50_ms": {
+    "median": 35.6,
+    "min": 34.0,
+    "max": 35.6,
+    "rounds": [34.0, 35.6, 35.6]
+   },
+   "pooled": {
+    "ws.connect_ms": {
+     "n": 192,
+     "p50": 0.081,
+     "p95": 12.759,
+     "p99": 14.37,
+     "max": 14.377
+    },
+    "ws.echo_ms": {
+     "n": 4800,
+     "p50": 36.485,
+     "p95": 42.077,
+     "p99": 46.851,
+     "max": 51.733
+    },
+    "ws.setup_ms": {
+     "n": 192,
+     "p50": 149.39,
+     "p95": 167.248,
+     "p99": 167.503,
+     "max": 167.692
+    }
+   },
+   "metrics": {
+    "access.cpu_ms_per_op": {
+     "median": 0.106,
+     "min": 0.094,
+     "max": 0.144,
+     "rounds": [0.094, 0.106, 0.144]
+    },
+    "access.cpu_pct": {
+     "median": 3.3,
+     "min": 2.9,
+     "max": 4.5,
+     "rounds": [2.9, 3.3, 4.5]
+    },
+    "access.fds_peak": {
+     "median": 144,
+     "min": 144,
+     "max": 144,
+     "rounds": [144, 144, 144]
+    },
+    "access.rss_kb_peak": {
+     "median": 20528,
+     "min": 20060,
+     "max": 20804,
+     "rounds": [20804, 20528, 20060]
+    },
+    "access.threads_peak": {
+     "median": 14,
+     "min": 14,
+     "max": 14,
+     "rounds": [14, 14, 14]
+    },
+    "device.cpu_ms_per_op": {
+     "median": 0.1,
+     "min": 0.087,
+     "max": 0.1,
+     "rounds": [0.087, 0.1, 0.1]
+    },
+    "device.cpu_pct": {
+     "median": 3.1,
+     "min": 2.7,
+     "max": 3.1,
+     "rounds": [2.7, 3.1, 3.1]
+    },
+    "device.fds_peak": {
+     "median": 159,
+     "min": 159,
+     "max": 159,
+     "rounds": [159, 159, 159]
+    },
+    "device.rss_kb_peak": {
+     "median": 21876,
+     "min": 21764,
+     "max": 21892,
+     "rounds": [21876, 21764, 21892]
+    },
+    "device.threads_peak": {
+     "median": 14,
+     "min": 13,
+     "max": 16,
+     "rounds": [13, 16, 14]
+    },
+    "relay.cpu_ms_per_op": {
+     "median": 0.062,
+     "min": 0.056,
+     "max": 0.069,
+     "rounds": [0.056, 0.069, 0.062]
+    },
+    "relay.cpu_pct": {
+     "median": 1.9,
+     "min": 1.7,
+     "max": 2.1,
+     "rounds": [1.7, 2.1, 1.9]
+    },
+    "relay.fds_peak": {
+     "median": 171,
+     "min": 171,
+     "max": 171,
+     "rounds": [171, 171, 171]
+    },
+    "relay.rss_kb_peak": {
+     "median": 23128,
+     "min": 22476,
+     "max": 23532,
+     "rounds": [23532, 22476, 23128]
+    },
+    "relay.threads_peak": {
+     "median": 8,
+     "min": 8,
+     "max": 8,
+     "rounds": [8, 8, 8]
+    },
+    "relay.throttled_ms": {
+     "median": 0.0,
+     "min": 0.0,
+     "max": 0.0,
+     "rounds": [0.0, 0.0, 0.0]
+    },
+    "ws.connect_ms.max": {
+     "median": 13.089,
+     "min": 5.177,
+     "max": 14.377,
+     "rounds": [13.089, 5.177, 14.377]
+    },
+    "ws.connect_ms.p50": {
+     "median": 0.078,
+     "min": 0.073,
+     "max": 0.102,
+     "rounds": [0.073, 0.102, 0.078]
+    },
+    "ws.connect_ms.p95": {
+     "median": 12.759,
+     "min": 4.886,
+     "max": 14.235,
+     "rounds": [12.759, 4.886, 14.235]
+    },
+    "ws.connect_ms.p99": {
+     "median": 13.089,
+     "min": 5.177,
+     "max": 14.377,
+     "rounds": [13.089, 5.177, 14.377]
+    },
+    "ws.echo_ms.max": {
+     "median": 47.01,
+     "min": 46.788,
+     "max": 51.733,
+     "rounds": [47.01, 46.788, 51.733]
+    },
+    "ws.echo_ms.p50": {
+     "median": 36.562,
+     "min": 36.033,
+     "max": 37.426,
+     "rounds": [36.562, 36.033, 37.426]
+    },
+    "ws.echo_ms.p95": {
+     "median": 42,
+     "min": 41.127,
+     "max": 43.685,
+     "rounds": [42, 41.127, 43.685]
+    },
+    "ws.echo_ms.p99": {
+     "median": 44.472,
+     "min": 44.39,
+     "max": 49.071,
+     "rounds": [44.39, 44.472, 49.071]
+    },
+    "ws.failure_rate": {
+     "median": 0,
+     "min": 0,
+     "max": 0,
+     "rounds": [0, 0, 0]
+    },
+    "ws.ok_per_second": {
+     "median": 317.572,
+     "min": 317.204,
+     "max": 317.648,
+     "rounds": [317.648, 317.572, 317.204]
+    },
+    "ws.setup_ms.max": {
+     "median": 166.804,
+     "min": 161.199,
+     "max": 167.692,
+     "rounds": [161.199, 166.804, 167.692]
+    },
+    "ws.setup_ms.p50": {
+     "median": 149.39,
+     "min": 145.488,
+     "max": 150.366,
+     "rounds": [145.488, 149.39, 150.366]
+    },
+    "ws.setup_ms.p95": {
+     "median": 166.061,
+     "min": 161,
+     "max": 167.463,
+     "rounds": [161, 166.061, 167.463]
+    },
+    "ws.setup_ms.p99": {
+     "median": 166.804,
+     "min": 161.199,
+     "max": 167.692,
+     "rounds": [161.199, 166.804, 167.692]
+    }
+   }
+  },
+  "rtt030/ws-c256": {
+   "group": "load",
+   "scenario": "ws",
+   "net": "rtt030",
+   "concurrency": 256,
+   "params": {
+    "concurrency": 256,
+    "duration_s": 5,
+    "interval_ms": 200,
+    "min": 0,
+    "size": 64,
+    "timeout_s": 20
+   },
+   "wide": true,
+   "rounds": 3,
+   "attempts": 18750,
+   "failed": 0,
+   "errors": {},
+   "ledger": {
+    "attempted": 771,
+    "client_failed": 0,
+    "delivered": 771,
+    "replayed": 0,
+    "lost_after_success": 0,
+    "delivered_failed": 0,
+    "partial": 0
+   },
+   "ping_p50_ms": {
+    "median": 35.6,
+    "min": 34.0,
+    "max": 35.6,
+    "rounds": [34.0, 35.6, 35.6]
+   },
+   "pooled": {
+    "ws.connect_ms": {
+     "n": 768,
+     "p50": 0.176,
+     "p95": 9.914,
+     "p99": 14.268,
+     "max": 26.247
+    },
+    "ws.echo_ms": {
+     "n": 18750,
+     "p50": 35.339,
+     "p95": 37.082,
+     "p99": 40.038,
+     "max": 49.949
+    },
+    "ws.setup_ms": {
+     "n": 768,
+     "p50": 200.42,
+     "p95": 267.244,
+     "p99": 269.108,
+     "max": 270.018
+    }
+   },
+   "metrics": {
+    "access.cpu_ms_per_op": {
+     "median": 0.086,
+     "min": 0.086,
+     "max": 0.099,
+     "rounds": [0.086, 0.086, 0.099]
+    },
+    "access.cpu_pct": {
+     "median": 10.4,
+     "min": 10.4,
+     "max": 11.9,
+     "rounds": [10.4, 10.4, 11.9]
+    },
+    "access.fds_peak": {
+     "median": 528,
+     "min": 528,
+     "max": 528,
+     "rounds": [528, 528, 528]
+    },
+    "access.rss_kb_peak": {
+     "median": 32988,
+     "min": 29956,
+     "max": 34056,
+     "rounds": [34056, 32988, 29956]
+    },
+    "access.threads_peak": {
+     "median": 14,
+     "min": 14,
+     "max": 14,
+     "rounds": [14, 14, 14]
+    },
+    "device.cpu_ms_per_op": {
+     "median": 0.08,
+     "min": 0.08,
+     "max": 0.118,
+     "rounds": [0.08, 0.08, 0.118]
+    },
+    "device.cpu_pct": {
+     "median": 9.6,
+     "min": 9.6,
+     "max": 14.2,
+     "rounds": [9.6, 9.6, 14.2]
+    },
+    "device.fds_peak": {
+     "median": 543,
+     "min": 543,
+     "max": 543,
+     "rounds": [543, 543, 543]
+    },
+    "device.rss_kb_peak": {
+     "median": 38892,
+     "min": 38384,
+     "max": 39404,
+     "rounds": [38384, 38892, 39404]
+    },
+    "device.threads_peak": {
+     "median": 14,
+     "min": 14,
+     "max": 14,
+     "rounds": [14, 14, 14]
+    },
+    "relay.cpu_ms_per_op": {
+     "median": 0.054,
+     "min": 0.054,
+     "max": 0.054,
+     "rounds": [0.054, 0.054, 0.054]
+    },
+    "relay.cpu_pct": {
+     "median": 6.5,
+     "min": 6.5,
+     "max": 6.5,
+     "rounds": [6.5, 6.5, 6.5]
+    },
+    "relay.fds_peak": {
+     "median": 555,
+     "min": 555,
+     "max": 555,
+     "rounds": [555, 555, 555]
+    },
+    "relay.rss_kb_peak": {
+     "median": 40628,
+     "min": 40172,
+     "max": 40848,
+     "rounds": [40628, 40172, 40848]
+    },
+    "relay.threads_peak": {
+     "median": 8,
+     "min": 8,
+     "max": 8,
+     "rounds": [8, 8, 8]
+    },
+    "relay.throttled_ms": {
+     "median": 0.0,
+     "min": 0.0,
+     "max": 0.0,
+     "rounds": [0.0, 0.0, 0.0]
+    },
+    "ws.connect_ms.max": {
+     "median": 17.624,
+     "min": 13.754,
+     "max": 26.247,
+     "rounds": [17.624, 26.247, 13.754]
+    },
+    "ws.connect_ms.p50": {
+     "median": 0.166,
+     "min": 0.144,
+     "max": 0.276,
+     "rounds": [0.166, 0.144, 0.276]
+    },
+    "ws.connect_ms.p95": {
+     "median": 9.557,
+     "min": 5.909,
+     "max": 14.084,
+     "rounds": [9.557, 14.084, 5.909]
+    },
+    "ws.connect_ms.p99": {
+     "median": 13.608,
+     "min": 11.018,
+     "max": 14.448,
+     "rounds": [11.018, 14.448, 13.608]
+    },
+    "ws.echo_ms.max": {
+     "median": 45.565,
+     "min": 44.646,
+     "max": 49.949,
+     "rounds": [44.646, 45.565, 49.949]
+    },
+    "ws.echo_ms.p50": {
+     "median": 35.311,
+     "min": 35.237,
+     "max": 35.492,
+     "rounds": [35.492, 35.237, 35.311]
+    },
+    "ws.echo_ms.p95": {
+     "median": 37.062,
+     "min": 36.545,
+     "max": 37.861,
+     "rounds": [37.062, 36.545, 37.861]
+    },
+    "ws.echo_ms.p99": {
+     "median": 38.059,
+     "min": 37.989,
+     "max": 44.014,
+     "rounds": [38.059, 37.989, 44.014]
+    },
+    "ws.failure_rate": {
+     "median": 0,
+     "min": 0,
+     "max": 0,
+     "rounds": [0, 0, 0]
+    },
+    "ws.ok_per_second": {
+     "median": 1232.263,
+     "min": 1232.085,
+     "max": 1233.779,
+     "rounds": [1233.779, 1232.263, 1232.085]
+    },
+    "ws.setup_ms.max": {
+     "median": 267.507,
+     "min": 267.495,
+     "max": 270.018,
+     "rounds": [270.018, 267.495, 267.507]
+    },
+    "ws.setup_ms.p50": {
+     "median": 198.101,
+     "min": 197.407,
+     "max": 200.497,
+     "rounds": [198.101, 197.407, 200.497]
+    },
+    "ws.setup_ms.p95": {
+     "median": 267.299,
+     "min": 266.155,
+     "max": 268.961,
+     "rounds": [268.961, 267.299, 266.155]
+    },
+    "ws.setup_ms.p99": {
+     "median": 267.45,
+     "min": 267.143,
+     "max": 269.536,
+     "rounds": [269.536, 267.45, 267.143]
+    }
+   }
+  }
+ }
+}

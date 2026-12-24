@@ -1,0 +1,5862 @@
+{
+ "schema": 1,
+ "before": "ab-0.2.0",
+ "after": "ab-0.3.0",
+ "matrix": {
+  "rtt050/short": {
+   "before": {
+    "attempts": 552,
+    "failed": 0
+   },
+   "after": {
+    "attempts": 551,
+    "failed": 0
+   },
+   "short.total_ms.p50": {
+    "before": {
+     "median": 109.536,
+     "min": 109.217,
+     "max": 109.576,
+     "rounds": [109.217, 109.536, 109.576]
+    },
+    "after": {
+     "median": 108.955,
+     "min": 108.702,
+     "max": 109.42,
+     "rounds": [108.702, 108.955, 109.42]
+    }
+   },
+   "short.total_ms.p95": {
+    "before": {
+     "median": 115.073,
+     "min": 114.41,
+     "max": 116.827,
+     "rounds": [114.41, 116.827, 115.073]
+    },
+    "after": {
+     "median": 114.195,
+     "min": 112.561,
+     "max": 117.455,
+     "rounds": [117.455, 112.561, 114.195]
+    }
+   },
+   "short.total_ms.p99": {
+    "before": {
+     "median": 117.596,
+     "min": 116.897,
+     "max": 121.755,
+     "rounds": [116.897, 117.596, 121.755]
+    },
+    "after": {
+     "median": 118.691,
+     "min": 114.034,
+     "max": 121.816,
+     "rounds": [121.816, 114.034, 118.691]
+    }
+   },
+   "access.cpu_ms_per_op": {
+    "before": {
+     "median": 1.25,
+     "min": 1.25,
+     "max": 1.25,
+     "rounds": [1.25, 1.25, 1.25]
+    },
+    "after": {
+     "median": 1.475,
+     "min": 1.413,
+     "max": 1.522,
+     "rounds": [1.413, 1.475, 1.522]
+    }
+   },
+   "access.cpu_s_per_gib": {
+    "before": null,
+    "after": null
+   },
+   "access.rss_kb_peak": {
+    "before": {
+     "median": 15860,
+     "min": 15724,
+     "max": 16036,
+     "rounds": [16036, 15724, 15860]
+    },
+    "after": {
+     "median": 17592,
+     "min": 17584,
+     "max": 17856,
+     "rounds": [17856, 17584, 17592]
+    }
+   },
+   "relay.cpu_ms_per_op": {
+    "before": {
+     "median": 1.087,
+     "min": 1.033,
+     "max": 1.087,
+     "rounds": [1.087, 1.033, 1.087]
+    },
+    "after": {
+     "median": 1.141,
+     "min": 1.087,
+     "max": 1.147,
+     "rounds": [1.087, 1.147, 1.141]
+    }
+   },
+   "relay.cpu_s_per_gib": {
+    "before": null,
+    "after": null
+   },
+   "relay.rss_kb_peak": {
+    "before": {
+     "median": 17312,
+     "min": 16956,
+     "max": 17312,
+     "rounds": [17312, 16956, 17312]
+    },
+    "after": {
+     "median": 18960,
+     "min": 18904,
+     "max": 19240,
+     "rounds": [18904, 18960, 19240]
+    }
+   },
+   "device.cpu_ms_per_op": {
+    "before": {
+     "median": 1.413,
+     "min": 1.359,
+     "max": 1.413,
+     "rounds": [1.359, 1.413, 1.413]
+    },
+    "after": {
+     "median": 1.576,
+     "min": 1.522,
+     "max": 1.913,
+     "rounds": [1.576, 1.913, 1.522]
+    }
+   },
+   "device.cpu_s_per_gib": {
+    "before": null,
+    "after": null
+   },
+   "device.rss_kb_peak": {
+    "before": {
+     "median": 16376,
+     "min": 16048,
+     "max": 16404,
+     "rounds": [16048, 16404, 16376]
+    },
+    "after": {
+     "median": 18168,
+     "min": 17948,
+     "max": 18516,
+     "rounds": [18516, 17948, 18168]
+    }
+   }
+  },
+  "rtt050/keys": {
+   "before": {
+    "attempts": 1176,
+    "failed": 0
+   },
+   "after": {
+    "attempts": 1176,
+    "failed": 0
+   },
+   "keys.echo_ms.p50": {
+    "before": {
+     "median": 56.313,
+     "min": 56.311,
+     "max": 56.46,
+     "rounds": [56.311, 56.313, 56.46]
+    },
+    "after": {
+     "median": 56.546,
+     "min": 56.449,
+     "max": 56.719,
+     "rounds": [56.546, 56.719, 56.449]
+    }
+   },
+   "keys.echo_ms.p95": {
+    "before": {
+     "median": 58.347,
+     "min": 58.008,
+     "max": 58.39,
+     "rounds": [58.347, 58.008, 58.39]
+    },
+    "after": {
+     "median": 58.748,
+     "min": 58.352,
+     "max": 59.446,
+     "rounds": [58.748, 59.446, 58.352]
+    }
+   },
+   "keys.echo_ms.p99": {
+    "before": {
+     "median": 59.552,
+     "min": 59.51,
+     "max": 60.768,
+     "rounds": [59.552, 59.51, 60.768]
+    },
+    "after": {
+     "median": 61.598,
+     "min": 59.928,
+     "max": 65.231,
+     "rounds": [65.231, 61.598, 59.928]
+    }
+   },
+   "access.cpu_ms_per_op": {
+    "before": {
+     "median": 0.128,
+     "min": 0.128,
+     "max": 0.153,
+     "rounds": [0.128, 0.128, 0.153]
+    },
+    "after": {
+     "median": 0.153,
+     "min": 0.153,
+     "max": 0.153,
+     "rounds": [0.153, 0.153, 0.153]
+    }
+   },
+   "access.cpu_s_per_gib": {
+    "before": null,
+    "after": null
+   },
+   "access.rss_kb_peak": {
+    "before": {
+     "median": 13648,
+     "min": 13628,
+     "max": 13672,
+     "rounds": [13672, 13648, 13628]
+    },
+    "after": {
+     "median": 15984,
+     "min": 15544,
+     "max": 16348,
+     "rounds": [15544, 15984, 16348]
+    }
+   },
+   "relay.cpu_ms_per_op": {
+    "before": {
+     "median": 0.128,
+     "min": 0.128,
+     "max": 0.128,
+     "rounds": [0.128, 0.128, 0.128]
+    },
+    "after": {
+     "median": 0.128,
+     "min": 0.128,
+     "max": 0.153,
+     "rounds": [0.153, 0.128, 0.128]
+    }
+   },
+   "relay.cpu_s_per_gib": {
+    "before": null,
+    "after": null
+   },
+   "relay.rss_kb_peak": {
+    "before": {
+     "median": 13748,
+     "min": 13732,
+     "max": 13780,
+     "rounds": [13732, 13780, 13748]
+    },
+    "after": {
+     "median": 16640,
+     "min": 16524,
+     "max": 16748,
+     "rounds": [16640, 16748, 16524]
+    }
+   },
+   "device.cpu_ms_per_op": {
+    "before": {
+     "median": 0.128,
+     "min": 0.102,
+     "max": 0.128,
+     "rounds": [0.102, 0.128, 0.128]
+    },
+    "after": {
+     "median": 0.128,
+     "min": 0.128,
+     "max": 0.128,
+     "rounds": [0.128, 0.128, 0.128]
+    }
+   },
+   "device.cpu_s_per_gib": {
+    "before": null,
+    "after": null
+   },
+   "device.rss_kb_peak": {
+    "before": {
+     "median": 13424,
+     "min": 11940,
+     "max": 13456,
+     "rounds": [11940, 13424, 13456]
+    },
+    "after": {
+     "median": 15172,
+     "min": 15156,
+     "max": 15232,
+     "rounds": [15232, 15156, 15172]
+    }
+   }
+  },
+  "rtt050/bulk": {
+   "before": {
+    "attempts": 6,
+    "failed": 0
+   },
+   "after": {
+    "attempts": 6,
+    "failed": 0
+   },
+   "down.mib_s": {
+    "before": {
+     "median": 11.18,
+     "min": 10.336,
+     "max": 25.588,
+     "rounds": [11.18, 25.588, 10.336]
+    },
+    "after": {
+     "median": 11.058,
+     "min": 9.809,
+     "max": 21.834,
+     "rounds": [9.809, 21.834, 11.058]
+    }
+   },
+   "up.mib_s": {
+    "before": {
+     "median": 20.374,
+     "min": 14.935,
+     "max": 23.524,
+     "rounds": [14.935, 23.524, 20.374]
+    },
+    "after": {
+     "median": 21.489,
+     "min": 20.344,
+     "max": 27.286,
+     "rounds": [27.286, 20.344, 21.489]
+    }
+   },
+   "access.cpu_ms_per_op": {
+    "before": {
+     "median": 50.0,
+     "min": 50.0,
+     "max": 50.0,
+     "rounds": [50.0, 50.0, 50.0]
+    },
+    "after": {
+     "median": 60.0,
+     "min": 55.0,
+     "max": 60.0,
+     "rounds": [60.0, 60.0, 55.0]
+    }
+   },
+   "access.cpu_s_per_gib": {
+    "before": {
+     "median": 1.6,
+     "min": 1.6,
+     "max": 1.6,
+     "rounds": [1.6, 1.6, 1.6]
+    },
+    "after": {
+     "median": 1.92,
+     "min": 1.76,
+     "max": 1.92,
+     "rounds": [1.92, 1.92, 1.76]
+    }
+   },
+   "access.rss_kb_peak": {
+    "before": {
+     "median": 13288,
+     "min": 13144,
+     "max": 13700,
+     "rounds": [13700, 13288, 13144]
+    },
+    "after": {
+     "median": 16116,
+     "min": 16000,
+     "max": 16132,
+     "rounds": [16116, 16000, 16132]
+    }
+   },
+   "relay.cpu_ms_per_op": {
+    "before": {
+     "median": 85.0,
+     "min": 85.0,
+     "max": 95.0,
+     "rounds": [85.0, 85.0, 95.0]
+    },
+    "after": {
+     "median": 105.0,
+     "min": 95.0,
+     "max": 105.0,
+     "rounds": [105.0, 95.0, 105.0]
+    }
+   },
+   "relay.cpu_s_per_gib": {
+    "before": {
+     "median": 2.72,
+     "min": 2.72,
+     "max": 3.04,
+     "rounds": [2.72, 2.72, 3.04]
+    },
+    "after": {
+     "median": 3.36,
+     "min": 3.04,
+     "max": 3.36,
+     "rounds": [3.36, 3.04, 3.36]
+    }
+   },
+   "relay.rss_kb_peak": {
+    "before": {
+     "median": 13556,
+     "min": 13536,
+     "max": 13676,
+     "rounds": [13676, 13536, 13556]
+    },
+    "after": {
+     "median": 16696,
+     "min": 16692,
+     "max": 16724,
+     "rounds": [16692, 16724, 16696]
+    }
+   },
+   "device.cpu_ms_per_op": {
+    "before": {
+     "median": 55.0,
+     "min": 50.0,
+     "max": 60.0,
+     "rounds": [55.0, 50.0, 60.0]
+    },
+    "after": {
+     "median": 55.0,
+     "min": 50.0,
+     "max": 60.0,
+     "rounds": [60.0, 50.0, 55.0]
+    }
+   },
+   "device.cpu_s_per_gib": {
+    "before": {
+     "median": 1.76,
+     "min": 1.6,
+     "max": 1.92,
+     "rounds": [1.76, 1.6, 1.92]
+    },
+    "after": {
+     "median": 1.76,
+     "min": 1.6,
+     "max": 1.92,
+     "rounds": [1.92, 1.6, 1.76]
+    }
+   },
+   "device.rss_kb_peak": {
+    "before": {
+     "median": 11840,
+     "min": 11772,
+     "max": 11968,
+     "rounds": [11968, 11772, 11840]
+    },
+    "after": {
+     "median": 15000,
+     "min": 15000,
+     "max": 15076,
+     "rounds": [15000, 15000, 15076]
+    }
+   }
+  },
+  "rtt050/burst-c24": {
+   "before": {
+    "attempts": 216,
+    "failed": 0
+   },
+   "after": {
+    "attempts": 216,
+    "failed": 0
+   },
+   "burst.total_ms.p50": {
+    "before": {
+     "median": 216.368,
+     "min": 213.716,
+     "max": 219.099,
+     "rounds": [213.716, 219.099, 216.368]
+    },
+    "after": {
+     "median": 214.583,
+     "min": 208.799,
+     "max": 218.788,
+     "rounds": [218.788, 208.799, 214.583]
+    }
+   },
+   "burst.total_ms.p95": {
+    "before": {
+     "median": 231.426,
+     "min": 226.87,
+     "max": 234.791,
+     "rounds": [234.791, 226.87, 231.426]
+    },
+    "after": {
+     "median": 223.518,
+     "min": 219.229,
+     "max": 224.293,
+     "rounds": [224.293, 223.518, 219.229]
+    }
+   },
+   "burst.total_ms.p99": {
+    "before": {
+     "median": 231.809,
+     "min": 227.229,
+     "max": 235.029,
+     "rounds": [235.029, 227.229, 231.809]
+    },
+    "after": {
+     "median": 223.592,
+     "min": 219.295,
+     "max": 224.46,
+     "rounds": [224.46, 223.592, 219.295]
+    }
+   },
+   "access.cpu_ms_per_op": {
+    "before": {
+     "median": 1.111,
+     "min": 1.111,
+     "max": 1.25,
+     "rounds": [1.25, 1.111, 1.111]
+    },
+    "after": {
+     "median": 1.389,
+     "min": 1.111,
+     "max": 1.389,
+     "rounds": [1.389, 1.111, 1.389]
+    }
+   },
+   "access.cpu_s_per_gib": {
+    "before": null,
+    "after": null
+   },
+   "access.rss_kb_peak": {
+    "before": {
+     "median": 16604,
+     "min": 16244,
+     "max": 16904,
+     "rounds": [16904, 16604, 16244]
+    },
+    "after": {
+     "median": 20060,
+     "min": 19848,
+     "max": 20204,
+     "rounds": [20204, 19848, 20060]
+    }
+   },
+   "relay.cpu_ms_per_op": {
+    "before": {
+     "median": 1.111,
+     "min": 0.972,
+     "max": 1.25,
+     "rounds": [0.972, 1.111, 1.25]
+    },
+    "after": {
+     "median": 1.111,
+     "min": 0.833,
+     "max": 1.25,
+     "rounds": [1.111, 0.833, 1.25]
+    }
+   },
+   "relay.cpu_s_per_gib": {
+    "before": null,
+    "after": null
+   },
+   "relay.rss_kb_peak": {
+    "before": {
+     "median": 18016,
+     "min": 17460,
+     "max": 18236,
+     "rounds": [17460, 18016, 18236]
+    },
+    "after": {
+     "median": 20728,
+     "min": 20328,
+     "max": 21212,
+     "rounds": [20728, 20328, 21212]
+    }
+   },
+   "device.cpu_ms_per_op": {
+    "before": {
+     "median": 1.389,
+     "min": 1.389,
+     "max": 1.528,
+     "rounds": [1.389, 1.389, 1.528]
+    },
+    "after": {
+     "median": 1.667,
+     "min": 1.25,
+     "max": 1.667,
+     "rounds": [1.667, 1.25, 1.667]
+    }
+   },
+   "device.cpu_s_per_gib": {
+    "before": null,
+    "after": null
+   },
+   "device.rss_kb_peak": {
+    "before": {
+     "median": 17044,
+     "min": 16716,
+     "max": 17164,
+     "rounds": [16716, 17164, 17044]
+    },
+    "after": {
+     "median": 19584,
+     "min": 19544,
+     "max": 19976,
+     "rounds": [19976, 19584, 19544]
+    }
+   }
+  },
+  "rtt200/short": {
+   "before": {
+    "attempts": 180,
+    "failed": 0
+   },
+   "after": {
+    "attempts": 180,
+    "failed": 0
+   },
+   "short.total_ms.p50": {
+    "before": {
+     "median": 414.513,
+     "min": 413.864,
+     "max": 415.837,
+     "rounds": [414.513, 413.864, 415.837]
+    },
+    "after": {
+     "median": 410.309,
+     "min": 409.275,
+     "max": 410.381,
+     "rounds": [410.309, 409.275, 410.381]
+    }
+   },
+   "short.total_ms.p95": {
+    "before": {
+     "median": 425.711,
+     "min": 425.196,
+     "max": 427.271,
+     "rounds": [425.711, 425.196, 427.271]
+    },
+    "after": {
+     "median": 419.787,
+     "min": 417.639,
+     "max": 421.291,
+     "rounds": [419.787, 421.291, 417.639]
+    }
+   },
+   "short.total_ms.p99": {
+    "before": {
+     "median": 425.859,
+     "min": 425.285,
+     "max": 427.373,
+     "rounds": [425.859, 425.285, 427.373]
+    },
+    "after": {
+     "median": 421.048,
+     "min": 417.719,
+     "max": 421.38,
+     "rounds": [421.048, 421.38, 417.719]
+    }
+   },
+   "access.cpu_ms_per_op": {
+    "before": {
+     "median": 1.5,
+     "min": 1.5,
+     "max": 1.5,
+     "rounds": [1.5, 1.5, 1.5]
+    },
+    "after": {
+     "median": 1.833,
+     "min": 1.833,
+     "max": 1.833,
+     "rounds": [1.833, 1.833, 1.833]
+    }
+   },
+   "access.cpu_s_per_gib": {
+    "before": null,
+    "after": null
+   },
+   "access.rss_kb_peak": {
+    "before": {
+     "median": 15608,
+     "min": 15604,
+     "max": 15920,
+     "rounds": [15920, 15604, 15608]
+    },
+    "after": {
+     "median": 17452,
+     "min": 17352,
+     "max": 17492,
+     "rounds": [17352, 17492, 17452]
+    }
+   },
+   "relay.cpu_ms_per_op": {
+    "before": {
+     "median": 1.333,
+     "min": 1.167,
+     "max": 1.5,
+     "rounds": [1.167, 1.5, 1.333]
+    },
+    "after": {
+     "median": 1.5,
+     "min": 1.333,
+     "max": 1.5,
+     "rounds": [1.333, 1.5, 1.5]
+    }
+   },
+   "relay.cpu_s_per_gib": {
+    "before": null,
+    "after": null
+   },
+   "relay.rss_kb_peak": {
+    "before": {
+     "median": 17252,
+     "min": 17040,
+     "max": 17472,
+     "rounds": [17472, 17252, 17040]
+    },
+    "after": {
+     "median": 18736,
+     "min": 18640,
+     "max": 18840,
+     "rounds": [18640, 18840, 18736]
+    }
+   },
+   "device.cpu_ms_per_op": {
+    "before": {
+     "median": 1.667,
+     "min": 1.667,
+     "max": 2.0,
+     "rounds": [1.667, 2.0, 1.667]
+    },
+    "after": {
+     "median": 2.0,
+     "min": 1.833,
+     "max": 2.0,
+     "rounds": [2.0, 2.0, 1.833]
+    }
+   },
+   "device.cpu_s_per_gib": {
+    "before": null,
+    "after": null
+   },
+   "device.rss_kb_peak": {
+    "before": {
+     "median": 15772,
+     "min": 15628,
+     "max": 15800,
+     "rounds": [15800, 15772, 15628]
+    },
+    "after": {
+     "median": 17776,
+     "min": 17676,
+     "max": 17960,
+     "rounds": [17960, 17776, 17676]
+    }
+   }
+  },
+  "rtt200/keys": {
+   "before": {
+    "attempts": 1103,
+    "failed": 0
+   },
+   "after": {
+    "attempts": 1104,
+    "failed": 0
+   },
+   "keys.echo_ms.p50": {
+    "before": {
+     "median": 206.393,
+     "min": 206.241,
+     "max": 206.466,
+     "rounds": [206.241, 206.466, 206.393]
+    },
+    "after": {
+     "median": 206.297,
+     "min": 206.27,
+     "max": 206.337,
+     "rounds": [206.337, 206.297, 206.27]
+    }
+   },
+   "keys.echo_ms.p95": {
+    "before": {
+     "median": 208.517,
+     "min": 208.123,
+     "max": 208.74,
+     "rounds": [208.517, 208.74, 208.123]
+    },
+    "after": {
+     "median": 207.964,
+     "min": 207.899,
+     "max": 208.132,
+     "rounds": [208.132, 207.964, 207.899]
+    }
+   },
+   "keys.echo_ms.p99": {
+    "before": {
+     "median": 211.605,
+     "min": 209.237,
+     "max": 211.756,
+     "rounds": [211.756, 211.605, 209.237]
+    },
+    "after": {
+     "median": 209.551,
+     "min": 209.371,
+     "max": 209.617,
+     "rounds": [209.551, 209.371, 209.617]
+    }
+   },
+   "access.cpu_ms_per_op": {
+    "before": {
+     "median": 0.136,
+     "min": 0.136,
+     "max": 0.136,
+     "rounds": [0.136, 0.136, 0.136]
+    },
+    "after": {
+     "median": 0.136,
+     "min": 0.136,
+     "max": 0.163,
+     "rounds": [0.136, 0.136, 0.163]
+    }
+   },
+   "access.cpu_s_per_gib": {
+    "before": null,
+    "after": null
+   },
+   "access.rss_kb_peak": {
+    "before": {
+     "median": 13548,
+     "min": 13356,
+     "max": 13692,
+     "rounds": [13356, 13548, 13692]
+    },
+    "after": {
+     "median": 16188,
+     "min": 16148,
+     "max": 16272,
+     "rounds": [16148, 16272, 16188]
+    }
+   },
+   "relay.cpu_ms_per_op": {
+    "before": {
+     "median": 0.136,
+     "min": 0.109,
+     "max": 0.136,
+     "rounds": [0.136, 0.136, 0.109]
+    },
+    "after": {
+     "median": 0.136,
+     "min": 0.109,
+     "max": 0.163,
+     "rounds": [0.136, 0.109, 0.163]
+    }
+   },
+   "relay.cpu_s_per_gib": {
+    "before": null,
+    "after": null
+   },
+   "relay.rss_kb_peak": {
+    "before": {
+     "median": 13816,
+     "min": 13772,
+     "max": 13908,
+     "rounds": [13772, 13816, 13908]
+    },
+    "after": {
+     "median": 16832,
+     "min": 16792,
+     "max": 16852,
+     "rounds": [16792, 16852, 16832]
+    }
+   },
+   "device.cpu_ms_per_op": {
+    "before": {
+     "median": 0.136,
+     "min": 0.109,
+     "max": 0.136,
+     "rounds": [0.136, 0.136, 0.109]
+    },
+    "after": {
+     "median": 0.136,
+     "min": 0.109,
+     "max": 0.136,
+     "rounds": [0.136, 0.136, 0.109]
+    }
+   },
+   "device.cpu_s_per_gib": {
+    "before": null,
+    "after": null
+   },
+   "device.rss_kb_peak": {
+    "before": {
+     "median": 13168,
+     "min": 12948,
+     "max": 13276,
+     "rounds": [13168, 12948, 13276]
+    },
+    "after": {
+     "median": 15192,
+     "min": 15112,
+     "max": 15756,
+     "rounds": [15756, 15112, 15192]
+    }
+   }
+  },
+  "rtt200/bulk": {
+   "before": {
+    "attempts": 6,
+    "failed": 0
+   },
+   "after": {
+    "attempts": 6,
+    "failed": 0
+   },
+   "down.mib_s": {
+    "before": {
+     "median": 5.716,
+     "min": 4.509,
+     "max": 7.769,
+     "rounds": [7.769, 4.509, 5.716]
+    },
+    "after": {
+     "median": 6.055,
+     "min": 0.929,
+     "max": 7.158,
+     "rounds": [0.929, 6.055, 7.158]
+    }
+   },
+   "up.mib_s": {
+    "before": {
+     "median": 5.145,
+     "min": 4.949,
+     "max": 6.449,
+     "rounds": [6.449, 4.949, 5.145]
+    },
+    "after": {
+     "median": 5.263,
+     "min": 5.176,
+     "max": 7.396,
+     "rounds": [7.396, 5.176, 5.263]
+    }
+   },
+   "access.cpu_ms_per_op": {
+    "before": {
+     "median": 55.0,
+     "min": 45.0,
+     "max": 55.0,
+     "rounds": [55.0, 45.0, 55.0]
+    },
+    "after": {
+     "median": 55.0,
+     "min": 45.0,
+     "max": 55.0,
+     "rounds": [45.0, 55.0, 55.0]
+    }
+   },
+   "access.cpu_s_per_gib": {
+    "before": {
+     "median": 2.175,
+     "min": 1.891,
+     "max": 2.367,
+     "rounds": [1.891, 2.175, 2.367]
+    },
+    "after": {
+     "median": 2.322,
+     "min": 2.061,
+     "max": 2.464,
+     "rounds": [2.464, 2.322, 2.061]
+    }
+   },
+   "access.rss_kb_peak": {
+    "before": {
+     "median": 13444,
+     "min": 13200,
+     "max": 13640,
+     "rounds": [13200, 13444, 13640]
+    },
+    "after": {
+     "median": 16176,
+     "min": 15836,
+     "max": 16228,
+     "rounds": [16228, 16176, 15836]
+    }
+   },
+   "relay.cpu_ms_per_op": {
+    "before": {
+     "median": 85.0,
+     "min": 75.0,
+     "max": 105.0,
+     "rounds": [105.0, 75.0, 85.0]
+    },
+    "after": {
+     "median": 80.0,
+     "min": 75.0,
+     "max": 85.0,
+     "rounds": [75.0, 85.0, 80.0]
+    }
+   },
+   "relay.cpu_s_per_gib": {
+    "before": {
+     "median": 3.625,
+     "min": 3.61,
+     "max": 3.658,
+     "rounds": [3.61, 3.625, 3.658]
+    },
+    "after": {
+     "median": 3.588,
+     "min": 2.998,
+     "max": 4.107,
+     "rounds": [4.107, 3.588, 2.998]
+    }
+   },
+   "relay.rss_kb_peak": {
+    "before": {
+     "median": 13760,
+     "min": 13628,
+     "max": 13788,
+     "rounds": [13788, 13628, 13760]
+    },
+    "after": {
+     "median": 16676,
+     "min": 16636,
+     "max": 16928,
+     "rounds": [16676, 16928, 16636]
+    }
+   },
+   "device.cpu_ms_per_op": {
+    "before": {
+     "median": 50.0,
+     "min": 50.0,
+     "max": 55.0,
+     "rounds": [55.0, 50.0, 50.0]
+    },
+    "after": {
+     "median": 50.0,
+     "min": 50.0,
+     "max": 55.0,
+     "rounds": [55.0, 50.0, 50.0]
+    }
+   },
+   "device.cpu_s_per_gib": {
+    "before": {
+     "median": 2.152,
+     "min": 1.891,
+     "max": 2.417,
+     "rounds": [1.891, 2.417, 2.152]
+    },
+    "after": {
+     "median": 2.111,
+     "min": 1.874,
+     "max": 3.012,
+     "rounds": [3.012, 2.111, 1.874]
+    }
+   },
+   "device.rss_kb_peak": {
+    "before": {
+     "median": 12976,
+     "min": 12772,
+     "max": 13172,
+     "rounds": [13172, 12976, 12772]
+    },
+    "after": {
+     "median": 15232,
+     "min": 15200,
+     "max": 15672,
+     "rounds": [15200, 15672, 15232]
+    }
+   }
+  },
+  "loss2/short-c8": {
+   "before": {
+    "attempts": 694,
+    "failed": 0
+   },
+   "after": {
+    "attempts": 614,
+    "failed": 0
+   },
+   "short.total_ms.p50": {
+    "before": {
+     "median": 108.233,
+     "min": 107.558,
+     "max": 108.302,
+     "rounds": [108.233, 107.558, 108.302]
+    },
+    "after": {
+     "median": 108.402,
+     "min": 108.266,
+     "max": 109.229,
+     "rounds": [109.229, 108.402, 108.266]
+    }
+   },
+   "short.total_ms.p95": {
+    "before": {
+     "median": 464.996,
+     "min": 366.665,
+     "max": 468.095,
+     "rounds": [468.095, 464.996, 366.665]
+    },
+    "after": {
+     "median": 471.892,
+     "min": 460.939,
+     "max": 510.683,
+     "rounds": [510.683, 471.892, 460.939]
+    }
+   },
+   "short.total_ms.p99": {
+    "before": {
+     "median": 678.711,
+     "min": 620.982,
+     "max": 1219.029,
+     "rounds": [1219.029, 620.982, 678.711]
+    },
+    "after": {
+     "median": 1243.058,
+     "min": 934.669,
+     "max": 1250.648,
+     "rounds": [1250.648, 1243.058, 934.669]
+    }
+   },
+   "access.cpu_ms_per_op": {
+    "before": {
+     "median": 1.299,
+     "min": 1.261,
+     "max": 1.369,
+     "rounds": [1.261, 1.299, 1.369]
+    },
+    "after": {
+     "median": 1.379,
+     "min": 1.312,
+     "max": 1.421,
+     "rounds": [1.421, 1.379, 1.312]
+    }
+   },
+   "access.cpu_s_per_gib": {
+    "before": null,
+    "after": null
+   },
+   "access.rss_kb_peak": {
+    "before": {
+     "median": 16268,
+     "min": 16092,
+     "max": 16552,
+     "rounds": [16092, 16268, 16552]
+    },
+    "after": {
+     "median": 18232,
+     "min": 18104,
+     "max": 18372,
+     "rounds": [18104, 18372, 18232]
+    }
+   },
+   "relay.cpu_ms_per_op": {
+    "before": {
+     "median": 1.286,
+     "min": 1.261,
+     "max": 1.299,
+     "rounds": [1.261, 1.299, 1.286]
+    },
+    "after": {
+     "median": 1.33,
+     "min": 1.312,
+     "max": 1.368,
+     "rounds": [1.368, 1.33, 1.312]
+    }
+   },
+   "relay.cpu_s_per_gib": {
+    "before": null,
+    "after": null
+   },
+   "relay.rss_kb_peak": {
+    "before": {
+     "median": 17316,
+     "min": 17192,
+     "max": 17476,
+     "rounds": [17192, 17316, 17476]
+    },
+    "after": {
+     "median": 19356,
+     "min": 19180,
+     "max": 19608,
+     "rounds": [19356, 19180, 19608]
+    }
+   },
+   "device.cpu_ms_per_op": {
+    "before": {
+     "median": 1.472,
+     "min": 1.396,
+     "max": 1.494,
+     "rounds": [1.396, 1.472, 1.494]
+    },
+    "after": {
+     "median": 1.527,
+     "min": 1.403,
+     "max": 1.579,
+     "rounds": [1.579, 1.527, 1.403]
+    }
+   },
+   "device.cpu_s_per_gib": {
+    "before": null,
+    "after": null
+   },
+   "device.rss_kb_peak": {
+    "before": {
+     "median": 16376,
+     "min": 16316,
+     "max": 16408,
+     "rounds": [16376, 16408, 16316]
+    },
+    "after": {
+     "median": 18588,
+     "min": 18568,
+     "max": 18956,
+     "rounds": [18568, 18588, 18956]
+    }
+   }
+  },
+  "loss2/keys": {
+   "before": {
+    "attempts": 1168,
+    "failed": 0
+   },
+   "after": {
+    "attempts": 1162,
+    "failed": 0
+   },
+   "keys.echo_ms.p50": {
+    "before": {
+     "median": 56.706,
+     "min": 56.275,
+     "max": 56.9,
+     "rounds": [56.706, 56.275, 56.9]
+    },
+    "after": {
+     "median": 56.549,
+     "min": 56.52,
+     "max": 56.7,
+     "rounds": [56.549, 56.52, 56.7]
+    }
+   },
+   "keys.echo_ms.p95": {
+    "before": {
+     "median": 108.095,
+     "min": 107.293,
+     "max": 108.369,
+     "rounds": [108.369, 108.095, 107.293]
+    },
+    "after": {
+     "median": 106.48,
+     "min": 106.226,
+     "max": 107.478,
+     "rounds": [107.478, 106.226, 106.48]
+    }
+   },
+   "keys.echo_ms.p99": {
+    "before": {
+     "median": 159.447,
+     "min": 158.507,
+     "max": 161.309,
+     "rounds": [158.507, 161.309, 159.447]
+    },
+    "after": {
+     "median": 158.753,
+     "min": 157.049,
+     "max": 165.131,
+     "rounds": [158.753, 157.049, 165.131]
+    }
+   },
+   "access.cpu_ms_per_op": {
+    "before": {
+     "median": 0.154,
+     "min": 0.128,
+     "max": 0.155,
+     "rounds": [0.128, 0.154, 0.155]
+    },
+    "after": {
+     "median": 0.153,
+     "min": 0.153,
+     "max": 0.158,
+     "rounds": [0.153, 0.153, 0.158]
+    }
+   },
+   "access.cpu_s_per_gib": {
+    "before": null,
+    "after": null
+   },
+   "access.rss_kb_peak": {
+    "before": {
+     "median": 13496,
+     "min": 13348,
+     "max": 13688,
+     "rounds": [13348, 13688, 13496]
+    },
+    "after": {
+     "median": 16220,
+     "min": 16212,
+     "max": 16220,
+     "rounds": [16212, 16220, 16220]
+    }
+   },
+   "relay.cpu_ms_per_op": {
+    "before": {
+     "median": 0.129,
+     "min": 0.128,
+     "max": 0.155,
+     "rounds": [0.128, 0.129, 0.155]
+    },
+    "after": {
+     "median": 0.128,
+     "min": 0.105,
+     "max": 0.153,
+     "rounds": [0.128, 0.153, 0.105]
+    }
+   },
+   "relay.cpu_s_per_gib": {
+    "before": null,
+    "after": null
+   },
+   "relay.rss_kb_peak": {
+    "before": {
+     "median": 13752,
+     "min": 13708,
+     "max": 13912,
+     "rounds": [13708, 13752, 13912]
+    },
+    "after": {
+     "median": 16760,
+     "min": 16660,
+     "max": 16764,
+     "rounds": [16660, 16760, 16764]
+    }
+   },
+   "device.cpu_ms_per_op": {
+    "before": {
+     "median": 0.128,
+     "min": 0.103,
+     "max": 0.129,
+     "rounds": [0.128, 0.103, 0.129]
+    },
+    "after": {
+     "median": 0.128,
+     "min": 0.102,
+     "max": 0.132,
+     "rounds": [0.128, 0.102, 0.132]
+    }
+   },
+   "device.cpu_s_per_gib": {
+    "before": null,
+    "after": null
+   },
+   "device.rss_kb_peak": {
+    "before": {
+     "median": 13092,
+     "min": 12972,
+     "max": 13512,
+     "rounds": [12972, 13092, 13512]
+    },
+    "after": {
+     "median": 15068,
+     "min": 15012,
+     "max": 15952,
+     "rounds": [15952, 15068, 15012]
+    }
+   }
+  },
+  "loss2/mixed": {
+   "before": {
+    "attempts": 1179,
+    "failed": 0
+   },
+   "after": {
+    "attempts": 1168,
+    "failed": 0
+   },
+   "keys.echo_ms.p50": {
+    "before": {
+     "median": 56.542,
+     "min": 56.505,
+     "max": 56.552,
+     "rounds": [56.505, 56.542, 56.552]
+    },
+    "after": {
+     "median": 56.678,
+     "min": 56.552,
+     "max": 56.735,
+     "rounds": [56.552, 56.678, 56.735]
+    }
+   },
+   "keys.echo_ms.p95": {
+    "before": {
+     "median": 107.412,
+     "min": 107.11,
+     "max": 107.624,
+     "rounds": [107.11, 107.412, 107.624]
+    },
+    "after": {
+     "median": 108.735,
+     "min": 106.964,
+     "max": 154.823,
+     "rounds": [106.964, 154.823, 108.735]
+    }
+   },
+   "keys.echo_ms.p99": {
+    "before": {
+     "median": 158.678,
+     "min": 158.305,
+     "max": 158.83,
+     "rounds": [158.678, 158.83, 158.305]
+    },
+    "after": {
+     "median": 206.649,
+     "min": 159.757,
+     "max": 315.485,
+     "rounds": [159.757, 206.649, 315.485]
+    }
+   },
+   "down.mib_s": {
+    "before": {
+     "median": 0.258,
+     "min": 0.182,
+     "max": 0.363,
+     "rounds": [0.182, 0.363, 0.258]
+    },
+    "after": {
+     "median": 0.198,
+     "min": 0.181,
+     "max": 0.251,
+     "rounds": [0.198, 0.181, 0.251]
+    }
+   },
+   "access.cpu_ms_per_op": {
+    "before": {
+     "median": 0.178,
+     "min": 0.178,
+     "max": 0.178,
+     "rounds": [0.178, 0.178, 0.178]
+    },
+    "after": {
+     "median": 0.155,
+     "min": 0.153,
+     "max": 0.18,
+     "rounds": [0.18, 0.153, 0.155]
+    }
+   },
+   "access.cpu_s_per_gib": {
+    "before": null,
+    "after": null
+   },
+   "access.rss_kb_peak": {
+    "before": {
+     "median": 13740,
+     "min": 13728,
+     "max": 14128,
+     "rounds": [13740, 14128, 13728]
+    },
+    "after": {
+     "median": 16232,
+     "min": 16220,
+     "max": 16416,
+     "rounds": [16220, 16232, 16416]
+    }
+   },
+   "relay.cpu_ms_per_op": {
+    "before": {
+     "median": 0.153,
+     "min": 0.127,
+     "max": 0.153,
+     "rounds": [0.127, 0.153, 0.153]
+    },
+    "after": {
+     "median": 0.129,
+     "min": 0.127,
+     "max": 0.181,
+     "rounds": [0.129, 0.127, 0.181]
+    }
+   },
+   "relay.cpu_s_per_gib": {
+    "before": null,
+    "after": null
+   },
+   "relay.rss_kb_peak": {
+    "before": {
+     "median": 14204,
+     "min": 13972,
+     "max": 14220,
+     "rounds": [14204, 13972, 14220]
+    },
+    "after": {
+     "median": 16936,
+     "min": 16752,
+     "max": 17044,
+     "rounds": [16936, 16752, 17044]
+    }
+   },
+   "device.cpu_ms_per_op": {
+    "before": {
+     "median": 0.127,
+     "min": 0.127,
+     "max": 0.127,
+     "rounds": [0.127, 0.127, 0.127]
+    },
+    "after": {
+     "median": 0.155,
+     "min": 0.153,
+     "max": 0.155,
+     "rounds": [0.155, 0.153, 0.155]
+    }
+   },
+   "device.cpu_s_per_gib": {
+    "before": null,
+    "after": null
+   },
+   "device.rss_kb_peak": {
+    "before": {
+     "median": 13272,
+     "min": 13204,
+     "max": 13464,
+     "rounds": [13464, 13204, 13272]
+    },
+    "after": {
+     "median": 15768,
+     "min": 15748,
+     "max": 15984,
+     "rounds": [15768, 15984, 15748]
+    }
+   }
+  },
+  "bw10/mixed": {
+   "before": {
+    "attempts": 1142,
+    "failed": 0
+   },
+   "after": {
+    "attempts": 1146,
+    "failed": 0
+   },
+   "keys.echo_ms.p50": {
+    "before": {
+     "median": 108.472,
+     "min": 108.432,
+     "max": 108.713,
+     "rounds": [108.432, 108.713, 108.472]
+    },
+    "after": {
+     "median": 110.489,
+     "min": 110.307,
+     "max": 110.646,
+     "rounds": [110.646, 110.489, 110.307]
+    }
+   },
+   "keys.echo_ms.p95": {
+    "before": {
+     "median": 117.702,
+     "min": 117.449,
+     "max": 118.18,
+     "rounds": [117.702, 118.18, 117.449]
+    },
+    "after": {
+     "median": 118.479,
+     "min": 117.797,
+     "max": 119.086,
+     "rounds": [119.086, 118.479, 117.797]
+    }
+   },
+   "keys.echo_ms.p99": {
+    "before": {
+     "median": 119.439,
+     "min": 119.359,
+     "max": 119.494,
+     "rounds": [119.439, 119.359, 119.494]
+    },
+    "after": {
+     "median": 134.352,
+     "min": 132.973,
+     "max": 134.738,
+     "rounds": [134.738, 132.973, 134.352]
+    }
+   },
+   "down.mib_s": {
+    "before": {
+     "median": 1.128,
+     "min": 1.128,
+     "max": 1.128,
+     "rounds": [1.128, 1.128, 1.128]
+    },
+    "after": {
+     "median": 1.128,
+     "min": 1.127,
+     "max": 1.128,
+     "rounds": [1.128, 1.127, 1.128]
+    }
+   },
+   "access.cpu_ms_per_op": {
+    "before": {
+     "median": 0.497,
+     "min": 0.474,
+     "max": 0.5,
+     "rounds": [0.474, 0.497, 0.5]
+    },
+    "after": {
+     "median": 0.524,
+     "min": 0.471,
+     "max": 0.524,
+     "rounds": [0.524, 0.471, 0.524]
+    }
+   },
+   "access.cpu_s_per_gib": {
+    "before": null,
+    "after": null
+   },
+   "access.rss_kb_peak": {
+    "before": {
+     "median": 13508,
+     "min": 13492,
+     "max": 13512,
+     "rounds": [13508, 13512, 13492]
+    },
+    "after": {
+     "median": 16020,
+     "min": 15852,
+     "max": 16040,
+     "rounds": [16020, 15852, 16040]
+    }
+   },
+   "relay.cpu_ms_per_op": {
+    "before": {
+     "median": 0.183,
+     "min": 0.158,
+     "max": 0.184,
+     "rounds": [0.184, 0.183, 0.158]
+    },
+    "after": {
+     "median": 0.183,
+     "min": 0.157,
+     "max": 0.183,
+     "rounds": [0.183, 0.183, 0.157]
+    }
+   },
+   "relay.cpu_s_per_gib": {
+    "before": null,
+    "after": null
+   },
+   "relay.rss_kb_peak": {
+    "before": {
+     "median": 14876,
+     "min": 14212,
+     "max": 14984,
+     "rounds": [14212, 14984, 14876]
+    },
+    "after": {
+     "median": 16724,
+     "min": 16604,
+     "max": 16804,
+     "rounds": [16604, 16804, 16724]
+    }
+   },
+   "device.cpu_ms_per_op": {
+    "before": {
+     "median": 0.158,
+     "min": 0.157,
+     "max": 0.184,
+     "rounds": [0.184, 0.157, 0.158]
+    },
+    "after": {
+     "median": 0.157,
+     "min": 0.131,
+     "max": 0.157,
+     "rounds": [0.157, 0.157, 0.131]
+    }
+   },
+   "device.cpu_s_per_gib": {
+    "before": null,
+    "after": null
+   },
+   "device.rss_kb_peak": {
+    "before": {
+     "median": 13292,
+     "min": 13256,
+     "max": 13444,
+     "rounds": [13256, 13292, 13444]
+    },
+    "after": {
+     "median": 15400,
+     "min": 15196,
+     "max": 15536,
+     "rounds": [15400, 15196, 15536]
+    }
+   }
+  },
+  "rtt030/short-c1": {
+   "before": {
+    "attempts": 219,
+    "failed": 0
+   },
+   "after": {
+    "attempts": 221,
+    "failed": 0
+   },
+   "short.total_ms.p50": {
+    "before": {
+     "median": 69.039,
+     "min": 68.954,
+     "max": 69.676,
+     "rounds": [69.676, 69.039, 68.954]
+    },
+    "after": {
+     "median": 68.231,
+     "min": 68.109,
+     "max": 68.667,
+     "rounds": [68.109, 68.231, 68.667]
+    }
+   },
+   "short.total_ms.p95": {
+    "before": {
+     "median": 72.653,
+     "min": 72.403,
+     "max": 72.93,
+     "rounds": [72.93, 72.653, 72.403]
+    },
+    "after": {
+     "median": 71.147,
+     "min": 70.499,
+     "max": 72.512,
+     "rounds": [71.147, 70.499, 72.512]
+    }
+   },
+   "short.total_ms.p99": {
+    "before": {
+     "median": 73.493,
+     "min": 73.055,
+     "max": 75.33,
+     "rounds": [75.33, 73.493, 73.055]
+    },
+    "after": {
+     "median": 76.281,
+     "min": 73.982,
+     "max": 78.18,
+     "rounds": [78.18, 73.982, 76.281]
+    }
+   },
+   "access.cpu_ms_per_op": {
+    "before": {
+     "median": 1.507,
+     "min": 1.507,
+     "max": 1.507,
+     "rounds": [1.507, 1.507, 1.507]
+    },
+    "after": {
+     "median": 1.757,
+     "min": 1.757,
+     "max": 1.918,
+     "rounds": [1.757, 1.757, 1.918]
+    }
+   },
+   "access.cpu_s_per_gib": {
+    "before": null,
+    "after": null
+   },
+   "access.rss_kb_peak": {
+    "before": {
+     "median": 15516,
+     "min": 15396,
+     "max": 15956,
+     "rounds": [15396, 15516, 15956]
+    },
+    "after": {
+     "median": 17208,
+     "min": 17104,
+     "max": 17216,
+     "rounds": [17104, 17216, 17208]
+    }
+   },
+   "relay.cpu_ms_per_op": {
+    "before": {
+     "median": 1.644,
+     "min": 1.644,
+     "max": 1.644,
+     "rounds": [1.644, 1.644, 1.644]
+    },
+    "after": {
+     "median": 1.781,
+     "min": 1.757,
+     "max": 1.892,
+     "rounds": [1.892, 1.757, 1.781]
+    }
+   },
+   "relay.cpu_s_per_gib": {
+    "before": null,
+    "after": null
+   },
+   "relay.rss_kb_peak": {
+    "before": {
+     "median": 17360,
+     "min": 16932,
+     "max": 17428,
+     "rounds": [17428, 16932, 17360]
+    },
+    "after": {
+     "median": 18524,
+     "min": 18464,
+     "max": 18628,
+     "rounds": [18628, 18464, 18524]
+    }
+   },
+   "device.cpu_ms_per_op": {
+    "before": {
+     "median": 1.781,
+     "min": 1.781,
+     "max": 1.781,
+     "rounds": [1.781, 1.781, 1.781]
+    },
+    "after": {
+     "median": 2.027,
+     "min": 1.918,
+     "max": 2.162,
+     "rounds": [2.162, 2.027, 1.918]
+    }
+   },
+   "device.cpu_s_per_gib": {
+    "before": null,
+    "after": null
+   },
+   "device.rss_kb_peak": {
+    "before": {
+     "median": 16072,
+     "min": 15728,
+     "max": 16468,
+     "rounds": [15728, 16072, 16468]
+    },
+    "after": {
+     "median": 17368,
+     "min": 17248,
+     "max": 17456,
+     "rounds": [17248, 17456, 17368]
+    }
+   }
+  },
+  "rtt030/short-c32": {
+   "before": {
+    "attempts": 4209,
+    "failed": 0
+   },
+   "after": {
+    "attempts": 4237,
+    "failed": 0
+   },
+   "short.total_ms.p50": {
+    "before": {
+     "median": 127.179,
+     "min": 127.001,
+     "max": 127.381,
+     "rounds": [127.381, 127.179, 127.001]
+    },
+    "after": {
+     "median": 126.901,
+     "min": 126.705,
+     "max": 127.058,
+     "rounds": [127.058, 126.705, 126.901]
+    }
+   },
+   "short.total_ms.p95": {
+    "before": {
+     "median": 132.177,
+     "min": 131.505,
+     "max": 133.273,
+     "rounds": [132.177, 133.273, 131.505]
+    },
+    "after": {
+     "median": 130.099,
+     "min": 129.652,
+     "max": 131.219,
+     "rounds": [130.099, 129.652, 131.219]
+    }
+   },
+   "short.total_ms.p99": {
+    "before": {
+     "median": 135.096,
+     "min": 133.89,
+     "max": 141.117,
+     "rounds": [133.89, 141.117, 135.096]
+    },
+    "after": {
+     "median": 137.876,
+     "min": 133.006,
+     "max": 139.858,
+     "rounds": [139.858, 133.006, 137.876]
+    }
+   },
+   "access.cpu_ms_per_op": {
+    "before": {
+     "median": 0.927,
+     "min": 0.905,
+     "max": 1.026,
+     "rounds": [0.927, 1.026, 0.905]
+    },
+    "after": {
+     "median": 0.892,
+     "min": 0.862,
+     "max": 0.922,
+     "rounds": [0.922, 0.892, 0.862]
+    }
+   },
+   "access.cpu_s_per_gib": {
+    "before": null,
+    "after": null
+   },
+   "access.rss_kb_peak": {
+    "before": {
+     "median": 21800,
+     "min": 21068,
+     "max": 21816,
+     "rounds": [21816, 21800, 21068]
+    },
+    "after": {
+     "median": 24520,
+     "min": 24284,
+     "max": 24616,
+     "rounds": [24284, 24616, 24520]
+    }
+   },
+   "relay.cpu_ms_per_op": {
+    "before": {
+     "median": 0.784,
+     "min": 0.763,
+     "max": 0.805,
+     "rounds": [0.784, 0.805, 0.763]
+    },
+    "after": {
+     "median": 0.772,
+     "min": 0.756,
+     "max": 0.794,
+     "rounds": [0.794, 0.772, 0.756]
+    }
+   },
+   "relay.cpu_s_per_gib": {
+    "before": null,
+    "after": null
+   },
+   "relay.rss_kb_peak": {
+    "before": {
+     "median": 22552,
+     "min": 22464,
+     "max": 22672,
+     "rounds": [22672, 22464, 22552]
+    },
+    "after": {
+     "median": 24204,
+     "min": 24016,
+     "max": 25704,
+     "rounds": [24016, 25704, 24204]
+    }
+   },
+   "device.cpu_ms_per_op": {
+    "before": {
+     "median": 0.969,
+     "min": 0.962,
+     "max": 0.984,
+     "rounds": [0.969, 0.962, 0.984]
+    },
+    "after": {
+     "median": 0.935,
+     "min": 0.912,
+     "max": 1.028,
+     "rounds": [1.028, 0.935, 0.912]
+    }
+   },
+   "device.cpu_s_per_gib": {
+    "before": null,
+    "after": null
+   },
+   "device.rss_kb_peak": {
+    "before": {
+     "median": 21656,
+     "min": 21144,
+     "max": 21708,
+     "rounds": [21656, 21144, 21708]
+    },
+    "after": {
+     "median": 23884,
+     "min": 23500,
+     "max": 24520,
+     "rounds": [23500, 23884, 24520]
+    }
+   }
+  },
+  "rtt030/short-c256": {
+   "before": {
+    "attempts": 24419,
+    "failed": 0
+   },
+   "after": {
+    "attempts": 25015,
+    "failed": 0
+   },
+   "short.total_ms.p50": {
+    "before": {
+     "median": 152.943,
+     "min": 149.448,
+     "max": 158.283,
+     "rounds": [149.448, 158.283, 152.943]
+    },
+    "after": {
+     "median": 150.473,
+     "min": 150.288,
+     "max": 153.933,
+     "rounds": [150.288, 150.473, 153.933]
+    }
+   },
+   "short.total_ms.p95": {
+    "before": {
+     "median": 201.097,
+     "min": 183.398,
+     "max": 238.21,
+     "rounds": [183.398, 238.21, 201.097]
+    },
+    "after": {
+     "median": 192.074,
+     "min": 187.25,
+     "max": 202.819,
+     "rounds": [187.25, 192.074, 202.819]
+    }
+   },
+   "short.total_ms.p99": {
+    "before": {
+     "median": 230.217,
+     "min": 230.196,
+     "max": 290.296,
+     "rounds": [230.196, 290.296, 230.217]
+    },
+    "after": {
+     "median": 223.852,
+     "min": 210.083,
+     "max": 241.921,
+     "rounds": [210.083, 223.852, 241.921]
+    }
+   },
+   "access.cpu_ms_per_op": {
+    "before": {
+     "median": 0.497,
+     "min": 0.474,
+     "max": 0.525,
+     "rounds": [0.474, 0.525, 0.497]
+    },
+    "after": {
+     "median": 0.498,
+     "min": 0.484,
+     "max": 0.501,
+     "rounds": [0.484, 0.498, 0.501]
+    }
+   },
+   "access.cpu_s_per_gib": {
+    "before": null,
+    "after": null
+   },
+   "access.rss_kb_peak": {
+    "before": {
+     "median": 45376,
+     "min": 44880,
+     "max": 45380,
+     "rounds": [44880, 45376, 45380]
+    },
+    "after": {
+     "median": 47228,
+     "min": 46840,
+     "max": 47992,
+     "rounds": [47992, 46840, 47228]
+    }
+   },
+   "relay.cpu_ms_per_op": {
+    "before": {
+     "median": 0.426,
+     "min": 0.406,
+     "max": 0.463,
+     "rounds": [0.406, 0.463, 0.426]
+    },
+    "after": {
+     "median": 0.418,
+     "min": 0.413,
+     "max": 0.432,
+     "rounds": [0.413, 0.418, 0.432]
+    }
+   },
+   "relay.cpu_s_per_gib": {
+    "before": null,
+    "after": null
+   },
+   "relay.rss_kb_peak": {
+    "before": {
+     "median": 50364,
+     "min": 50328,
+     "max": 51204,
+     "rounds": [50328, 50364, 51204]
+    },
+    "after": {
+     "median": 49160,
+     "min": 48348,
+     "max": 49676,
+     "rounds": [48348, 49676, 49160]
+    }
+   },
+   "device.cpu_ms_per_op": {
+    "before": {
+     "median": 0.503,
+     "min": 0.482,
+     "max": 0.549,
+     "rounds": [0.482, 0.549, 0.503]
+    },
+    "after": {
+     "median": 0.507,
+     "min": 0.498,
+     "max": 0.517,
+     "rounds": [0.498, 0.507, 0.517]
+    }
+   },
+   "device.cpu_s_per_gib": {
+    "before": null,
+    "after": null
+   },
+   "device.rss_kb_peak": {
+    "before": {
+     "median": 41956,
+     "min": 41288,
+     "max": 42696,
+     "rounds": [41288, 41956, 42696]
+    },
+    "after": {
+     "median": 43036,
+     "min": 42588,
+     "max": 43056,
+     "rounds": [43036, 42588, 43056]
+    }
+   }
+  },
+  "rtt030/ws-c64": {
+   "before": {
+    "attempts": 4800,
+    "failed": 0
+   },
+   "after": {
+    "attempts": 4800,
+    "failed": 0
+   },
+   "ws.echo_ms.p50": {
+    "before": {
+     "median": 36.557,
+     "min": 36.034,
+     "max": 36.677,
+     "rounds": [36.557, 36.034, 36.677]
+    },
+    "after": {
+     "median": 35.966,
+     "min": 35.792,
+     "max": 36.125,
+     "rounds": [35.966, 35.792, 36.125]
+    }
+   },
+   "ws.echo_ms.p95": {
+    "before": {
+     "median": 42.336,
+     "min": 42.017,
+     "max": 43.318,
+     "rounds": [42.017, 42.336, 43.318]
+    },
+    "after": {
+     "median": 42.286,
+     "min": 41.24,
+     "max": 42.633,
+     "rounds": [42.286, 42.633, 41.24]
+    }
+   },
+   "ws.echo_ms.p99": {
+    "before": {
+     "median": 45.499,
+     "min": 45.215,
+     "max": 46.341,
+     "rounds": [46.341, 45.215, 45.499]
+    },
+    "after": {
+     "median": 45.338,
+     "min": 44.438,
+     "max": 46.907,
+     "rounds": [45.338, 46.907, 44.438]
+    }
+   },
+   "access.cpu_ms_per_op": {
+    "before": {
+     "median": 0.1,
+     "min": 0.094,
+     "max": 0.1,
+     "rounds": [0.094, 0.1, 0.1]
+    },
+    "after": {
+     "median": 0.125,
+     "min": 0.113,
+     "max": 0.131,
+     "rounds": [0.131, 0.125, 0.113]
+    }
+   },
+   "access.cpu_s_per_gib": {
+    "before": null,
+    "after": null
+   },
+   "access.rss_kb_peak": {
+    "before": {
+     "median": 17052,
+     "min": 16768,
+     "max": 18260,
+     "rounds": [18260, 16768, 17052]
+    },
+    "after": {
+     "median": 20640,
+     "min": 20640,
+     "max": 20804,
+     "rounds": [20640, 20804, 20640]
+    }
+   },
+   "relay.cpu_ms_per_op": {
+    "before": {
+     "median": 0.062,
+     "min": 0.062,
+     "max": 0.069,
+     "rounds": [0.062, 0.069, 0.062]
+    },
+    "after": {
+     "median": 0.075,
+     "min": 0.075,
+     "max": 0.075,
+     "rounds": [0.075, 0.075, 0.075]
+    }
+   },
+   "relay.cpu_s_per_gib": {
+    "before": null,
+    "after": null
+   },
+   "relay.rss_kb_peak": {
+    "before": {
+     "median": 20900,
+     "min": 20628,
+     "max": 21060,
+     "rounds": [20628, 21060, 20900]
+    },
+    "after": {
+     "median": 23028,
+     "min": 22368,
+     "max": 23148,
+     "rounds": [23148, 22368, 23028]
+    }
+   },
+   "device.cpu_ms_per_op": {
+    "before": {
+     "median": 0.106,
+     "min": 0.094,
+     "max": 0.131,
+     "rounds": [0.131, 0.106, 0.094]
+    },
+    "after": {
+     "median": 0.113,
+     "min": 0.113,
+     "max": 0.125,
+     "rounds": [0.125, 0.113, 0.113]
+    }
+   },
+   "device.cpu_s_per_gib": {
+    "before": null,
+    "after": null
+   },
+   "device.rss_kb_peak": {
+    "before": {
+     "median": 20908,
+     "min": 20276,
+     "max": 21176,
+     "rounds": [21176, 20908, 20276]
+    },
+    "after": {
+     "median": 22064,
+     "min": 21904,
+     "max": 22828,
+     "rounds": [22828, 21904, 22064]
+    }
+   }
+  },
+  "rtt030/ws-c256": {
+   "before": {
+    "attempts": 18697,
+    "failed": 0
+   },
+   "after": {
+    "attempts": 18749,
+    "failed": 0
+   },
+   "ws.echo_ms.p50": {
+    "before": {
+     "median": 35.289,
+     "min": 35.165,
+     "max": 35.303,
+     "rounds": [35.289, 35.165, 35.303]
+    },
+    "after": {
+     "median": 35.244,
+     "min": 35.083,
+     "max": 35.387,
+     "rounds": [35.387, 35.244, 35.083]
+    }
+   },
+   "ws.echo_ms.p95": {
+    "before": {
+     "median": 36.877,
+     "min": 36.709,
+     "max": 37.448,
+     "rounds": [37.448, 36.877, 36.709]
+    },
+    "after": {
+     "median": 36.666,
+     "min": 36.03,
+     "max": 37.649,
+     "rounds": [37.649, 36.666, 36.03]
+    }
+   },
+   "ws.echo_ms.p99": {
+    "before": {
+     "median": 43.493,
+     "min": 41.67,
+     "max": 45.35,
+     "rounds": [45.35, 43.493, 41.67]
+    },
+    "after": {
+     "median": 39.073,
+     "min": 37.813,
+     "max": 43.171,
+     "rounds": [43.171, 39.073, 37.813]
+    }
+   },
+   "access.cpu_ms_per_op": {
+    "before": {
+     "median": 0.107,
+     "min": 0.096,
+     "max": 0.116,
+     "rounds": [0.107, 0.116, 0.096]
+    },
+    "after": {
+     "median": 0.091,
+     "min": 0.089,
+     "max": 0.103,
+     "rounds": [0.091, 0.103, 0.089]
+    }
+   },
+   "access.cpu_s_per_gib": {
+    "before": null,
+    "after": null
+   },
+   "access.rss_kb_peak": {
+    "before": {
+     "median": 27796,
+     "min": 27288,
+     "max": 31476,
+     "rounds": [31476, 27796, 27288]
+    },
+    "after": {
+     "median": 33040,
+     "min": 32840,
+     "max": 33608,
+     "rounds": [33608, 32840, 33040]
+    }
+   },
+   "relay.cpu_ms_per_op": {
+    "before": {
+     "median": 0.058,
+     "min": 0.056,
+     "max": 0.069,
+     "rounds": [0.058, 0.069, 0.056]
+    },
+    "after": {
+     "median": 0.058,
+     "min": 0.054,
+     "max": 0.059,
+     "rounds": [0.058, 0.054, 0.059]
+    }
+   },
+   "relay.cpu_s_per_gib": {
+    "before": null,
+    "after": null
+   },
+   "relay.rss_kb_peak": {
+    "before": {
+     "median": 41020,
+     "min": 40124,
+     "max": 41784,
+     "rounds": [41784, 40124, 41020]
+    },
+    "after": {
+     "median": 42032,
+     "min": 40512,
+     "max": 42280,
+     "rounds": [42032, 40512, 42280]
+    }
+   },
+   "device.cpu_ms_per_op": {
+    "before": {
+     "median": 0.1,
+     "min": 0.093,
+     "max": 0.11,
+     "rounds": [0.11, 0.1, 0.093]
+    },
+    "after": {
+     "median": 0.087,
+     "min": 0.086,
+     "max": 0.096,
+     "rounds": [0.096, 0.087, 0.086]
+    }
+   },
+   "device.cpu_s_per_gib": {
+    "before": null,
+    "after": null
+   },
+   "device.rss_kb_peak": {
+    "before": {
+     "median": 37640,
+     "min": 37216,
+     "max": 38432,
+     "rounds": [37640, 37216, 38432]
+    },
+    "after": {
+     "median": 37616,
+     "min": 36396,
+     "max": 38880,
+     "rounds": [37616, 38880, 36396]
+    }
+   }
+  }
+ },
+ "recovery": {
+  "device-term": {
+   "detect_online_s": {
+    "before": {
+     "median": 4.885,
+     "min": 2.216,
+     "max": 9.288,
+     "rounds": [2.216, 4.885, 9.288]
+    },
+    "after": {
+     "median": 0.035,
+     "min": 0.016,
+     "max": 0.106,
+     "rounds": [0.016, 0.106, 0.035]
+    }
+   },
+   "detect_ready_s": {
+    "before": {
+     "median": 2.885,
+     "min": 2.216,
+     "max": 2.888,
+     "rounds": [2.216, 2.885, 2.888]
+    },
+    "after": {
+     "median": 0.035,
+     "min": 0.016,
+     "max": 0.106,
+     "rounds": [0.016, 0.106, 0.035]
+    }
+   },
+   "first_ok_s": {
+    "before": {
+     "median": 0.114,
+     "min": 0.11,
+     "max": 0.115,
+     "rounds": [0.114, 0.115, 0.11]
+    },
+    "after": {
+     "median": 0.151,
+     "min": 0.12,
+     "max": 0.162,
+     "rounds": [0.162, 0.12, 0.151]
+    }
+   },
+   "stable_ok_s": {
+    "before": {
+     "median": 1.277,
+     "min": 1.111,
+     "max": 1.279,
+     "rounds": [1.111, 1.277, 1.279]
+    },
+    "after": {
+     "median": 1.233,
+     "min": 1.114,
+     "max": 1.3,
+     "rounds": [1.114, 1.3, 1.233]
+    }
+   },
+   "gap_s": {
+    "before": {
+     "median": 30.433,
+     "min": 30.199,
+     "max": 30.437,
+     "rounds": [30.199, 30.437, 30.433]
+    },
+    "after": {
+     "median": 30.248,
+     "min": 30.116,
+     "max": 30.423,
+     "rounds": [30.248, 30.423, 30.116]
+    }
+   },
+   "settled_s": {
+    "before": {
+     "median": 0.17,
+     "min": 0.17,
+     "max": 0.205,
+     "rounds": [0.205, 0.17, 0.17]
+    },
+    "after": {
+     "median": 0.206,
+     "min": 0.19,
+     "max": 0.228,
+     "rounds": [0.206, 0.19, 0.228]
+    }
+   },
+   "session_usable_again_s": {
+    "before": {
+     "median": 0.138,
+     "min": 0.133,
+     "max": 0.142,
+     "rounds": [0.133, 0.142, 0.138]
+    },
+    "after": {
+     "median": 0.178,
+     "min": 0.157,
+     "max": 0.236,
+     "rounds": [0.236, 0.157, 0.178]
+    }
+   },
+   "counts": {
+    "before": {
+     "during": {
+      "requests": 227,
+      "failed": 137,
+      "errors": {
+       "eof": 24,
+       "reset": 113
+      }
+     },
+     "after": {
+      "requests": 157,
+      "failed": 0,
+      "errors": {}
+     },
+     "ready_but_failed": 22,
+     "ok_but_not_ready": 0,
+     "never_recovered": 0,
+     "sessions": {
+      "survived": 0,
+      "lost": 3,
+      "hanging": 0
+     },
+     "ledger": {
+      "attempted": 461,
+      "client_failed": 137,
+      "delivered": 324,
+      "replayed": 0,
+      "lost_after_success": 0,
+      "delivered_failed": 0,
+      "partial": 0
+     }
+    },
+    "after": {
+     "during": {
+      "requests": 227,
+      "failed": 137,
+      "errors": {
+       "reset": 137
+      }
+     },
+     "after": {
+      "requests": 157,
+      "failed": 0,
+      "errors": {}
+     },
+     "ready_but_failed": 1,
+     "ok_but_not_ready": 0,
+     "never_recovered": 0,
+     "sessions": {
+      "survived": 0,
+      "lost": 3,
+      "hanging": 0
+     },
+     "ledger": {
+      "attempted": 461,
+      "client_failed": 137,
+      "delivered": 324,
+      "replayed": 0,
+      "lost_after_success": 0,
+      "delivered_failed": 0,
+      "partial": 0
+     }
+    }
+   }
+  },
+  "device-kill": {
+   "detect_online_s": {
+    "before": {
+     "median": 11.813,
+     "min": 0.321,
+     "max": 13.126,
+     "rounds": [0.321, 11.813, 13.126]
+    },
+    "after": {
+     "median": 0.088,
+     "min": 0.007,
+     "max": 0.101,
+     "rounds": [0.088, 0.007, 0.101]
+    }
+   },
+   "detect_ready_s": {
+    "before": {
+     "median": 1.727,
+     "min": 0.321,
+     "max": 1.813,
+     "rounds": [0.321, 1.813, 1.727]
+    },
+    "after": {
+     "median": 0.088,
+     "min": 0.007,
+     "max": 0.101,
+     "rounds": [0.088, 0.007, 0.101]
+    }
+   },
+   "first_ok_s": {
+    "before": {
+     "median": 0.119,
+     "min": 0.113,
+     "max": 0.125,
+     "rounds": [0.125, 0.119, 0.113]
+    },
+    "after": {
+     "median": 0.15,
+     "min": 0.142,
+     "max": 0.168,
+     "rounds": [0.142, 0.15, 0.168]
+    }
+   },
+   "stable_ok_s": {
+    "before": {
+     "median": 1.104,
+     "min": 0.915,
+     "max": 1.218,
+     "rounds": [1.218, 1.104, 0.915]
+    },
+    "after": {
+     "median": 1.173,
+     "min": 1.1,
+     "max": 1.29,
+     "rounds": [1.173, 1.1, 1.29]
+    }
+   },
+   "gap_s": {
+    "before": {
+     "median": 20.394,
+     "min": 20.217,
+     "max": 20.516,
+     "rounds": [20.516, 20.217, 20.394]
+    },
+    "after": {
+     "median": 20.25,
+     "min": 20.17,
+     "max": 20.482,
+     "rounds": [20.17, 20.25, 20.482]
+    }
+   },
+   "settled_s": {
+    "before": {
+     "median": 0.201,
+     "min": 0.193,
+     "max": 0.205,
+     "rounds": [0.201, 0.193, 0.205]
+    },
+    "after": {
+     "median": 0.178,
+     "min": 0.166,
+     "max": 0.192,
+     "rounds": [0.166, 0.192, 0.178]
+    }
+   },
+   "session_usable_again_s": {
+    "before": {
+     "median": 0.183,
+     "min": 0.175,
+     "max": 0.198,
+     "rounds": [0.198, 0.183, 0.175]
+    },
+    "after": {
+     "median": 0.209,
+     "min": 0.206,
+     "max": 0.239,
+     "rounds": [0.209, 0.206, 0.239]
+    }
+   },
+   "counts": {
+    "before": {
+     "during": {
+      "requests": 151,
+      "failed": 61,
+      "errors": {
+       "eof": 14,
+       "reset": 47
+      }
+     },
+     "after": {
+      "requests": 158,
+      "failed": 0,
+      "errors": {}
+     },
+     "ready_but_failed": 10,
+     "ok_but_not_ready": 1,
+     "never_recovered": 0,
+     "sessions": {
+      "survived": 0,
+      "lost": 3,
+      "hanging": 0
+     },
+     "ledger": {
+      "attempted": 415,
+      "client_failed": 75,
+      "delivered": 340,
+      "replayed": 0,
+      "lost_after_success": 0,
+      "delivered_failed": 0,
+      "partial": 0
+     }
+    },
+    "after": {
+     "during": {
+      "requests": 151,
+      "failed": 61,
+      "errors": {
+       "reset": 61
+      }
+     },
+     "after": {
+      "requests": 158,
+      "failed": 0,
+      "errors": {}
+     },
+     "ready_but_failed": 1,
+     "ok_but_not_ready": 0,
+     "never_recovered": 0,
+     "sessions": {
+      "survived": 0,
+      "lost": 3,
+      "hanging": 0
+     },
+     "ledger": {
+      "attempted": 405,
+      "client_failed": 64,
+      "delivered": 341,
+      "replayed": 0,
+      "lost_after_success": 0,
+      "delivered_failed": 0,
+      "partial": 0
+     }
+    }
+   }
+  },
+  "device-kill-fast": {
+   "detect_online_s": {
+    "before": {
+     "median": 7.354,
+     "min": 2.631,
+     "max": 7.733,
+     "rounds": [7.733, 2.631, 7.354]
+    },
+    "after": {
+     "median": 0.101,
+     "min": 0.043,
+     "max": 0.102,
+     "rounds": [0.102, 0.101, 0.043]
+    }
+   },
+   "detect_ready_s": {
+    "before": {
+     "median": 7.354,
+     "min": 2.631,
+     "max": 7.733,
+     "rounds": [7.733, 2.631, 7.354]
+    },
+    "after": {
+     "median": 0.101,
+     "min": 0.043,
+     "max": 0.102,
+     "rounds": [0.102, 0.101, 0.043]
+    }
+   },
+   "first_ok_s": {
+    "before": {
+     "median": 0.86,
+     "min": 0.838,
+     "max": 1.137,
+     "rounds": [1.137, 0.838, 0.86]
+    },
+    "after": {
+     "median": 0.166,
+     "min": 0.143,
+     "max": 0.167,
+     "rounds": [0.167, 0.143, 0.166]
+    }
+   },
+   "stable_ok_s": {
+    "before": {
+     "median": 1.657,
+     "min": 1.635,
+     "max": 1.94,
+     "rounds": [1.94, 1.635, 1.657]
+    },
+    "after": {
+     "median": 1.206,
+     "min": 1.104,
+     "max": 1.248,
+     "rounds": [1.104, 1.206, 1.248]
+    }
+   },
+   "gap_s": {
+    "before": {
+     "median": 2.003,
+     "min": 2.002,
+     "max": 2.402,
+     "rounds": [2.402, 2.003, 2.002]
+    },
+    "after": {
+     "median": 1.337,
+     "min": 1.317,
+     "max": 1.45,
+     "rounds": [1.45, 1.337, 1.317]
+    }
+   },
+   "settled_s": {
+    "before": {
+     "median": 11.25,
+     "min": 1.928,
+     "max": 13.128,
+     "rounds": [13.128, 1.928, 11.25]
+    },
+    "after": {
+     "median": 0.141,
+     "min": 0.099,
+     "max": 0.199,
+     "rounds": [0.199, 0.099, 0.141]
+    }
+   },
+   "session_usable_again_s": {
+    "before": {
+     "median": 1.359,
+     "min": 0.896,
+     "max": 1.375,
+     "rounds": [0.896, 1.359, 1.375]
+    },
+    "after": {
+     "median": 0.157,
+     "min": 0.14,
+     "max": 0.183,
+     "rounds": [0.183, 0.14, 0.157]
+    }
+   },
+   "counts": {
+    "before": {
+     "during": {
+      "requests": 9,
+      "failed": 9,
+      "errors": {
+       "eof": 9
+      }
+     },
+     "after": {
+      "requests": 157,
+      "failed": 4,
+      "errors": {
+       "eof": 4
+      }
+     },
+     "ready_but_failed": 13,
+     "ok_but_not_ready": 30,
+     "never_recovered": 0,
+     "sessions": {
+      "survived": 0,
+      "lost": 3,
+      "hanging": 0
+     },
+     "ledger": {
+      "attempted": 251,
+      "client_failed": 24,
+      "delivered": 227,
+      "replayed": 0,
+      "lost_after_success": 0,
+      "delivered_failed": 0,
+      "partial": 0
+     }
+    },
+    "after": {
+     "during": {
+      "requests": 9,
+      "failed": 0,
+      "errors": {}
+     },
+     "after": {
+      "requests": 157,
+      "failed": 0,
+      "errors": {}
+     },
+     "ready_but_failed": 0,
+     "ok_but_not_ready": 1,
+     "never_recovered": 0,
+     "sessions": {
+      "survived": 0,
+      "lost": 3,
+      "hanging": 0
+     },
+     "ledger": {
+      "attempted": 240,
+      "client_failed": 0,
+      "delivered": 240,
+      "replayed": 0,
+      "lost_after_success": 0,
+      "delivered_failed": 0,
+      "partial": 0
+     }
+    }
+   }
+  },
+  "device-kill-busy": {
+   "detect_online_s": {
+    "before": {
+     "median": 4.886,
+     "min": 2.395,
+     "max": 9.703,
+     "rounds": [2.395, 4.886, 9.703]
+    },
+    "after": {
+     "median": 0.059,
+     "min": 0.021,
+     "max": 0.069,
+     "rounds": [0.069, 0.021, 0.059]
+    }
+   },
+   "detect_ready_s": {
+    "before": {
+     "median": 4.886,
+     "min": 2.395,
+     "max": 9.703,
+     "rounds": [2.395, 4.886, 9.703]
+    },
+    "after": {
+     "median": 0.059,
+     "min": 0.021,
+     "max": 0.069,
+     "rounds": [0.069, 0.021, 0.059]
+    }
+   },
+   "first_ok_s": {
+    "before": {
+     "median": 4.795,
+     "min": 4.701,
+     "max": 4.81,
+     "rounds": [4.701, 4.795, 4.81]
+    },
+    "after": {
+     "median": 0.17,
+     "min": 0.163,
+     "max": 0.184,
+     "rounds": [0.17, 0.163, 0.184]
+    }
+   },
+   "stable_ok_s": {
+    "before": {
+     "median": 5.592,
+     "min": 5.505,
+     "max": 5.609,
+     "rounds": [5.505, 5.592, 5.609]
+    },
+    "after": {
+     "median": 1.126,
+     "min": 1.069,
+     "max": 1.263,
+     "rounds": [1.069, 1.126, 1.263]
+    }
+   },
+   "gap_s": {
+    "before": {
+     "median": 6.001,
+     "min": 6.001,
+     "max": 6.002,
+     "rounds": [6.001, 6.002, 6.001]
+    },
+    "after": {
+     "median": 1.437,
+     "min": 1.322,
+     "max": 1.498,
+     "rounds": [1.498, 1.437, 1.322]
+    }
+   },
+   "settled_s": {
+    "before": {
+     "median": 5.583,
+     "min": 2.39,
+     "max": 11.999,
+     "rounds": [2.39, 5.583, 11.999]
+    },
+    "after": {
+     "median": 0.155,
+     "min": 0.118,
+     "max": 0.163,
+     "rounds": [0.163, 0.118, 0.155]
+    }
+   },
+   "session_usable_again_s": {
+    "before": {
+     "median": 4.667,
+     "min": 4.655,
+     "max": 4.747,
+     "rounds": [4.747, 4.655, 4.667]
+    },
+    "after": {
+     "median": 0.168,
+     "min": 0.168,
+     "max": 0.176,
+     "rounds": [0.168, 0.176, 0.168]
+    }
+   },
+   "counts": {
+    "before": {
+     "during": {
+      "requests": 9,
+      "failed": 9,
+      "errors": {
+       "eof": 9
+      }
+     },
+     "after": {
+      "requests": 157,
+      "failed": 33,
+      "errors": {
+       "eof": 33
+      }
+     },
+     "ready_but_failed": 37,
+     "ok_but_not_ready": 12,
+     "never_recovered": 0,
+     "sessions": {
+      "survived": 0,
+      "lost": 3,
+      "hanging": 0
+     },
+     "ledger": {
+      "attempted": 271,
+      "client_failed": 72,
+      "delivered": 199,
+      "replayed": 0,
+      "lost_after_success": 0,
+      "delivered_failed": 0,
+      "partial": 0
+     }
+    },
+    "after": {
+     "during": {
+      "requests": 9,
+      "failed": 1,
+      "errors": {
+       "eof": 1
+      }
+     },
+     "after": {
+      "requests": 158,
+      "failed": 0,
+      "errors": {}
+     },
+     "ready_but_failed": 1,
+     "ok_but_not_ready": 0,
+     "never_recovered": 0,
+     "sessions": {
+      "survived": 0,
+      "lost": 3,
+      "hanging": 0
+     },
+     "ledger": {
+      "attempted": 242,
+      "client_failed": 1,
+      "delivered": 241,
+      "replayed": 0,
+      "lost_after_success": 0,
+      "delivered_failed": 0,
+      "partial": 0
+     }
+    }
+   }
+  },
+  "link-blip": {
+   "detect_online_s": {
+    "before": null,
+    "after": null
+   },
+   "detect_ready_s": {
+    "before": null,
+    "after": null
+   },
+   "first_ok_s": {
+    "before": {
+     "median": 0.051,
+     "min": 0.041,
+     "max": 0.068,
+     "rounds": [0.068, 0.051, 0.041]
+    },
+    "after": {
+     "median": 0.061,
+     "min": 0.044,
+     "max": 0.108,
+     "rounds": [0.108, 0.061, 0.044]
+    }
+   },
+   "stable_ok_s": {
+    "before": {
+     "median": 1.211,
+     "min": 0.99,
+     "max": 1.378,
+     "rounds": [0.99, 1.378, 1.211]
+    },
+    "after": {
+     "median": 1.174,
+     "min": 0.933,
+     "max": 1.268,
+     "rounds": [0.933, 1.268, 1.174]
+    }
+   },
+   "gap_s": {
+    "before": {
+     "median": 2.272,
+     "min": 2.035,
+     "max": 2.41,
+     "rounds": [2.272, 2.41, 2.035]
+    },
+    "after": {
+     "median": 2.376,
+     "min": 2.072,
+     "max": 2.393,
+     "rounds": [2.376, 2.393, 2.072]
+    }
+   },
+   "settled_s": {
+    "before": {
+     "median": 0.0,
+     "min": 0.0,
+     "max": 0.0,
+     "rounds": [0.0, 0.0, 0.0]
+    },
+    "after": {
+     "median": 0.0,
+     "min": 0.0,
+     "max": 0.0,
+     "rounds": [0.0, 0.0, 0.0]
+    }
+   },
+   "session_usable_again_s": {
+    "before": {
+     "median": 1.389,
+     "min": 1.384,
+     "max": 1.436,
+     "rounds": [1.384, 1.436, 1.389]
+    },
+    "after": {
+     "median": 1.444,
+     "min": 1.379,
+     "max": 1.525,
+     "rounds": [1.525, 1.444, 1.379]
+    }
+   },
+   "counts": {
+    "before": {
+     "during": {
+      "requests": 17,
+      "failed": 0,
+      "errors": {}
+     },
+     "after": {
+      "requests": 157,
+      "failed": 0,
+      "errors": {}
+     },
+     "ready_but_failed": 0,
+     "ok_but_not_ready": 0,
+     "never_recovered": 0,
+     "sessions": {
+      "survived": 3,
+      "lost": 0,
+      "hanging": 0
+     },
+     "ledger": {
+      "attempted": 258,
+      "client_failed": 0,
+      "delivered": 258,
+      "replayed": 0,
+      "lost_after_success": 0,
+      "delivered_failed": 0,
+      "partial": 0
+     }
+    },
+    "after": {
+     "during": {
+      "requests": 16,
+      "failed": 0,
+      "errors": {}
+     },
+     "after": {
+      "requests": 157,
+      "failed": 0,
+      "errors": {}
+     },
+     "ready_but_failed": 0,
+     "ok_but_not_ready": 0,
+     "never_recovered": 0,
+     "sessions": {
+      "survived": 3,
+      "lost": 0,
+      "hanging": 0
+     },
+     "ledger": {
+      "attempted": 258,
+      "client_failed": 0,
+      "delivered": 258,
+      "replayed": 0,
+      "lost_after_success": 0,
+      "delivered_failed": 0,
+      "partial": 0
+     }
+    }
+   }
+  },
+  "link-outage": {
+   "detect_online_s": {
+    "before": {
+     "median": 18.553,
+     "min": 16.259,
+     "max": 22.833,
+     "rounds": [22.833, 18.553, 16.259]
+    },
+    "after": {
+     "median": 12.015,
+     "min": 10.348,
+     "max": 17.14,
+     "rounds": [17.14, 12.015, 10.348]
+    }
+   },
+   "detect_ready_s": {
+    "before": {
+     "median": 3.133,
+     "min": 2.96,
+     "max": 3.152,
+     "rounds": [3.133, 3.152, 2.96]
+    },
+    "after": {
+     "median": 3.115,
+     "min": 2.948,
+     "max": 3.144,
+     "rounds": [3.144, 3.115, 2.948]
+    }
+   },
+   "first_ok_s": {
+    "before": {
+     "median": 1.362,
+     "min": 1.043,
+     "max": 2.8,
+     "rounds": [1.043, 1.362, 2.8]
+    },
+    "after": {
+     "median": 3.865,
+     "min": 2.115,
+     "max": 4.681,
+     "rounds": [4.681, 3.865, 2.115]
+    }
+   },
+   "stable_ok_s": {
+    "before": {
+     "median": 1.529,
+     "min": 1.203,
+     "max": 2.975,
+     "rounds": [1.203, 1.529, 2.975]
+    },
+    "after": {
+     "median": 4.664,
+     "min": 2.912,
+     "max": 5.485,
+     "rounds": [5.485, 4.664, 2.912]
+    }
+   },
+   "gap_s": {
+    "before": {
+     "median": 61.452,
+     "min": 61.165,
+     "max": 63.093,
+     "rounds": [61.165, 61.452, 63.093]
+    },
+    "after": {
+     "median": 63.999,
+     "min": 62.4,
+     "max": 64.791,
+     "rounds": [64.791, 63.999, 62.4]
+    }
+   },
+   "settled_s": {
+    "before": {
+     "median": 7.269,
+     "min": 6.497,
+     "max": 8.504,
+     "rounds": [7.269, 8.504, 6.497]
+    },
+    "after": {
+     "median": 3.655,
+     "min": 1.906,
+     "max": 4.574,
+     "rounds": [4.574, 3.655, 1.906]
+    }
+   },
+   "session_usable_again_s": {
+    "before": {
+     "median": 48.188,
+     "min": 20.031,
+     "max": 50.142,
+     "rounds": [20.031, 48.188, 50.142]
+    },
+    "after": {
+     "median": 20.298,
+     "min": 20.154,
+     "max": 46.259,
+     "rounds": [20.154, 46.259, 20.298]
+    }
+   },
+   "counts": {
+    "before": {
+     "during": {
+      "requests": 451,
+      "failed": 372,
+      "errors": {
+       "eof": 24,
+       "reset": 348
+      }
+     },
+     "after": {
+      "requests": 334,
+      "failed": 0,
+      "errors": {}
+     },
+     "ready_but_failed": 24,
+     "ok_but_not_ready": 55,
+     "never_recovered": 0,
+     "sessions": {
+      "survived": 3,
+      "lost": 0,
+      "hanging": 0
+     },
+     "ledger": {
+      "attempted": 839,
+      "client_failed": 372,
+      "delivered": 467,
+      "replayed": 0,
+      "lost_after_success": 0,
+      "delivered_failed": 0,
+      "partial": 0
+     }
+    },
+    "after": {
+     "during": {
+      "requests": 450,
+      "failed": 450,
+      "errors": {
+       "eof": 24,
+       "reset": 426
+      }
+     },
+     "after": {
+      "requests": 255,
+      "failed": 25,
+      "errors": {
+       "reset": 25
+      }
+     },
+     "ready_but_failed": 24,
+     "ok_but_not_ready": 0,
+     "never_recovered": 0,
+     "sessions": {
+      "survived": 0,
+      "lost": 3,
+      "hanging": 0
+     },
+     "ledger": {
+      "attempted": 762,
+      "client_failed": 475,
+      "delivered": 287,
+      "replayed": 0,
+      "lost_after_success": 0,
+      "delivered_failed": 0,
+      "partial": 0
+     }
+    }
+   }
+  },
+  "link-flap": {
+   "detect_online_s": {
+    "before": null,
+    "after": null
+   },
+   "detect_ready_s": {
+    "before": {
+     "median": 3.006,
+     "min": 3.006,
+     "max": 3.006,
+     "rounds": [null, null, 3.006]
+    },
+    "after": {
+     "median": 2.985,
+     "min": 1.229,
+     "max": 8.931,
+     "rounds": [8.931, 1.229, 2.985]
+    }
+   },
+   "first_ok_s": {
+    "before": {
+     "median": 0.082,
+     "min": 0.072,
+     "max": 0.237,
+     "rounds": [0.082, 0.072, 0.237]
+    },
+    "after": {
+     "median": 0.116,
+     "min": 0.109,
+     "max": 0.373,
+     "rounds": [0.109, 0.116, 0.373]
+    }
+   },
+   "stable_ok_s": {
+    "before": {
+     "median": 1.281,
+     "min": 1.184,
+     "max": 1.305,
+     "rounds": [1.281, 1.305, 1.184]
+    },
+    "after": {
+     "median": 0.92,
+     "min": 0.915,
+     "max": 1.172,
+     "rounds": [0.92, 0.915, 1.172]
+    }
+   },
+   "gap_s": {
+    "before": {
+     "median": 3.447,
+     "min": 3.438,
+     "max": 3.45,
+     "rounds": [3.438, 3.447, 3.45]
+    },
+    "after": {
+     "median": 3.703,
+     "min": 3.652,
+     "max": 3.761,
+     "rounds": [3.703, 3.652, 3.761]
+    }
+   },
+   "settled_s": {
+    "before": {
+     "median": 0.0,
+     "min": 0.0,
+     "max": 0.0,
+     "rounds": [0.0, 0.0, 0.0]
+    },
+    "after": {
+     "median": 0.0,
+     "min": 0.0,
+     "max": 0.0,
+     "rounds": [0.0, 0.0, 0.0]
+    }
+   },
+   "session_usable_again_s": {
+    "before": {
+     "median": 0.476,
+     "min": 0.401,
+     "max": 0.521,
+     "rounds": [0.476, 0.521, 0.401]
+    },
+    "after": {
+     "median": 0.513,
+     "min": 0.398,
+     "max": 0.525,
+     "rounds": [0.525, 0.513, 0.398]
+    }
+   },
+   "counts": {
+    "before": {
+     "during": {
+      "requests": 129,
+      "failed": 0,
+      "errors": {}
+     },
+     "after": {
+      "requests": 156,
+      "failed": 0,
+      "errors": {}
+     },
+     "ready_but_failed": 0,
+     "ok_but_not_ready": 0,
+     "never_recovered": 0,
+     "sessions": {
+      "survived": 3,
+      "lost": 0,
+      "hanging": 0
+     },
+     "ledger": {
+      "attempted": 340,
+      "client_failed": 0,
+      "delivered": 340,
+      "replayed": 0,
+      "lost_after_success": 0,
+      "delivered_failed": 0,
+      "partial": 0
+     }
+    },
+    "after": {
+     "during": {
+      "requests": 127,
+      "failed": 0,
+      "errors": {}
+     },
+     "after": {
+      "requests": 158,
+      "failed": 0,
+      "errors": {}
+     },
+     "ready_but_failed": 0,
+     "ok_but_not_ready": 0,
+     "never_recovered": 0,
+     "sessions": {
+      "survived": 3,
+      "lost": 0,
+      "hanging": 0
+     },
+     "ledger": {
+      "attempted": 340,
+      "client_failed": 0,
+      "delivered": 340,
+      "replayed": 0,
+      "lost_after_success": 0,
+      "delivered_failed": 0,
+      "partial": 0
+     }
+    }
+   }
+  },
+  "blackhole": {
+   "detect_online_s": {
+    "before": {
+     "median": 16.291,
+     "min": 11.405,
+     "max": 22.774,
+     "rounds": [11.405, 22.774, 16.291]
+    },
+    "after": {
+     "median": 10.296,
+     "min": 6.138,
+     "max": 17.235,
+     "rounds": [6.138, 17.235, 10.296]
+    }
+   },
+   "detect_ready_s": {
+    "before": {
+     "median": 3.075,
+     "min": 2.991,
+     "max": 3.204,
+     "rounds": [3.204, 3.075, 2.991]
+    },
+    "after": {
+     "median": 3.035,
+     "min": 2.596,
+     "max": 3.238,
+     "rounds": [3.238, 3.035, 2.596]
+    }
+   },
+   "first_ok_s": {
+    "before": {
+     "median": 0.756,
+     "min": 0.558,
+     "max": 1.061,
+     "rounds": [1.061, 0.558, 0.756]
+    },
+    "after": {
+     "median": 3.801,
+     "min": 2.975,
+     "max": 4.039,
+     "rounds": [3.801, 4.039, 2.975]
+    }
+   },
+   "stable_ok_s": {
+    "before": {
+     "median": 1.245,
+     "min": 1.155,
+     "max": 1.253,
+     "rounds": [1.245, 1.253, 1.155]
+    },
+    "after": {
+     "median": 4.1,
+     "min": 3.965,
+     "max": 4.608,
+     "rounds": [4.608, 4.1, 3.965]
+    }
+   },
+   "gap_s": {
+    "before": {
+     "median": 46.002,
+     "min": 45.725,
+     "max": 46.099,
+     "rounds": [46.099, 45.725, 46.002]
+    },
+    "after": {
+     "median": 49.197,
+     "min": 48.213,
+     "max": 49.249,
+     "rounds": [49.197, 49.249, 48.213]
+    }
+   },
+   "settled_s": {
+    "before": {
+     "median": 3.127,
+     "min": 0.945,
+     "max": 8.954,
+     "rounds": [8.954, 3.127, 0.945]
+    },
+    "after": {
+     "median": 3.695,
+     "min": 2.956,
+     "max": 4.083,
+     "rounds": [3.695, 4.083, 2.956]
+    }
+   },
+   "session_usable_again_s": {
+    "before": {
+     "median": 8.68,
+     "min": 8.426,
+     "max": 8.694,
+     "rounds": [8.68, 8.426, 8.694]
+    },
+    "after": {
+     "median": 8.587,
+     "min": 8.555,
+     "max": 8.602,
+     "rounds": [8.555, 8.587, 8.602]
+    }
+   },
+   "counts": {
+    "before": {
+     "during": {
+      "requests": 339,
+      "failed": 253,
+      "errors": {
+       "eof": 24,
+       "reset": 229
+      }
+     },
+     "after": {
+      "requests": 158,
+      "failed": 0,
+      "errors": {}
+     },
+     "ready_but_failed": 24,
+     "ok_but_not_ready": 32,
+     "never_recovered": 0,
+     "sessions": {
+      "survived": 3,
+      "lost": 0,
+      "hanging": 0
+     },
+     "ledger": {
+      "attempted": 568,
+      "client_failed": 253,
+      "delivered": 315,
+      "replayed": 0,
+      "lost_after_success": 0,
+      "delivered_failed": 0,
+      "partial": 0
+     }
+    },
+    "after": {
+     "during": {
+      "requests": 339,
+      "failed": 308,
+      "errors": {
+       "eof": 23,
+       "timeout": 1,
+       "reset": 284
+      }
+     },
+     "after": {
+      "requests": 158,
+      "failed": 20,
+      "errors": {
+       "reset": 20
+      }
+     },
+     "ready_but_failed": 24,
+     "ok_but_not_ready": 6,
+     "never_recovered": 0,
+     "sessions": {
+      "survived": 0,
+      "lost": 3,
+      "hanging": 0
+     },
+     "ledger": {
+      "attempted": 571,
+      "client_failed": 328,
+      "delivered": 244,
+      "replayed": 0,
+      "lost_after_success": 0,
+      "delivered_failed": 1,
+      "partial": 0
+     }
+    }
+   }
+  },
+  "half-open": {
+   "detect_online_s": {
+    "before": {
+     "median": 7.209,
+     "min": 6.24,
+     "max": 12.001,
+     "rounds": [6.24, 12.001, 7.209]
+    },
+    "after": null
+   },
+   "detect_ready_s": {
+    "before": {
+     "median": 2.941,
+     "min": 2.901,
+     "max": 3.011,
+     "rounds": [2.941, 2.901, 3.011]
+    },
+    "after": {
+     "median": 2.05,
+     "min": 1.504,
+     "max": 2.91,
+     "rounds": [2.05, 2.91, 1.504]
+    }
+   },
+   "first_ok_s": {
+    "before": {
+     "median": 0.126,
+     "min": 0.119,
+     "max": 0.132,
+     "rounds": [0.126, 0.119, 0.132]
+    },
+    "after": {
+     "median": 0.127,
+     "min": 0.113,
+     "max": 0.139,
+     "rounds": [0.139, 0.113, 0.127]
+    }
+   },
+   "stable_ok_s": {
+    "before": {
+     "median": 1.13,
+     "min": 1.085,
+     "max": 1.185,
+     "rounds": [1.13, 1.085, 1.185]
+    },
+    "after": {
+     "median": 1.13,
+     "min": 1.103,
+     "max": 1.172,
+     "rounds": [1.13, 1.103, 1.172]
+    }
+   },
+   "gap_s": {
+    "before": {
+     "median": 5.395,
+     "min": 5.348,
+     "max": 5.427,
+     "rounds": [5.395, 5.427, 5.348]
+    },
+    "after": {
+     "median": 5.409,
+     "min": 5.354,
+     "max": 5.41,
+     "rounds": [5.41, 5.409, 5.354]
+    }
+   },
+   "settled_s": {
+    "before": {
+     "median": 2.576,
+     "min": 2.219,
+     "max": 11.379,
+     "rounds": [2.219, 11.379, 2.576]
+    },
+    "after": {
+     "median": 0.193,
+     "min": 0.164,
+     "max": 0.221,
+     "rounds": [0.221, 0.193, 0.164]
+    }
+   },
+   "session_usable_again_s": {
+    "before": {
+     "median": 1.953,
+     "min": 1.848,
+     "max": 1.966,
+     "rounds": [1.953, 1.966, 1.848]
+    },
+    "after": {
+     "median": 1.977,
+     "min": 1.81,
+     "max": 1.996,
+     "rounds": [1.996, 1.977, 1.81]
+    }
+   },
+   "counts": {
+    "before": {
+     "during": {
+      "requests": 39,
+      "failed": 24,
+      "errors": {
+       "eof": 24
+      }
+     },
+     "after": {
+      "requests": 158,
+      "failed": 0,
+      "errors": {}
+     },
+     "ready_but_failed": 24,
+     "ok_but_not_ready": 14,
+     "never_recovered": 0,
+     "sessions": {
+      "survived": 0,
+      "lost": 3,
+      "hanging": 0
+     },
+     "ledger": {
+      "attempted": 276,
+      "client_failed": 24,
+      "delivered": 252,
+      "replayed": 0,
+      "lost_after_success": 0,
+      "delivered_failed": 0,
+      "partial": 0
+     }
+    },
+    "after": {
+     "during": {
+      "requests": 39,
+      "failed": 0,
+      "errors": {}
+     },
+     "after": {
+      "requests": 159,
+      "failed": 0,
+      "errors": {}
+     },
+     "ready_but_failed": 0,
+     "ok_but_not_ready": 0,
+     "never_recovered": 0,
+     "sessions": {
+      "survived": 0,
+      "lost": 3,
+      "hanging": 0
+     },
+     "ledger": {
+      "attempted": 277,
+      "client_failed": 0,
+      "delivered": 277,
+      "replayed": 0,
+      "lost_after_success": 0,
+      "delivered_failed": 0,
+      "partial": 0
+     }
+    }
+   }
+  },
+  "nat-reset": {
+   "detect_online_s": {
+    "before": {
+     "median": 21.184,
+     "min": 18.189,
+     "max": 23.072,
+     "rounds": [18.189, 21.184, 23.072]
+    },
+    "after": null
+   },
+   "detect_ready_s": {
+    "before": {
+     "median": 3.085,
+     "min": 2.871,
+     "max": 3.186,
+     "rounds": [3.186, 3.085, 2.871]
+    },
+    "after": {
+     "median": 0.98,
+     "min": 0.183,
+     "max": 1.099,
+     "rounds": [1.099, 0.183, 0.98]
+    }
+   },
+   "first_ok_s": {
+    "before": {
+     "median": 18.829,
+     "min": 5.7,
+     "max": 19.025,
+     "rounds": [19.025, 18.829, 5.7]
+    },
+    "after": {
+     "median": 1.981,
+     "min": 1.21,
+     "max": 2.045,
+     "rounds": [2.045, 1.21, 1.981]
+    }
+   },
+   "stable_ok_s": {
+    "before": {
+     "median": 18.857,
+     "min": 5.728,
+     "max": 19.052,
+     "rounds": [19.052, 18.857, 5.728]
+    },
+    "after": {
+     "median": 2.021,
+     "min": 1.21,
+     "max": 2.092,
+     "rounds": [2.092, 1.21, 2.021]
+    }
+   },
+   "gap_s": {
+    "before": {
+     "median": 18.934,
+     "min": 6.034,
+     "max": 19.031,
+     "rounds": [19.031, 18.934, 6.034]
+    },
+    "after": {
+     "median": 2.044,
+     "min": 1.32,
+     "max": 2.292,
+     "rounds": [2.044, 1.32, 2.292]
+    }
+   },
+   "settled_s": {
+    "before": {
+     "median": 21.782,
+     "min": 19.183,
+     "max": 23.66,
+     "rounds": [19.183, 21.782, 23.66]
+    },
+    "after": {
+     "median": 1.977,
+     "min": 1.179,
+     "max": 2.094,
+     "rounds": [2.094, 1.179, 1.977]
+    }
+   },
+   "session_usable_again_s": {
+    "before": null,
+    "after": null
+   },
+   "counts": {
+    "before": {
+     "during": {
+      "requests": 1,
+      "failed": 1,
+      "errors": {
+       "eof": 1
+      }
+     },
+     "after": {
+      "requests": 597,
+      "failed": 41,
+      "errors": {
+       "eof": 23,
+       "reset": 18
+      }
+     },
+     "ready_but_failed": 24,
+     "ok_but_not_ready": 73,
+     "never_recovered": 0,
+     "sessions": {
+      "survived": 0,
+      "lost": 0,
+      "hanging": 3
+     },
+     "ledger": {
+      "attempted": 640,
+      "client_failed": 42,
+      "delivered": 598,
+      "replayed": 0,
+      "lost_after_success": 0,
+      "delivered_failed": 0,
+      "partial": 0
+     }
+    },
+    "after": {
+     "during": {
+      "requests": 2,
+      "failed": 0,
+      "errors": {}
+     },
+     "after": {
+      "requests": 501,
+      "failed": 0,
+      "errors": {}
+     },
+     "ready_but_failed": 0,
+     "ok_but_not_ready": 7,
+     "never_recovered": 0,
+     "sessions": {
+      "survived": 0,
+      "lost": 0,
+      "hanging": 3
+     },
+     "ledger": {
+      "attempted": 544,
+      "client_failed": 0,
+      "delivered": 544,
+      "replayed": 0,
+      "lost_after_success": 0,
+      "delivered_failed": 0,
+      "partial": 0
+     }
+    }
+   }
+  },
+  "net-switch": {
+   "detect_online_s": {
+    "before": {
+     "median": 19.499,
+     "min": 18.246,
+     "max": 24.233,
+     "rounds": [24.233, 19.499, 18.246]
+    },
+    "after": null
+   },
+   "detect_ready_s": {
+    "before": {
+     "median": 2.998,
+     "min": 2.946,
+     "max": 3.034,
+     "rounds": [3.034, 2.998, 2.946]
+    },
+    "after": {
+     "median": 1.019,
+     "min": 1.019,
+     "max": 1.019,
+     "rounds": [1.019, null, null]
+    }
+   },
+   "first_ok_s": {
+    "before": {
+     "median": 18.918,
+     "min": 18.878,
+     "max": 19.042,
+     "rounds": [19.042, 18.918, 18.878]
+    },
+    "after": {
+     "median": 0.428,
+     "min": 0.229,
+     "max": 1.036,
+     "rounds": [1.036, 0.428, 0.229]
+    }
+   },
+   "stable_ok_s": {
+    "before": {
+     "median": 18.945,
+     "min": 18.908,
+     "max": 19.071,
+     "rounds": [19.071, 18.945, 18.908]
+    },
+    "after": {
+     "median": 0.995,
+     "min": 0.942,
+     "max": 1.041,
+     "rounds": [1.041, 0.995, 0.942]
+    }
+   },
+   "gap_s": {
+    "before": {
+     "median": 19.129,
+     "min": 19.114,
+     "max": 19.182,
+     "rounds": [19.182, 19.114, 19.129]
+    },
+    "after": {
+     "median": 0.633,
+     "min": 0.487,
+     "max": 1.222,
+     "rounds": [1.222, 0.633, 0.487]
+    }
+   },
+   "settled_s": {
+    "before": {
+     "median": 20.393,
+     "min": 18.942,
+     "max": 24.73,
+     "rounds": [24.73, 20.393, 18.942]
+    },
+    "after": {
+     "median": 0.0,
+     "min": 0.0,
+     "max": 1.106,
+     "rounds": [1.106, 0.0, 0.0]
+    }
+   },
+   "session_usable_again_s": {
+    "before": null,
+    "after": null
+   },
+   "counts": {
+    "before": {
+     "during": {
+      "requests": 0,
+      "failed": 0,
+      "errors": {}
+     },
+     "after": {
+      "requests": 630,
+      "failed": 51,
+      "errors": {
+       "eof": 24,
+       "reset": 27
+      }
+     },
+     "ready_but_failed": 24,
+     "ok_but_not_ready": 96,
+     "never_recovered": 0,
+     "sessions": {
+      "survived": 0,
+      "lost": 0,
+      "hanging": 3
+     },
+     "ledger": {
+      "attempted": 710,
+      "client_failed": 51,
+      "delivered": 659,
+      "replayed": 0,
+      "lost_after_success": 0,
+      "delivered_failed": 0,
+      "partial": 0
+     }
+    },
+    "after": {
+     "during": {
+      "requests": 0,
+      "failed": 0,
+      "errors": {}
+     },
+     "after": {
+      "requests": 495,
+      "failed": 0,
+      "errors": {}
+     },
+     "ready_but_failed": 0,
+     "ok_but_not_ready": 0,
+     "never_recovered": 0,
+     "sessions": {
+      "survived": 0,
+      "lost": 0,
+      "hanging": 3
+     },
+     "ledger": {
+      "attempted": 575,
+      "client_failed": 0,
+      "delivered": 575,
+      "replayed": 0,
+      "lost_after_success": 0,
+      "delivered_failed": 0,
+      "partial": 0
+     }
+    }
+   }
+  },
+  "latency-spike": {
+   "detect_online_s": {
+    "before": null,
+    "after": null
+   },
+   "detect_ready_s": {
+    "before": null,
+    "after": null
+   },
+   "first_ok_s": {
+    "before": {
+     "median": 0.061,
+     "min": 0.038,
+     "max": 0.23,
+     "rounds": [0.23, 0.038, 0.061]
+    },
+    "after": {
+     "median": 0.088,
+     "min": 0.047,
+     "max": 0.225,
+     "rounds": [0.225, 0.088, 0.047]
+    }
+   },
+   "stable_ok_s": {
+    "before": {
+     "median": 1.145,
+     "min": 1.031,
+     "max": 1.166,
+     "rounds": [1.031, 1.145, 1.166]
+    },
+    "after": {
+     "median": 1.146,
+     "min": 1.027,
+     "max": 1.201,
+     "rounds": [1.027, 1.146, 1.201]
+    }
+   },
+   "gap_s": {
+    "before": {
+     "median": 0.899,
+     "min": 0.898,
+     "max": 0.901,
+     "rounds": [0.898, 0.899, 0.901]
+    },
+    "after": {
+     "median": 1.35,
+     "min": 1.348,
+     "max": 1.351,
+     "rounds": [1.351, 1.35, 1.348]
+    }
+   },
+   "settled_s": {
+    "before": {
+     "median": 0.0,
+     "min": 0.0,
+     "max": 0.0,
+     "rounds": [0.0, 0.0, 0.0]
+    },
+    "after": {
+     "median": 0.0,
+     "min": 0.0,
+     "max": 0.0,
+     "rounds": [0.0, 0.0, 0.0]
+    }
+   },
+   "session_usable_again_s": {
+    "before": {
+     "median": 0.689,
+     "min": 0.597,
+     "max": 1.021,
+     "rounds": [0.689, 0.597, 1.021]
+    },
+    "after": {
+     "median": 0.457,
+     "min": 0.381,
+     "max": 0.596,
+     "rounds": [0.381, 0.596, 0.457]
+    }
+   },
+   "counts": {
+    "before": {
+     "during": {
+      "requests": 150,
+      "failed": 0,
+      "errors": {}
+     },
+     "after": {
+      "requests": 159,
+      "failed": 0,
+      "errors": {}
+     },
+     "ready_but_failed": 0,
+     "ok_but_not_ready": 0,
+     "never_recovered": 0,
+     "sessions": {
+      "survived": 3,
+      "lost": 0,
+      "hanging": 0
+     },
+     "ledger": {
+      "attempted": 396,
+      "client_failed": 0,
+      "delivered": 396,
+      "replayed": 0,
+      "lost_after_success": 0,
+      "delivered_failed": 0,
+      "partial": 0
+     }
+    },
+    "after": {
+     "during": {
+      "requests": 151,
+      "failed": 0,
+      "errors": {}
+     },
+     "after": {
+      "requests": 158,
+      "failed": 0,
+      "errors": {}
+     },
+     "ready_but_failed": 0,
+     "ok_but_not_ready": 0,
+     "never_recovered": 0,
+     "sessions": {
+      "survived": 3,
+      "lost": 0,
+      "hanging": 0
+     },
+     "ledger": {
+      "attempted": 395,
+      "client_failed": 0,
+      "delivered": 395,
+      "replayed": 0,
+      "lost_after_success": 0,
+      "delivered_failed": 0,
+      "partial": 0
+     }
+    }
+   }
+  },
+  "relay-term": {
+   "detect_online_s": {
+    "before": {
+     "median": 20.059,
+     "min": 20.031,
+     "max": 20.124,
+     "rounds": [20.124, 20.059, 20.031]
+    },
+    "after": {
+     "median": 20.065,
+     "min": 20.048,
+     "max": 20.113,
+     "rounds": [20.113, 20.065, 20.048]
+    }
+   },
+   "detect_ready_s": {
+    "before": {
+     "median": 20.059,
+     "min": 20.031,
+     "max": 20.124,
+     "rounds": [20.124, 20.059, 20.031]
+    },
+    "after": {
+     "median": 20.065,
+     "min": 20.048,
+     "max": 20.113,
+     "rounds": [20.113, 20.065, 20.048]
+    }
+   },
+   "first_ok_s": {
+    "before": {
+     "median": 1.664,
+     "min": 1.026,
+     "max": 2.14,
+     "rounds": [1.026, 2.14, 1.664]
+    },
+    "after": {
+     "median": 0.792,
+     "min": 0.786,
+     "max": 2.722,
+     "rounds": [0.786, 2.722, 0.792]
+    }
+   },
+   "stable_ok_s": {
+    "before": {
+     "median": 1.692,
+     "min": 1.122,
+     "max": 2.169,
+     "rounds": [1.122, 2.169, 1.692]
+    },
+    "after": {
+     "median": 1.049,
+     "min": 1.013,
+     "max": 3.566,
+     "rounds": [1.013, 3.566, 1.049]
+    }
+   },
+   "gap_s": {
+    "before": {
+     "median": 21.834,
+     "min": 21.204,
+     "max": 22.186,
+     "rounds": [21.204, 22.186, 21.834]
+    },
+    "after": {
+     "median": 20.966,
+     "min": 20.944,
+     "max": 22.749,
+     "rounds": [20.966, 22.749, 20.944]
+    }
+   },
+   "settled_s": {
+    "before": {
+     "median": 5.315,
+     "min": 1.724,
+     "max": 27.149,
+     "rounds": [5.315, 27.149, 1.724]
+    },
+    "after": {
+     "median": 0.906,
+     "min": 0.842,
+     "max": 2.76,
+     "rounds": [0.906, 2.76, 0.842]
+    }
+   },
+   "session_usable_again_s": {
+    "before": {
+     "median": 1.649,
+     "min": 1.013,
+     "max": 2.126,
+     "rounds": [1.013, 2.126, 1.649]
+    },
+    "after": {
+     "median": 0.857,
+     "min": 0.794,
+     "max": 2.738,
+     "rounds": [0.857, 2.738, 0.794]
+    }
+   },
+   "counts": {
+    "before": {
+     "during": {
+      "requests": 150,
+      "failed": 150,
+      "errors": {
+       "reset": 150
+      }
+     },
+     "after": {
+      "requests": 174,
+      "failed": 0,
+      "errors": {}
+     },
+     "ready_but_failed": 0,
+     "ok_but_not_ready": 85,
+     "never_recovered": 0,
+     "sessions": {
+      "survived": 0,
+      "lost": 3,
+      "hanging": 0
+     },
+     "ledger": {
+      "attempted": 413,
+      "client_failed": 150,
+      "delivered": 263,
+      "replayed": 0,
+      "lost_after_success": 0,
+      "delivered_failed": 0,
+      "partial": 0
+     }
+    },
+    "after": {
+     "during": {
+      "requests": 150,
+      "failed": 71,
+      "errors": {
+       "reset": 71
+      }
+     },
+     "after": {
+      "requests": 158,
+      "failed": 4,
+      "errors": {
+       "reset": 4
+      }
+     },
+     "ready_but_failed": 0,
+     "ok_but_not_ready": 8,
+     "never_recovered": 0,
+     "sessions": {
+      "survived": 0,
+      "lost": 3,
+      "hanging": 0
+     },
+     "ledger": {
+      "attempted": 397,
+      "client_failed": 75,
+      "delivered": 322,
+      "replayed": 0,
+      "lost_after_success": 0,
+      "delivered_failed": 0,
+      "partial": 0
+     }
+    }
+   }
+  },
+  "relay-kill": {
+   "detect_online_s": {
+    "before": {
+     "median": 1.027,
+     "min": 1.024,
+     "max": 1.112,
+     "rounds": [1.027, 1.112, 1.024]
+    },
+    "after": {
+     "median": 1.052,
+     "min": 1.052,
+     "max": 1.058,
+     "rounds": [1.052, 1.052, 1.058]
+    }
+   },
+   "detect_ready_s": {
+    "before": {
+     "median": 1.027,
+     "min": 1.024,
+     "max": 1.112,
+     "rounds": [1.027, 1.112, 1.024]
+    },
+    "after": {
+     "median": 1.052,
+     "min": 1.052,
+     "max": 1.058,
+     "rounds": [1.052, 1.052, 1.058]
+    }
+   },
+   "first_ok_s": {
+    "before": {
+     "median": 1.137,
+     "min": 0.942,
+     "max": 1.316,
+     "rounds": [1.316, 0.942, 1.137]
+    },
+    "after": {
+     "median": 0.724,
+     "min": 0.411,
+     "max": 1.607,
+     "rounds": [1.607, 0.411, 0.724]
+    }
+   },
+   "stable_ok_s": {
+    "before": {
+     "median": 1.227,
+     "min": 1.018,
+     "max": 1.359,
+     "rounds": [1.359, 1.018, 1.227]
+    },
+    "after": {
+     "median": 1.261,
+     "min": 0.956,
+     "max": 1.643,
+     "rounds": [1.643, 0.956, 1.261]
+    }
+   },
+   "gap_s": {
+    "before": {
+     "median": 2.306,
+     "min": 2.024,
+     "max": 2.589,
+     "rounds": [2.589, 2.024, 2.306]
+    },
+    "after": {
+     "median": 1.862,
+     "min": 1.456,
+     "max": 2.85,
+     "rounds": [2.85, 1.456, 1.862]
+    }
+   },
+   "settled_s": {
+    "before": {
+     "median": 1.621,
+     "min": 1.321,
+     "max": 1.909,
+     "rounds": [1.321, 1.909, 1.621]
+    },
+    "after": {
+     "median": 0.257,
+     "min": 0.249,
+     "max": 1.648,
+     "rounds": [1.648, 0.249, 0.257]
+    }
+   },
+   "session_usable_again_s": {
+    "before": {
+     "median": 1.122,
+     "min": 0.957,
+     "max": 1.332,
+     "rounds": [1.332, 0.957, 1.122]
+    },
+    "after": {
+     "median": 0.724,
+     "min": 0.411,
+     "max": 1.61,
+     "rounds": [1.61, 0.411, 0.724]
+    }
+   },
+   "counts": {
+    "before": {
+     "during": {
+      "requests": 8,
+      "failed": 8,
+      "errors": {
+       "reset": 8
+      }
+     },
+     "after": {
+      "requests": 158,
+      "failed": 0,
+      "errors": {}
+     },
+     "ready_but_failed": 0,
+     "ok_but_not_ready": 11,
+     "never_recovered": 0,
+     "sessions": {
+      "survived": 0,
+      "lost": 3,
+      "hanging": 0
+     },
+     "ledger": {
+      "attempted": 252,
+      "client_failed": 14,
+      "delivered": 238,
+      "replayed": 0,
+      "lost_after_success": 0,
+      "delivered_failed": 0,
+      "partial": 0
+     }
+    },
+    "after": {
+     "during": {
+      "requests": 8,
+      "failed": 0,
+      "errors": {}
+     },
+     "after": {
+      "requests": 158,
+      "failed": 0,
+      "errors": {}
+     },
+     "ready_but_failed": 0,
+     "ok_but_not_ready": 4,
+     "never_recovered": 0,
+     "sessions": {
+      "survived": 0,
+      "lost": 3,
+      "hanging": 0
+     },
+     "ledger": {
+      "attempted": 246,
+      "client_failed": 0,
+      "delivered": 246,
+      "replayed": 0,
+      "lost_after_success": 0,
+      "delivered_failed": 0,
+      "partial": 0
+     }
+    }
+   }
+  },
+  "relay-crash": {
+   "detect_online_s": {
+    "before": {
+     "median": 5.12,
+     "min": 5.105,
+     "max": 5.17,
+     "rounds": [5.105, 5.17, 5.12]
+    },
+    "after": {
+     "median": 5.096,
+     "min": 5.088,
+     "max": 5.148,
+     "rounds": [5.088, 5.096, 5.148]
+    }
+   },
+   "detect_ready_s": {
+    "before": {
+     "median": 5.12,
+     "min": 5.105,
+     "max": 5.17,
+     "rounds": [5.105, 5.17, 5.12]
+    },
+    "after": {
+     "median": 5.096,
+     "min": 5.088,
+     "max": 5.148,
+     "rounds": [5.088, 5.096, 5.148]
+    }
+   },
+   "first_ok_s": {
+    "before": {
+     "median": 8.166,
+     "min": 7.855,
+     "max": 8.27,
+     "rounds": [7.855, 8.166, 8.27]
+    },
+    "after": {
+     "median": 0.537,
+     "min": 0.281,
+     "max": 0.835,
+     "rounds": [0.281, 0.537, 0.835]
+    }
+   },
+   "stable_ok_s": {
+    "before": {
+     "median": 8.245,
+     "min": 7.972,
+     "max": 8.387,
+     "rounds": [7.972, 8.245, 8.387]
+    },
+    "after": {
+     "median": 1.02,
+     "min": 0.972,
+     "max": 1.057,
+     "rounds": [1.057, 0.972, 1.02]
+    }
+   },
+   "gap_s": {
+    "before": {
+     "median": 13.245,
+     "min": 13.177,
+     "max": 13.291,
+     "rounds": [13.177, 13.245, 13.291]
+    },
+    "after": {
+     "median": 5.621,
+     "min": 5.566,
+     "max": 6.213,
+     "rounds": [5.621, 5.566, 6.213]
+    }
+   },
+   "settled_s": {
+    "before": {
+     "median": 9.214,
+     "min": 7.967,
+     "max": 9.474,
+     "rounds": [7.967, 9.214, 9.474]
+    },
+    "after": {
+     "median": 0.665,
+     "min": 0.151,
+     "max": 0.914,
+     "rounds": [0.151, 0.665, 0.914]
+    }
+   },
+   "session_usable_again_s": {
+    "before": {
+     "median": 8.292,
+     "min": 8.007,
+     "max": 8.428,
+     "rounds": [8.007, 8.292, 8.428]
+    },
+    "after": {
+     "median": 3.825,
+     "min": 3.605,
+     "max": 3.826,
+     "rounds": [3.825, 3.605, 3.826]
+    }
+   },
+   "counts": {
+    "before": {
+     "during": {
+      "requests": 38,
+      "failed": 0,
+      "errors": {}
+     },
+     "after": {
+      "requests": 159,
+      "failed": 5,
+      "errors": {
+       "reset": 5
+      }
+     },
+     "ready_but_failed": 0,
+     "ok_but_not_ready": 61,
+     "never_recovered": 0,
+     "sessions": {
+      "survived": 0,
+      "lost": 3,
+      "hanging": 0
+     },
+     "ledger": {
+      "attempted": 289,
+      "client_failed": 5,
+      "delivered": 284,
+      "replayed": 0,
+      "lost_after_success": 0,
+      "delivered_failed": 0,
+      "partial": 0
+     }
+    },
+    "after": {
+     "during": {
+      "requests": 39,
+      "failed": 1,
+      "errors": {
+       "eof": 1
+      }
+     },
+     "after": {
+      "requests": 159,
+      "failed": 0,
+      "errors": {}
+     },
+     "ready_but_failed": 1,
+     "ok_but_not_ready": 4,
+     "never_recovered": 0,
+     "sessions": {
+      "survived": 0,
+      "lost": 3,
+      "hanging": 0
+     },
+     "ledger": {
+      "attempted": 289,
+      "client_failed": 1,
+      "delivered": 288,
+      "replayed": 0,
+      "lost_after_success": 0,
+      "delivered_failed": 0,
+      "partial": 0
+     }
+    }
+   }
+  },
+  "target-restart": {
+   "detect_online_s": {
+    "before": null,
+    "after": null
+   },
+   "detect_ready_s": {
+    "before": {
+     "median": 0.204,
+     "min": 0.082,
+     "max": 0.216,
+     "rounds": [0.216, 0.204, 0.082]
+    },
+    "after": {
+     "median": 0.202,
+     "min": 0.082,
+     "max": 0.208,
+     "rounds": [0.202, 0.208, 0.082]
+    }
+   },
+   "first_ok_s": {
+    "before": {
+     "median": 0.114,
+     "min": 0.109,
+     "max": 0.379,
+     "rounds": [0.114, 0.109, 0.379]
+    },
+    "after": {
+     "median": 0.113,
+     "min": 0.101,
+     "max": 0.376,
+     "rounds": [0.101, 0.113, 0.376]
+    }
+   },
+   "stable_ok_s": {
+    "before": {
+     "median": 1.176,
+     "min": 0.916,
+     "max": 1.306,
+     "rounds": [0.916, 1.306, 1.176]
+    },
+    "after": {
+     "median": 1.303,
+     "min": 1.176,
+     "max": 1.308,
+     "rounds": [1.303, 1.308, 1.176]
+    }
+   },
+   "gap_s": {
+    "before": {
+     "median": 5.203,
+     "min": 5.199,
+     "max": 5.598,
+     "rounds": [5.199, 5.203, 5.598]
+    },
+    "after": {
+     "median": 5.206,
+     "min": 5.198,
+     "max": 5.599,
+     "rounds": [5.198, 5.206, 5.599]
+    }
+   },
+   "settled_s": {
+    "before": {
+     "median": 6.9,
+     "min": 6.27,
+     "max": 13.405,
+     "rounds": [13.405, 6.9, 6.27]
+    },
+    "after": {
+     "median": 0.096,
+     "min": 0.069,
+     "max": 0.1,
+     "rounds": [0.096, 0.1, 0.069]
+    }
+   },
+   "session_usable_again_s": {
+    "before": {
+     "median": 0.23,
+     "min": 0.146,
+     "max": 0.238,
+     "rounds": [0.238, 0.23, 0.146]
+    },
+    "after": {
+     "median": 0.23,
+     "min": 0.144,
+     "max": 0.233,
+     "rounds": [0.233, 0.23, 0.144]
+    }
+   },
+   "counts": {
+    "before": {
+     "during": {
+      "requests": 38,
+      "failed": 37,
+      "errors": {
+       "eof": 37
+      }
+     },
+     "after": {
+      "requests": 157,
+      "failed": 0,
+      "errors": {}
+     },
+     "ready_but_failed": 2,
+     "ok_but_not_ready": 66,
+     "never_recovered": 0,
+     "sessions": {
+      "survived": 0,
+      "lost": 3,
+      "hanging": 0
+     },
+     "ledger": {
+      "attempted": 274,
+      "client_failed": 64,
+      "delivered": 210,
+      "replayed": 0,
+      "lost_after_success": 0,
+      "delivered_failed": 0,
+      "partial": 0
+     }
+    },
+    "after": {
+     "during": {
+      "requests": 39,
+      "failed": 37,
+      "errors": {
+       "eof": 37
+      }
+     },
+     "after": {
+      "requests": 156,
+      "failed": 0,
+      "errors": {}
+     },
+     "ready_but_failed": 1,
+     "ok_but_not_ready": 0,
+     "never_recovered": 0,
+     "sessions": {
+      "survived": 0,
+      "lost": 3,
+      "hanging": 0
+     },
+     "ledger": {
+      "attempted": 274,
+      "client_failed": 64,
+      "delivered": 210,
+      "replayed": 0,
+      "lost_after_success": 0,
+      "delivered_failed": 0,
+      "partial": 0
+     }
+    }
+   }
+  },
+  "access-blip": {
+   "detect_online_s": {
+    "before": null,
+    "after": null
+   },
+   "detect_ready_s": {
+    "before": null,
+    "after": null
+   },
+   "first_ok_s": {
+    "before": {
+     "median": 0.214,
+     "min": 0.175,
+     "max": 0.311,
+     "rounds": [0.175, 0.214, 0.311]
+    },
+    "after": {
+     "median": 0.306,
+     "min": 0.162,
+     "max": 0.326,
+     "rounds": [0.306, 0.326, 0.162]
+    }
+   },
+   "stable_ok_s": {
+    "before": {
+     "median": 1.14,
+     "min": 1.05,
+     "max": 1.288,
+     "rounds": [1.14, 1.05, 1.288]
+    },
+    "after": {
+     "median": 1.106,
+     "min": 1.049,
+     "max": 1.144,
+     "rounds": [1.106, 1.049, 1.144]
+    }
+   },
+   "gap_s": {
+    "before": {
+     "median": 2.363,
+     "min": 2.237,
+     "max": 2.62,
+     "rounds": [2.237, 2.363, 2.62]
+    },
+    "after": {
+     "median": 2.401,
+     "min": 2.207,
+     "max": 2.474,
+     "rounds": [2.401, 2.474, 2.207]
+    }
+   },
+   "settled_s": {
+    "before": {
+     "median": 0.0,
+     "min": 0.0,
+     "max": 0.0,
+     "rounds": [0.0, 0.0, 0.0]
+    },
+    "after": {
+     "median": 0.0,
+     "min": 0.0,
+     "max": 0.0,
+     "rounds": [0.0, 0.0, 0.0]
+    }
+   },
+   "session_usable_again_s": {
+    "before": {
+     "median": 0.125,
+     "min": 0.115,
+     "max": 0.156,
+     "rounds": [0.125, 0.156, 0.115]
+    },
+    "after": {
+     "median": 0.159,
+     "min": 0.092,
+     "max": 0.212,
+     "rounds": [0.212, 0.159, 0.092]
+    }
+   },
+   "counts": {
+    "before": {
+     "during": {
+      "requests": 16,
+      "failed": 0,
+      "errors": {}
+     },
+     "after": {
+      "requests": 158,
+      "failed": 0,
+      "errors": {}
+     },
+     "ready_but_failed": null,
+     "ok_but_not_ready": 0,
+     "never_recovered": 0,
+     "sessions": {
+      "survived": 3,
+      "lost": 0,
+      "hanging": 0
+     },
+     "ledger": {
+      "attempted": 246,
+      "client_failed": 0,
+      "delivered": 246,
+      "replayed": 0,
+      "lost_after_success": 0,
+      "delivered_failed": 0,
+      "partial": 0
+     }
+    },
+    "after": {
+     "during": {
+      "requests": 15,
+      "failed": 0,
+      "errors": {}
+     },
+     "after": {
+      "requests": 159,
+      "failed": 0,
+      "errors": {}
+     },
+     "ready_but_failed": null,
+     "ok_but_not_ready": 0,
+     "never_recovered": 0,
+     "sessions": {
+      "survived": 3,
+      "lost": 0,
+      "hanging": 0
+     },
+     "ledger": {
+      "attempted": 247,
+      "client_failed": 0,
+      "delivered": 247,
+      "replayed": 0,
+      "lost_after_success": 0,
+      "delivered_failed": 0,
+      "partial": 0
+     }
+    }
+   }
+  },
+  "access-blackhole": {
+   "detect_online_s": {
+    "before": null,
+    "after": null
+   },
+   "detect_ready_s": {
+    "before": null,
+    "after": {
+     "median": 20.553,
+     "min": 20.553,
+     "max": 20.553,
+     "rounds": [null, 20.553, null]
+    }
+   },
+   "first_ok_s": {
+    "before": {
+     "median": 0.276,
+     "min": 0.272,
+     "max": 0.288,
+     "rounds": [0.272, 0.288, 0.276]
+    },
+    "after": {
+     "median": 0.536,
+     "min": 0.474,
+     "max": 1.149,
+     "rounds": [0.474, 0.536, 1.149]
+    }
+   },
+   "stable_ok_s": {
+    "before": {
+     "median": 1.129,
+     "min": 0.982,
+     "max": 1.258,
+     "rounds": [1.258, 0.982, 1.129]
+    },
+    "after": {
+     "median": 1.211,
+     "min": 0.938,
+     "max": 1.275,
+     "rounds": [1.275, 0.938, 1.211]
+    }
+   },
+   "gap_s": {
+    "before": {
+     "median": 20.346,
+     "min": 20.316,
+     "max": 20.507,
+     "rounds": [20.316, 20.507, 20.346]
+    },
+    "after": {
+     "median": 20.8,
+     "min": 20.797,
+     "max": 21.536,
+     "rounds": [20.8, 20.797, 21.536]
+    }
+   },
+   "settled_s": {
+    "before": {
+     "median": 0.0,
+     "min": 0.0,
+     "max": 0.0,
+     "rounds": [0.0, 0.0, 0.0]
+    },
+    "after": {
+     "median": 0.0,
+     "min": 0.0,
+     "max": 0.629,
+     "rounds": [0.0, 0.629, 0.0]
+    }
+   },
+   "session_usable_again_s": {
+    "before": {
+     "median": 14.078,
+     "min": 12.944,
+     "max": 14.387,
+     "rounds": [14.387, 14.078, 12.944]
+    },
+    "after": {
+     "median": 14.353,
+     "min": 12.928,
+     "max": 14.46,
+     "rounds": [14.353, 12.928, 14.46]
+    }
+   },
+   "counts": {
+    "before": {
+     "during": {
+      "requests": 150,
+      "failed": 120,
+      "errors": {
+       "reset": 120
+      }
+     },
+     "after": {
+      "requests": 159,
+      "failed": 0,
+      "errors": {}
+     },
+     "ready_but_failed": null,
+     "ok_but_not_ready": 0,
+     "never_recovered": 0,
+     "sessions": {
+      "survived": 3,
+      "lost": 0,
+      "hanging": 0
+     },
+     "ledger": {
+      "attempted": 382,
+      "client_failed": 120,
+      "delivered": 262,
+      "replayed": 0,
+      "lost_after_success": 0,
+      "delivered_failed": 0,
+      "partial": 0
+     }
+    },
+    "after": {
+     "during": {
+      "requests": 152,
+      "failed": 67,
+      "errors": {
+       "reset": 66,
+       "timeout": 1
+      }
+     },
+     "after": {
+      "requests": 157,
+      "failed": 0,
+      "errors": {}
+     },
+     "ready_but_failed": null,
+     "ok_but_not_ready": 0,
+     "never_recovered": 0,
+     "sessions": {
+      "survived": 3,
+      "lost": 0,
+      "hanging": 0
+     },
+     "ledger": {
+      "attempted": 380,
+      "client_failed": 67,
+      "delivered": 314,
+      "replayed": 0,
+      "lost_after_success": 0,
+      "delivered_failed": 1,
+      "partial": 0
+     }
+    }
+   }
+  },
+  "access-nat-reset": {
+   "detect_online_s": {
+    "before": null,
+    "after": null
+   },
+   "detect_ready_s": {
+    "before": null,
+    "after": null
+   },
+   "first_ok_s": {
+    "before": {
+     "median": 3.478,
+     "min": 3.285,
+     "max": 3.552,
+     "rounds": [3.478, 3.285, 3.552]
+    },
+    "after": {
+     "median": 0.752,
+     "min": 0.721,
+     "max": 0.903,
+     "rounds": [0.721, 0.903, 0.752]
+    }
+   },
+   "stable_ok_s": {
+    "before": {
+     "median": 7.255,
+     "min": 7.182,
+     "max": 7.379,
+     "rounds": [7.182, 7.379, 7.255]
+    },
+    "after": {
+     "median": 1.158,
+     "min": 1.14,
+     "max": 1.3,
+     "rounds": [1.158, 1.3, 1.14]
+    }
+   },
+   "gap_s": {
+    "before": {
+     "median": 3.603,
+     "min": 3.601,
+     "max": 3.606,
+     "rounds": [3.603, 3.606, 3.601]
+    },
+    "after": {
+     "median": 0.858,
+     "min": 0.814,
+     "max": 0.865,
+     "rounds": [0.865, 0.858, 0.814]
+    }
+   },
+   "settled_s": {
+    "before": {
+     "median": 0.0,
+     "min": 0.0,
+     "max": 0.0,
+     "rounds": [0.0, 0.0, 0.0]
+    },
+    "after": {
+     "median": 0.0,
+     "min": 0.0,
+     "max": 0.0,
+     "rounds": [0.0, 0.0, 0.0]
+    }
+   },
+   "session_usable_again_s": {
+    "before": null,
+    "after": null
+   },
+   "counts": {
+    "before": {
+     "during": {
+      "requests": 1,
+      "failed": 0,
+      "errors": {}
+     },
+     "after": {
+      "requests": 518,
+      "failed": 0,
+      "errors": {}
+     },
+     "ready_but_failed": null,
+     "ok_but_not_ready": 0,
+     "never_recovered": 0,
+     "sessions": {
+      "survived": 0,
+      "lost": 0,
+      "hanging": 3
+     },
+     "ledger": {
+      "attempted": 584,
+      "client_failed": 0,
+      "delivered": 584,
+      "replayed": 0,
+      "lost_after_success": 0,
+      "delivered_failed": 0,
+      "partial": 0
+     }
+    },
+    "after": {
+     "during": {
+      "requests": 1,
+      "failed": 0,
+      "errors": {}
+     },
+     "after": {
+      "requests": 497,
+      "failed": 0,
+      "errors": {}
+     },
+     "ready_but_failed": null,
+     "ok_but_not_ready": 0,
+     "never_recovered": 0,
+     "sessions": {
+      "survived": 0,
+      "lost": 0,
+      "hanging": 3
+     },
+     "ledger": {
+      "attempted": 563,
+      "client_failed": 0,
+      "delivered": 563,
+      "replayed": 0,
+      "lost_after_success": 0,
+      "delivered_failed": 0,
+      "partial": 0
+     }
+    }
+   }
+  },
+  "access-net-switch": {
+   "detect_online_s": {
+    "before": null,
+    "after": null
+   },
+   "detect_ready_s": {
+    "before": null,
+    "after": null
+   },
+   "first_ok_s": {
+    "before": {
+     "median": 3.452,
+     "min": 3.422,
+     "max": 3.547,
+     "rounds": [3.547, 3.452, 3.422]
+    },
+    "after": {
+     "median": 0.482,
+     "min": 0.414,
+     "max": 0.711,
+     "rounds": [0.414, 0.482, 0.711]
+    }
+   },
+   "stable_ok_s": {
+    "before": {
+     "median": 7.151,
+     "min": 7.133,
+     "max": 7.251,
+     "rounds": [7.251, 7.151, 7.133]
+    },
+    "after": {
+     "median": 1.05,
+     "min": 0.994,
+     "max": 1.208,
+     "rounds": [1.208, 0.994, 1.05]
+    }
+   },
+   "gap_s": {
+    "before": {
+     "median": 3.6,
+     "min": 3.598,
+     "max": 3.6,
+     "rounds": [3.598, 3.6, 3.6]
+    },
+    "after": {
+     "median": 0.806,
+     "min": 0.687,
+     "max": 0.862,
+     "rounds": [0.806, 0.687, 0.862]
+    }
+   },
+   "settled_s": {
+    "before": {
+     "median": 0.0,
+     "min": 0.0,
+     "max": 0.0,
+     "rounds": [0.0, 0.0, 0.0]
+    },
+    "after": {
+     "median": 0.0,
+     "min": 0.0,
+     "max": 0.0,
+     "rounds": [0.0, 0.0, 0.0]
+    }
+   },
+   "session_usable_again_s": {
+    "before": null,
+    "after": {
+     "median": 0.482,
+     "min": 0.35,
+     "max": 0.72,
+     "rounds": [0.35, 0.482, 0.72]
+    }
+   },
+   "counts": {
+    "before": {
+     "during": {
+      "requests": 0,
+      "failed": 0,
+      "errors": {}
+     },
+     "after": {
+      "requests": 520,
+      "failed": 0,
+      "errors": {}
+     },
+     "ready_but_failed": null,
+     "ok_but_not_ready": 0,
+     "never_recovered": 0,
+     "sessions": {
+      "survived": 0,
+      "lost": 0,
+      "hanging": 3
+     },
+     "ledger": {
+      "attempted": 608,
+      "client_failed": 0,
+      "delivered": 608,
+      "replayed": 0,
+      "lost_after_success": 0,
+      "delivered_failed": 0,
+      "partial": 0
+     }
+    },
+    "after": {
+     "during": {
+      "requests": 1,
+      "failed": 1,
+      "errors": {
+       "eof": 1
+      }
+     },
+     "after": {
+      "requests": 158,
+      "failed": 0,
+      "errors": {}
+     },
+     "ready_but_failed": null,
+     "ok_but_not_ready": 0,
+     "never_recovered": 0,
+     "sessions": {
+      "survived": 0,
+      "lost": 3,
+      "hanging": 0
+     },
+     "ledger": {
+      "attempted": 249,
+      "client_failed": 1,
+      "delivered": 249,
+      "replayed": 0,
+      "lost_after_success": 0,
+      "delivered_failed": 1,
+      "partial": 0
+     }
+    }
+   }
+  },
+  "multi-kill": {
+   "detect_online_s": {
+    "before": {
+     "median": 6.578,
+     "min": 0.079,
+     "max": 12.747,
+     "rounds": [6.578, 12.747, 0.079]
+    },
+    "after": {
+     "median": 0.04,
+     "min": 0.014,
+     "max": 0.049,
+     "rounds": [0.04, 0.049, 0.014]
+    }
+   },
+   "detect_ready_s": {
+    "before": {
+     "median": 1.747,
+     "min": 0.079,
+     "max": 1.778,
+     "rounds": [1.778, 1.747, 0.079]
+    },
+    "after": {
+     "median": 0.04,
+     "min": 0.014,
+     "max": 0.049,
+     "rounds": [0.04, 0.049, 0.014]
+    }
+   },
+   "first_ok_s": {
+    "before": {
+     "median": 0.146,
+     "min": 0.14,
+     "max": 0.153,
+     "rounds": [0.153, 0.14, 0.146]
+    },
+    "after": {
+     "median": 0.181,
+     "min": 0.166,
+     "max": 0.224,
+     "rounds": [0.224, 0.166, 0.181]
+    }
+   },
+   "stable_ok_s": {
+    "before": {
+     "median": 1.275,
+     "min": 1.272,
+     "max": 1.289,
+     "rounds": [1.275, 1.289, 1.272]
+    },
+    "after": {
+     "median": 1.303,
+     "min": 1.293,
+     "max": 1.333,
+     "rounds": [1.333, 1.293, 1.303]
+    }
+   },
+   "gap_s": {
+    "before": {
+     "median": 5.486,
+     "min": 5.486,
+     "max": 5.497,
+     "rounds": [5.486, 5.486, 5.497]
+    },
+    "after": {
+     "median": 5.513,
+     "min": 5.485,
+     "max": 5.535,
+     "rounds": [5.535, 5.485, 5.513]
+    }
+   },
+   "settled_s": {
+    "before": {
+     "median": 2.567,
+     "min": 0.164,
+     "max": 13.632,
+     "rounds": [2.567, 13.632, 0.164]
+    },
+    "after": {
+     "median": 0.197,
+     "min": 0.136,
+     "max": 0.228,
+     "rounds": [0.228, 0.136, 0.197]
+    }
+   },
+   "session_usable_again_s": {
+    "before": {
+     "median": 0.146,
+     "min": 0.142,
+     "max": 0.147,
+     "rounds": [0.146, 0.147, 0.142]
+    },
+    "after": {
+     "median": 0.17,
+     "min": 0.156,
+     "max": 0.228,
+     "rounds": [0.228, 0.156, 0.17]
+    }
+   },
+   "counts": {
+    "before": {
+     "during": {
+      "requests": 307,
+      "failed": 234,
+      "errors": {
+       "eof": 109,
+       "reset": 125
+      }
+     },
+     "after": {
+      "requests": 1263,
+      "failed": 0,
+      "errors": {}
+     },
+     "ready_but_failed": 76,
+     "ok_but_not_ready": 94,
+     "never_recovered": 0,
+     "sessions": {
+      "survived": 0,
+      "lost": 24,
+      "hanging": 0
+     },
+     "ledger": {
+      "attempted": 2499,
+      "client_failed": 320,
+      "delivered": 2179,
+      "replayed": 0,
+      "lost_after_success": 0,
+      "delivered_failed": 0,
+      "partial": 0
+     }
+    },
+    "after": {
+     "during": {
+      "requests": 308,
+      "failed": 234,
+      "errors": {
+       "reset": 231,
+       "eof": 3
+      }
+     },
+     "after": {
+      "requests": 1263,
+      "failed": 1,
+      "errors": {
+       "reset": 1
+      }
+     },
+     "ready_but_failed": 3,
+     "ok_but_not_ready": 5,
+     "never_recovered": 0,
+     "sessions": {
+      "survived": 0,
+      "lost": 24,
+      "hanging": 0
+     },
+     "ledger": {
+      "attempted": 2412,
+      "client_failed": 235,
+      "delivered": 2177,
+      "replayed": 0,
+      "lost_after_success": 0,
+      "delivered_failed": 0,
+      "partial": 0
+     }
+    }
+   }
+  },
+  "multi-outage": {
+   "detect_online_s": {
+    "before": {
+     "median": 14.921,
+     "min": 13.287,
+     "max": 23.964,
+     "rounds": [23.964, 13.287, 14.921]
+    },
+    "after": {
+     "median": 9.791,
+     "min": 8.133,
+     "max": 18.066,
+     "rounds": [18.066, 8.133, 9.791]
+    }
+   },
+   "detect_ready_s": {
+    "before": {
+     "median": 3.187,
+     "min": 3.164,
+     "max": 3.222,
+     "rounds": [3.164, 3.187, 3.222]
+    },
+    "after": {
+     "median": 2.892,
+     "min": 2.834,
+     "max": 3.166,
+     "rounds": [3.166, 2.834, 2.892]
+    }
+   },
+   "first_ok_s": {
+    "before": {
+     "median": 0.838,
+     "min": 0.787,
+     "max": 1.285,
+     "rounds": [1.285, 0.787, 0.838]
+    },
+    "after": {
+     "median": 3.624,
+     "min": 3.613,
+     "max": 4.55,
+     "rounds": [3.624, 4.55, 3.613]
+    }
+   },
+   "stable_ok_s": {
+    "before": {
+     "median": 1.368,
+     "min": 1.264,
+     "max": 1.395,
+     "rounds": [1.368, 1.264, 1.395]
+    },
+    "after": {
+     "median": 3.681,
+     "min": 3.652,
+     "max": 4.618,
+     "rounds": [3.681, 4.618, 3.652]
+    }
+   },
+   "gap_s": {
+    "before": {
+     "median": 31.095,
+     "min": 30.969,
+     "max": 31.332,
+     "rounds": [31.332, 30.969, 31.095]
+    },
+    "after": {
+     "median": 33.846,
+     "min": 33.685,
+     "max": 34.64,
+     "rounds": [33.685, 34.64, 33.846]
+    }
+   },
+   "settled_s": {
+    "before": {
+     "median": 10.357,
+     "min": 7.347,
+     "max": 12.187,
+     "rounds": [7.347, 10.357, 12.187]
+    },
+    "after": {
+     "median": 3.661,
+     "min": 3.634,
+     "max": 4.606,
+     "rounds": [3.634, 4.606, 3.661]
+    }
+   },
+   "session_usable_again_s": {
+    "before": {
+     "median": 23.664,
+     "min": 23.382,
+     "max": 23.727,
+     "rounds": [23.664, 23.382, 23.727]
+    },
+    "after": {
+     "median": 3.668,
+     "min": 3.639,
+     "max": 4.616,
+     "rounds": [3.668, 4.616, 3.639]
+    }
+   },
+   "counts": {
+    "before": {
+     "during": {
+      "requests": 1808,
+      "failed": 1711,
+      "errors": {
+       "reset": 1517,
+       "eof": 190,
+       "timeout": 4
+      }
+     },
+     "after": {
+      "requests": 1720,
+      "failed": 2,
+      "errors": {
+       "reset": 2
+      }
+     },
+     "ready_but_failed": 194,
+     "ok_but_not_ready": 370,
+     "never_recovered": 0,
+     "sessions": {
+      "survived": 24,
+      "lost": 0,
+      "hanging": 0
+     },
+     "ledger": {
+      "attempted": 4352,
+      "client_failed": 1713,
+      "delivered": 2643,
+      "replayed": 0,
+      "lost_after_success": 0,
+      "delivered_failed": 4,
+      "partial": 0
+     }
+    },
+    "after": {
+     "during": {
+      "requests": 1807,
+      "failed": 1710,
+      "errors": {
+       "reset": 1588,
+       "eof": 119,
+       "timeout": 3
+      }
+     },
+     "after": {
+      "requests": 1266,
+      "failed": 51,
+      "errors": {
+       "reset": 51
+      }
+     },
+     "ready_but_failed": 124,
+     "ok_but_not_ready": 63,
+     "never_recovered": 0,
+     "sessions": {
+      "survived": 0,
+      "lost": 24,
+      "hanging": 0
+     },
+     "ledger": {
+      "attempted": 3932,
+      "client_failed": 1772,
+      "delivered": 2160,
+      "replayed": 0,
+      "lost_after_success": 0,
+      "delivered_failed": 0,
+      "partial": 0
+     }
+    }
+   }
+  }
+ }
+}
