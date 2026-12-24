@@ -1,38 +1,40 @@
 # 运维手册
 
-本文面向自己运行门户或中继的人：怎样部署、要开哪些端口、证书和密钥怎样保管、怎样备份、容量在哪里、出了问题怎么查、有人滥用怎么办。
+本文面向自己运行门户和中继的人，对应 0.4.0（尚未发布）：怎样部署、要开哪些端口、网页域名还需要什么、证书怎样续、怎样备份和恢复、容量和限额在哪里、怎样升级和回滚、有人滥用怎么办。
 
-- 结构与原理见 [architecture.md](architecture.md)，每个配置键见 [configuration.md](configuration.md)，从旧版本升级见 [migration.md](migration.md)，威胁模型见 [SECURITY.md](../SECURITY.md)。
-- 命令、端口和数字都取自源码与 `deploy/`、`scripts/` 下的文件。
-- 示例域名是 `bridge.example.com`。官方门户是 `https://bridge.birditch.net`。
-- 本文不含性能数字，见 [performance.md](performance.md)。
-- 没有在真实环境验证过的步骤会明确标出，汇总在[尚未验证](#尚未验证)。
+- 只想用最短的步骤搭起来，看 [self-hosting.md](self-hosting.md)。本文是长期运行一台公共中继的完整版。
+- 结构与原理见 [architecture.md](architecture.md)，每个配置键见 [configuration.md](configuration.md)，安全模型见 [security.md](security.md)，构建、签名与发布见 [releasing.md](releasing.md)。
+- 命令、端口和数字取自源码与 `deploy/`、`scripts/` 下的文件。示例域名是 `bridge.example.com` 和 `t.example.net`，换成你自己的。
+- 没有在真实环境走通过的步骤会标出来，汇总在[尚未验证](#尚未验证)。
+- 官方门户是 `https://bridge.birditch.net`，它目前运行的是 0.3 的构建，**没有升级到 0.4**。它的配置里哪些值要由运营者补充，见[需要运营者提供](#需要运营者提供)。
 
-普通用户不需要读这份文档，用官方门户只要 `whale up`。
+只是使用鲸桥的人不需要读这份文档，看 [guide.md](guide.md)。
 
 ## 自建门户
 
-目标：一台 Linux 服务器上同时运行中继与门户（一个容器）、nginx 和 PostgreSQL。
+一台 Linux 服务器上同时运行：
 
 ```text
-公网 443 ──► nginx ──► 127.0.0.1:19480 门户 ┐
-公网 30643 ─────────────────────────► 中继  ├─ 同一个容器，主机网络
-            127.0.0.1:19441 管理端 ─────────┘
-            127.0.0.1:5432  PostgreSQL
+公网 443 ───► nginx ──► 127.0.0.1:19480 门户 ┐
+公网 30643 ──────────────────────────► 中继  ├─ 同一个进程（容器，主机网络）
+             127.0.0.1:19441 管理端 ─────────┘
+             127.0.0.1:5432  PostgreSQL（可选）
 ```
 
-官方门户就是用这一套模板和脚本部署的。下面的首次搭建清单是按脚本和模板的要求整理的，**清单本身没有在一台全新的机器上逐条重放过**，执行时请逐步核对输出。
+今天一个门户只对应一个中继，两者在同一个进程里。多个地区、多个中继是**计划中**的事，见 [roadmap.md](roadmap.md)。选服务器的位置时，请在实际要用的设备上测到候选机器的往返时间，按测得的数字选，不要按地图距离选。
+
+下面的清单按脚本和模板的要求整理，**没有在一台全新的机器上逐条重放过**，执行时请逐步核对输出。
 
 ### 准备
 
 | 需要 | 说明 |
 |---|---|
-| 一个域名 | 例如 `bridge.example.com`，A 记录直接指向服务器。中继端口是裸 TCP，不能经 HTTP 代理或 CDN |
+| 门户的域名 | 例如 `bridge.example.com`，A 记录直接指向服务器。中继端口是裸 TCP，不能经 HTTP 代理或 CDN |
+| 网页服务的域名 | 可选，例如 `t.example.net`。不提供 `login`、`public` 两种访问方式时不需要。要求见[网页域名](#网页域名tunneldomain) |
 | 服务器 | Linux，`amd64` 或 `arm64`；Docker（含 Compose 插件和 BuildKit）、nginx、`sha256sum` |
-| PostgreSQL | 可选。不配就用自带的 SQLite 文件，适合试用 |
+| PostgreSQL | 可选。不配就用自带的 SQLite 文件 |
 | GitHub OAuth App | 门户只支持 GitHub 登录 |
-| 构建用的电脑 | Go（版本与 `.github/workflows/ci.yml` 里的 `GO_VERSION` 一致）、Git |
-| 一个放密钥的安全位置 | 离线 CA 私钥不上服务器。自己签署更新清单的话，发布签名私钥也不上服务器 |
+| 一台你自己的电脑 | 生成配置和保管离线 CA。自己构建时还要 Go 和 Git，见 [development.md](development.md) |
 
 ### 一、生成中继与门户的配置
 
@@ -46,7 +48,7 @@ whale init -dir kit -hub https://bridge.example.com \
 | 参数 | 含义 |
 |---|---|
 | `-hub` | 门户的访问地址 |
-| `-server` | 设备端要拨的中继地址。主机名会写进中继证书，也会写进 `hub.yaml` 的 `relay` |
+| `-server` | 设备要拨的中继地址。主机名会写进中继证书，也会写进 `hub.yaml` 的 `relay` |
 | `-listen` | 中继在服务器上的监听地址，必须是 IP 加端口 |
 
 得到两个目录：
@@ -69,25 +71,25 @@ github:
   client_id: <GitHub OAuth App 的 Client ID>
 admins: [<你的 GitHub 数字 ID>]
 limits:
-  bridges: 5
-  access: 8
+  devices: 5
+  services: 8
   keys: 10
   streams: 32
+  quota: 107374182400        # 每个账号每月 100 GiB，示例值，按你的流量成本定
+# tunnel:
+#   domain: t.example.net    # 要提供网页服务时再打开
 ```
 
-**管理员一律写数字 ID。** GitHub 用户名可以更改，让出来的名字谁都能注册；按用户名写的管理员，就是今天拿着那个名字的人。数字 ID 不会变，查法是打开 `https://api.github.com/users/<用户名>`，取返回里的 `id`。名单的匹配规则：
+- **管理员写数字 ID**，不要写用户名：用户名可以更改，让出来的名字谁都能注册。查法和名单的匹配规则见 [configuration.md](configuration.md#门户hubyaml)。
+- 不写 `database` 就用 `relay/data/hub.db`。
+- 不写 `quota` 而又对任何 GitHub 账号开放时，门户会记 `no_quota` 警告。按流量计费的主机请务必设一个。
 
-- 纯数字的条目只当作数字 ID，不会匹配恰好叫这个数字的用户名。
-- 其余条目只当作用户名，不区分大小写。
-- `admins` 里只要有按用户名写的条目，门户启动和每次重新加载 `hub.yaml` 时都会记一条 `admin_by_name` 警告事件。
-- `allow`、`block` 用同一套规则，同样建议写数字 ID。
-
-再在同一目录里写两个只含一行的口令文件，权限 0600：
+再在同一目录里写只含一行的口令文件，权限 0600：
 
 | 文件 | 内容 |
 |---|---|
 | `github.secret` | GitHub OAuth App 的 Client secret |
-| `database.secret` | 数据库口令 |
+| `database.secret` | `<数据库口令>`。用 SQLite 时不需要 |
 
 上传之前先校验：
 
@@ -95,7 +97,7 @@ limits:
 whale check -config kit/relay/bridge.yaml
 ```
 
-应当看到「配置有效，角色 relay，隧道 0」和一行门户信息，其中写着「GitHub 登录已配置」「数据库 PostgreSQL」。`check` 不连数据库，也不连 GitHub。
+应当看到「配置有效，角色 relay，隧道 0，证书到期 …」和一行门户信息，其中写着「GitHub 登录已配置」和数据库类型。`check` 不连数据库，也不连 GitHub。
 
 ### 二、准备服务器目录
 
@@ -140,8 +142,6 @@ sudo chmod 600 /opt/whalebridge/.env
 - `.env`、`compose.yaml` 和 `relay/` 必须先存在。部署脚本发现缺了任何一个就停下，不会替你建。`.env` 里的 `WB_IMAGE=` 一行由部署脚本写入和改写，不用自己加。
 - 容器以 UID 65532 运行，配置目录只读挂载，只有 `data/` 可写。属主不对会启动失败。
 
-第一次部署没有“上一版”：新版本起不来时脚本如实报告并停下，不会换回任何东西。从第二次起，失败会自动换回上一个镜像和上一套下载文件。
-
 ### 三、数据库
 
 ```sh
@@ -152,7 +152,7 @@ SQL
 ```
 
 - 口令写进 `relay/database.secret`，不要写进 `hub.yaml`。写进去会被拒绝加载。
-- 门户启动时自己建表（`wb_` 前缀，共 8 张），不需要迁移脚本。
+- 门户启动时自己建表（`wb_` 前缀，共 9 张），不需要迁移脚本。
 - 数据库只需要对本机开放。门户启动时最多尝试连接 5 次，连不上就退出。
 - 本机回环上的数据库可以用 `sslmode=disable`。跨主机连接请按数据库驱动 `lib/pq` 的文档启用 TLS；这一点没有在本项目验证过。
 
@@ -178,62 +178,32 @@ SQL
 
 | 设置 | 原因 |
 |---|---|
-| `/t/` 关闭访问日志和错误日志 | 公开地址本身就是密钥，写进日志等于泄露 |
-| `/t/` 上不是 WebSocket 握手就返回 426，并清空 `Cookie`、隐藏 `Set-Cookie` | 公开地址与门户同名，不能让浏览器把它当页面打开。门户自己也检查，这里是第二道 |
+| `/t/` 关闭访问日志和错误日志 | `link` 地址本身就是密钥，写进日志等于泄露 |
+| `/t/` 上不是 WebSocket 握手就返回 426，并清空 `Cookie`、隐藏 `Set-Cookie` | `link` 地址与门户同名，不能让浏览器把它当页面打开。门户自己也检查，这里是第二道 |
 | 80 端口上的 `/t/` 直接 403，不跳转 | 明文请求里已经带着密钥，不应再被引导重试 |
 | `X-Real-IP` 用 `$remote_addr` 覆盖 | 门户据此限流和审计，客户端自带的值不能传进来 |
 | 不添加安全响应头 | 门户自己设置全部安全响应头，重复添加会冲突 |
 | `proxy_cache off` | 每个人看到的内容不同 |
 
-`/t/` 的读写超时是 1 小时。经公开地址的连接空闲超过它会被 nginx 断开；Orca 两端自己会发心跳，正常使用碰不到。
+`/t/` 的读写超时是 1 小时。经 `link` 地址的连接空闲超过它会被 nginx 断开，两端的应用需要自己发心跳。
 
-### 六、构建与签名
+### 六、准备程序文件
 
-在构建用的电脑上，从一份干净导出的源码构建。这样本地未提交的改动和未跟踪的文件都进不了产物。
+部署脚本要一个目录，里面有九个文件：六个程序、`SHA256SUMS`、`RELEASE.json`、`RELEASE.json.sig`，缺一个就停下。来源有两种：
 
-```sh
-rev=$(git rev-parse --short=12 HEAD)
-src=$(mktemp -d)
-git archive HEAD | tar -xf - -C "$src"
-cd "$src"
+| 来源 | 做法 | 已安装的设备会从你的门户自动更新吗 |
+|---|---|---|
+| 官方 Release 的资产 | 把那一版的资产下载到同一个目录。清单带着官方的签名 | 会。门户部署到哪个版本，它的设备就更新到哪个版本 |
+| 自己构建，用自己的发布密钥 | 先把自己的公钥写进 `update.go` 的 `releaseKeys`，再构建、签名 | 会，但只限从你这里安装的程序 |
+| 自己构建，不改源码，随便用一把密钥签 | 部署脚本能通过 | 不会。程序不认这份签名，要重新运行安装脚本升级 |
 
-REVISION=$rev ./scripts/build.sh
-./dist/whalebridge-linux-amd64 version   # 在对应系统上核对版本与修订
-```
-
-- 导出的目录里没有 Git 仓库，所以**必须**用 `REVISION` 指明修订。否则程序不带修订，部署脚本会把版本横幅里的下一个词当成修订，镜像标签就错了。
-- 产物在 `dist/`：六个程序文件和 `SHA256SUMS`。
-
-接着生成签名清单。部署脚本要求目录里同时有 `RELEASE.json` 和 `RELEASE.json.sig`：
-
-```sh
-go run scripts/sign-release.go -key <发布签名私钥> -dir dist -version 0.3.0
-```
-
-`dist/` 里多出 `RELEASE.json` 和 `RELEASE.json.sig`。清单只列六个程序文件。`-version` 必须等于程序的版本，部署脚本会核对。
-
-**自建门户与自动更新。** 已安装的程序只接受由程序内置公钥（`update.go` 里的 `releaseKeys`）签名的清单。未改动的源码内置的是官方的公钥，而官方的私钥不在你手里。所以自建有三条路：
-
-| 做法 | 结果 |
-|---|---|
-| 不自己构建，用官方 Release 的资产部署 | 你分发的就是官方的程序，清单带着官方的签名。门户部署到哪个版本，登记在它上面的电脑就自动更新到哪个版本 |
-| 自己构建：生成自己的密钥，把公钥写进 `update.go` 的 `releaseKeys` 再构建，用自己的私钥签名 | 你分发的程序会从你的门户自动更新。这是一处源码改动，需要在你自己的分支里提交 |
-| 自己构建：不改源码，随便用一把密钥生成清单 | 部署脚本能通过，但你分发的程序不认这份清单，不会自动更新。升级靠重新运行安装脚本 |
-
-**用官方 Release 的资产部署。** 从 0.3.0 起，每个 Release 都带有 `RELEASE.json` 和发布流程签好的 `RELEASE.json.sig`。这条路不需要本节的构建和签名：
-
-1. 把那一版 Release 的资产下载到同一个目录。部署脚本要用其中九个文件：六个程序、`SHA256SUMS`、`RELEASE.json` 和 `RELEASE.json.sig`，缺一个就停下。
-2. `build/` 里的 `Dockerfile` 等文件仍按前面的步骤准备，取自同一版本的源码。
-3. 把这个目录交给下一节的部署脚本。
-
-- 脚本只把这九个文件放进下载目录。目录里别的资产（镜像归档、完整包、Homebrew 公式）它不动；在场的文件会按 `SHA256SUMS` 一并校验，有一个对不上就停下。
-- 这条路用仿造的资产目录和假的 `docker` 把脚本的各个分支走过一遍（首次部署、再次部署、失败换回、缺文件、文件被改动）。0.3.0 还没有发布到 GitHub，所以没有用真实的 Release 走过。
-
-密钥的生成与保管见[发布签名密钥](#发布签名密钥)。
+- 0.4.0 还没有 Release，所以目前只有自己构建这一条路。最新的 Release 是 v0.2.0，它没有签名清单，部署脚本不接受。
+- 构建与签名的命令见 [releasing.md](releasing.md#在自己的电脑上构建与签名)。
+- 发布私钥不放在门户服务器上，见 [releasing.md](releasing.md#发布签名密钥)。
 
 ### 七、上线
 
-把整个 `dist/` 传到服务器上的任意目录，然后：
+把那个目录传到服务器上的任意位置，然后：
 
 ```sh
 sudo /opt/whalebridge/deploy-hub.sh /path/to/dist
@@ -241,17 +211,16 @@ sudo /opt/whalebridge/deploy-hub.sh /path/to/dist
 
 脚本依次做这些事，任何一步失败都会停下：
 
-1. 确认目录里有 `RELEASE.json` 和 `RELEASE.json.sig`。
-2. `sha256sum -c SHA256SUMS`。
-3. 运行本机架构的 Linux 程序，读出版本和修订；确认签名清单是这个版本的。
-4. 用 `build/` 构建镜像 `whalebridge:<版本>-<修订>`。
-5. 把新的程序文件放进 `relay/downloads.new`，再整体换成 `relay/downloads`；原来的一套留作 `relay/downloads.previous`。
-6. 把 `.env` 的 `WB_IMAGE` 改成新镜像，`docker compose up -d`。
-7. 每 3 秒看一次容器的健康状态，最多 40 次。
-8. 健康：把上一个镜像记进 `.previous-image`，结束。
-9. 不健康：打印最近 40 行日志，换回上一套程序文件和上一个镜像，以非零状态退出。
+1. 确认九个文件都在，并用 `SHA256SUMS` 核对在场的文件。
+2. 运行本机架构的 Linux 程序，读出版本和修订；确认清单写的是这个版本。它**不核对清单的签名**。
+3. 用 `build/` 构建镜像 `whalebridge:<版本>-<修订>`。
+4. 把新的程序文件放进 `relay/downloads.new`，再整体换成 `relay/downloads`；原来的一套留作 `relay/downloads.previous`。
+5. 把 `.env` 的 `WB_IMAGE` 改成新镜像，`docker compose up -d`。
+6. 每 3 秒看一次容器的健康状态，最多 40 次。
+7. 健康：把上一个镜像记进 `.previous-image`，结束。不健康：打印最近 40 行日志，换回上一套程序文件和上一个镜像，以非零状态退出。
 
-第一次部署没有「上一个」可换，失败时请直接看打印出来的日志。
+- 第一次部署没有上一版可换，失败时看打印出来的日志。
+- **自动换回只换镜像和下载文件，不动数据库。** 跨越表结构版本的升级（0.3 到 0.4）换回之后旧程序会拒绝启动，见[从 0.3 升级](#从-03-升级)。
 
 ### 上线后核对
 
@@ -264,15 +233,84 @@ curl -fsSI https://bridge.example.com/dl/RELEASE.json            # 200
 nc -vz bridge.example.com 30643                                  # 从外部网络执行
 ```
 
-再看一眼容器日志（`docker logs whalebridge-relay`），不应有 `admin_by_name`、`file_limit` 这两种警告。
+再看一眼容器日志（`docker logs whalebridge-relay`），不应有 `admin_by_name`、`no_quota`、`file_limit` 这几种警告。
 
-然后在浏览器里用 GitHub 登录一次，确认面板里出现「用户」「审计」（说明 `admins` 生效）。最后找一台测试电脑：
+然后在浏览器里用 GitHub 登录一次，确认控制台里有管理员的页面（说明 `admins` 生效）。最后找一台测试电脑：
 
 ```sh
-curl -fsSL https://bridge.example.com/install.sh | sh -s -- up
+curl -fsSL https://bridge.example.com/install.sh | sh
+whale login --hub https://bridge.example.com
 ```
 
-安装脚本会自动带上 `--hub https://bridge.example.com`。
+登录后接出一个测试服务，再从另一台设备访问它，见 [guide.md](guide.md#接出服务)。
+
+## 网页域名（tunnel.domain）
+
+`login` 和 `public` 两种访问方式给每个网页服务一个 `https://<名字>-<随机>.<tunnel.domain>`。不配 `tunnel.domain` 时这两种方式不可用，其余不受影响。启用它，除了 `hub.yaml` 里那一行，还需要：
+
+| 需要 | 说明 |
+|---|---|
+| 一个单独的域名 | 不能是门户的域名，也不能是它的上级域名，否则拒绝加载。公共中继建议专门注册一个不作他用的域名，并申请加入 [Public Suffix List](https://publicsuffix.org/) |
+| 泛解析 | `*.t.example.net` 指向这台服务器 |
+| 泛域名证书 | `*.t.example.net`。只能用 DNS-01 方式验证，ACME 客户端需要能改这个域名的 DNS 记录 |
+| 反向代理多一段 | 原样传 `Host`，支持 WebSocket 升级，不限请求体大小，不缓冲，放宽超时。见下面的示例 |
+
+**为什么要单独的域名。** 同一个 `tunnel.domain` 下的服务由不同的人提供，在浏览器看来却是同一个站点：一个服务的页面可以给上级域名写 Cookie，影响别的服务。登记进 Public Suffix List 之后浏览器才把它们分开。细节见 [security.md](security.md#56-网页域名之间同站问题)。只给自己人用的门户风险小得多，但仍不要用门户所在的那个注册域名。
+
+门户按 `Host` 请求头判断一个请求属于哪个服务。TLS 在 nginx 终结，**nginx 和门户都能看到明文**。
+
+仓库里的 `deploy/nginx-hub.conf` 没有这一段，要自己加。下面的示例用到模板里定义的 `$whale_connection`，与模板放在同一个 `http` 块里。它按门户的行为写成，**没有用 `nginx -t` 验证过**：
+
+```nginx
+server {
+    listen 80;
+    server_name *.t.example.net;
+    location / { return 301 https://$host$request_uri; }
+}
+
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name *.t.example.net;
+
+    ssl_certificate     /etc/ssl/t.example.net/fullchain.pem;
+    ssl_certificate_key /etc/ssl/t.example.net/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+
+    # 请求行里可能有登录通行证的一次性代码（/_whale/pass?code=…），也有访问者看了什么。
+    access_log off;
+
+    # 上传多大由服务自己决定。
+    client_max_body_size 0;
+
+    location / {
+        proxy_pass http://127.0.0.1:19480;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $whale_connection;
+        proxy_set_header X-Real-IP $remote_addr;
+        # 流式应答和服务器推送要立刻送到，大文件不要先落在这台机器上。
+        proxy_buffering off;
+        proxy_request_buffering off;
+        proxy_cache off;
+        proxy_connect_timeout 5s;
+        proxy_read_timeout 1h;
+        proxy_send_timeout 1h;
+    }
+}
+```
+
+门户自己的时限：等服务给出应答头最多 5 分钟；一个方向上 2 分钟没有任何进展就断开；升级成 WebSocket 之后按普通的流对待。nginx 的 `proxy_read_timeout` 应当不短于 5 分钟，否则由它先断开。
+
+启用后核对：
+
+```sh
+curl -fsS https://bridge.example.com/api/v1/public/summary   # web 字段表明是否提供网页服务
+curl -sSI https://nothing-here.t.example.net/                # 门户的 404，说明解析、证书、转发都通
+```
+
+改 `tunnel.domain` 在 3 秒内生效，**所有网页地址随之改变**，不会从旧域名跳转。
 
 ## 端口
 
@@ -280,9 +318,9 @@ curl -fsSL https://bridge.example.com/install.sh | sh -s -- up
 
 | 端口 | 方向 | 谁在用 | 放行 |
 |---|---|---|---|
-| 443/tcp | 入 | 浏览器、Orca 客户端（公开地址）、`whale`（登记、自证、续期、下载） | 对公网放行 |
+| 443/tcp | 入 | 浏览器、经地址访问的客户端、`whale`（登录、对账、续期、下载） | 对公网放行 |
 | 80/tcp | 入 | ACME 验证，其余跳转到 443 | 对公网放行 |
-| 中继端口，示例 30643/tcp | 入 | `whale daemon`、私有模式的两端。TLS 1.3 双向认证 | 对公网放行 |
+| 中继端口，示例 30643/tcp | 入 | 设备的后台服务、`whale connect`、手工模式的两端。TLS 1.3 双向认证 | 对公网放行 |
 | 19480/tcp | 回环 | 门户 HTTP，只给 nginx | **不要放行** |
 | 19441/tcp | 回环 | 管理端 | **不要放行** |
 | 5432/tcp | 回环 | PostgreSQL | **不要放行** |
@@ -290,13 +328,9 @@ curl -fsSL https://bridge.example.com/install.sh | sh -s -- up
 
 云厂商的安全组和主机防火墙两层都要放行中继端口。
 
-### 被连接的电脑
+### 设备
 
-不需要任何入站端口，不需要公网地址，不需要改路由器。只需要出站访问门户的 443 和中继端口。
-
-### 连接的设备
-
-只需要出站访问门户的 443。
+提供服务的设备和用 `whale connect` 访问的设备都不需要入站端口、公网地址或改路由器，只需要出站访问门户的 443 和中继端口。凭地址或用浏览器访问的一方只需要出站 443。
 
 ## 证书
 
@@ -304,10 +338,10 @@ curl -fsSL https://bridge.example.com/install.sh | sh -s -- up
 
 | 证书 | 有效期 | 续期 | 到期的后果 |
 |---|---|---|---|
-| 网站证书（nginx） | 由证书机构定 | ACME 客户端自动续期 | 浏览器、Orca 客户端、`whale` 都连不上门户 |
+| 网站证书（nginx） | 由证书机构定 | ACME 客户端自动续期 | 浏览器、凭地址访问的客户端、`whale` 都连不上门户 |
 | 中继证书（`relay/identity.crt`） | 1 年 | **手工**，需要离线 CA | **中继不再接受任何握手，全部隧道中断** |
-| 设备证书（被连接的电脑上） | 1 年 | 自动，到期前 30 天起 | 那一台电脑连不上，见[设备证书](#设备证书) |
-| 离线 CA（`kit/offline/`） | 10 年 | 无。到期需重建并让每台电脑重新登记 | 无法再续签中继证书 |
+| 设备证书（设备上） | 1 年 | 自动，到期前 30 天起 | 那一台设备连不上，见[设备证书](#设备证书) |
+| 离线 CA（`kit/offline/`） | 10 年 | 无。到期需重建，每台设备重新登录 | 无法再续签中继证书 |
 | 登记 CA（`relay/data/hub-ca.*`） | 10 年 | 无 | 设备证书无法通过校验 |
 
 ### 中继证书
@@ -321,7 +355,7 @@ docker exec whalebridge-relay /whale check -config /etc/whalebridge/bridge.yaml
 # 配置有效，角色 relay，隧道 0，证书到期 2027-12-23
 ```
 
-`whale diagnose` 输出里的 `Expires` 也是它。
+`whale diagnose` 输出最外层的 `Expires` 也是它。
 
 续签（在保管离线 CA 的电脑上）：
 
@@ -333,127 +367,116 @@ whale issue -ca kit/offline -dir relay-new -id relay -role relay \
 - `-server` 必须与原来一致。中继还以别的域名或 IP 被访问时，用 `-alt` 逐个列出。
 - 只把 `relay-new/identity.crt` 和 `relay-new/identity.key` 传到服务器，替换 `relay/` 里的同名文件，属主改回 65532。
 - 先放到临时文件名再 `mv` 过去，避免进程读到一半。两个文件之间仍有一瞬间不匹配，这时热重载会失败并沿用旧证书，下一轮（3 秒后）恢复。
-- 进程 3 秒内载入新证书，**同时断开全部连接**，设备端几秒内自动连回。请安排在低峰。
-- 各台电脑不需要任何改动：它们靠 `ca.crt` 和证书里的名称校验中继，不钉具体的证书。
+- 进程 3 秒内载入新证书，**同时断开全部连接**，设备几秒内自动连回。请安排在低峰。
+- 各台设备不需要任何改动：它们靠 `ca.crt` 和证书里的名称校验中继，不钉具体的证书。
 
 ### 设备证书
 
 - 常驻进程在剩余不足 30 天时自动续期，优先挑没有连接的时候；剩余不足 7 天时不再等。
 - 续期失败时：剩余 7 天以上，6 小时后再试；不足 7 天或已经过期，从 5 秒起翻倍，最慢每 5 分钟一次。门户明确拒绝（登记已移除、账号停用、未通过验证）或电脑时钟不对时，也是每 5 分钟一次。
-- 续期用的是电脑自己的私钥签名的请求，不需要人登录。每个登记每小时最多续期 6 次。
-- 续期不换密钥。门户按密钥识别一台电脑，它为这把密钥签过的每一张证书在各自到期前都有效。所以续期的应答丢了也没有损失，下次再要一张就行。
-- 面板和 `whale status` 都显示证书到期日。
+- 续期用的是设备自己的私钥签名的请求，不需要人登录。每个登记每小时最多续期 6 次。
+- 续期不换密钥。门户按密钥识别一台设备，它为这把密钥签过的每一张证书在各自到期前都有效。所以续期的应答丢了也没有损失，下次再要一张就行。
+- 控制台和 `whale status` 都显示证书到期日。
 
 证书真的过期了，也会自己恢复，名称和地址都不变：
 
 | 情况 | 表现 | 恢复 |
 |---|---|---|
 | 进程一直在运行，只是续不上（门户长期连不上，或账号长期被停用） | 到期那一刻中继断开它的连接，之后拒绝握手。进程继续重试续期 | 自动。门户接受用已过期证书签名的续期请求，续上后 3 秒内恢复 |
-| 进程启动时证书已经过期（电脑在最后 30 天里一直关机） | 进程留着运行，不建隧道，反复续期。不会退出，也不会被系统反复拉起 | 自动。续上就建立隧道。不想等，可以在那台电脑上运行 `whale up`，它先当场续期 |
+| 进程启动时证书已经过期（设备在最后 30 天里一直关机） | 进程留着运行，不建隧道，反复续期。不会退出，也不会被系统反复拉起 | 自动。续上就恢复服务 |
 
-门户只要求登记还在、账号没有停用、签名用的是登记时的那把密钥。续期一直不成时，先看那台电脑的 `whale status`：
+门户只要求登记还在、账号没有停用、签名用的是登记时的那把密钥。续期一直不成时，先看那台设备的 `whale status`：
 
 - 时钟不对：校准时间。门户只容许相差 10 分钟。
 - 账号停用：恢复账号，之后 5 分钟内续上。
-- 登记已移除：运行 `whale up` 重新登记。
+- 设备已移除：运行 `whale login` 重新登录。
 
 测试覆盖了启动时已经过期的情况，没有用真的放了一年的登记演练过。
 
-私有模式用 `issue` 或 `join` 得到的证书不会自动续期，轮换步骤见 [configuration.md](configuration.md#私有模式签发撤销与轮换)。
+手工模式用 `issue` 得到的证书不会自动续期，轮换步骤见 [configuration.md](configuration.md#手工模式签发撤销与轮换)。
 
 ### 登记 CA
 
-`relay/data/hub-ca.crt` 和 `hub-ca.key` 在门户第一次启动时自动生成。**两个文件都不存在时会重新生成一对新的。** 届时所有已登记电脑手里的证书都不再被接受，而且电脑自己无从得知：门户验证不了它们的请求，只会回答「未通过验证」，它们会一直重试下去。每台电脑都要先 `whale uninstall`，重新安装后运行 `whale up --replace` 接管原来的条目（地址不变；当初用 `--name` 起过名字的，这次也要带上同一个名字）。务必把这两个文件列入备份，见[备份与恢复](#备份与恢复)。
+`relay/data/hub-ca.crt` 和 `hub-ca.key` 在门户第一次启动时自动生成。**两个文件都不存在时会重新生成一对新的。** 届时所有设备手里的证书都不再被接受，而且设备自己无从得知：门户验证不了它们的请求，只会回答「未通过验证」，它们会一直重试下去。每台设备都要先 `whale logout --force`，再 `whale login --replace` 接管原来的条目。接出的服务和地址都保留，因为库里的记录没有动。
+
+务必把这两个文件列入备份，见[备份与恢复](#备份与恢复)。这个恢复办法是按代码推出来的，没有演练过。
 
 ## 发布签名密钥
 
-### 它保护什么
+<a id="生成与保管"></a>
+<a id="轮换"></a>
+<a id="六构建与签名"></a>
 
-已安装的程序自动更新时，只采用同时满足下面各条的版本：
+这一节移到了 [releasing.md](releasing.md)：[密钥保护什么、怎样生成和保管](releasing.md#发布签名密钥)，[轮换](releasing.md#轮换)，[在自己的电脑上构建与签名](releasing.md#在自己的电脑上构建与签名)。
 
-1. `RELEASE.json` 带有内置公钥之一的有效签名。
-2. 清单里的版本比当前的高。只升不降。
-3. 下载的程序大小和 SHA-256 与清单一致。
-4. 新程序试运行 `version` 成功，且报告的就是那个版本。
-5. 已登记的电脑上，新程序通过预检：用这台电脑的登记实际连一次中继和门户。
-
-之后才原子地替换程序文件。前三条保证程序的来历，后两条防止换上一个在这台电脑上不能工作的版本。因此门户服务器、发布页或线路被攻破，都不足以让用户的电脑运行被篡改的程序。**能做到这一点的只有这把私钥，所以它不能放在门户服务器上。**
-
-它不保护首次安装：`curl … | sh` 的完整性只靠 HTTPS 和同源的 `SHA256SUMS`，见 [SECURITY.md](../SECURITY.md#已知限制)。
-
-### 生成与保管
-
-```sh
-go run scripts/sign-release.go -new release.key
-```
-
-- 生成一个 PKCS#8 格式的 Ed25519 私钥文件（权限 0600，已存在则拒绝覆盖），并打印公钥。
-- 把公钥加进 `update.go` 的 `releaseKeys`。
-- 原件离线保管：加密的移动介质、硬件密钥或密码管理器。至少两份，分开存放。
-- 不放进源码、镜像和门户服务器。
-
-签名可以在两个地方做。两处的做法相同，都是对 `RELEASE.json` 的字节做 Ed25519 签名，得到 `RELEASE.json.sig`：
-
-| 在哪里签 | 私钥从哪来 | 签的是哪一份 |
-|---|---|---|
-| GitHub 的发布流程，`.github/workflows/release.yml` 的 `publish` 作业 | 机密 `RELEASE_SIGNING_KEY`，内容是私钥文件的 PEM 全文。这个作业在名为 `release` 的环境里运行，机密可以放在这个环境里（推荐），也可以放在仓库一级 | GitHub Release 资产里的清单 |
-| 维护者自己的电脑，`sign-release.go -key` | 离线保管的原件 | 门户下载目录里的清单 |
-
-发布流程里的那一步有三道检查：机密没有配置，不发布；机密里的私钥不是这一版 `releaseKeys` 里某把公钥对应的私钥，不发布；签完用公钥再验证一遍。
-
-把私钥放到 GitHub 上，有几件事要清楚：
-
-- **放在哪一级，决定了谁接触得到它。** GitHub 的文档写明：对仓库有写权限的人读得到仓库一级的全部机密。放在仓库一级，这把私钥的保密程度就不高于仓库的写权限。放在 `release` 环境里，并给这个环境加上保护规则，作业要等规则通过之后才拿得到机密。
-- **推荐的设置**（仓库设置 → Environments → `release`，需所有者执行）：
-  1. 先建好环境再放机密。工作流引用一个不存在的环境时，GitHub 会自动建一个没有任何规则的同名环境。
-  2. Required reviewers 填所有者自己：每一次发布都要本人点一次批准。
-  3. Deployment branches and tags 选 Selected branches and tags，加一条类型为 Tag、模式为 `v*` 的规则：只有版本标签触发的运行能进入这个环境。
-  4. 取消 Allow administrators to bypass configured protection rules。
-  5. 把 `RELEASE_SIGNING_KEY` 加为这个环境的机密，并删掉仓库一级的同名机密（两处同名时作业拿到的是环境里的那一份）。
-- **GitHub 本身始终接触得到。** 这是把签名放进发布流程的代价，换来的是发布不依赖某一台电脑。
-- **它不是备份。** 机密只能被工作流使用，不能从设置页面读回。原件丢了，机密里的那一份取不出来。
-
-上面的设置没有在本仓库实际配置和运行过：环境与机密都要所有者在 GitHub 上操作。
-
-用自己的密钥、又不打算用 GitHub 发布的自建者，不需要配置这个机密，只在自己的电脑上签。
-
-### 轮换
-
-`releaseKeys` 是一个列表，可以同时列两把公钥。轮换分三次发布完成：
-
-| 发布 | `releaseKeys` | 用哪把私钥签 | 目的 |
-|---|---|---|---|
-| N | 旧 + 新 | 旧 | 现有程序认旧钥，升级后开始同时认新钥 |
-| N+1 及以后 | 旧 + 新 | 新 | 已升级到 N 的程序都能验证 |
-| 再晚一些 | 只有新 | 新 | 去掉旧钥 |
-
-- 跳过了版本 N 的电脑不认新钥签的清单，会停在旧版本，需要重新运行安装脚本。所以 N 发布后要等足够久再换用新钥。
-- 改用新私钥签的那一次发布之前，把机密 `RELEASE_SIGNING_KEY` 换成新私钥。发布流程会核对机密里的私钥对应 `releaseKeys` 里的某一把公钥，对不上就不发布。
-- **没有吊销机制。** 旧私钥一旦泄露，在还没升级的电脑上它始终有效。攻击者还需要控制下载来源才能利用，但这不能当作保障。泄露后应尽快完成上面的轮换并通知用户升级。
-- 这套轮换流程是按代码的校验逻辑推出来的，尚未实际演练。
+对运维者只有一条要记住：**这把私钥不放在门户服务器上。** 已安装的程序只采用带有效签名的更新，门户服务器被攻破也不足以让设备运行被篡改的程序，前提就是私钥不在那里。
 
 ## 日志
 
 | 位置 | 内容 | 轮转 |
 |---|---|---|
 | 容器日志（`docker logs whalebridge-relay`） | 中继与门户的运行事件 | Compose 模板里是 `json-file`，10 MB × 5 个 |
-| nginx 访问日志 | 除 `/t/` 以外的请求 | 由你的 logrotate 负责 |
-| 数据库表 `wb_audit` | 账号、电脑、登记的每一次变更 | 保留 180 天，门户每小时删一次更早的 |
-| 被连接电脑的 `whale.log`（macOS） | 常驻进程的运行事件 | 超过 4 MiB 时保留末尾 512 KiB |
-| 被连接电脑的 journal（Linux） | 同上 | 由 journald 负责 |
+| nginx 访问日志 | 除 `/t/` 和网页域名以外的请求（按上面的示例） | 由你的 logrotate 负责 |
+| 数据库表 `wb_audit` | 账号、设备、服务的每一次变更 | 保留 180 天，门户每小时删一次更早的 |
+| 设备上的日志 | 后台服务的运行事件 | 见 [configuration.md](configuration.md#后台服务与日志) |
 
-需要知道的几点：
-
+- 级别和格式由环境变量 `WHALE_LOG_LEVEL`、`WHALE_LOG_FORMAT` 决定，取值见 [configuration.md](configuration.md#环境变量)。Compose 模板没有设它们，要改就在服务下加 `environment:`。
 - 程序的运行事件不含对端地址、证书指纹和任何凭据。同一条路由上的同一种事件 5 秒内只写一行。
-- `/t/` 不写日志是有意的。排查公开地址的问题请看容器日志里的事件，以及面板里那台电脑的状态。
-- nginx 默认的日志格式会记录完整的请求行。其中 `/link?code=…` 带着登录验证码（10 分钟有效），`/auth/github/callback?code=…` 带着 OAuth 的一次性代码。两者过期很快，但日志仍应限制读取权限并控制保留时间。
-- `wb_audit` 记下的来源 IP 属于个人信息，所以门户只保留 180 天。这个期限写在代码里，不可配置。需要留得更久，请在到期前自己导出归档；需要留得更短，可以自己再删（`at` 是毫秒时间戳）：
+- `/t/` 不写日志是有意的：地址本身就是密钥。排查时看容器日志里的事件，以及控制台里那台设备的状态。
+- nginx 默认的格式会记下完整的请求行。其中 `/link?code=…` 带着登录验证码（10 分钟有效），`/auth/github/callback?code=…` 带着 OAuth 的一次性代码，网页域名上的 `/_whale/pass?code=…` 带着 1 分钟有效的一次性代码。它们过期很快，但日志仍应限制读取权限并控制保留时间。
+- `wb_audit` 里的来源 IP 属于个人信息，所以只保留 180 天。期限写在代码里，不可配置。要留得更久，请自己导出；要更短，可以自己删（`at` 是毫秒时间戳）：
 
 ```sql
 DELETE FROM wb_audit WHERE at < (extract(epoch from now() - interval '90 days') * 1000)::bigint;
 ```
 
-审计表只被追加、读取和按时间删除，运行中手工清理是安全的。
+这张表只被追加、读取和按时间删除，运行中手工清理是安全的。
+
+## 健康检查与指标
+
+| 地址 | 在哪里 | 说明 |
+|---|---|---|
+| `/healthz` | 门户，公网可见 | 进程在就回答 `ok`。**不检查数据库** |
+| `/api/v1/public/summary` | 门户，公网可见 | 版本、是否开放注册、设备数、在线数、服务数、进行中的流、累计流量 |
+| `/health` | 管理端 | 管理端应答，并且磁盘上的配置能通过校验。`whale health` 用的就是它 |
+| `/diagnose` | 管理端 | JSON，见 [configuration.md](configuration.md#手工模式的命令) |
+| `/metrics` | 管理端 | Prometheus 文本格式，见下 |
+| `/vitals` | 管理端 | 同一组数字的 JSON |
+
+### 指标
+
+管理端只听回环，并且每个路径都要 HTTP Basic 认证（用户 `admin`，口令是 `admin.token` 的内容）。Prometheus 要跑在同一台主机上，或者经 SSH 转发来取：
+
+```yaml
+scrape_configs:
+  - job_name: whalebridge
+    static_configs:
+      - targets: ["127.0.0.1:19441"]
+    basic_auth:
+      username: admin
+      password_file: /etc/prometheus/whalebridge.token   # admin.token 的副本，权限 0600
+```
+
+| 指标 | 类型 | 含义 |
+|---|---|---|
+| `whalebridge_build_info{version,platform,go}` | gauge | 正在运行的版本 |
+| `whalebridge_uptime_seconds`、`whalebridge_cpu_seconds_total` | gauge、counter | 运行时间、占用的处理器时间 |
+| `whalebridge_memory_bytes`、`whalebridge_heap_bytes`、`whalebridge_goroutines` | gauge | 内存、堆、协程 |
+| `whalebridge_open_files`、`whalebridge_file_limit` | gauge | 打开的描述符与上限 |
+| `whalebridge_slot_limit` | gauge | `limit` 的值 |
+| `whalebridge_connections{kind}` | gauge | `slot` 设备通道、`visitor` 访客、`waiting` 排队、`handshaking` 握手中、`standby` 预热 |
+| `whalebridge_devices_online` | gauge | 在线的门户设备 |
+| `whalebridge_routes{state}` | gauge | `known`、`online`、`ready` |
+| `whalebridge_streams_active`、`whalebridge_streams_total` | gauge、counter | 进行中的流、累计流数 |
+| `whalebridge_bytes_total{direction}` | counter | `up` 发往设备，`down` 返回 |
+| `whalebridge_handshakes_total`、`whalebridge_handshakes_resumed_total` | counter | 接受的认证连接、其中复用会话的 |
+| `whalebridge_reconnects_total`、`whalebridge_anomalies_total`、`whalebridge_failovers_total`、`whalebridge_queue_timeouts_total` | counter | 设备重新报到、值得注意的事件、确认前换通道、排队超时 |
+| `whalebridge_stream_setup_seconds_sum`、`_count` | counter | 从请求到设备确认的耗时 |
+| `whalebridge_device_rtt_seconds` | gauge | 到在线设备的平均往返 |
+
+- 没有按账号、设备或服务分的标签。这些数字在数据库里，见[流量](#流量)。
+- `bridge.yaml` 或证书变化会换上新的引擎，路由上的累计值从零开始，`rate()` 能处理这种重置。
+- 仓库没有附带告警规则。值得设的几条：`whalebridge_open_files / whalebridge_file_limit > 0.8`；`whalebridge_connections{kind="slot"} / whalebridge_slot_limit > 0.8`；`whalebridge_devices_online` 突然归零；`whalebridge_queue_timeouts_total` 持续增长。中继证书的到期日不在指标里，要另外盯着。
 
 ## 备份与恢复
 
@@ -461,15 +484,16 @@ DELETE FROM wb_audit WHERE at < (extract(epoch from now() - interval '90 days') 
 
 | 内容 | 位置 | 何时备份 | 丢失的后果 |
 |---|---|---|---|
-| 门户数据库 | PostgreSQL，或 `relay/data/hub.db` | 每天 | 账号、电脑、登记、地址全部丢失 |
-| 登记 CA | `relay/data/hub-ca.crt`、`hub-ca.key` | 首次启动后一次 | 所有电脑要重新登记 |
+| 门户数据库 | PostgreSQL，或 `relay/data/hub.db` | 每天，升级前另做一次 | 账号、设备、服务、地址全部丢失 |
+| 登记 CA | `relay/data/hub-ca.crt`、`hub-ca.key` | 首次启动后一次 | 所有设备要重新登录 |
 | 中继配置目录 | `relay/` 下除 `downloads/` 以外的文件 | 每次改动后 | 需要重新生成并重新签发 |
 | 离线 CA | `kit/offline/` | 生成后一次 | 无法续签中继证书 |
 | 发布签名私钥 | 维护者手里 | 生成后一次 | 无法发布可自动更新的版本 |
-| 本机控制台的规则 | `relay/data/management.db` | 改动后 | 只影响私有模式路由的暂停与上限 |
+| 管理端的规则 | `relay/data/management.db` | 改动后 | 只影响手工模式路由的暂停与上限 |
 
 - 中继配置目录里有中继私钥、`admin.token`、`github.secret`、`database.secret`，备份必须加密。
-- 离线 CA 与发布签名私钥不与服务器备份放在一起。GitHub 机密里的那一份私钥读不回来，不算备份。
+- 离线 CA 与发布签名私钥不与服务器备份放在一起。
+- 数据库与登记 CA 要成对保存：换了 CA，库里的设备都无法通过校验。先备份文件，再备份数据库即可：CA 生成之后不再变化，不要求两者在同一瞬间。
 - 网站证书可以重新签发，不必备份。
 
 ### 备份数据库
@@ -478,64 +502,77 @@ DELETE FROM wb_audit WHERE at < (extract(epoch from now() - interval '90 days') 
 pg_dump -h 127.0.0.1 -U whalebridge -Fc whalebridge > whalebridge-$(date +%F).dump
 ```
 
-`pg_dump` 取的是一致的快照，门户不用停。用自带 SQLite 时，请先停止容器再复制 `relay/data/hub.db`。
+`pg_dump` 取的是一致的快照，门户不用停。用自带 SQLite 时，先停止容器再复制 `relay/data/hub.db`。
 
 ### 恢复
 
-**恢复之前先读这一段。** 设备在连不上中继满 1 分钟后会询问门户。门户查不到这条登记时回答「已移除」，连续三次、并且首末相隔至少 10 分钟之后，设备就**删除本机的登记并移除后台服务**。所以：一个带着空库、错库或旧备份对外服务的门户，十几分钟后就会让库里查不到的那些电脑清掉自己的登记，之后换回正确的库也回不来，每台都要重新 `whale up`。这十几分钟是留给你发现并停下门户的时间；中间只要有一次别的回答，设备就重新数起。
+**恢复之前先读这一段。** 带着空库、错库或旧备份对外服务的门户，会让设备清掉自己的东西，换回正确的库也回不来：
 
-只有「已移除」这一种回答会触发清理。账号被停用、请求没通过验证、门户报错或连不上，设备都只是继续重试。
+| 库里缺什么 | 设备怎么做 | 有多快 |
+|---|---|---|
+| 设备本身 | 门户回答「已移除」（HTTP 410）。连续三次、首末相隔至少 10 分钟之后，设备删除本机的登记并停止后台服务，要重新 `whale login` | 十几分钟 |
+| 设备在，某个服务不在 | 设备在下一次对账成功时，从自己的 `whale.yaml` 里**删掉那个服务**，目标地址随之丢失，要重新 `whale service add` | 立即 |
+
+账号停用、请求没通过验证、门户报错或连不上，都不会触发这些，设备只是继续重试。
 
 因此：
 
-1. 停止门户：`cd /opt/whalebridge && docker compose stop`。门户停着的时候设备只是连不上，不会清理登记。
-2. 恢复数据库：`pg_restore -h 127.0.0.1 -U whalebridge -d whalebridge --clean whalebridge-<日期>.dump`。
-3. 恢复 `relay/data/hub-ca.crt` 与 `hub-ca.key`（如果它们也丢了），属主 65532。
-4. 核对行数与预期一致：`SELECT count(*) FROM wb_users; SELECT count(*) FROM wb_bridges; SELECT count(*) FROM wb_identities;`
-5. 临时让 nginx 对电脑自证接口返回 503，给自己留出检查的时间：
+1. 停止门户：`cd /opt/whalebridge && docker compose stop`。门户停着的时候设备只是连不上。
+2. 让 nginx 对设备的两组接口返回 503，给自己留出检查的时间。加在门户的 443 `server` 块里，重新加载：
 
    ```nginx
+   location /api/v1/device/  { return 503; }
    location /api/v1/machine/ { return 503; }
    ```
 
-   设备只把明确的「已移除」（HTTP 410）算数，503 不会触发清理。
-6. 启动：`docker compose up -d`。在面板或 `/api/v1/public/summary` 里确认电脑数和在线数正常。
-7. 去掉第 5 步的那一段，重新加载 nginx。
+3. 恢复数据库：`pg_restore -h 127.0.0.1 -U whalebridge -d whalebridge --clean --if-exists whalebridge-<日期>.dump`。
+4. 恢复 `relay/data/hub-ca.crt` 与 `hub-ca.key`（如果它们也丢了），属主 65532。
+5. 核对行数与预期一致：
 
-第 5 步是按代码的判断逻辑推出来的做法，尚未实际演练。
+   ```sql
+   SELECT (SELECT count(*) FROM wb_users) AS users,
+          (SELECT count(*) FROM wb_devices) AS devices,
+          (SELECT count(*) FROM wb_services) AS services;
+   ```
+
+6. 启动：`docker compose up -d`。在 `/api/v1/public/summary` 里再核对一遍设备数和服务数。
+7. 去掉第 2 步的两段，重新加载 nginx。
+
+第 2 步是按代码的判断逻辑推出来的做法，**整个恢复流程没有实际演练过**。
 
 **用旧备份恢复的后果**（恢复前请权衡）：
 
 | 备份之后发生过的事 | 恢复后的表现 | 处置 |
 |---|---|---|
-| 新登记的电脑 | 门户查不到它，电脑十几分钟后清理本机登记 | 在电脑上重新 `whale up` |
-| 续期过证书的电脑 | 不受影响：登记按密钥识别，续期不换密钥。面板显示的到期日是旧的，下次续期后更正 | 无 |
-| 更换过地址的电脑 | 旧地址重新生效，新地址失效 | 让主人再更换一次地址并重新配对 |
-| 吊销过的登记 | **重新有效**：那把密钥又能连上来 | 立即再吊销一次 |
+| 新登录的设备 | 十几分钟后清理本机登记 | 重新 `whale login`，再接出服务 |
+| 新接出的服务 | 从设备的配置里消失 | 重新 `whale service add`，地址是新的 |
+| 换过地址的服务 | 旧地址重新生效，新地址失效 | 让主人再换一次 |
+| 收窄过访问方式或名单的服务 | **恢复成较宽的旧设置** | 让主人重新收窄 |
+| 吊销过的设备 | **重新有效**：那把密钥又能连上来 | 立即再吊销一次 |
 | 删除过的 API 密钥 | **重新有效** | 立即再删一次 |
 | 停用过的账号 | **重新可用** | 立即再停用一次 |
-| 移除过的电脑 | 记录和地址都回来了，但电脑早已注销 | 由主人在面板里移除 |
-
-早期预发布版本登记的电脑，库里记的是某一张证书的指纹而不是密钥，第一次续期时才换成密钥。这类电脑如果在备份之后续过期，恢复后会连不上，也不会自己清理：在面板里吊销它的登记，再在电脑上运行 `whale up` 即可（批准时勾选沿用原地址）。
-
-其余注意事项：
+| 续期过证书的设备 | 不受影响：登记按密钥识别，续期不换密钥 | 无 |
 
 - 不要让两个门户进程同时使用同一个数据库。门户把记录读进内存后只按内存回答，两个进程会互相不知道对方的改动。
-- 同理，门户运行时直接用 SQL 改 `wb_users`、`wb_bridges`、`wb_identities` 不会生效，重启后才会读到。请用面板或接口。
+- 同理，门户运行时直接用 SQL 改 `wb_users`、`wb_devices`、`wb_services` 不会生效，重启后才会读到。请用控制台或接口。
 - 恢复演练请在隔离环境里做，不要指向正在使用的设备。
 
 ## 容量与限额
 
-### 每个账号、每台电脑
+### 每个账号、设备和服务
 
-来自 `hub.yaml` 的 `limits`，改动 3 秒内生效。
+来自 `hub.yaml` 的 `limits`，改动 3 秒内生效。对所有账号一视同仁，**不能给某个账号单独设**。
 
 | 限额 | 默认 | 范围 | 超出时 |
 |---|---|---|---|
-| 每个账号的电脑数 `bridges` | 5 | 1 到 1000 | 批准页与登记接口提示先移除不用的 |
-| 每台电脑同时的流 `streams` | 32 | 1 到 4096 | 429「这个地址上同时进行的连接太多了。」排队中的也计入 |
+| 每个账号的设备数 `devices` | 5 | 1 到 1000 | 登录时提示先移除不用的 |
+| 每台设备的服务数 `services` | 8 | 1 到 64 | `whale service add` 报错 |
+| 每个服务同时的流 `streams` | 32 | 1 到 4096 | 429「这个地址上同时进行的连接太多了。」排队中的也计入 |
 | 每个账号的 API 密钥 `keys` | 10 | 1 到 100 | 提示先删除不用的 |
-| 每台电脑的接入端登记 `access` | 8 | 1 到 128 | 仅私有模式经门户登记时用到 |
+| 每个账号每月的流量 `quota` | 0，不限 | 字节 | 见[流量](#流量) |
+| 每条流每个方向的速率 `rate` | 0，用 `bridge.yaml` 的 `rate` | 至少 4096 字节每秒 | 限速，不断开 |
+
+调小限额不会移除已有的设备和服务，只是不能再增加。
 
 ### 整个中继
 
@@ -544,21 +581,22 @@ pg_dump -h 127.0.0.1 -U whalebridge -Fc whalebridge > whalebridge-$(date +%F).du
 | 项 | `init -hub` 写的值 | 含义 |
 |---|---|---|
 | `limit` | 16384（上限 32768） | 全部设备通道的总数，空闲的和承载中的都算 |
-| `pool` | 8 | 每台电脑的基础空闲通道数 |
-| 可登记的电脑总数 | `limit ÷ (2 × pool) − 配置里的路由数` = 1024 | 满了以后登记被拒：「服务器的容量已满，暂时不能增加新的电脑。」 |
+| `pool` | 8 | 每个服务的基础空闲通道数 |
+| 可登记的服务总数 | `limit ÷ (2 × pool) − 配置里的路由数` = 1024 | 满了以后不能再新增：「服务器的容量已满，暂时不能增加新的服务。」 |
 | `queue` | 2048（上限 8192） | 全局同时等待空闲通道的请求数 |
 | 已认证访客上限 | `limit + queue` = 18432 | 含排队 |
 | 未认证握手上限 | `min(limit + 2 × queue + 路由数, 8192)` = 8192 | 还没出示证书的连接总数 |
-| 同一来源的未认证握手 | 256 | 一个 IPv4 地址或一个 IPv6 /64 同时能占的握手名额。回环、私有和链路本地地址不计 |
+| 同一来源的未认证握手 | 256 | 一个 IPv4 地址或一个 IPv6 /64。回环、私有和链路本地地址不计 |
 | `rate` | 536870912（512 MiB/s） | 每条流每个方向的速率上限 |
-| `burst_pool` | 16 | 每台电脑可临时增加的通道数，受剩余额度限制 |
+| `burst_pool` | 16 | 每个服务可临时增加的通道数，受剩余额度限制 |
 
-- 容量按每台电脑「`pool` 条空闲通道，再加同样多条在用通道」预留。登记接近上限、又有很多电脑同时超过 `pool` 条并发流时，设备补拨的通道会被拒绝（事件 `device_limit`），流结束后恢复。
-- 要容纳更多电脑，把 `limit` 调到最多 32768（`pool` 为 8 时是 2048 台）。再多就需要另一套部署，目前不支持多实例。
-- 中继启动时核对进程能打开的文件数：低于 `2 × limit + queue + 256` 就记一条 `file_limit` 警告事件。Compose 模板给的 65536 够 `init -hub` 的默认值用（需要 35072）；`limit` 调到 32768 时不够，要同时调高模板里的 `nofile`。
-- 握手名额被占满时记 `handshake_limit`，同一来源超过 256 时记 `source_limit`。事件里不含地址。中继前面如果有按公网地址转发的四层代理，所有对端会来自同一个公网地址，共用这 256 个名额。
-- 设备掉线超过 30 秒后，找它的请求不再排队，立即得到「不在线」。所以关机的电脑不占 `queue`。
-- Compose 模板给容器的资源上限是 4 核、1 GB 内存、512 个进程、65536 个文件描述符。实际占用见 [performance.md](performance.md)；调大 `limit` 前请先按那里的方法测一遍内存。
+- **容量按服务算，不按设备算。** 每个服务预留 `pool` 条空闲通道和同样多条在用通道。1024 个服务，在每个账号都用满 5 台设备、每台 8 个服务的时候只够 25 个账号；开放给公众时，请按预期的服务数定 `limits` 和 `limit`。
+- 接近上限、又有很多服务同时超过 `pool` 条并发流时，设备补拨的通道会被拒绝（事件 `device_limit`），流结束后恢复。
+- 要容纳更多，把 `limit` 调到最多 32768（`pool` 为 8 时是 2048 个服务），或者调小 `pool`。再多就需要另一套部署，目前不支持多实例。
+- 中继启动时核对进程能打开的文件数，低于 `2 × limit + queue + 256` 就记 `file_limit` 警告。Compose 模板给的 65536 够默认值用（需要 35072）；`limit` 调到 32768 时不够，要同时调高 `nofile`。
+- 握手名额被占满时记 `handshake_limit`，同一来源超过 256 时记 `source_limit`。中继前面如果有按公网地址转发的四层代理，所有设备会来自同一个地址，共用这 256 个名额。
+- 设备掉线超过 30 秒后，找它的请求不再排队，立即得到「不在线」。所以关机的设备不占 `queue`。
+- Compose 模板给容器 4 核、1 GB 内存、512 个进程、65536 个描述符。实际占用见 [performance.md](performance.md)，那是 0.3.0 的数据；调大 `limit` 前请先按那里的方法测一遍内存。
 
 ### 限流
 
@@ -566,22 +604,23 @@ pg_dump -h 127.0.0.1 -U whalebridge -Fc whalebridge > whalebridge-$(date +%F).du
 
 | 对象 | 上限 | 适用于 |
 |---|---|---|
-| 每个来源 IP | 每分钟 900 次 | 全部接口、公开地址、电脑自证，合并计数 |
-| 每个来源 IP | 每分钟 60 次 | 带 API 密钥或 ticket 的调用，加上对无效公开地址的请求，合并计数 |
-| 每个来源 IP | 每分钟 120 次 | 电脑自证请求，单独计数 |
+| 每个来源 IP | 每分钟 900 次 | 接口、`link` 地址、网页服务的登录跳转、设备的签名请求，合并计数 |
+| 每个来源 IP | 每分钟 2400 次 | 网页域名上的请求 |
+| 每个来源 IP | 每分钟 60 次 | 带 API 密钥或 ticket 的调用，加上对无效地址和域名的请求，合并计数 |
+| 每个来源 IP | 每分钟 240 次 | 设备的签名请求，单独计数 |
 | 每个来源 IP | 每分钟 30 次 | 发起网页登录、登录回调，合并计数 |
-| 每个来源 IP | 每 10 分钟 20 次 | `whale up` 申请验证码 |
-| 每个来源 IP | 每分钟 600 次 | `whale up` 轮询。超限时回答 429，命令行会继续等 |
+| 每个来源 IP | 每 10 分钟 20 次 | `whale login` 申请验证码 |
+| 每个来源 IP | 每分钟 600 次 | `whale login` 轮询。超限时回答 429，命令行会继续等 |
 | 每个来源 IP | 每分钟 120 次 | 下载 |
 | 每个账号 | 每分钟 40 次 | 在批准页查看验证码 |
 | 每个账号 | 每分钟 240 次 | 写操作 |
-| 每个账号 | 每小时 60 次 | 登记 |
-| 每个登记 | 每分钟 240 次 | 电脑自证请求 |
-| 每个登记 | 每小时 6 次 | 证书续期 |
+| 每个账号 | 每小时 60 次 | 登记设备 |
+| 每台设备 | 每分钟 240 次 | 设备的签名请求 |
+| 每台设备 | 每小时 6 次 | 证书续期 |
 
-- 用 API 密钥的脚本请注意第二行：同一个 IP 上所有带密钥的调用合起来每分钟 60 次，读取也算。
-- 许多用户共用一个出口 IP（公司网络、运营商级 NAT）时，每分钟 900 次是他们合起来的额度。
-- 限流表最多同时计 100000 个键。满了以后，还没有在计数的来源一律被拒，已经在计数的不受影响；窗口结束后在下一次例行整理（每 30 秒）时让出位置。按完整 IP 计键，所以面对大量来源地址（尤其是 IPv6）时仍可能被占满。需要时请在 nginx 或更前面的一层按网段限流。
+- 用 API 密钥的脚本请注意：同一个 IP 上所有带密钥的调用合起来每分钟 60 次，读取也算。
+- 许多用户共用一个出口 IP（公司网络、运营商级 NAT）时，这些是他们合起来的额度。
+- 限流表最多同时计 100000 个键。满了以后，还没有在计数的来源一律被拒，已经在计数的不受影响；窗口结束后在下一次例行整理（每 30 秒）时让出位置。按完整 IP 计键，面对大量来源地址（尤其是 IPv6）时仍可能被占满。需要时请在 nginx 或更前面的一层按网段限流。
 - 来源 IP 取自 `proxy_header`，配置不当会让限流失效或全站共用额度，见 [configuration.md](configuration.md#来源地址proxies-与-proxy_header)。
 
 ### 其他上限
@@ -590,55 +629,63 @@ pg_dump -h 127.0.0.1 -U whalebridge -Fc whalebridge > whalebridge-$(date +%F).du
 |---|---|
 | 接口请求体 | 64 KiB（nginx 模板 256 KB） |
 | 请求头 | 16 KiB |
-| 目标应答的第一个头部 | 16 KiB |
 | 等待批准的命令行登录 | 总共 5000；同一来源 12 个，再发起就顶掉它自己最旧的一个 |
-| 进行中的网页登录 | 总共 20000；同一来源 20 个，再发起就顶掉它自己最旧的一个 |
-| 记住的电脑自证签名（防重放） | 200000。记不下时电脑自证请求暂时被拒（503），不会放行无法判断的请求 |
+| 进行中的网页登录 | 总共 20000；同一来源 20 个，规则同上 |
+| 记住的设备签名（防重放） | 200000。记不下时设备的请求暂时被拒（503），不会放行无法判断的请求 |
+| 网页服务的通行证 | 总共 100000 |
 | 数据库连接 | 最多 8 个，空闲保留 2 个 |
 | 单条数据库语句 | 5 秒 |
 
-前三项都只在内存里，过期的每 30 秒清理一次，重启即清空。
+等待中的登录、签名和通行证只在内存里，重启即清空；网页服务的访问者会被重新带去登录一次。
 
-### 流量没有配额
+<a id="流量没有配额"></a>
 
-**公开服务目前没有按账号或按电脑的流量配额。** `wb_totals` 只是计数，不做限制。任何能登录的 GitHub 账号都可以让流量经过你的服务器，每条流的上限是 `rate`（默认每方向 512 MiB/s），每个账号最多 `bridges × streams` 条流。
+### 流量
 
-出口流量的成本需要运维者自己关注。可用的手段：
+`limits.quota` 是每个账号每个自然月（UTC）可以经过的字节数，上下行相加，名下所有服务合计。
 
-| 手段 | 做法 |
+| 环节 | 行为 |
 |---|---|
-| 降低单流速率 | 调小中继 `bridge.yaml` 的 `rate` |
-| 降低并发 | 调小 `limits.streams`、`limits.bridges` |
-| 限制谁能用 | 在 `hub.yaml` 里设 `allow`，改为邀请制 |
-| 看谁用得多 | 查 `wb_totals`，见下 |
-| 主机层面兜底 | 云厂商的流量告警和带宽上限，或主机上的流量整形 |
+| 计量 | 中继按服务计数，每 30 秒结算一次到 `wb_usage` |
+| 用完 | 最迟约 30 秒内断开现有的流；新的请求回答 403「这个地址所属的账号本月的流量额度已经用完。」；容器日志记 `quota_reached` |
+| 登记 | 设备和服务都保留，设备照常在线 |
+| 恢复 | 下个 UTC 月自动恢复。把 `quota` 调大也会恢复 |
+
+- 默认是 0，**不限**。对任何 GitHub 账号开放又没有设额度时，门户会记 `no_quota`。
+- 结算有间隔，额度会被超出一点：最多是 30 秒里能传的量。高带宽主机上请同时用 `limits.rate` 压住单条流的速率。
+- 经过服务器的流量入站和出站各算一遍。计费按出站算的主机，付费的字节数约等于这里的数字。
+- 云厂商的流量告警和带宽上限仍然应当设，作为最后一道。
+
+查谁用得多（PostgreSQL）：
 
 ```sql
-SELECT u.login, b.name, t.up, t.down, t.streams
+-- 本月，按账号
+SELECT u.login, g.bytes
+FROM wb_usage g JOIN wb_users u ON u.id = g.uid
+WHERE g.period = to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM')
+ORDER BY g.bytes DESC LIMIT 20;
+
+-- 累计，按服务
+SELECT u.login, d.name AS device, s.name AS service, t.up, t.down, t.streams
 FROM wb_totals t
-JOIN wb_bridges b ON b.id = t.route
-JOIN wb_users u ON u.id = b.uid
-ORDER BY t.up + t.down DESC
-LIMIT 20;
+JOIN wb_services s ON s.id = t.route
+JOIN wb_devices d ON d.id = s.device
+JOIN wb_users u ON u.id = s.uid
+ORDER BY t.up + t.down DESC LIMIT 20;
 ```
 
-`up` 是发往被连接电脑的字节数，`down` 是返回的字节数，都是自电脑登记以来的累计，每 30 秒落库一次。经过服务器的总流量是两者之和，入站和出站各算一遍。
+`up` 是发往设备的字节数，`down` 是返回的。`wb_usage` 保留 13 个月。
 
 ## 日常巡检
-
-### 门户服务器
 
 ```sh
 # 容器是否健康
 docker inspect -f '{{.State.Health.Status}}' whalebridge-relay
 
-# 管理端是否应答（需要读 admin.token，所以在容器里执行）
-docker exec whalebridge-relay /whale health -config /etc/whalebridge/bridge.yaml
-
 # 磁盘上的配置是否有效，中继证书何时到期
 docker exec whalebridge-relay /whale check -config /etc/whalebridge/bridge.yaml
 
-# 诊断：版本、热重载是否失败、证书到期、配置路由的状态
+# 诊断：版本、热重载是否失败、手工配置的路由
 docker exec whalebridge-relay /whale diagnose -config /etc/whalebridge/bridge.yaml
 
 # 正在运行的版本与修订
@@ -652,103 +699,119 @@ curl -fsS https://bridge.example.com/healthz
 curl -fsS https://bridge.example.com/api/v1/public/summary
 ```
 
-每条命令能说明什么、不能说明什么：
+每条能说明什么、不能说明什么：
 
 | 检查 | 说明 | 不说明 |
 |---|---|---|
 | 容器 `healthy` | 进程在，管理端应答，**磁盘上的配置能通过校验**（含证书有效期） | 数据库、中继端口、nginx |
 | `/healthz` | nginx 到门户这一段是通的 | 数据库。它恒返回 `ok` |
-| `/api/v1/public/summary` | 门户在应答；可看到电脑总数、在线数、进行中的流、累计流量 | 数据库 |
-| `whale diagnose` | `ReloadFailed`、中继证书到期日、`bridge.yaml` 里配置的路由 | **不含经门户登记的电脑**，它们只在面板里看 |
+| `/api/v1/public/summary` | 门户在应答，能看到设备数和在线数 | 数据库 |
+| `whale diagnose` | `ReloadFailed`、中继证书到期日、`bridge.yaml` 里配置的路由 | **不含门户里的设备和服务**，它们在控制台里看 |
 
 容器变成 `unhealthy` 不一定是进程出了问题：健康检查会重新读磁盘上的配置，改坏了配置或证书过期也会这样。先运行 `whale check` 看它怎么说。
 
-检查数据库是否可用，需要一把只读的 API 密钥：
-
-```sh
-curl -fsS -H "Authorization: Bearer $WHALE_KEY" https://bridge.example.com/api/v1/me
-```
-
-数据库不可用时这个接口返回 503，错误码 `unavailable`。
+检查数据库是否可用，用一把只读的 API 密钥请求 `/api/v1/me`（放在 `Authorization` 头里，写法见 [cli.md](cli.md#环境变量)里的 `WHALE_KEY`）：数据库不可用时返回 503，错误码 `unavailable`。
 
 建议每周看一次：
 
 - 中继证书到期日。
-- `wb_audit` 里有没有异常的 `login.denied`、`cli.refuse`、成批的 `identity.enrol`。
-- `wb_totals` 的增长，见[流量没有配额](#流量没有配额)。
+- `wb_audit` 里有没有异常的 `login.denied`、`cli.refuse`、成批的 `device.enrol`。
+- `wb_usage` 的增长。
 - 磁盘：容器日志、nginx 日志、数据库。
-- 服务器时钟。电脑自证请求的时间戳只容许相差 10 分钟。
-
-### 被连接的电脑
-
-```sh
-whale status            # 状态、地址、后台服务、证书到期日
-whale status --json     # 给脚本读
-whale update --check    # 有没有新版本
-```
-
-日志位置见 [configuration.md](configuration.md#后台服务与日志)。面向用户的排查步骤见 [troubleshooting.md](troubleshooting.md)。
-
-### 私有模式
-
-```sh
-whale check  -config <目录>/bridge.yaml    # 任一端：配置与证书
-whale probe  -config <目录>/bridge.yaml    # 设备端：固定目标是否能连上
-whale doctor -config <目录>/bridge.yaml    # 接入端：分四步定位哪一段不通
-whale diagnose -config <目录>/bridge.yaml  # 中继：每条路由的状态
-```
-
-`diagnose` 各字段的含义见 [configuration.md](configuration.md#运维命令)。
+- 服务器时钟。设备签名请求的时间戳只容许相差 10 分钟。
 
 ## 升级与回滚
 
-### 门户
-
-升级就是再走一遍[构建与签名](#六构建与签名)和[上线](#七上线)。
+**顺序：先门户和中继，后设备。** 新门户认得旧设备，反过来没有保证：设备从自己的门户取更新，门户没升级时它们本来也不会先升。
 
 | 环节 | 行为 |
 |---|---|
 | 容器替换 | 旧进程收到停止信号后停止接受新连接，最多等 `drain`（默认 20 秒）让现有的流结束，Compose 模板给了 35 秒的宽限 |
-| 对用户的影响 | 所有隧道中断一次。设备端在头 5 分钟里每隔一秒左右试一次，中继一回来就连上（见[重连的节奏](architecture.md#重连的节奏)），Orca 自己重连。中继启动后的 30 秒内，经公开地址来的请求会等设备连回来，而不是立刻回答「不在线」 |
-| 健康检查失败 | 脚本自动换回上一个镜像和上一套下载文件 |
-| 数据库 | 表结构版本记在 `wb_meta` 的 `schema` 里，目前是 `1`。程序遇到更高的版本会拒绝启动 |
+| 对用户的影响 | 所有流中断一次。设备在头 5 分钟里每隔一秒左右试一次，中继一回来就连上，见[重连的节奏](architecture.md#重连的节奏)。中继启动后的 30 秒内，找设备的请求会等它连回来，而不是立刻回答「不在线」 |
+| 健康检查失败 | 脚本自动换回上一个镜像和上一套下载文件，**不换回数据库** |
+| 设备 | 从门户的下载目录取到新版本后自动更新，见[设备的自动更新](#设备的自动更新) |
 
-手工回滚到上一次部署：
+### 从 0.3 升级
+
+0.4 换了数据库的表结构（`wb_meta` 里的 `schema` 从 `1` 变成 `2`），第一次启动时自动迁移，整个过程在一个事务里：
+
+| 0.3 | 0.4 |
+|---|---|
+| 一台电脑（`wb_bridges`） | 一台设备，加上它的一个服务：名字 `orca`，协议 `ws`，访问方式 `link`。**地址不变**，暂停状态保留 |
+| 接入端登记 | 一台设备，并列进那个服务的允许名单。没有接入端登记的，名单里只有提供服务的设备自己，要让别的设备用 `whale connect` 访问，主人自己放开 |
+| 账号、API 密钥、会话、审计、累计流量 | 原样保留 |
+| 旧的表 | 留着不动，供回滚用 |
+
+步骤：
+
+1. **先备份数据库**，见[备份数据库](#备份数据库)。
+2. `hub.yaml` 不改也能启动：`limits.bridges` 当作 `limits.devices`，`limits.access` 不再起作用。建议改成新的键，并决定要不要设 `quota` 和 `tunnel.domain`。
+3. 按[上线](#七上线)部署 0.4。看日志里有没有迁移失败的提示：「门户数据库没能从旧版本的格式升级，原来的数据没有改动：…」。
+4. 核对设备数与升级前的电脑数加接入端数相符，抽查一两个地址仍然能用。
+
+升级之后：
+
+- 0.3 的设备端照常工作：报到、续期、注销走保留的兼容接口。自动更新开着的会自己升到 0.4。
+- 0.3 的程序**不能新登录**：门户回答 426 `upgrade_required`，提示先升级。
+- 设备升级到 0.4 之后，第一次启动时把原来的登记写成新格式的 `whale.yaml`，其中有一个名叫 `orca` 的服务。原来的文件不动。目标既不在本机也不在私有网段的，不再接出，要用 `whale service update orca --target …` 重新指定。
+
+迁移有测试覆盖，但测试只在 SQLite 上跑过，**没有在 PostgreSQL 上跑过，也没有在真实的门户上做过**。用 PostgreSQL 的，请先拿备份在隔离的库上启动一次 0.4 试试。
+
+### 回滚
+
+同一表结构之间：
 
 ```sh
 sudo /opt/whalebridge/deploy-hub.sh --rollback
 ```
 
 - 只能回到**上一次**部署，镜像和下载文件一起换回。再执行一次会换回来。
-- 更早的镜像还在本机时，可以手工把 `.env` 的 `WB_IMAGE` 改成它再 `docker compose up -d`；下载文件需要自己对应处理。
-- **回滚门户不会让已经升级的电脑降级。** 自动更新只升不降。发现新版本有问题时，除了回滚门户，还需要尽快发布一个版本号更高的修复版。电脑自己换回旧版本只发生在一种情况下：新版本刚换上，一直连不上中继，见下。
+- 更早的镜像还在本机时，可以手工把 `.env` 的 `WB_IMAGE` 改成它再 `docker compose up -d`，下载文件自己对应处理。
 
-只改配置不换程序时：
+从 0.4 退回 0.3，旧程序见到更高的 `schema` 会拒绝启动，要先把它改回去：
+
+```sh
+cd /opt/whalebridge && docker compose stop
+psql -h 127.0.0.1 -U whalebridge whalebridge \
+  -c "UPDATE wb_meta SET v = '1' WHERE k = 'schema'"
+sudo /opt/whalebridge/deploy-hub.sh --rollback
+```
+
+旧程序读的是留下来的旧表，所以：
+
+| 会丢失 | 说明 |
+|---|---|
+| 0.4 期间新登录的设备、新接出的服务 | 旧表里没有它们。设备会得到「已移除」，十几分钟后清理本机登记 |
+| 0.4 期间的改名、换地址、暂停、吊销、允许名单 | 恢复成升级那一刻的样子。**吊销过的要重新吊销，换过的旧地址重新有效** |
+| 之后再次升级到 0.4 | 从旧表重新迁移，先清空 `wb_devices` 和 `wb_services`。上面两类改动不会回来 |
+
+所以决定要不要回滚，应当在升级后尽早做。用自带 SQLite 时，同一条语句对 `relay/data/hub.db` 执行（容器里没有 `sqlite3`，在主机上装一个）。这条回滚路径按代码推导，没有演练过。
+
+**回滚门户不会让已经升级的设备降级。** 自动更新只升不降。0.4 的设备连 0.3 的门户不在支持范围内。发现新版本有问题时，除了回滚门户，还需要尽快发布一个版本号更高的修复版，见 [releasing.md](releasing.md#出了问题怎样退回去)。
+
+### 只改配置
 
 | 改动 | 影响 |
 |---|---|
-| `hub.yaml` 的策略（名单、限额等） | 3 秒内生效。被 `allow`、`block` 新挡在外面的账号，名下电脑的连接随即断开；其余连接不受影响 |
+| `hub.yaml` 的策略（名单、限额、`tunnel.domain` 等） | 3 秒内生效。被名单新挡住的账号，名下设备的连接随即断开；其余连接不受影响 |
 | `bridge.yaml`、证书、`admin.token` | 3 秒内生效，**断开全部连接** |
 | `hub.yaml` 的 `url`、`listen`、`database`，或 `database.secret` | 需要重启容器 |
 
-### 被连接的电脑
+### 设备的自动更新
 
-- 默认自动更新：常驻进程启动 2 到 5 分钟后第一次检查，之后大约每 6 小时一次。新程序就位后，等到没有连接满 1 分钟再重启，最多等 24 小时。
-- 换上之前先预检：由新程序用这台电脑的登记连一次中继和门户。新程序不行而现行程序正常，就不采用；这样的失败累计两次，不再自动尝试这个版本。两者都不行时说明不是版本的问题，以后再试。
-- 换上之后先试用：旧程序留在旁边，新程序连上中继才算确认，旧程序随即删除。启动 3 次都连不上，就换回旧版本，并跳过这个版本；一次启动里要等门户在 10 分钟里每次都说这台电脑没有问题，才算它连不上。门户不通、账号停用、电脑暂停时不下结论。
-- 被跳过的版本显示在 `whale status` 里。更高的版本照常自动更新；手动运行 `whale update` 会重试被跳过的那个。
-- 手工：`whale update`。只看不装：`whale update --check`。
-- 关闭自动更新：`whale update --auto off`。
-- 门户的下载目录里没有带签名的清单时，自动更新不会发生。
-- 回退到旧版本：自动更新不会降级。需要时用旧版本的程序文件手工替换，并先关闭自动更新。
+- 后台服务启动 2 到 5 分钟后第一次检查门户的 `/dl/RELEASE.json`，之后每 6 到 7 小时一次。
+- 依次核对：清单的签名、版本更高、大小与 SHA-256、能运行并报告同一个版本、用这台设备的登记预检一次中继和门户。预检只有新程序不行时才算失败，累计两次就不再自动尝试这个版本。
+- 换上之后先试用：旧程序留在旁边，新程序连上中继才算确认。启动 3 次都连不上，就换回旧版本并跳过这个版本。门户不通、账号停用时不下结论。
+- 被跳过的版本显示在 `whale status` 里。更高的版本照常更新；手动 `whale update` 会重试被跳过的那个。
+- 用 deb、rpm、MSI、Scoop、Homebrew 安装的不自己更新，由包管理器负责。
+- 用户可以用 `whale update --auto off` 关掉。
+- 要按住某个版本不发给设备：不要把它放进门户的下载目录。目录里没有带签名的清单，自动更新就不会发生。注意目录**整个不存在或为空**时，门户会把下载转到 `repo` 的发布页，见 [configuration.md](configuration.md#下载目录)。
 
-### 私有模式
-
-0.2.0 升级到 0.3.0 的顺序、兼容性和回滚见 [migration.md](migration.md)。
+手工模式从 0.2.0 升级的顺序与兼容性见 [migration.md](migration.md)。
 
 ## 管理端
 
-中继的管理端提供 `/health`、`/diagnose` 和本机控制台。两条不可放松的规则：
+中继的管理端提供 `/health`、`/diagnose`、`/metrics`、`/vitals` 和一个本机网页。两条不可放松的规则：
 
 1. **只听回环。** `admin` 只接受回环地址，写别的会被拒绝加载。不要用 nginx 把它代理出去。
 2. **没有匿名访问。** 每个路径都要 HTTP Basic 认证，用户 `admin`，口令是 `admin.token` 的内容。
@@ -760,48 +823,58 @@ ssh -N -L 19441:127.0.0.1:19441 <服务器>
 # 然后在浏览器里打开 http://127.0.0.1:19441/
 ```
 
-注意事项：
-
-- 用主机网络部署门户时**不要**给 `run` 加 `-container`。它会让管理端和门户改为监听所有地址。Compose 模板 `deploy/compose.hub.yaml` 里的命令已经是不带它的。
+- 用主机网络部署门户时**不要**给 `run` 加 `-container`。它会让管理端和门户改为监听所有地址。`deploy/compose.hub.yaml` 里的命令已经是不带它的。
 - `-container` 只用于仓库根目录 `compose.yaml` 那种专用 Docker 网络：容器内监听所有地址，再由 Docker 只发布到宿主机的 `127.0.0.1`。
 - `admin.token` 是 `init` 生成的 64 位十六进制随机串。更换方法见 [configuration.md](configuration.md#管理口令)。
-- 本机控制台只管 `bridge.yaml` 里配置的路由。经门户登记的电脑在门户面板里管理。
-- 门户的管理功能（全部电脑、用户、审计）在门户面板里，凭 GitHub 登录和 `admins` 名单，与这里的管理端无关。
+- 这个网页只管 `bridge.yaml` 里配置的路由。门户里的设备和服务在门户的控制台里管理，凭 GitHub 登录和 `admins` 名单，与这里无关。
 
 ## 滥用处置
+
+### 有哪些手段，没有哪些
+
+| 有 | 没有 |
+|---|---|
+| 停用账号、`block` 名单、`allow` 邀请制 | 管理员单独暂停或移除别人的一台设备、一个服务 |
+| 每账号的月流量、设备数、服务数、并发、速率 | 给某个账号单独设限额 |
+| 按来源 IP、账号、设备的请求限流；同一来源的握手名额 | 按来源 IP 的封禁名单（请在防火墙或 nginx 做） |
+| 审计管理动作，保留 180 天 | 记录谁访问了哪个服务、访问了什么 |
+| 设备端只能把目标指向本机，除非它的主人明确放开 | 内容检查、举报入口、自动识别恶意站点 |
+
+`public` 服务会让你的域名出现在别人提供的网页上。开放注册之前，请先准备一个能收到举报的联系方式，并想好收到之后怎么做。门户没有现成的举报页面。
 
 ### 谁能做什么
 
 | 操作 | 谁能做 | 效果 |
 |---|---|---|
-| 暂停电脑 | 电脑的主人 | 立即断开它的全部连接；地址保留；恢复后继续可用 |
-| 更换地址 | 电脑的主人 | 旧地址立即失效并回答 404，包括更换那一瞬间赶上的连接；经旧地址进来的流立即断开；每台设备都要重新配对 |
-| 吊销登记 | 电脑的主人 | 那台电脑的密钥立即失效；名称和地址保留；在电脑上重新 `whale up` 即可再次登记 |
-| 移除电脑 | 电脑的主人，或电脑自己（`whale uninstall`） | 电脑、地址、登记一并删除 |
+| 暂停服务 | 设备的主人 | 立即断开它的连接；地址保留 |
+| 更换地址 | 设备的主人 | 旧地址立即失效并回答 404，经它进来的流立即断开 |
+| 吊销设备 | 设备的主人，或设备自己（`whale logout`） | 那把密钥立即失效，设备、服务和地址保留；重新 `whale login` 即可再登记 |
+| 移除设备 | 设备的主人，或设备自己（`whale uninstall`） | 设备、服务、地址一并删除 |
 | 删除 API 密钥 | 密钥的主人 | 立即失效 |
-| 停用账号 | 管理员 | 名下的电脑全部算作暂停：已有的流立即关闭，公开地址回答 403，设备和私有模式的接入端都连不上中继；网页会话结束；API 密钥被拒。登记保留 |
-| 恢复账号 | 管理员 | 可以重新登录；名下的电脑几秒内自动连回，地址不变 |
-| 查看全部电脑、用户、审计 | 管理员 | 只读。看不到别人的公开地址 |
-
-**管理员不能暂停或移除别人的某一台电脑。** 面对别人的滥用，管理员手里只有「停用账号」这一个开关。
+| 停用账号 | 管理员 | 名下的服务全部算作暂停：已有的流立即关闭，地址回答 403，设备连不上中继；网页会话结束；API 密钥被拒。登记保留 |
+| 恢复账号 | 管理员 | 可以重新登录；设备自动连回，地址不变 |
+| 查看全部设备、用户、审计 | 管理员 | 只读。看不到别人的 `link` 地址 |
 
 ### 处置步骤
 
-1. **确认对象。** 在面板「全部电脑」里找到那台电脑和它的主人；或用[上面的查询](#流量没有配额)按流量排序。
-2. **停用账号。** 面板「用户」里点「停用」。立即生效。
-3. **需要时加进 `block`。** 停用已经切断了一切。把它的数字 ID 写进 `hub.yaml` 的 `block` 是写在配置里的第二层：即使有人在面板里把账号恢复了，名单仍然把它挡在外面。3 秒内生效。
-4. **留证。** 导出相关的审计记录，见下。记录只保留 180 天。
+1. **确认对象。** 在控制台的全部设备里找到主人，或用[上面的查询](#流量)按流量排序。举报给的是网页域名时，按域名查：
+
+   ```sql
+   SELECT u.id, u.login, d.name AS device, s.name AS service
+   FROM wb_services s JOIN wb_devices d ON d.id = s.device JOIN wb_users u ON u.id = s.uid
+   WHERE s.host = '<域名里第一个点之前的部分>';
+   ```
+
+2. **停用账号。** 在控制台的用户列表里点「停用」，立即生效。
+3. **需要时加进 `block`。** 停用已经切断了一切。把它的数字 ID 写进 `hub.yaml` 的 `block` 是第二层：即使有人在控制台里恢复了账号，名单仍然挡住它。3 秒内生效。
+4. **留证。** 导出相关的审计记录，见下。
 5. **需要时收紧全局设置**：调小 `limits`，或设 `allow` 改为邀请制。
 
-关于停用账号，有三件事要事先知道：
-
-- **停用可以撤销。** 被停用账号的电脑连不上中继后会询问门户，得到的回答是「账号停用，登记保留」，于是它们留着登记继续重试。恢复账号后几秒内自动连回，地址不变，不需要主人做任何事。
-- **停用期间证书续不了期。** 一台电脑如果在停用期间走到了证书到期日，恢复账号后它会先续期再连回，最多多等 5 分钟，不需要主人做任何事。见[设备证书](#设备证书)。
-- **写进 `block`（或者不在非空的 `allow` 里）与停用等效。** 名单生效的那一刻，这个账号名下电脑的连接被断开，中继不再接纳它们，公开地址回答“已暂停使用”（403），登录和电脑自证同样被拒绝；容器日志里记一条 `accounts_barred` 事件，写明涉及几台电脑。登记都保留，从名单里拿掉之后电脑自己连回，地址不变。两者的区别只在于谁来操作：停用在面板里点，名单要改服务器上的 `hub.yaml`。
+停用和 `block` 对设备的效果相同，都可以撤销：设备得到的回答是「账号停用，登记保留」，它留着登记继续重试，恢复后自动连回，地址不变。名单生效时容器日志记一条 `accounts_barred`。停用期间证书续不了期；正好在此期间到期的设备，恢复后先续期再连回，最多多等 5 分钟。
 
 ### 审计日志
 
-管理员在面板「审计」里可以看到最近的记录，接口是 `GET /api/v1/admin/audit?limit=<1 到 500>`。记录保留 180 天，更早的由门户自动删除；要留作证据请及时导出。完整的记录在数据库里：
+管理员在控制台里可以看到最近的记录，接口是 `GET /api/v1/admin/audit?limit=<1 到 500>`。完整的记录在数据库里：
 
 ```sql
 SELECT to_timestamp(at / 1000.0) AS at, uid, action, subject, origin
@@ -814,39 +887,35 @@ ORDER BY at DESC;
 |---|---|
 | `login`、`logout`、`login.denied` | 登录、退出、被名单或停用状态拒绝的登录 |
 | `key.create`、`key.delete` | 创建、删除 API 密钥 |
-| `bridge.create`、`bridge.rename`、`bridge.pause`、`bridge.resume`、`bridge.delete`、`bridge.readdress` | 添加电脑、改名、暂停、恢复、移除、更换地址 |
-| `identity.enrol`、`identity.replace`、`identity.revoke`、`identity.renew` | 登记、接管、吊销、续期 |
-| `cli.approve`、`cli.refuse` | 在批准页批准或拒绝一次 `whale up` |
-| `machine.leave` | 电脑自己注销（`whale uninstall`，或用 Homebrew 卸载程序后的自清理）。只是删掉程序文件不会注销 |
+| `device.enrol`、`device.replace`、`device.rename`、`device.revoke`、`device.delete`、`device.renew`、`device.leave` | 登记、接管、改名、吊销、移除、续期、设备自己注销 |
+| `service.add`、`service.public`、`service.rename`、`service.mode.<方式>`、`service.allow`、`service.pause`、`service.resume`、`service.delete`、`service.readdress` | 接出、公开、改名、改访问方式、改名单、暂停、恢复、移除、换地址 |
+| `cli.approve`、`cli.refuse` | 在批准页批准或拒绝一次 `whale login` |
 | `user.disable`、`user.enable` | 管理员停用、恢复账号 |
 
-审计记的是管理动作，不记每一次连接，也不记流量的内容。公开地址上的访问有意不留日志。
+0.3 留下的记录用旧的名字（`bridge.*`、`identity.*`、`machine.leave`），在 180 天内会一直混在里面。
 
-记录是在动作生效之后写的。数据库当时写不进去，动作不会被撤销，这一条记录就缺了，容器日志里会有一条 `audit_lost` 警告，写明是哪一种动作。
+- 审计记的是管理动作，不记每一次连接，也不记内容。
+- 记录是在动作生效之后写的。数据库当时写不进去，动作不会被撤销，这一条就缺了，容器日志里会有一条 `audit_lost`，写明是哪一种动作。
 
-### 用户自己的地址泄露了
-
-这不是滥用，但处置在同一处：让用户在面板里「更换地址」，然后在被连接的电脑上重新运行 `whale pair`，把新链接交给自己的设备。各类凭据泄露后的处置见 [configuration.md](configuration.md#凭据泄露后的处置)。
+用户自己的地址或密钥泄露了，不算滥用，处置见 [configuration.md](configuration.md#凭据泄露后的处置)。
 
 ## 已知的运维注意事项
 
-这些是代码当前的行为，修复之前需要运维者留意。
+代码当前的行为，需要运维者留意：
 
-### 管理员按用户名写
+- **中继证书一年到期，手工续**，没有到期前的告警。见[中继证书](#中继证书)。
+- **恢复旧备份会让设备删除自己的服务**。见[恢复](#恢复)。
+- **部署脚本的自动换回不处理数据库**。见[从 0.3 升级](#从-03-升级)。
+- 默认没有流量额度，只有一条警告。见[流量](#流量)。
+- `admins` 按用户名写时只警告，不拒绝。请写数字 ID。
+- 自动更新只升不降。见[回滚](#回滚)。
+- 门户与中继是同一个进程：重启、换证书、改 `bridge.yaml` 都会断开所有人。
 
-`admins` 里按用户名写的条目，认的是今天拿着那个名字的人。门户会记 `admin_by_name` 警告，但不会拒绝启动。请换成数字 ID，见[生成中继与门户的配置](#一生成中继与门户的配置)。
+## 按现象查
 
-### 回滚后的客户端
+面向用户的排查见 [troubleshooting.md](troubleshooting.md)。
 
-见[升级与回滚](#升级与回滚)：自动更新只升不降。
-
-### 没有流量配额
-
-见[流量没有配额](#流量没有配额)。
-
-## 运行维护
-
-按现象查。更完整的面向用户的排查见 [troubleshooting.md](troubleshooting.md)。
+<a id="运行维护"></a>
 
 ### 门户与中继
 
@@ -856,38 +925,54 @@ ORDER BY at DESC;
 | 网页打不开 | 依次看：域名解析、nginx 是否在听 443、网站证书是否过期、`curl http://127.0.0.1:19480/healthz` 在服务器本机是否返回 `ok` |
 | 首页能开但不能登录 | `whale check` 是否显示「GitHub 登录已配置」；服务器能否出站访问 GitHub；OAuth App 的回调地址是否与 `url` 完全一致；容器日志里的「GitHub 登录未完成」 |
 | 登录后被弹回首页 | 账号在 `block` 里、不在非空的 `allow` 里，或已被停用。审计里有 `login.denied` |
-| 接口返回 503 `unavailable` | 数据库不可用。已建立的隧道不受影响，登录和面板受影响 |
-| `whale up` 或网页登录报「登录请求过多」 | 等待中的登录到了总数上限（命令行 5000，网页 20000）。过期的每 30 秒清一次，稍后重试即可。持续出现说明有大量来源在同时发起登录，看 nginx 日志里 `/api/v1/cli/start` 和 `/auth/github` 的来源 |
-| `whale up` 报「服务器的容量已满」 | 见[容量与限额](#整个中继) |
+| 接口返回 503 `unavailable` | 数据库不可用。已建立的流不受影响，登录和控制台受影响 |
+| `whale login` 或网页登录报「登录请求过多」 | 等待中的登录到了总数上限（命令行 5000，网页 20000）。过期的每 30 秒清一次，稍后重试即可。持续出现说明有大量来源在同时发起登录，看 nginx 日志里 `/api/v1/cli/start` 和 `/auth/github` 的来源 |
+| `whale service add` 报「服务器的容量已满」 | 见[容量与限额](#整个中继) |
 | 日志里出现 `file_limit` | 进程能打开的文件数不够 `limit` 满载时用，调高 `nofile` 或调低 `limit` |
 | 日志里出现 `handshake_limit` 或 `source_limit` | 未完成握手的连接太多：全局名额用尽，或同一来源超过 256。多半是扫描或攻击；也可能是中继前面有一层按公网地址转发的代理 |
 | 日志里出现 `admin_by_name` | `admins` 里有按用户名写的条目，换成数字 ID |
 | 日志里出现 `audit_lost` | 一条操作记录没能写进数据库。动作本身已经生效，只是没有留下记录。检查数据库是否可用 |
-| 日志里出现 `accounts_barred` | `hub.yaml` 的 `allow`、`block` 变化后，有账号被挡在了外面，它们名下电脑的连接已被断开。不是本意的话把名单改回去，电脑会自己连回 |
+| 日志里出现 `accounts_barred` | `hub.yaml` 的 `allow`、`block` 变化后，有账号被挡在了外面，它们名下设备的连接已被断开。不是本意的话把名单改回去，设备会自己连回 |
 | 日志里出现「网页服务停止应答」或「管理端停止应答」 | 进程还在，但对应的 HTTP 服务已经退出。重启容器 |
-| 所有电脑同时离线 | 中继端口是否被防火墙拦住；**中继证书是否过期**；是否刚换过 `bridge.yaml` 或证书（会断开全部连接，几秒内应恢复） |
+| 所有设备同时离线 | 中继端口是否被防火墙拦住；**中继证书是否过期**；是否刚换过 `bridge.yaml` 或证书（会断开全部连接，几秒内应恢复） |
 | 许多用户报 429 | 他们是否共用出口 IP；`proxies` 与 `proxy_header` 是否配对（配错时全站共用一个额度） |
-| 日志里反复出现 `pool_full` | 同一个登记被两个进程同时使用：把状态目录复制到了另一台电脑，或者私有模式下开了两个进程。`whale daemon` 在同一台电脑上只有一个在工作，不会这样 |
-| 日志里出现 `stream_stranded` 或 `stream_timeout` | 某一端没有告别就消失了（断网、休眠、换了网络），发给它的数据一直没有被确认，这条流已被断开，通道和并发名额随之释放。偶尔出现是正常的；同一台电脑反复出现时检查它的网络。见[失联的流怎样发现](architecture.md#失联的流怎样发现) |
-| 日志里出现 `monitor_lost` | 一台电脑的监测连接断了，冒号后面是原因。「对端关闭了连接」是那台电脑上的程序退出或重启了；「对端不再应答」和「心跳应答超时」是线路无声无息地断了（断网、休眠、路由器换了映射），前一种由操作系统的探测发现，约 7 秒，后一种由心跳发现。电脑会自己连回来，随后有一条 `device_online`。电脑换网络时也会先记这一条。偶尔出现是正常的；同一台电脑反复出现时检查它的网络。见[监测连接](architecture.md#监测连接) |
+| 日志里反复出现 `pool_full` | 同一个登记被两个进程同时使用：把状态目录复制到了另一台电脑，或者手工模式下开了两个进程。`whale daemon` 在同一份状态目录上只有一个在工作，不会这样 |
+| 日志里出现 `stream_stranded` 或 `stream_timeout` | 某一端没有告别就消失了（断网、休眠、换了网络），发给它的数据一直没有被确认，这条流已被断开，通道和并发名额随之释放。偶尔出现是正常的；同一台设备反复出现时检查它的网络。见[失联的流怎样发现](architecture.md#失联的流怎样发现) |
+| 日志里出现 `monitor_lost` | 一台设备的监测连接断了，冒号后面是原因。「对端关闭了连接」是那台设备上的程序退出或重启了；「对端不再应答」和「心跳应答超时」是线路无声无息地断了（断网、休眠、路由器换了映射），前一种由操作系统的探测发现，约 7 秒，后一种由心跳发现。设备会自己连回来，随后有一条 `device_online`。设备换网络时也会先记这一条。偶尔出现是正常的；同一台设备反复出现时检查它的网络。见[监测连接](architecture.md#监测连接) |
 | 日志里出现 `device_limit` | `limit` 被占满，见[容量与限额](#整个中继) |
 | 热重载失败（`ReloadFailed` 为真，或日志提示保留上一份配置） | 在副本上 `whale check`，修好后原子替换。监听地址、角色的变化需要重启 |
+| 日志里出现 `no_quota` | 没有设 `limits.quota` 又对所有人开放，见[流量](#流量) |
+| 日志里出现 `quota_reached` | 有账号用完了本月额度，写明有几个。见[流量](#流量) |
+| 0.3 的设备登录时报要先升级 | 门户是 0.4，不再接受 0.4.0 以前的程序新登录。升级那台设备上的程序 |
+| 网页域名打不开，门户本身正常 | 依次看：`hub.yaml` 有没有 `tunnel.domain`；泛解析；证书是不是 `*.` 的；nginx 有没有对应的 `server` 块；`Host` 有没有原样传给门户 |
+| 网页服务能打开，WebSocket 或流式内容不通 | nginx 那一段有没有传 `Upgrade`、关掉缓冲、放宽超时 |
 
 ### 公开地址返回的状态码
 
+`link` 地址（`wss://<门户>/t/<密钥>`）：
+
 | 状态码 | 含义 | 处理 |
 |---|---|---|
-| 426 | 不是 WebSocket 握手 | 地址不能在浏览器里打开，要填进 Orca |
-| 404 | 地址无效或已更换 | 在被连接的电脑上 `whale status` 看当前地址，重新 `whale pair` |
-| 403 | 电脑被暂停，或账号被停用 | 主人在面板里恢复电脑；账号由管理员恢复 |
-| 503「这台电脑现在不在线。」 | 设备没有连上中继。掉线不到 30 秒时请求会先等它回来，最长 `wait`；超过 30 秒立即回答 | 在那台电脑上 `whale status` |
-| 502 | 设备在线，但它上面的 Orca 没有应答 | 在那台电脑上打开 Orca |
-| 429「这个地址上同时进行的连接太多了。」 | 超过 `limits.streams` | 关掉不用的窗口，或调高限额 |
+| 426 | 不是 WebSocket 握手 | 地址不能在浏览器里打开，要填进支持 WebSocket 的客户端 |
+| 404 | 地址无效或已更换 | 在设备上 `whale service info <服务>` 看当前地址 |
+| 403「这个地址已暂停使用。」 | 服务被暂停，或账号被停用、被名单挡住 | 主人恢复服务；账号由管理员恢复 |
+| 403「…本月的流量额度已经用完。」 | 账号到了 `quota` | 等下个 UTC 月，或调大额度 |
+| 429「这个地址上同时进行的连接太多了。」 | 超过 `limits.streams` | 关掉不用的连接，或调高限额 |
 | 429「请求过于频繁…」 | 来源 IP 超过限流 | 稍后重试 |
-| 503「线路正忙…」 | 在 `wait` 时间内没有等到空闲通道 | 多为瞬时，持续出现时看设备的网络 |
-| 505 | 请求不是 HTTP/1.1 | 检查反向代理到门户这一段是否用了 `proxy_http_version 1.1` |
+| 502 | 设备在线，但它上面的这个服务没有运行 | 在那台设备上启动它 |
+| 503「提供这个服务的设备现在不在线。」 | 设备没有连上中继。掉线不到 30 秒时请求会先等它回来，最长 `wait`；超过 30 秒立即回答 | 在那台设备上 `whale status` |
+| 503「线路正忙…」 | 在 `wait` 时间内没有等到空闲通道，或中继正在重启、换配置 | 多为瞬时，持续出现时看设备的网络 |
+| 505 | 请求不是 HTTP/1.1 | 反向代理到门户这一段要用 `proxy_http_version 1.1` |
 
-### 私有模式
+网页域名返回同样的 403、429、502、503，另外还有：
+
+| 状态码 | 含义 |
+|---|---|
+| 401 | `login` 服务，没有通行证，而且不是打开页面的请求（打开页面的请求会被带去登录） |
+| 403 | `login` 服务，别的站点发起的请求 |
+| 404 | 这个域名没有对应的服务，或者已经更换 |
+
+### 手工模式
 
 | 现象 | 检查与处理 |
 |---|---|
@@ -899,15 +984,17 @@ ORDER BY at DESC;
 | 管理页 401 | 口令与 `admin.token` 是否一致；SSH 转发的目标端口是否正确 |
 | 管理页 409 | 别人先保存了，刷新后再改 |
 
-## 私有模式的安装
+<a id="私有模式的安装"></a>
 
-以下适用于自管中继、两端各自运行 `whale run` 的部署。默认用法（`whale up`）不需要这些。
+## 手工模式的安装
 
-程序文件在发布页和门户的 `/dl/` 下，名字是 `whalebridge-<系统>-<架构>`。装到哪里、叫什么名字由你决定，只要与服务文件里的路径一致。下面沿用仓库模板里的路径。
+以下适用于不带门户、两端各自运行 `whale run` 的部署。用 `whale login` 登录的设备不需要这些。怎样生成证书见 [self-hosting.md](self-hosting.md#手工模式)。
+
+程序文件在门户的 `/dl/` 下，或自己构建，名字是 `whalebridge-<系统>-<架构>`。装到哪里、叫什么名字由你决定，只要与服务文件里的路径一致。下面沿用仓库模板里的路径。
 
 ### 中继（Docker）
 
-仓库根目录的 [compose.yaml](../compose.yaml) 是不带门户的私有中继：专用 Docker 网络，中继端口默认只发布到 `127.0.0.1`，管理端只发布到 `127.0.0.1`。
+仓库根目录的 [compose.yaml](../compose.yaml) 是不带门户的中继：专用 Docker 网络，中继端口默认只发布到 `127.0.0.1`，管理端只发布到 `127.0.0.1`。
 
 ```sh
 export WB_RELAY_DIR="$PWD/kit/relay"
@@ -942,7 +1029,7 @@ launchctl print "gui/$(id -u)/com.whalebridge.device"
 launchctl bootout "gui/$(id -u)" "$item"
 ```
 
-这个启动项只在用户登录后运行。它和 `whale up` 安装的后台服务（标签 `net.birditch.whalebridge`）是两回事，不要在同一台电脑上用同一个登记同时运行两者。
+这个启动项只在用户登录后运行。它和 `whale login` 安装的后台服务（标签 `net.birditch.whalebridge`）是两回事，不要在同一台电脑上用同一个登记同时运行两者。
 
 ### Linux
 
@@ -966,7 +1053,7 @@ sudo systemctl disable --now whalebridge@device
 
 ### Windows
 
-Windows 上没有安装脚本和后台服务，只能前台运行或用任务计划程序。
+手工模式在 Windows 上没有现成的服务，只能前台运行或用任务计划程序。（`whale login` 用的后台服务是另一回事。）
 
 ```powershell
 $Config = Join-Path $env:LOCALAPPDATA 'WhaleBridge\device\bridge.yaml'
@@ -977,7 +1064,7 @@ $Config = Join-Path $env:LOCALAPPDATA 'WhaleBridge\device\bridge.yaml'
 
 - 只让运行账号、必要的管理员和 SYSTEM 能读配置目录。Windows 上不能依赖文件创建时的权限位来保护私钥。
 - 用任务计划程序时，填程序的完整路径，参数为 `run -config "绝对路径"`，并禁止同时运行多个实例。
-- Windows 上的行为没有做过验证。
+- 手工模式在 Windows 上没有做过验证。
 
 ### Docker 设备端
 
@@ -991,12 +1078,12 @@ docker compose -p whalebridge-device -f deploy/compose.device.yaml down
 ```
 
 - 容器里的 `127.0.0.1` 是容器自己。目标在同一编排网络里时用服务名；目标在宿主机上时用 `host.docker.internal`，前提是那个服务不是只听宿主机回环。
-- 不要为了让容器够得着而扩大 Orca 的监听范围。Mac 上建议直接用原生的设备端。
+- 不要为了让容器够得着而扩大目标服务的监听范围。Mac 上建议直接用原生的设备端。
 - 镜像架构要与宿主机一致，挂载的文件要对 UID 65532 可读。设备容器不发布任何端口，健康检查只看固定目标是否可达。
 
 ## 可选 WSS 直连
 
-仅用于私有模式，并且只适用于有独立设备认证的专用网络。动态公网、共享出口、没有专网隔离的环境请用默认的接入端，或者直接用默认用法的公开地址。
+仅用于手工模式，并且只适用于有独立设备认证的专用网络。动态公网、共享出口、没有专网隔离的环境请用接入端，或者改用门户的 `link` 地址。
 
 [deploy/nginx-wss.conf](../deploy/nginx-wss.conf) 让一台网关把 `wss://专网域名` 转给同机的接入端：
 
@@ -1009,34 +1096,43 @@ docker compose -p whalebridge-device -f deploy/compose.device.yaml down
 
 不要把固定目标或中继的管理端直接暴露出去。这种方式没有在真实 Orca 上验证过，验证之前不要把主线路切过去。
 
-## 配对与迁移清单
-
-从旧线路或 0.2.0 迁到 0.3.0 的步骤、回退和验证清单已移到 [migration.md](migration.md)。
-
-## Orca 兼容性核对
-
-鲸桥依赖的 Orca 行为（地址格式、配对、心跳、重连）及其核对范围见 [orca-integration.md](orca-integration.md)。真实的 Orca 配对没有做过，见下。
-
 ## 尚未验证
 
 下列各项在本文里按代码和模板的行为描述，但没有在真实环境里走通过：
 
 | 事项 | 状态 |
 |---|---|
-| 首次搭建清单在全新机器上逐条执行 | 未重放。脚本和模板在官方门户上使用过 |
-| 数据库恢复，以及恢复期间屏蔽 `/api/v1/machine/` | 按代码推导，未演练 |
-| 证书过期后的自动续期 | 有测试覆盖，未用真实过期的登记演练 |
-| 对正式发布版本的自动更新、预检、换回旧版本 | 有测试覆盖。0.3.0 还没有发布，未实际走过 |
+| 0.4 的门户在公网上运行 | 没有做过。官方门户运行的是 0.3 的构建 |
+| 首次搭建清单在全新机器上逐条执行 | 未重放。0.3 时脚本和模板在官方门户上使用过 |
+| `tunnel.domain` 的 nginx 示例、泛域名证书 | 未用 nginx 验证 |
+| 0.3 到 0.4 的数据库迁移 | 测试只覆盖 SQLite；PostgreSQL 与真实数据未做过 |
+| 从 0.4 退回 0.3 | 按代码推导，未演练 |
+| 数据库恢复，以及恢复期间屏蔽设备接口 | 按代码推导，未演练 |
 | 登记 CA 丢失后的恢复 | 按代码推导，未演练 |
-| 发布签名密钥的轮换 | 按代码推导，未演练 |
-| 发布流程里签署更新清单 | 已写进工作流，未实际运行。0.3.0 还没有发布 |
-| 用官方 Release 的资产部署自建门户 | 按脚本推导，未实际走过 |
+| 证书过期后的自动续期 | 有测试覆盖，未用真实过期的登记演练 |
+| 对正式发布版本的自动更新、预检、换回旧版本 | 有测试覆盖。还没有带签名清单的 Release，未实际走过 |
+| 用官方 Release 的资产部署 | 按脚本推导，未实际走过 |
 | 跨主机的 PostgreSQL 连接与 `sslmode` 的其他取值 | 未在本项目验证 |
-| launchd 与 systemd 用户服务的真实行为 | 未验证 |
-| 用真实 GitHub 账号走完登录与批准 | 未验证 |
-| 真实的 Orca 配对，以及经公开地址的实际 Orca 连接 | 未验证 |
-| Windows | 未验证，且没有后台服务和安装脚本 |
-| Homebrew | 公式随发布生成。tap 仓库尚不存在，公式未经 `brew install` 验证 |
-| 0.2.0 与 0.3.0 混合部署 | 只在隔离实验台里测过：六种组合的平时负载、其中四种的故障恢复，各 2 轮。真实部署上没有做过，见 [migration.md](migration.md#兼容性已知的和未知的) |
-| 24 小时以上的长时间运行 | 未验证。实验台上最长连续跑过 2 小时，见 [performance.md](performance.md#长时间运行) |
+| Prometheus 抓取 `/metrics` | 输出格式有测试，未接过真实的 Prometheus |
+| 真实的 Orca 配对，以及经地址的实际 Orca 连接 | 未验证 |
+| 24 小时以上的长时间运行 | 未验证。0.3.0 在实验台上最长连续跑过 2 小时，见 [performance.md](performance.md#长时间运行) |
 | 可选 WSS 直连 | 未在真实 Orca 上验证 |
+
+各平台后台服务和安装包的验证情况见 [roadmap.md](roadmap.md) 与 [releasing.md](releasing.md)。
+
+## 需要运营者提供
+
+官方门户 `bridge.birditch.net` 的下列事项，本仓库里没有依据，**待运营者确定**。文档里凡是涉及它们的地方都没有写具体数字：
+
+| 事项 | 影响 |
+|---|---|
+| 何时升级到 0.4，升级窗口与公告方式 | 0.4 的客户端何时能用官方门户 |
+| 是否提供网页服务，`tunnel.domain` 用哪个域名，是否登记进 Public Suffix List | `login`、`public` 能不能用 |
+| 每个账号的 `quota`、`rate`，以及 `devices`、`services`、`streams` 的取值 | 用户能用多少 |
+| 开放注册还是邀请制（`allow`） | 谁能登录 |
+| 服务器所在地区（`region`）、带宽与流量计费方式 | 延迟、额度怎样定 |
+| 数据库的备份频率、保存位置和恢复演练安排 | 出事故时能找回什么 |
+| 中继证书到期日与负责续签的人，离线 CA 由谁保管 | 一年一次的手工续签 |
+| 滥用举报与安全问题的联系方式 | `public` 服务开放之前必须有 |
+| 指标由谁收集，告警发给谁 | 仓库只提供 `/metrics` |
+| 软件包仓库的地址、签名密钥与发布渠道的账号 | 见 [releasing.md](releasing.md#需要运营者提供) |
