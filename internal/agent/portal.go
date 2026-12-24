@@ -2,6 +2,7 @@ package agent
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -76,6 +77,58 @@ func (p *Portal) Send(path string, head map[string]string, body []byte, out any)
 	raw, e := io.ReadAll(io.LimitReader(res.Body, 1<<20))
 	if e != nil {
 		return errors.New("门户的回答没有读完，请重试")
+	}
+	if res.StatusCode < 200 || res.StatusCode > 299 {
+		var fail struct {
+			Error struct{ Code, Message string } `json:"error"`
+		}
+		if json.Unmarshal(raw, &fail) == nil && fail.Error.Message != "" {
+			return &APIError{res.StatusCode, fail.Error.Code, platform.Plain(fail.Error.Message)}
+		}
+		return fmt.Errorf("门户返回 HTTP %d，请确认 %s 是鲸桥门户", res.StatusCode, p.Base)
+	}
+	if out != nil && len(raw) > 0 && json.Unmarshal(raw, out) != nil {
+		return errors.New("门户的回答格式不对，请确认两边版本一致")
+	}
+	return nil
+}
+
+// OfficialHub is where a freshly installed program signs in.
+var OfficialHub = "https://bridge.birditch.net"
+
+// Ask posts one request like send does, and gives up as soon as ctx ends: a
+// service that is told to stop does not sit out a slow answer.
+func (p *Portal) Ask(ctx context.Context, path string, head map[string]string, body []byte, out any) error {
+	return p.Do(ctx, "POST", path, head, body, out)
+}
+
+// Do sends one request of any method. A refusal comes back as an *apiError
+// carrying the hub's own words, a request that got no answer as an
+// *offlineError.
+func (p *Portal) Do(ctx context.Context, method, path string, head map[string]string, body []byte, out any) error {
+	req, e := http.NewRequestWithContext(ctx, method, p.Base+path, bytes.NewReader(body))
+	if e != nil {
+		return e
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("User-Agent", "whale/"+version.Current)
+	for k, v := range head {
+		req.Header.Set(k, v)
+	}
+	res, e := p.Client.Do(req)
+	if e != nil {
+		if ctx.Err() != nil {
+			return ErrStopped
+		}
+		return &OfflineError{"连不上门户 " + p.Base + "，请检查网络"}
+	}
+	defer res.Body.Close()
+	raw, e := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	if e != nil {
+		if ctx.Err() != nil {
+			return ErrStopped
+		}
+		return &OfflineError{"门户的回答没有读完，请重试"}
 	}
 	if res.StatusCode < 200 || res.StatusCode > 299 {
 		var fail struct {
