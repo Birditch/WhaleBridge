@@ -48,7 +48,7 @@ def executable(target):
         head = b"\xcf\xfa\xed\xfe" + {"amd64": b"\x07\0\0\x01", "arm64": b"\x0c\0\0\x01"}[arch]
     else:
         head = b"MZ" + bytes(58) + b"\x40\0\0\0" + b"PE\0\0" + {"amd64": b"\x64\x86", "arm64": b"\x64\xaa"}[arch]
-    return head + target.encode()
+    return head + target.encode() + package.pages_mark("1.2.3")
 
 
 def write_image(path, arch, tag="whalebridge:1.2.3-{}", files=(), padding=b"", **changes):
@@ -266,6 +266,32 @@ class PackageTests(unittest.TestCase):
         self.sums("dist", [name for name in package.BINARIES if "windows" not in name])
         self.assertIn("六个平台", self.run_script("bundle", TAG, ok=False))
 
+    def test_programs_must_carry_the_pages_of_this_version(self):
+        path = self.root / "dist" / "whalebridge-darwin-arm64"
+        # Compiled before web/ was built: everything else about it is right.
+        for pages in (b"", package.pages_mark("1.2.2")):
+            with self.subTest(pages=pages):
+                path.write_bytes(executable("darwin-arm64").replace(package.pages_mark("1.2.3"), pages))
+                self.sums("dist", package.BINARIES)
+                self.assertIn("whalebridge-darwin-arm64: 没有带上 1.2.3 的网页", self.run_script("bundle", TAG, ok=False))
+        path.write_bytes(executable("darwin-arm64"))
+        self.sums("dist", package.BINARIES)
+        archive = self.bundle()
+        # The finished archive is judged by the version it contains, not by the tree it came from.
+        with tarfile.open(archive) as source:
+            good = [(info, source.extractfile(info).read()) for info in source]
+        crafted = self.root / "crafted.tar.gz"
+        for change, expected in ((b'var Current = "1.2.4"', "没有带上 1.2.4 的网页"), (b"var Other = 1", "读不出版本号")):
+            with tarfile.open(crafted, "w:gz") as target:
+                for info, data in good:
+                    if info.name == package.VERSION_FILE:
+                        data = data.replace(b'var Current = "1.2.3"', change)
+                    info.size = len(data)
+                    target.addfile(info, io.BytesIO(data))
+            with self.subTest(change=change), self.assertRaises(SystemExit) as caught:
+                package.check_bundle(crafted)
+            self.assertIn(expected, str(caught.exception))
+
     def test_versions_must_agree(self):
         for tag in ("1.2.3", "v1.2", "v01.2.3", "v1.2.3-rc1", "v1.2.3-rc.0", "v1.2.3-rc.01", "v1.2.3-beta.1", "v1.2.3-rc.1\n",
                     "v1.2.3\n", "latest"):
@@ -281,6 +307,17 @@ class PackageTests(unittest.TestCase):
         for text in ("compose.yaml: 仍引用 1.2.2", "SECURITY.md: 仍引用 1.2.0", "SETUP.md: 仍引用 1.1.0",
                      "SETUP.md: 仍引用 1.2.1", "离线镜像示例仍为 1.2.0"):
             self.assertIn(text, output)
+        # The pages are built under the version of their own package, which must be this one.
+        # The versions of what they depend on are none of this check's business.
+        lock = '{"name": "whalebridge-web",\n  "version": "%s",\n  "packages": {"node_modules/next": {"version": "16.0.0"}}}\n'
+        self.write({"compose.yaml": "image: whalebridge:1.2.3\n", "SECURITY.md": "", "SETUP.md": "",
+                    "web/package.json": '{"name": "whalebridge-web",\n  "version": "1.2.3"}\n', "web/package-lock.json": lock % "1.2.3"})
+        self.run_script("audit")
+        self.write({"web/package.json": '{"name": "whalebridge-web",\n  "version": "1.2.2"}\n', "web/package-lock.json": lock % "1.2.1"})
+        output = self.run_script("audit", ok=False)
+        for text in ("web/package.json: 仍引用 1.2.2", "web/package-lock.json: 仍引用 1.2.1"):
+            self.assertIn(text, output)
+        self.assertNotIn("16.0.0", output)
 
     def test_finished_archive_is_audited_independently(self):
         with tarfile.open(self.bundle()) as archive:

@@ -98,6 +98,9 @@ REFERENCES = {name: re.compile(rule) for name, rule in {
     "deploy/compose.hub.yaml": rf"whalebridge:({SEMVER})",
     "scripts/compose_smoke.py": rf"whalebridge:({SEMVER})", "scripts/check-deploy.sh": rf"whalebridge:({SEMVER})",
     "SETUP.md": rf"(?:\btag=|稳定版本 )v({SEMVER})", "SECURITY.md": rf"当前为 v({SEMVER})",
+    # The pages are built under the name of this version, which is how a program is known to carry them.
+    "web/package.json": rf'"name": "whalebridge-web",\s*"version": "({SEMVER})"',
+    "web/package-lock.json": rf'"name": "whalebridge-web",\s*"version": "({SEMVER})"',
 }.items()}
 # The bundle is useless without these: licence terms, manual, demo, compose build, source build.
 REQUIRED = DIST | {
@@ -244,8 +247,18 @@ def parse_sums(text, prefix=""):
     return {row[2]: row[1] for row in rows}
 
 
-def check_binaries(read):
-    """read(name) returns a file of dist/. Exactly six binaries, matching digests and headers."""
+def pages_mark(version):
+    """A file name that is in a program only when the pages of this version were compiled into it.
+
+    The build of web/ names one directory after the version, and the compiler keeps the names
+    of the files it embeds. A program compiled before the pages were built has no such name.
+    """
+    return f"dist/_next/static/whalebridge-{version}/_buildManifest.js".encode()
+
+
+def check_binaries(read, version):
+    """read(name) returns a file of dist/. Exactly six binaries, matching digests and headers,
+    each carrying the pages of this version of the source."""
     sums = parse_sums(read("SHA256SUMS").decode())
     if set(sums) != set(BINARIES):
         raise SystemExit("dist/SHA256SUMS 必须恰好包含六个平台文件")
@@ -255,6 +268,8 @@ def check_binaries(read):
             raise SystemExit(f"dist/{name}: 校验和不符")
         if platform_of(data) != target:
             raise SystemExit(f"dist/{name}: 文件头不是 {target}")
+        if pages_mark(version) not in data:
+            raise SystemExit(f"dist/{name}: 没有带上 {version} 的网页。发布的程序由 scripts/release.sh 构建，它会先构建 web/")
     return sums
 
 
@@ -276,7 +291,7 @@ def bundle(tag, allow_dirty):
         if path.is_symlink() or not path.is_file():
             raise SystemExit(f"dist/{name}: 缺失或不是普通文件")
         return path.read_bytes()
-    check_binaries(read)
+    check_binaries(read, source_version())
     files.update({name: not name.endswith("SUMS") for name in DIST})
     epoch = int(os.environ.get("SOURCE_DATE_EPOCH") or git("log", "-1", "--format=%ct"))
     target = Path(".release", f"whalebridge-{tag}.tar.gz")
@@ -322,7 +337,11 @@ def check_bundle(path):
     problems += [f"{name}: 缺失" for name in sorted(REQUIRED - set(names))]
     if problems:
         fail(f"{path} 未通过审计", problems)
-    check_binaries(lambda name: files["dist/" + name])
+    # The version this archive is the source of, read from the archive itself.
+    found = re.findall(r'(?m)^var Current = "([^"]*)"', files.get(VERSION_FILE, b"").decode("utf-8", "replace"))
+    if len(found) != 1 or not re.fullmatch(SEMVER, found[0]):
+        fail(f"{path} 未通过审计", [f"{VERSION_FILE}: 读不出版本号"])
+    check_binaries(lambda name: files["dist/" + name], found[0])
     return files
 
 
