@@ -19,6 +19,8 @@ import (
 	"whalebridge/internal/version"
 
 	"whalebridge/internal/exit"
+
+	"whalebridge/internal/tunnel"
 )
 
 // The daemon is what the background service runs: this computer's end of
@@ -59,7 +61,7 @@ var placeRetry = 30 * time.Second
 var loopEvery = 3 * time.Second
 
 // caffeine holds one of the system's power assertions. Tests replace it.
-var caffeine = caffeinate
+var caffeine = tunnel.Caffeinate
 
 // renewRetry is how soon a renewal that failed is tried again once the
 // certificate has run out, or is about to: the time doubles from here up to
@@ -289,7 +291,7 @@ func (k *keeper) reconcile(v *statusSeen, was *localState) {
 	}
 	var gone []string
 	stale := v.Device.Name != "" && v.Device.Name != was.Device.Name || v.Account != "" && v.Account != was.Account ||
-		v.Pool > 0 && v.Pool != was.Pool || addr(v.Relay, false) && v.Relay != was.Relay
+		v.Pool > 0 && v.Pool != was.Pool || tunnel.Addr(v.Relay, false) && v.Relay != was.Relay
 	halted := map[string]bool{}
 	for _, l := range was.Services {
 		r := remote[l.ID]
@@ -349,7 +351,7 @@ func (k *keeper) reconcile(v *statusSeen, was *localState) {
 		if v.Pool > 0 && v.Pool != s.Pool {
 			s.Pool, changed = v.Pool, true
 		}
-		if addr(v.Relay, false) && v.Relay != s.Relay {
+		if tunnel.Addr(v.Relay, false) && v.Relay != s.Relay {
 			log.Printf("门户把这台电脑交给了另一台中继：%s（原来是 %s）", v.Relay, s.Relay)
 			s.Relay, changed = v.Relay, true
 		}
@@ -384,7 +386,7 @@ func (k *keeper) consult(ctx context.Context, now time.Time, online bool) (vouch
 		k.denied, k.deniedAt, k.out = 0, time.Time{}, false
 		k.explain(nil)
 		k.reconcile(v, was)
-		debugf("已向门户对账：账号里这台设备有 %d 个服务，本机在跑 %d 个，其中 %d 个被停用", len(v.Device.Services), len(k.m.state.Services), len(k.halted))
+		tunnel.Debugf("已向门户对账：账号里这台设备有 %d 个服务，本机在跑 %d 个，其中 %d 个被停用", len(v.Device.Services), len(k.m.state.Services), len(k.halted))
 		return vouched, false
 	case revoked(e):
 		k.denied, k.deniedAt = 0, time.Time{}
@@ -739,7 +741,7 @@ func daemonIn(ctx context.Context, dir, exe string, brewed bool) error {
 	// certificate has run out has things to see to before it can have any.
 	k := newKeeper(m, true, exe, brewed)
 	k.pending = proving
-	journal := newJournal()
+	journal := tunnel.NewJournal()
 	defer func() { k.fleet.close() }()
 	defer k.power(true)
 	// What the keeper starts beside the loop ends with the loop.

@@ -19,6 +19,8 @@ import (
 	"whalebridge/internal/version"
 
 	"whalebridge/internal/hubapi"
+
+	"whalebridge/internal/tunnel"
 )
 
 type pendingSignIn struct{ Secret, Code, URL string }
@@ -77,7 +79,7 @@ func requestFor(t *testing.T) string {
 	must(t, e)
 	csr, e := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{Subject: pkix.Name{CommonName: "whalebridge"}}, key)
 	must(t, e)
-	return string(encode("CERTIFICATE REQUEST", csr))
+	return string(tunnel.Encode("CERTIFICATE REQUEST", csr))
 }
 
 // What a sign-in leaves in memory goes when it runs out, and one address

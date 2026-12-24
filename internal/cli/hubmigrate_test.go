@@ -12,6 +12,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"whalebridge/internal/tunnel"
 )
 
 // schema03 is the layout as the hub of 0.3 created it, copied from that
@@ -99,7 +101,7 @@ func (r *hubRig) records() records {
 // starts it again on that. The authority that signed the machines stays.
 func (r *hubRig) from03(fill func(records)) {
 	r.t.Helper()
-	r.restart(func(*Config) { r.rewind(fill) })
+	r.restart(func(*tunnel.Config) { r.rewind(fill) })
 }
 
 // rewind is from03 for a hub that is stopped already.
@@ -146,16 +148,16 @@ func (r *hubRig) enrolled03(id string) *machine {
 
 // serve03 keeps a machine connected the way whale 0.3 did: one engine on the
 // route of its bridge, and none on a route of its own.
-func (r *hubRig) serve03(m *machine, bridge, target string) *engine {
+func (r *hubRig) serve03(m *machine, bridge, target string) *tunnel.Engine {
 	r.t.Helper()
 	secure, e := m.secure()
 	must(r.t, e)
-	cfg, e := m.settingsFor(secure, "device", Route{Name: bridge, Target: target}, 4)
+	cfg, e := m.settingsFor(secure, "device", tunnel.Route{Name: bridge, Target: target}, 4)
 	must(r.t, e)
-	g := newEngine(cfg)
-	g.log = newJournal()
-	g.start()
-	r.t.Cleanup(func() { g.stop(false) })
+	g := tunnel.NewEngine(cfg)
+	g.Log = tunnel.NewJournal()
+	g.Start()
+	r.t.Cleanup(func() { g.Stop(false) })
 	return g
 }
 
@@ -185,16 +187,16 @@ func TestMigrationKeepsMachinesConnected(t *testing.T) {
 	r.from03(func(d records) {
 		d.exec("INSERT INTO wb_keys VALUES ('oldkey00', 2001, '旧密钥', ?, 'enroll,read', 1750000003, 0, 0, 7)", digest(secret))
 		d.bridge03("b-desk", 2001, "书房", 1750000010, 0, linkA)
-		d.identity03(desk, "b-desk", "device", "书房", keyPin(desk.leaf), 1750000011)
-		d.identity03(laptop, "b-desk", "access", "笔记本", keyPin(laptop.leaf), 1750000012)
+		d.identity03(desk, "b-desk", "device", "书房", tunnel.KeyPin(desk.leaf), 1750000011)
+		d.identity03(laptop, "b-desk", "access", "笔记本", tunnel.KeyPin(laptop.leaf), 1750000012)
 		// Before keys were pinned an identity was one certificate.
-		d.identity03(pinned, "b-desk", "access", "旧平板", pin(pinned.leaf), 1750000013)
+		d.identity03(pinned, "b-desk", "access", "旧平板", tunnel.Pin(pinned.leaf), 1750000013)
 		d.bridge03("b-resting", 2001, "停着的", 1750000020, 1, linkB)
-		d.identity03(resting, "b-resting", "device", "停着的", keyPin(resting.leaf), 1750000021)
+		d.identity03(resting, "b-resting", "device", "停着的", tunnel.KeyPin(resting.leaf), 1750000021)
 		d.bridge03("b-empty", 2001, "空位", 1750000030, 0, linkC)
 		d.bridge03("b-theirs", 2002, "书房", 1750000040, 0, linkD) // the same name, in another account
-		d.identity03(theirs, "b-theirs", "device", "书房", keyPin(theirs.leaf), 1750000041)
-		d.identity03(stray, "b-gone", "device", "没有主的", keyPin(stray.leaf), 1750000050) // its bridge is no more
+		d.identity03(theirs, "b-theirs", "device", "书房", tunnel.KeyPin(theirs.leaf), 1750000041)
+		d.identity03(stray, "b-gone", "device", "没有主的", tunnel.KeyPin(stray.leaf), 1750000050) // its bridge is no more
 		d.exec("INSERT INTO wb_totals VALUES ('b-desk', 1000, 2000, 3), ('', 50, 60, 7)")
 		d.exec("INSERT INTO wb_audit VALUES (1, 2001, 'bridge.create', 'b-desk', '127.0.0.1')")
 		before = d.dump(oldLayout)
@@ -306,7 +308,7 @@ func TestMigrationKeepsMachinesConnected(t *testing.T) {
 		t.Fatalf("删除返回 %d", code)
 	}
 	var first []string
-	r.restart(func(*Config) {
+	r.restart(func(*tunnel.Config) {
 		d := r.records()
 		defer d.db.Close()
 		first = d.dump(newLayout)
@@ -314,7 +316,7 @@ func TestMigrationKeepsMachinesConnected(t *testing.T) {
 			t.Fatalf("迁移后的格式版本不对：%v", v)
 		}
 	})
-	r.relay.close()
+	r.relay.Close()
 	d := r.records()
 	if second := d.dump(newLayout); !slices.Equal(first, second) {
 		t.Fatalf("再次启动改动了记录：\n%v\n%v", first, second)
@@ -338,13 +340,13 @@ func TestMigrationKeepsMachinesConnected(t *testing.T) {
 func TestMigrationIsOneChange(t *testing.T) {
 	r := stage03(t, nil)
 	one, two := r.enrolled03("h-one"), r.enrolled03("h-two")
-	r.relay.close()
+	r.relay.Close()
 	var before []string
 	r.rewind(func(d records) {
 		d.bridge03("b-one", 2001, "一", 1750000010, 0, linkA)
-		d.identity03(one, "b-one", "device", "一", keyPin(one.leaf), 1750000011)
+		d.identity03(one, "b-one", "device", "一", tunnel.KeyPin(one.leaf), 1750000011)
 		d.bridge03("b-two", 2001, "二", 1750000020, 0, linkB)
-		d.identity03(two, "b-two", "device", "二", keyPin(two.leaf), 1750000021)
+		d.identity03(two, "b-two", "device", "二", tunnel.KeyPin(two.leaf), 1750000021)
 		before = d.dump(oldLayout)
 		// The first bridge goes through and the second does not.
 		for _, stmt := range strings.Split(hubSchema, ";\n") {
@@ -356,9 +358,9 @@ func TestMigrationIsOneChange(t *testing.T) {
 	})
 	path := filepath.Join(r.root, "kit", "relay", "bridge.yaml")
 	for range 2 {
-		s, e := serve(loadTest(t, path), false)
+		s, e := tunnel.Serve(loadTest(t, path), false)
 		if e == nil {
-			s.close()
+			s.Close()
 			t.Fatal("没有迁移成的库不应启动")
 		}
 		if !strings.Contains(e.Error(), "原来的数据没有改动") {
@@ -395,15 +397,15 @@ func TestMigrationNames(t *testing.T) {
 	a, b, c, d1, e1 := r.enrolled03("h-a"), r.enrolled03("h-b"), r.enrolled03("h-c"), r.enrolled03("h-d"), r.enrolled03("h-e")
 	r.from03(func(d records) {
 		d.bridge03("b-one", 2001, "mini", 1750000010, 0, linkA)
-		d.identity03(a, "b-one", "device", "mini", keyPin(a.leaf), 1750000010)
-		d.identity03(b, "b-one", "access", "laptop", keyPin(b.leaf), 1750000011)
-		d.identity03(c, "b-one", "access", long, keyPin(c.leaf), 1750000012)
+		d.identity03(a, "b-one", "device", "mini", tunnel.KeyPin(a.leaf), 1750000010)
+		d.identity03(b, "b-one", "access", "laptop", tunnel.KeyPin(b.leaf), 1750000011)
+		d.identity03(c, "b-one", "access", long, tunnel.KeyPin(c.leaf), 1750000012)
 		// Made later, and called what somebody labelled a visitor before.
 		d.bridge03("b-two", 2001, "laptop", 1750000020, 0, linkB)
-		d.identity03(d1, "b-two", "device", "laptop", keyPin(d1.leaf), 1750000020)
+		d.identity03(d1, "b-two", "device", "laptop", tunnel.KeyPin(d1.leaf), 1750000020)
 		d.bridge03("b-three", 2001, long, 1750000030, 0, linkC)
 		d.bridge03("b-four", 2001, "work/mac", 1750000040, 0, linkD)
-		d.identity03(e1, "b-four", "device", "work/mac", keyPin(e1.leaf), 1750000040)
+		d.identity03(e1, "b-four", "device", "work/mac", tunnel.KeyPin(e1.leaf), 1750000040)
 	})
 	names := map[string]bool{}
 	for _, d := range r.hub.devices {
@@ -428,13 +430,13 @@ func TestMigrationNames(t *testing.T) {
 // A database of a layout this program does not know is left alone.
 func TestMigrationLeavesLaterLayouts(t *testing.T) {
 	r := stage03(t, nil)
-	r.relay.close()
+	r.relay.Close()
 	d := r.records()
 	d.exec("UPDATE wb_meta SET v = '3' WHERE k = 'schema'")
 	d.db.Close()
-	s, e := serve(loadTest(t, filepath.Join(r.root, "kit", "relay", "bridge.yaml")), false)
+	s, e := tunnel.Serve(loadTest(t, filepath.Join(r.root, "kit", "relay", "bridge.yaml")), false)
 	if e == nil {
-		s.close()
+		s.Close()
 	}
 	if e == nil || !strings.Contains(e.Error(), "更新的版本") {
 		t.Fatalf("更新的格式应当拒绝启动并说明：%v", e)
@@ -456,10 +458,10 @@ func TestMigrationLetsNobodyElseIn(t *testing.T) {
 	one, two, visitor := r.enrolled03("h-one"), r.enrolled03("h-two"), r.enrolled03("h-visitor")
 	r.from03(func(d records) {
 		d.bridge03("b-one", 2001, "一", 1750000010, 0, linkA)
-		d.identity03(one, "b-one", "device", "一", keyPin(one.leaf), 1750000011)
-		d.identity03(visitor, "b-one", "access", "访客", keyPin(visitor.leaf), 1750000012)
+		d.identity03(one, "b-one", "device", "一", tunnel.KeyPin(one.leaf), 1750000011)
+		d.identity03(visitor, "b-one", "access", "访客", tunnel.KeyPin(visitor.leaf), 1750000012)
 		d.bridge03("b-two", 2001, "二", 1750000020, 0, linkB)
-		d.identity03(two, "b-two", "device", "二", keyPin(two.leaf), 1750000021)
+		d.identity03(two, "b-two", "device", "二", tunnel.KeyPin(two.leaf), 1750000021)
 	})
 	if !r.admitted(visitor, "b-one", false) || r.admitted(two, "b-one", false) {
 		t.Fatal("有名单的那一个应当照旧")
@@ -479,15 +481,15 @@ func TestUpgradeAfterGoingBack(t *testing.T) {
 	desk := r.enrolled03("h-desk")
 	r.from03(func(d records) {
 		d.bridge03("b-desk", 2001, "书房", 1750000010, 0, linkA)
-		d.identity03(desk, "b-desk", "device", "书房", keyPin(desk.leaf), 1750000011)
+		d.identity03(desk, "b-desk", "device", "书房", tunnel.KeyPin(desk.leaf), 1750000011)
 	})
-	r.relay.close()
+	r.relay.Close()
 	r.relay = nil
 	d := r.records()
 	d.exec("UPDATE wb_meta SET v = '1' WHERE k = 'schema'")
 	d.exec("UPDATE wb_bridges SET name = '回退期间改的名字'")
 	d.db.Close()
-	s, e := serve(loadTest(t, filepath.Join(r.root, "kit", "relay", "bridge.yaml")), false)
+	s, e := tunnel.Serve(loadTest(t, filepath.Join(r.root, "kit", "relay", "bridge.yaml")), false)
 	if e != nil {
 		t.Fatalf("退回 0.3 之后再升级，门户起不来：%v", e)
 	}

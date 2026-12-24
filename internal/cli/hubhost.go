@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"whalebridge/internal/hubapi"
+
+	"whalebridge/internal/tunnel"
 )
 
 // A service that speaks HTTP is given a host name of its own:
@@ -174,7 +176,7 @@ func (h *hub) host(w http.ResponseWriter, r *http.Request, label string) {
 		plainly(w, cfg, 403, "这个请求是别的网站的页面借这个浏览器发出的，没有转给服务。请直接打开 "+cfg.hostOrigin(label)+"。")
 		return
 	}
-	if why := h.refusal(id); why != 0 {
+	if why := h.Refusal(id); why != 0 {
 		status, text := declined(why)
 		plainly(w, cfg, status, text)
 		return
@@ -364,7 +366,7 @@ func (h *hub) unpass(session string) {
 // declinedError is a stream the relay did not open, with its reason.
 type declinedError struct{ why byte }
 
-func (e *declinedError) Error() string { return reason(e.why) }
+func (e *declinedError) Error() string { return tunnel.Reason(e.why) }
 
 // newProxy builds what carries the requests of web services. A request is
 // rewritten and sent over a relay stream to the device; nothing in it names a
@@ -442,18 +444,18 @@ func (h *hub) newProxy() *httputil.ReverseProxy {
 func (h *hub) dialService(ctx context.Context, _, address string) (net.Conn, error) {
 	host, _, _ := net.SplitHostPort(address)
 	route := strings.TrimSuffix(host, ".whale")
-	g := h.svc.engine()
+	g := h.svc.Engine()
 	if g == nil {
-		return nil, &declinedError{whyClosing}
+		return nil, &declinedError{tunnel.WhyClosing}
 	}
-	t := g.peek(route)
+	t := g.Peek(route)
 	// As for an address reached by link: a relay that has only just started
 	// gives the device a moment to return.
-	if t == nil && time.Since(g.epoch) <= awayGrace {
-		t = g.adopt(route, false)
+	if t == nil && time.Since(g.Epoch) <= tunnel.AwayGrace {
+		t = g.Adopt(route, false)
 	}
 	if t == nil {
-		return nil, &declinedError{whyOffline}
+		return nil, &declinedError{tunnel.WhyOffline}
 	}
 	// The service may be closed to the web while this stream is on its way.
 	still := func() bool {
@@ -462,11 +464,11 @@ func (h *hub) dialService(ctx context.Context, _, address string) (net.Conn, err
 		s := h.services[route]
 		return s != nil && s.Host != "" && (s.Mode == "login" || s.Mode == "public")
 	}
-	near, far := duplex()
+	near, far := tunnel.Duplex()
 	outcome := make(chan byte, 1)
 	go func() {
 		defer far.Close()
-		if why := g.carry(t, far, h.cfg.Load().Limits.Streams, still, func() { outcome <- 0 }); why != 0 {
+		if why := g.Carry(t, far, h.cfg.Load().Limits.Streams, still, func() { outcome <- 0 }); why != 0 {
 			outcome <- why // nothing was carried: ready was never called
 		}
 	}()

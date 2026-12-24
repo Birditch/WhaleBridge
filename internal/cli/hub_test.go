@@ -25,6 +25,8 @@ import (
 	"time"
 
 	"go.yaml.in/yaml/v3"
+
+	"whalebridge/internal/tunnel"
 )
 
 // ownedDevice is a device as the console and API keys see it.
@@ -71,7 +73,7 @@ func (r *hubRig) newcomer(key, dir, name string, replace bool) (*machine, error)
 // admitted asks the hub what the relay asks it about a machine: may it be on
 // this route, as the device that serves it or as one that reaches it.
 func (r *hubRig) admitted(m *machine, route string, device bool) bool {
-	return r.hub.admits(route, m.state.Device.ID, pin(m.leaf), keyPin(m.leaf), device)
+	return r.hub.Admits(route, m.state.Device.ID, tunnel.Pin(m.leaf), tunnel.KeyPin(m.leaf), device)
 }
 
 // refused checks that the hub turned a request down with this status and code.
@@ -91,7 +93,7 @@ func jsonText(v any) string {
 func TestHubEndToEnd(t *testing.T) {
 	r := hubStage(t, nil)
 	// The rig names its administrator by login, which a hub points out as it starts.
-	if n := r.relay.journal.count("admin_by_name"); n != 1 {
+	if n := r.relay.Journal.Count("admin_by_name"); n != 1 {
 		t.Fatalf("按用户名写的管理员在启动时应有一条提醒，记了 %d 条", n)
 	}
 	var sum struct {
@@ -181,7 +183,7 @@ func TestHubEndToEnd(t *testing.T) {
 	}
 
 	// Totals survive what is written down, and keep counting.
-	r.hub.settle(r.relay.engine(), false)
+	r.hub.Settle(r.relay.Engine(), false)
 	must(t, call(local, payload))
 	again, _ := r.serviceOf(b, id)
 	if again.Traffic.Up < got.Traffic.Up+int64(len(payload)) || again.Traffic.Streams <= got.Traffic.Streams {
@@ -247,7 +249,7 @@ func TestHubEndToEnd(t *testing.T) {
 		t.Fatalf("删除设备后仍能读到它的服务：%d", code)
 	}
 	forgotten := func() bool {
-		return r.relay.engine().peek(id) == nil && r.relay.engine().peek(home.state.Device.ID) == nil
+		return r.relay.Engine().Peek(id) == nil && r.relay.Engine().Peek(home.state.Device.ID) == nil
 	}
 	if !forgotten() {
 		t.Fatal("删除后中继仍保留这台设备的状态")
@@ -359,7 +361,7 @@ func TestHubIsolation(t *testing.T) {
 	eventually(t, intruder.online)
 	time.Sleep(600 * time.Millisecond)
 	for route, s := range intruder.served {
-		if st := s.g.routes[route].snapshot(); st.Online || st.Spare != 0 {
+		if st := s.g.ByRoute[route].Snapshot(); st.Online || st.Spare != 0 {
 			t.Fatalf("别的账号的设备接上了 %s：%+v", route, st)
 		}
 	}
@@ -681,17 +683,17 @@ func TestHubAuthorityCannotVouchForRelay(t *testing.T) {
 	pub, _, _ := ed25519.GenerateKey(rand.Reader)
 	fake := &x509.Certificate{SerialNumber: big.NewInt(7), Subject: pkix.Name{CommonName: "relay"}, NotBefore: time.Now().Add(-time.Minute), NotAfter: time.Now().Add(time.Hour),
 		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}, IPAddresses: []net.IP{net.ParseIP("127.0.0.1")}, BasicConstraintsValid: true}
-	der, e := x509.CreateCertificate(rand.Reader, fake, ca.cert, pub, ca.key)
+	der, e := x509.CreateCertificate(rand.Reader, fake, ca.Cert, pub, ca.Key)
 	must(t, e)
 	leaf, e := x509.ParseCertificate(der)
 	must(t, e)
 	trusted := x509.NewCertPool()
-	trusted.AddCert(ca.cert)
+	trusted.AddCert(ca.Cert)
 	if _, e := leaf.Verify(x509.VerifyOptions{Roots: trusted, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}); e == nil {
 		t.Fatal("登记 CA 签出的服务端证书被接受了")
 	}
-	if !ca.cert.MaxPathLenZero || len(ca.cert.ExtKeyUsage) != 1 || ca.cert.ExtKeyUsage[0] != x509.ExtKeyUsageClientAuth {
-		t.Fatalf("登记 CA 的用途限制不对：%+v", ca.cert.ExtKeyUsage)
+	if !ca.Cert.MaxPathLenZero || len(ca.Cert.ExtKeyUsage) != 1 || ca.Cert.ExtKeyUsage[0] != x509.ExtKeyUsageClientAuth {
+		t.Fatalf("登记 CA 的用途限制不对：%+v", ca.Cert.ExtKeyUsage)
 	}
 	// The same directory yields the same authority again.
 	dir := t.TempDir()
@@ -699,7 +701,7 @@ func TestHubAuthorityCannotVouchForRelay(t *testing.T) {
 	must(t, e)
 	second, pem2, e := openHubCA(dir)
 	must(t, e)
-	if !first.cert.Equal(second.cert) || !bytes.Equal(pem1, pem2) {
+	if !first.Cert.Equal(second.Cert) || !bytes.Equal(pem1, pem2) {
 		t.Fatal("重新打开得到了不同的登记 CA")
 	}
 	if block, _ := pem.Decode(pem1); block == nil {
@@ -803,7 +805,7 @@ func TestHubAdminsByNumber(t *testing.T) {
 	}
 
 	r := hubStage(t, func(c *HubConfig) { c.Admins = []string{"1001"} })
-	if n := r.relay.journal.count("admin_by_name"); n != 0 {
+	if n := r.relay.Journal.Count("admin_by_name"); n != 0 {
 		t.Fatalf("按数字 ID 写的管理员不该有提醒，记了 %d 条", n)
 	}
 	captain, squatter := browser(), browser()
@@ -829,12 +831,12 @@ func TestHubAdminsByNumber(t *testing.T) {
 	must(t, os.WriteFile(filepath.Join(dir, "hub.yaml"), raw, 0600))
 	next, e := loadHub(dir)
 	must(t, e)
-	must(t, r.hub.apply(next))
-	if n := r.relay.journal.count("admin_by_name"); n != 1 {
+	must(t, r.hub.Apply(next))
+	if n := r.relay.Journal.Count("admin_by_name"); n != 1 {
 		t.Fatalf("按用户名写的管理员应有一条提醒，记了 %d 条", n)
 	}
-	events := r.relay.journal.recent(journalSize)
-	at := slices.IndexFunc(events, func(e Event) bool { return e.Code == "admin_by_name" })
+	events := r.relay.Journal.Recent(tunnel.JournalSize)
+	at := slices.IndexFunc(events, func(e tunnel.Event) bool { return e.Code == "admin_by_name" })
 	if text := events[at].Text; !strings.Contains(text, "captain") || strings.Contains(text, "1001") || !strings.Contains(text, "数字 ID") {
 		t.Fatalf("提醒没有说清是谁、该怎么改：%s", text)
 	}
@@ -968,9 +970,9 @@ func TestHubStoreOutage(t *testing.T) {
 		t.Fatalf("没能退出的会话应仍然有效，得到 %d", code)
 	}
 	// A record that could not be written is pointed out.
-	lost := r.relay.journal.count("audit_lost")
+	lost := r.relay.Journal.Count("audit_lost")
 	r.hub.audit(2001, "test.action", "", "192.0.2.1")
-	if n := r.relay.journal.count("audit_lost"); n != lost+1 {
+	if n := r.relay.Journal.Count("audit_lost"); n != lost+1 {
 		t.Fatalf("没写进去的操作记录应有一条提醒，多了 %d 条", n-lost)
 	}
 
@@ -978,7 +980,7 @@ func TestHubStoreOutage(t *testing.T) {
 	if code := r.do(b, "POST", "/auth/logout", nil, nil); code != 204 || signedIn() {
 		t.Fatalf("数据库恢复后应能退出，得到 %d，Cookie 还在=%v", code, signedIn())
 	}
-	if n := r.relay.journal.count("audit_lost"); n != lost+1 {
+	if n := r.relay.Journal.Count("audit_lost"); n != lost+1 {
 		t.Fatalf("写得进去的操作记录不应有提醒，多了 %d 条", n-lost-1)
 	}
 }
@@ -988,7 +990,7 @@ func TestHubStoreOutage(t *testing.T) {
 // in use.
 func TestHubCapacity(t *testing.T) {
 	r := hubStage(t, func(c *HubConfig) { c.Limits.Services = 10 })
-	r.restart(func(c *Config) { c.Limit, c.Pool = 24, 4 })
+	r.restart(func(c *tunnel.Config) { c.Limit, c.Pool = 24, 4 })
 	alice := browser()
 	r.signIn(alice, 2001, "alice", "")
 	m, e := r.device(r.newKey(alice), "mini", false)

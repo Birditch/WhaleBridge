@@ -20,6 +20,8 @@ import (
 	"time"
 
 	"whalebridge/internal/hubapi"
+
+	"whalebridge/internal/tunnel"
 )
 
 // view03 is what whale 0.3 reads the hub's answer into, copied from there.
@@ -75,7 +77,7 @@ func renew03(m *machine) (*x509.Certificate, error) {
 		return nil, e
 	}
 	var out struct{ Certificate string }
-	if e = ask03(m, "renew", map[string]string{"csr": string(encode("CERTIFICATE REQUEST", csr))}, &out); e != nil {
+	if e = ask03(m, "renew", map[string]string{"csr": string(tunnel.Encode("CERTIFICATE REQUEST", csr))}, &out); e != nil {
 		return nil, e
 	}
 	block, _ := pem.Decode([]byte(out.Certificate))
@@ -98,11 +100,11 @@ func (r *hubRig) expiring(m *machine, at time.Time) {
 	r.t.Helper()
 	cert := &x509.Certificate{SerialNumber: big.NewInt(time.Now().UnixNano()), Subject: pkix.Name{CommonName: m.state.Device.ID}, NotBefore: time.Now().Add(-4 * time.Minute), NotAfter: at,
 		BasicConstraintsValid: true, KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}
-	der, e := x509.CreateCertificate(rand.Reader, cert, r.hub.ca.cert, m.key.Public(), r.hub.ca.key)
+	der, e := x509.CreateCertificate(rand.Reader, cert, r.hub.ca.Cert, m.key.Public(), r.hub.ca.Key)
 	must(r.t, e)
 	m.leaf, e = x509.ParseCertificate(der)
 	must(r.t, e)
-	must(r.t, writeFile(filepath.Join(m.dir, "identity.crt"), encode("CERTIFICATE", der), 0600))
+	must(r.t, writeFile(filepath.Join(m.dir, "identity.crt"), tunnel.Encode("CERTIFICATE", der), 0600))
 }
 
 // TestMachineOf03KeepsWorking: whale 0.3 on a machine that came through the
@@ -114,10 +116,10 @@ func TestMachineOf03KeepsWorking(t *testing.T) {
 	r.expiring(away, time.Now().Add(-time.Minute))
 	r.from03(func(d records) {
 		d.bridge03("b-desk", 2001, "书房", 1750000010, 0, linkA)
-		d.identity03(desk, "b-desk", "device", "书房", keyPin(desk.leaf), 1750000011)
-		d.identity03(visitor, "b-desk", "access", "笔记本", keyPin(visitor.leaf), 1750000012)
+		d.identity03(desk, "b-desk", "device", "书房", tunnel.KeyPin(desk.leaf), 1750000011)
+		d.identity03(visitor, "b-desk", "access", "笔记本", tunnel.KeyPin(visitor.leaf), 1750000012)
 		d.bridge03("b-away", 2001, "外面", 1750000020, 1, linkB)
-		d.identity03(away, "b-away", "device", "外面", pin(away.leaf), 1750000021) // pinned as one certificate
+		d.identity03(away, "b-away", "device", "外面", tunnel.Pin(away.leaf), 1750000021) // pinned as one certificate
 		d.exec("INSERT INTO wb_totals VALUES ('b-desk', 1000, 2000, 3)")
 	})
 	alice := browser()
@@ -174,7 +176,7 @@ func TestMachineOf03KeepsWorking(t *testing.T) {
 	must(t, e)
 	csr, e := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{}, theirs.key)
 	must(t, e)
-	refused(t, ask03(desk, "renew", map[string]string{"csr": string(encode("CERTIFICATE REQUEST", csr))}, nil), 422, "invalid")
+	refused(t, ask03(desk, "renew", map[string]string{"csr": string(tunnel.Encode("CERTIFICATE REQUEST", csr))}, nil), 422, "invalid")
 	refused(t, ask03(&theirs, "status", nil, nil), 401, "unverified")
 
 	// Leaving takes the machine, its service and its address, and nothing else.
@@ -208,9 +210,9 @@ func TestMachineOf03IsToldWhy(t *testing.T) {
 	desk, spare := r.enrolled03("h-desk"), r.enrolled03("h-spare")
 	r.from03(func(d records) {
 		d.bridge03("b-desk", 2001, "书房", 1750000010, 0, linkA)
-		d.identity03(desk, "b-desk", "device", "书房", keyPin(desk.leaf), 1750000011)
+		d.identity03(desk, "b-desk", "device", "书房", tunnel.KeyPin(desk.leaf), 1750000011)
 		d.bridge03("b-spare", 2001, "备用", 1750000020, 0, linkB)
-		d.identity03(spare, "b-spare", "device", "备用", keyPin(spare.leaf), 1750000021)
+		d.identity03(spare, "b-spare", "device", "备用", tunnel.KeyPin(spare.leaf), 1750000021)
 	})
 	alice, captain := browser(), browser()
 	r.signIn(captain, 1001, "captain", "")
@@ -227,7 +229,7 @@ func TestMachineOf03IsToldWhy(t *testing.T) {
 	}
 	// A certificate of its own making is none.
 	forged := *desk
-	other := &hubRig{t: t, hub: &hub{ca: &authority{}}}
+	other := &hubRig{t: t, hub: &hub{ca: &tunnel.Authority{}}}
 	var e error
 	other.hub.ca, _, e = openHubCA(t.TempDir())
 	must(t, e)

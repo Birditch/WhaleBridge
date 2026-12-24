@@ -15,10 +15,12 @@ import (
 	"whalebridge/internal/version"
 
 	"whalebridge/internal/exit"
+
+	"whalebridge/internal/tunnel"
 )
 
 func Main() {
-	setupLog()
+	tunnel.SetupLog()
 	os.Exit(finish(execute(os.Args[1:]), os.Stderr))
 }
 
@@ -114,23 +116,23 @@ func execute(args []string) error {
 func byHand(args []string) error {
 	f := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	cmd := args[0]
-	var o options
+	var o tunnel.Options
 	if cmd == "init" || cmd == "issue" {
-		f.StringVar(&o.dir, "dir", "kit", "新目录")
-		f.StringVar(&o.server, "server", "127.0.0.1:24443", "中继域名或 IP 加端口")
-		f.StringVar(&o.local, "local", "127.0.0.1:17681", "接入端监听地址")
-		f.StringVar(&o.target, "target", "", "被连接的电脑批准的固定服务 host:port")
-		f.StringVar(&o.route, "route", "orca", "隧道 ID")
-		f.StringVar(&o.alt, "alt", "", "relay 证书额外包含的域名或 IP，逗号分隔")
+		f.StringVar(&o.Dir, "dir", "kit", "新目录")
+		f.StringVar(&o.Server, "server", "127.0.0.1:24443", "中继域名或 IP 加端口")
+		f.StringVar(&o.Local, "local", "127.0.0.1:17681", "接入端监听地址")
+		f.StringVar(&o.Target, "target", "", "被连接的电脑批准的固定服务 host:port")
+		f.StringVar(&o.Route, "route", "orca", "隧道 ID")
+		f.StringVar(&o.Alt, "alt", "", "relay 证书额外包含的域名或 IP，逗号分隔")
 		if cmd == "init" {
-			f.StringVar(&o.listen, "listen", "127.0.0.1:24443", "中继监听地址")
-			f.StringVar(&o.admin, "admin", "127.0.0.1:19441", "管理回环地址")
-			f.StringVar(&o.hub, "hub", "", "带门户的中继：门户的访问地址，例如 https://bridge.example.com")
-			f.StringVar(&o.web, "web", "127.0.0.1:19480", "带门户的中继：门户监听的回环地址")
+			f.StringVar(&o.Listen, "listen", "127.0.0.1:24443", "中继监听地址")
+			f.StringVar(&o.Admin, "admin", "127.0.0.1:19441", "管理回环地址")
+			f.StringVar(&o.Hub, "hub", "", "带门户的中继：门户的访问地址，例如 https://bridge.example.com")
+			f.StringVar(&o.Web, "web", "127.0.0.1:19480", "带门户的中继：门户监听的回环地址")
 		} else {
-			f.StringVar(&o.id, "id", "", "新身份 ID")
-			f.StringVar(&o.ca, "ca", "", "离线 CA 目录")
-			f.StringVar(&o.role, "role", "", "device、access 或 relay")
+			f.StringVar(&o.ID, "id", "", "新身份 ID")
+			f.StringVar(&o.CA, "ca", "", "离线 CA 目录")
+			f.StringVar(&o.Role, "role", "", "device、access 或 relay")
 		}
 		if e := parse(f, args[1:]); e != nil {
 			return e
@@ -138,22 +140,22 @@ func byHand(args []string) error {
 		if f.NArg() != 0 {
 			return errors.New("多余参数，请查看 -h")
 		}
-		if cmd == "init" && o.hub != "" {
+		if cmd == "init" && o.Hub != "" {
 			return initializeHub(o)
 		}
 		if cmd == "init" {
-			return initialize(o)
+			return tunnel.Initialize(o)
 		}
-		if o.ca == "" {
+		if o.CA == "" {
 			return errors.New("ca 需要指定离线 CA 目录")
 		}
-		ca, e := openCA(o.ca)
+		ca, e := tunnel.OpenCA(o.CA)
 		if e != nil {
 			return e
 		}
-		p, e := issue(o, ca)
+		p, e := tunnel.Issue(o, ca)
 		if e == nil {
-			fmt.Printf("pins.%s = %s\n", o.id, p)
+			fmt.Printf("pins.%s = %s\n", o.ID, p)
 		}
 		return e
 	}
@@ -168,13 +170,13 @@ func byHand(args []string) error {
 	if f.NArg() != 0 {
 		return errors.New("多余参数，请查看 -h")
 	}
-	s, e := load(*path)
+	s, e := tunnel.Load(*path)
 	if e != nil {
 		return e
 	}
 	switch cmd {
 	case "doctor":
-		return doctor(s)
+		return tunnel.Doctor(s)
 	case "probe":
 		if s.Role != "device" {
 			return errors.New("probe 仅使用 device 的固定目标")
@@ -189,7 +191,7 @@ func byHand(args []string) error {
 		}
 		return nil
 	case "check":
-		fmt.Printf("配置有效，角色 %s，隧道 %d，证书到期 %s\n", s.Role, len(s.Routes), s.leaf.NotAfter.Format("2006-01-02"))
+		fmt.Printf("配置有效，角色 %s，隧道 %d，证书到期 %s\n", s.Role, len(s.Routes), s.Leaf.NotAfter.Format("2006-01-02"))
 		if p := hubSettingsOf(s); p != nil {
 			sign, store := "未配置（填好 github.client_id 和 github.secret 后才能登录）", "自带 SQLite"
 			if p.secret != "" {
@@ -202,11 +204,11 @@ func byHand(args []string) error {
 		}
 		return nil
 	case "health", "diagnose":
-		return inspect(s, cmd)
+		return tunnel.Inspect(s, cmd)
 	case "run":
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
-		return run(ctx, s, *path, *container)
+		return tunnel.Run(ctx, s, *path, *container)
 	}
 	return exit.Misuse("%s", usageText())
 }

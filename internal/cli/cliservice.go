@@ -14,6 +14,8 @@ import (
 	"whalebridge/internal/exit"
 
 	"whalebridge/internal/hubapi"
+
+	"whalebridge/internal/tunnel"
 )
 
 // The commands about services and devices. Each change is made at the hub
@@ -71,7 +73,7 @@ func addService(ctx context.Context, m *machine, o addOptions) (*addition, error
 		return nil, e
 	}
 	v := localService{Target: target, Template: t.name, Pool: o.pool, LAN: o.lan, Proto: t.proto}
-	if e = permitted(target, v.scope()); e != nil {
+	if e = tunnel.Permitted(target, v.scope()); e != nil {
 		return nil, exit.Misuse("%s", e.Error())
 	}
 	if o.pool < 0 || o.pool > 64 {
@@ -540,7 +542,7 @@ func cmdServiceUpdate(ctx context.Context, args []string) error {
 		}
 	}
 	if next.Target != "" {
-		if e = permitted(next.Target, next.scope()); e != nil {
+		if e = tunnel.Permitted(next.Target, next.scope()); e != nil {
 			return exit.Misuse("%s", e.Error())
 		}
 	}

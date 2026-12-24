@@ -25,6 +25,8 @@ import (
 	"whalebridge/internal/exit"
 
 	"whalebridge/internal/hubapi"
+
+	"whalebridge/internal/tunnel"
 )
 
 // What a person types on a computer that offers something:
@@ -899,7 +901,7 @@ func answers(v localService) string {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
 	defer cancel()
-	c, e := Route{Target: v.Target, scope: v.scope()}.reach(ctx, 1500*time.Millisecond)
+	c, e := tunnel.Route{Target: v.Target, Scope: v.scope()}.Reach(ctx, 1500*time.Millisecond)
 	if e != nil {
 		return "unreachable"
 	}
@@ -971,7 +973,7 @@ func survey(ctx context.Context, dir string) *standing {
 		return o
 	}
 	o.Name, o.Account, o.Online, o.Offered, o.Tunnel = v.Device.Name, v.Account, v.Device.Online, v.Offered, v.Tunnel
-	if addr(v.Relay, false) {
+	if tunnel.Addr(v.Relay, false) {
 		o.Relay = v.Relay
 	}
 	o.Usage = &usageSeen{Period: v.Usage.Period, Bytes: v.Usage.Bytes, Quota: v.Limits.Quota}

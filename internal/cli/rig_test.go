@@ -23,6 +23,8 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"whalebridge/internal/hubapi"
+
+	"whalebridge/internal/tunnel"
 )
 
 // hubRig is a relay with a hub, a stand-in for GitHub and helpers that act
@@ -30,7 +32,7 @@ import (
 type hubRig struct {
 	t      *testing.T
 	root   string
-	relay  *service
+	relay  *tunnel.Service
 	hub    *hub
 	base   string
 	github *httptest.Server
@@ -39,7 +41,7 @@ type hubRig struct {
 
 	mu         sync.Mutex
 	challenges map[string]string // state → PKCE challenge seen at the authorize step
-	services   []*service
+	services   []*tunnel.Service
 	fleets     []*fleet
 }
 
@@ -55,7 +57,7 @@ func hubStage(t *testing.T, tune func(*HubConfig)) *hubRig {
 	relay, admin, web := listener(t), listener(t), listener(t)
 	r.base = "http://" + web.Addr().String()
 	kit := filepath.Join(r.root, "kit")
-	must(t, initializeHub(options{dir: kit, server: relay.Addr().String(), listen: relay.Addr().String(), admin: admin.Addr().String(), hub: r.base, web: web.Addr().String()}))
+	must(t, initializeHub(tunnel.Options{Dir: kit, Server: relay.Addr().String(), Listen: relay.Addr().String(), Admin: admin.Addr().String(), Hub: r.base, Web: web.Addr().String()}))
 	dir := filepath.Join(kit, "relay")
 	r.tune(filepath.Join(dir, "bridge.yaml"))
 
@@ -126,10 +128,10 @@ func hubStage(t *testing.T, tune func(*HubConfig)) *hubRig {
 			f.close()
 		}
 		for i := len(r.services) - 1; i >= 0; i-- {
-			r.services[i].close()
+			r.services[i].Close()
 		}
 		if r.relay != nil {
-			r.relay.close()
+			r.relay.Close()
 		}
 		r.github.Close()
 		r.echo.Close()
@@ -152,10 +154,10 @@ func (r *hubRig) tune(path string) {
 
 // restart stops the relay with its hub and starts it again, with the relay's
 // configuration changed on the way when asked.
-func (r *hubRig) restart(change func(*Config)) {
+func (r *hubRig) restart(change func(*tunnel.Config)) {
 	r.t.Helper()
 	path := filepath.Join(r.root, "kit", "relay", "bridge.yaml")
-	r.relay.close()
+	r.relay.Close()
 	if change != nil {
 		c := loadTest(r.t, path).Config
 		change(&c)
@@ -262,7 +264,7 @@ func (r *hubRig) newKey(b *http.Client, scopes ...string) string {
 
 // quicken shortens the timers of the engines a signed-in computer runs, the
 // way tune does for a relay.
-func quicken(c *Config) {
+func quicken(c *tunnel.Config) {
 	c.Pool, c.BurstPool = min(c.Pool, 4), 0
 	c.Heartbeat, c.Pong, c.Handshake, c.Dial = 150*time.Millisecond, time.Second, 2*time.Second, time.Second
 	c.Wait, c.Drain, c.RetryMin, c.RetryMax = 600*time.Millisecond, 250*time.Millisecond, 100*time.Millisecond, 300*time.Millisecond
@@ -307,7 +309,7 @@ func (r *hubRig) offer(m *machine, template, name, mode string) (*addition, erro
 // the housekeeping: one engine for the device and one for each service.
 func (r *hubRig) run(m *machine) *fleet {
 	r.t.Helper()
-	f, e := newFleet(m, newJournal())
+	f, e := newFleet(m, tunnel.NewJournal())
 	must(r.t, e)
 	f.apply(m.state.Services, nil)
 	r.fleets = append(r.fleets, f)
@@ -354,7 +356,7 @@ func (r *hubRig) reach(m *machine, ref string) (local string, e error) {
 	if e != nil {
 		return "", e
 	}
-	s, e := serve(cfg, false)
+	s, e := tunnel.Serve(cfg, false)
 	if e != nil {
 		return "", e
 	}

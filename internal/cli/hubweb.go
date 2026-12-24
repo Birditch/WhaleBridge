@@ -24,6 +24,8 @@ import (
 	"whalebridge/internal/version"
 
 	"whalebridge/internal/hubapi"
+
+	"whalebridge/internal/tunnel"
 )
 
 //go:embed home.html
@@ -393,7 +395,7 @@ func (h *hub) keyOwner(secret string) (*hubUser, *hubKey, *hubError) {
 
 func keyView(k *hubKey) map[string]any {
 	return map[string]any{"id": k.ID, "name": k.Name, "prefix": "wbk_" + k.ID, "scopes": k.Scopes,
-		"created": stamp(k.Created), "expires": stamp(k.Expires), "used": stamp(k.Used), "usedCount": k.UsedCount}
+		"created": tunnel.Stamp(k.Created), "expires": tunnel.Stamp(k.Expires), "used": tunnel.Stamp(k.Used), "usedCount": k.UsedCount}
 }
 
 func (h *hub) keysOf(uid int64) ([]*hubKey, error) {
@@ -657,7 +659,7 @@ func (h *hub) identify(cfg *hubSettings, code, verifier string) (*hubUser, error
 		return nil, e
 	}
 	if grant.Token == "" {
-		return nil, errors.New("GitHub 没有签发令牌：" + printable(grant.Error))
+		return nil, errors.New("GitHub 没有签发令牌：" + tunnel.Printable(grant.Error))
 	}
 	if req, e = http.NewRequest("GET", h.endpoint.user, nil); e != nil {
 		return nil, e
@@ -758,7 +760,7 @@ func (c *hubCall) listDevices() {
 		c.fail(refusal(403, "forbidden", "只有管理员可以查看全部设备。"))
 		return
 	}
-	g := h.svc.engine()
+	g := h.svc.Engine()
 	h.mu.RLock()
 	var list []deviceCopy
 	for _, d := range h.devices {
@@ -779,7 +781,7 @@ func (c *hubCall) listDevices() {
 
 // device renders one device of the caller.
 func (c *hubCall) device(id string, status int) {
-	h, g := c.h, c.h.svc.engine()
+	h, g := c.h, c.h.svc.Engine()
 	h.mu.RLock()
 	d := h.devices[id]
 	var cp deviceCopy
@@ -836,7 +838,7 @@ func (c *hubCall) revokeDevice() {
 }
 
 func (c *hubCall) listServices() {
-	h, g := c.h, c.h.svc.engine()
+	h, g := c.h, c.h.svc.Engine()
 	h.mu.RLock()
 	var list []serviceCopy
 	for _, s := range h.services {
@@ -860,7 +862,7 @@ func (c *hubCall) listServices() {
 
 // service renders one service of the caller.
 func (c *hubCall) service(id string, status int) {
-	h, g := c.h, c.h.svc.engine()
+	h, g := c.h, c.h.svc.Engine()
 	h.mu.RLock()
 	s := h.services[id]
 	var cp serviceCopy
@@ -923,7 +925,7 @@ func (c *hubCall) readdress() {
 // probe runs one end-to-end check of a service: the relay asks the device,
 // over a real slot, to connect to where the service leads. No business data
 // is sent.
-func (h *hub) probe(uid int64, id string) (Probe, *hubError) {
+func (h *hub) probe(uid int64, id string) (tunnel.Probe, *hubError) {
 	h.mu.Lock()
 	s := h.services[id]
 	mine := s != nil && s.User == uid
@@ -935,31 +937,31 @@ func (h *hub) probe(uid int64, id string) (Probe, *hubError) {
 	h.mu.Unlock()
 	switch {
 	case !mine:
-		return Probe{}, refusal(404, "not_found", "找不到这个服务。")
+		return tunnel.Probe{}, refusal(404, "not_found", "找不到这个服务。")
 	case busy:
-		return Probe{}, refusal(409, "conflict", "正在检查，请稍候。")
+		return tunnel.Probe{}, refusal(409, "conflict", "正在检查，请稍候。")
 	}
 	defer func() {
 		h.mu.Lock()
 		delete(h.probing, id)
 		h.mu.Unlock()
 	}()
-	why = h.refusal(id)
-	p := Probe{State: "fail", At: time.Now().UTC()}
-	g := h.svc.engine()
-	var t *tunnel
+	why = h.Refusal(id)
+	p := tunnel.Probe{State: "fail", At: time.Now().UTC()}
+	g := h.svc.Engine()
+	var t *tunnel.Tunnel
 	if g != nil {
-		t = g.peek(id)
+		t = g.Peek(id)
 	}
 	switch {
-	case why == whyQuota:
+	case why == tunnel.WhyQuota:
 		p.Error = "本月的流量额度已经用完"
 	case why != 0:
 		p.Error = "已暂停"
-	case t == nil || !t.snapshot().Online:
+	case t == nil || !t.Snapshot().Online:
 		p.Error = "提供这个服务的设备不在线，或者没有在提供它"
 	default:
-		p = g.selfTest(t)
+		p = g.RunSelfTest(t)
 	}
 	return p, nil
 }
@@ -1009,7 +1011,7 @@ func (h *hub) tallies() map[int64]tally {
 }
 
 func userView(u hubUser, t tally, keys int) map[string]any {
-	return map[string]any{"id": u.ID, "login": u.Login, "name": u.Name, "avatar": u.Avatar, "created": stamp(u.Created), "seen": stamp(u.Seen),
+	return map[string]any{"id": u.ID, "login": u.Login, "name": u.Name, "avatar": u.Avatar, "created": tunnel.Stamp(u.Created), "seen": tunnel.Stamp(u.Seen),
 		"disabled": u.Disabled, "devices": t.devices, "services": t.services, "keys": keys, "bytes": t.bytes}
 }
 
@@ -1088,7 +1090,7 @@ func (c *hubCall) listAudit() {
 		var at, uid int64
 		var action, subject, origin string
 		e := r.Scan(&at, &uid, &action, &subject, &origin)
-		entries = append(entries, map[string]any{"at": stamp(time.UnixMilli(at)), "user": uid, "action": action, "subject": subject, "origin": origin})
+		entries = append(entries, map[string]any{"at": tunnel.Stamp(time.UnixMilli(at)), "user": uid, "action": action, "subject": subject, "origin": origin})
 		return e
 	}, "SELECT at, uid, action, subject, origin FROM wb_audit ORDER BY at DESC LIMIT "+strconv.Itoa(limit)) != nil {
 		c.fail(errUnavailable)
@@ -1102,7 +1104,7 @@ func (c *hubCall) overview() {
 	if !c.admin() {
 		return
 	}
-	c.json(200, c.h.svc.vitals())
+	c.json(200, c.h.svc.Vitals())
 }
 
 // --- the public front ---------------------------------------------------------------
@@ -1132,14 +1134,14 @@ func (h *hub) summarize(cfg *hubSettings) *hubBrief {
 	if b := h.brief.Load(); b != nil && time.Since(b.at) < 2*time.Second {
 		return b
 	}
-	b := &hubBrief{at: time.Now(), Version: version.Current, Since: stamp(h.born), Signup: "open", Login: cfg.secret != "", Repo: cfg.Repo, Web: cfg.Tunnel.Domain != ""}
+	b := &hubBrief{at: time.Now(), Version: version.Current, Since: tunnel.Stamp(h.born), Signup: "open", Login: cfg.secret != "", Repo: cfg.Repo, Web: cfg.Tunnel.Domain != ""}
 	if len(cfg.Allow) > 0 {
 		b.Signup = "invite"
 	}
 	if cfg.Region != "" {
 		b.Region = cfg.Region
 	}
-	g := h.svc.engine()
+	g := h.svc.Engine()
 	h.mu.RLock()
 	list := make([]deviceCopy, 0, len(h.devices))
 	for _, d := range h.devices {
@@ -1150,7 +1152,7 @@ func (h *hub) summarize(cfg *hubSettings) *hubBrief {
 		total = total.plus(c)
 	}
 	if g != nil {
-		for _, t := range g.tunnels() {
+		for _, t := range g.Tunnels() {
 			now, mark := counters(t), h.marks[t]
 			total = total.plus(hubCount{now.up - mark.up, now.down - mark.down, now.streams - mark.streams})
 		}
@@ -1159,13 +1161,13 @@ func (h *hub) summarize(cfg *hubSettings) *hubBrief {
 	b.Streams, b.Bytes = total.streams, total.up+total.down
 	for i := range list {
 		d := &list[i]
-		online := d.tunnel != nil && d.tunnel.snapshot().Online
+		online := d.tunnel != nil && d.tunnel.Snapshot().Online
 		b.Devices++
 		for j := range d.services {
 			s := &d.services[j]
-			st := Status{Target: "未知"}
+			st := tunnel.Status{Target: "未知"}
 			if s.tunnel != nil {
-				st = s.tunnel.snapshot()
+				st = s.tunnel.Snapshot()
 			}
 			b.Services++
 			b.Active += st.Active
@@ -1182,7 +1184,7 @@ func (h *hub) summarize(cfg *hubSettings) *hubBrief {
 	// one device offering one service.
 	if g != nil {
 		for _, r := range g.Routes {
-			st := g.routes[r.Name].snapshot()
+			st := g.ByRoute[r.Name].Snapshot()
 			b.Devices++
 			b.Services++
 			b.Active += st.Active
@@ -1297,8 +1299,8 @@ func (h *hub) handler() http.Handler {
 	})
 }
 
-// listen starts the hub's web server on its loopback address.
-func (h *hub) listen(container bool) error {
+// Listen starts the hub's web server on its loopback address.
+func (h *hub) Listen(container bool) error {
 	address := h.cfg.Load().Listen
 	if container {
 		_, port, _ := net.SplitHostPort(address)

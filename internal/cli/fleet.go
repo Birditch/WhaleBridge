@@ -4,6 +4,8 @@ import (
 	"crypto/tls"
 	"slices"
 	"sync"
+
+	"whalebridge/internal/tunnel"
 )
 
 // A fleet is everything a signed-in computer keeps connected to the relay:
@@ -14,7 +16,7 @@ import (
 // sessions.
 
 type serving struct {
-	g    *engine
+	g    *tunnel.Engine
 	spec localService // what the engine was started with
 	pool int
 }
@@ -23,19 +25,19 @@ type fleet struct {
 	m       *machine
 	secure  *tls.Config
 	relay   string // the relay address the engines were started with
-	journal *journal
-	beacon  *engine
+	journal *tunnel.Journal
+	beacon  *tunnel.Engine
 	served  map[string]*serving
 	failed  map[string]string // why a service could not be started, as last said
 }
 
 // newFleet connects the device itself. What it offers follows with apply.
-func newFleet(m *machine, j *journal) (*fleet, error) {
+func newFleet(m *machine, j *tunnel.Journal) (*fleet, error) {
 	secure, e := m.secure()
 	if e != nil {
 		return nil, e
 	}
-	cfg, e := m.settingsFor(secure, "device", Route{Name: m.state.Device.ID}, 1)
+	cfg, e := m.settingsFor(secure, "device", tunnel.Route{Name: m.state.Device.ID}, 1)
 	if e != nil {
 		return nil, e
 	}
@@ -44,10 +46,10 @@ func newFleet(m *machine, j *journal) (*fleet, error) {
 	return f, nil
 }
 
-func (f *fleet) launch(cfg *settings) *engine {
-	g := newEngine(cfg)
-	g.log = f.journal
-	g.start()
+func (f *fleet) launch(cfg *tunnel.Settings) *tunnel.Engine {
+	g := tunnel.NewEngine(cfg)
+	g.Log = f.journal
+	g.Start()
 	return g
 }
 
@@ -74,10 +76,10 @@ func (f *fleet) apply(want []localService, halted map[string]bool) (notes []stri
 				now.spec = v
 				continue
 			}
-			now.g.stop(false)
+			now.g.Stop(false)
 			delete(f.served, v.ID)
 		}
-		cfg, e := f.m.settingsFor(f.secure, "device", Route{Name: v.ID, Target: v.Target, scope: v.scope()}, pool)
+		cfg, e := f.m.settingsFor(f.secure, "device", tunnel.Route{Name: v.ID, Target: v.Target, Scope: v.scope()}, pool)
 		if e != nil {
 			if said := e.Error(); f.failed[v.ID] != said {
 				f.failed[v.ID] = said
@@ -97,7 +99,7 @@ func (f *fleet) apply(want []localService, halted map[string]bool) (notes []stri
 		}
 	}) {
 		s := f.served[id]
-		s.g.stop(false)
+		s.g.Stop(false)
 		delete(f.served, id)
 		notes = append(notes, "不再接出服务 "+label(s.spec))
 	}
@@ -115,14 +117,14 @@ func (f *fleet) active() (n int) {
 		return 0
 	}
 	for _, s := range f.served {
-		n += s.g.active()
+		n += s.g.Active()
 	}
 	return n
 }
 
-func registered(g *engine) bool {
-	for _, t := range g.tunnels() {
-		if t.snapshot().Online {
+func registered(g *tunnel.Engine) bool {
+	for _, t := range g.Tunnels() {
+		if t.Snapshot().Online {
 			return true
 		}
 	}
@@ -153,9 +155,9 @@ func (f *fleet) close() {
 	}
 	var wg sync.WaitGroup
 	for _, s := range f.served {
-		wg.Go(func() { s.g.stop(true) })
+		wg.Go(func() { s.g.Stop(true) })
 	}
-	wg.Go(func() { f.beacon.stop(true) })
+	wg.Go(func() { f.beacon.Stop(true) })
 	wg.Wait()
 	f.served = map[string]*serving{}
 }

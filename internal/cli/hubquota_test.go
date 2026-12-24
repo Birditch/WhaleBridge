@@ -19,6 +19,8 @@ import (
 	"time"
 
 	"go.yaml.in/yaml/v3"
+
+	"whalebridge/internal/tunnel"
 )
 
 // knocked goes to the relay with a machine's certificate and asks for a route
@@ -31,20 +33,20 @@ func (r *hubRig) knocked(m *machine, route string, role byte) (*tls.Conn, byte) 
 	c, e := tls.DialWithDialer(&net.Dialer{Timeout: 2 * time.Second}, "tcp", m.state.Relay, secure)
 	must(r.t, e)
 	r.t.Cleanup(func() { c.Close() })
-	timeout(c, 4*time.Second)
-	first := preface(role, route)
-	if role == roleMonitor || role == rolePresence {
-		first = append(first, helloBytes(localHello(0))...)
+	tunnel.Timeout(c, 4*time.Second)
+	first := tunnel.Preface(role, route)
+	if role == tunnel.RoleMonitor || role == tunnel.RolePresence {
+		first = append(first, tunnel.HelloBytes(tunnel.LocalHello(0))...)
 	}
 	_, e = c.Write(first)
 	must(r.t, e)
 	var b byte
-	if role == roleMonitor || role == rolePresence {
+	if role == tunnel.RoleMonitor || role == tunnel.RolePresence {
 		// The relay's hello comes before its first ping, or a reason instead.
-		_, b, e = readHello(c)
+		_, b, e = tunnel.ReadHello(c)
 	}
 	if e == nil && b == 0 {
-		b, e = one(c)
+		b, e = tunnel.One(c)
 	}
 	if isTimeout(e) {
 		r.t.Fatalf("中继对 %s 上的 %c 既不回答也不挂断", route, role)
@@ -57,8 +59,8 @@ func (r *hubRig) knocked(m *machine, route string, role byte) (*tls.Conn, byte) 
 func (r *hubRig) used(uid, n int64) {
 	r.t.Helper()
 	moved := func() (n int64) {
-		for _, t := range r.relay.engine().tunnels() {
-			n += t.up.Load() + t.down.Load()
+		for _, t := range r.relay.Engine().Tunnels() {
+			n += t.Up.Load() + t.Down.Load()
 		}
 		return n
 	}
@@ -68,7 +70,7 @@ func (r *hubRig) used(uid, n int64) {
 	r.hub.mu.Lock()
 	r.hub.usage[uid] = 0 // so that counting what is outstanding does not reach the limit
 	r.hub.mu.Unlock()
-	r.hub.settle(r.relay.engine(), false)
+	r.hub.Settle(r.relay.Engine(), false)
 	r.hub.mu.Lock()
 	defer r.hub.mu.Unlock()
 	r.hub.usage[uid], r.hub.owed[uid] = n, true
@@ -92,7 +94,7 @@ func (r *hubRig) reconfigure(change func(*HubConfig)) {
 	raw, e = yaml.Marshal(c)
 	must(r.t, e)
 	must(r.t, os.WriteFile(path, raw, 0600))
-	must(r.t, r.relay.reload(filepath.Join(r.root, "kit", "relay", "bridge.yaml")))
+	must(r.t, r.relay.Reload(filepath.Join(r.root, "kit", "relay", "bridge.yaml")))
 }
 
 // held opens a stream that stays open, and proves that it carries.
@@ -101,7 +103,7 @@ func held(t *testing.T, address string) (net.Conn, *bufio.Reader) {
 	c, e := net.DialTimeout("tcp", address, 2*time.Second)
 	must(t, e)
 	t.Cleanup(func() { c.Close() })
-	timeout(c, 10*time.Second)
+	tunnel.Timeout(c, 10*time.Second)
 	br := bufio.NewReader(c)
 	expectEcho(t, c, br, "hold", "hold")
 	return c, br
@@ -172,12 +174,12 @@ func TestQuotaShutsEveryWayIn(t *testing.T) {
 	}
 
 	// One byte short of the limit nothing changes.
-	settle := func() { w.hub.settle(w.relay.engine(), false) }
+	settle := func() { w.hub.Settle(w.relay.Engine(), false) }
 	w.used(3001, quota-9)
 	expectEcho(t, onEcho, readEcho, "four", "four")
 	eventually(t, func() bool { settle(); return w.usage(3001) == quota-1 })
 	for id := range maps.Values(ids) {
-		if why := w.hub.refusal(id); why != 0 {
+		if why := w.hub.Refusal(id); why != 0 {
 			t.Fatalf("还差一个字节就被拒绝了：%c", why)
 		}
 	}
@@ -196,8 +198,8 @@ func TestQuotaShutsEveryWayIn(t *testing.T) {
 	if _, e = io.ReadAll(readPage); e == nil {
 		t.Fatal("进行中的网页应当中断，而不是像正常结束")
 	}
-	w.said(laptop, ids["echo"], whyQuota)
-	w.said(w.home, ids["other"], whyQuota)
+	w.said(laptop, ids["echo"], tunnel.WhyQuota)
+	w.said(w.home, ids["other"], tunnel.WhyQuota)
 	if res, body := w.fetch(w.within(link.seen.Address), "Connection", "Upgrade", "Upgrade", "websocket"); res.StatusCode != 403 || !strings.Contains(body, "额度") {
 		t.Fatalf("地址应当说明额度用完：%d %q", res.StatusCode, body)
 	}
@@ -218,7 +220,7 @@ func TestQuotaShutsEveryWayIn(t *testing.T) {
 	if v := w.seen(w.home); !v.Device.Online || v.Usage.Bytes != quota || v.Limits.Quota != quota || v.Usage.Period != time.Now().UTC().Format("2006-01") {
 		t.Fatalf("设备应当仍然在线并看得到用量：%+v %+v", v.Usage, v.Limits)
 	}
-	if n := w.relay.journal.count("quota_reached"); n != 1 {
+	if n := w.relay.Journal.Count("quota_reached"); n != 1 {
 		t.Fatalf("额度用完应当记一次，记了 %d 次", n)
 	}
 
@@ -246,7 +248,7 @@ func TestQuotaShutsEveryWayIn(t *testing.T) {
 // a visitor can.
 func (r *hubRig) said(m *machine, route string, want byte) {
 	r.t.Helper()
-	for _, role := range []byte{roleVisitor, roleStandby, roleProbe} {
+	for _, role := range []byte{tunnel.RoleVisitor, tunnel.RoleStandby, tunnel.RoleProbe} {
 		if _, b := r.knocked(m, route, role); b != want {
 			r.t.Fatalf("%s 上的 %c 应当得到 %q，得到 %q", route, role, want, b)
 		}
@@ -279,7 +281,7 @@ func (w *webRig) publicly() {
 		}
 		req, e := http.NewRequest("GET", "http://"+cfg.Admin+path, nil)
 		must(w.t, e)
-		for _, token := range []string{"", cfg.token} {
+		for _, token := range []string{"", cfg.Token} {
 			if token != "" {
 				req.SetBasicAuth("admin", token)
 			}
@@ -327,7 +329,7 @@ func TestQuotaOutlivesARestart(t *testing.T) {
 	}
 	r.used(2001, quota+1)
 	r.restart(nil)
-	r.said(laptop, id, whyQuota)
+	r.said(laptop, id, tunnel.WhyQuota)
 	if call(local, []byte("x")) == nil {
 		t.Fatal("额度用完之后重新启动不应又放行")
 	}
@@ -336,19 +338,19 @@ func TestQuotaOutlivesARestart(t *testing.T) {
 	r.reconfigure(func(c *HubConfig) { c.Limits.Quota = 2 * quota })
 	eventually(t, func() bool { return call(local, []byte("more")) == nil })
 	r.reconfigure(func(c *HubConfig) { c.Limits.Quota = quota })
-	r.said(laptop, id, whyQuota)
+	r.said(laptop, id, tunnel.WhyQuota)
 	r.reconfigure(func(c *HubConfig) { c.Limits.Quota = 0 })
 	eventually(t, func() bool { return call(local, []byte("no limit")) == nil })
 	r.reconfigure(func(c *HubConfig) { c.Limits.Quota = quota })
-	r.said(laptop, id, whyQuota)
+	r.said(laptop, id, tunnel.WhyQuota)
 
 	// The month ends while the relay runs. The clock cannot be set from here;
 	// what was counted is dated back instead.
-	r.hub.settle(r.relay.engine(), false)
+	r.hub.Settle(r.relay.Engine(), false)
 	r.hub.mu.Lock()
 	r.hub.period = "2001-01"
 	r.hub.mu.Unlock()
-	r.hub.settle(r.relay.engine(), false)
+	r.hub.Settle(r.relay.Engine(), false)
 	if n := r.usage(2001); n != 0 {
 		t.Fatalf("新的一月应当从零开始，得到 %d", n)
 	}
@@ -359,7 +361,7 @@ func TestQuotaOutlivesARestart(t *testing.T) {
 
 	// And while it is stopped: last month's row is kept and not counted.
 	r.used(2001, quota+7)
-	r.hub.settle(r.relay.engine(), false)
+	r.hub.Settle(r.relay.Engine(), false)
 	last := time.Now().UTC().AddDate(0, 0, -time.Now().UTC().Day()).Format("2006-01")
 	must(t, r.hub.store.exec("UPDATE wb_usage SET period = ? WHERE uid = 2001", last))
 	r.restart(nil)
@@ -434,12 +436,12 @@ func TestQuotaReachedOnReload(t *testing.T) {
 	c, br := held(t, local)
 	r.used(2001, quota-10)
 	// The engine that was replaced, with ten bytes it has not told of.
-	old := newEngine(loadTest(t, filepath.Join(r.root, "kit", "relay", "bridge.yaml")))
-	defer old.stop(false)
-	old.adopt(id, false).up.Add(10)
-	r.hub.settle(old, true)
+	old := tunnel.NewEngine(loadTest(t, filepath.Join(r.root, "kit", "relay", "bridge.yaml")))
+	defer old.Stop(false)
+	old.Adopt(id, false).Up.Add(10)
+	r.hub.Settle(old, true)
 	expectClosed(t, c, br)
-	r.said(laptop, id, whyQuota)
+	r.said(laptop, id, tunnel.WhyQuota)
 }
 
 // TestRateIsPerStream: limits.rate slows a stream down to what it says, each
@@ -536,36 +538,36 @@ func TestClosedWhileAtTheDoor(t *testing.T) {
 	must(t, e)
 	r.run(home)
 	id := r.ready(home, "echo").ID
-	h, m := r.hub, r.relay.engine().management
+	h, m := r.hub, r.relay.Engine().Management
 	for _, c := range []struct {
 		name string
 		why  byte
 		flip func(closed bool)
 	}{
-		{"暂停", whyPaused, func(closed bool) { h.services[id].Paused = closed }},
-		{"额度", whyQuota, func(closed bool) {
+		{"暂停", tunnel.WhyPaused, func(closed bool) { h.services[id].Paused = closed }},
+		{"额度", tunnel.WhyQuota, func(closed bool) {
 			h.usage[2001] = 0
 			if closed {
 				h.usage[2001] = quota
 			}
 		}},
 	} {
-		for _, role := range []byte{roleVisitor, roleStandby, roleProbe} {
+		for _, role := range []byte{tunnel.RoleVisitor, tunnel.RoleStandby, tunnel.RoleProbe} {
 			set := func(closed bool) { h.mu.Lock(); c.flip(closed); h.mu.Unlock() }
 			secure, e := laptop.secure()
 			must(t, e)
 			// Registering waits for this lock, and the first question comes before.
-			m.mu.Lock()
+			m.Mu.Lock()
 			conn, e := tls.Dial("tcp", laptop.state.Relay, secure)
 			if e == nil {
-				_, e = conn.Write(preface(role, id))
+				_, e = conn.Write(tunnel.Preface(role, id))
 			}
 			time.Sleep(150 * time.Millisecond)
 			set(true)
-			m.mu.Unlock()
+			m.Mu.Unlock()
 			must(t, e)
-			timeout(conn, 3*time.Second)
-			b, e := one(conn)
+			tunnel.Timeout(conn, 3*time.Second)
+			b, e := tunnel.One(conn)
 			conn.Close()
 			set(false)
 			if e != nil || b != c.why {
@@ -574,7 +576,7 @@ func TestClosedWhileAtTheDoor(t *testing.T) {
 		}
 	}
 	// Open again, it is let in: the refusals above were for the reason given.
-	if _, b := r.knocked(laptop, id, roleProbe); b != ctlReady {
+	if _, b := r.knocked(laptop, id, tunnel.RoleProbe); b != tunnel.CtlReady {
 		t.Fatalf("重新打开之后应当放行，得到 %q", b)
 	}
 	cfg, e := accessTo(laptop, id, "")

@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"whalebridge/internal/hubapi"
+
+	"whalebridge/internal/tunnel"
 )
 
 // A WebSocket service that is reached by link has one address, and the
@@ -187,15 +189,15 @@ func forwarded(r *http.Request, link, header string) []byte {
 // declined answers a request that could not be passed on, in plain HTTP.
 func declined(why byte) (int, string) {
 	switch why {
-	case whyOffline:
+	case tunnel.WhyOffline:
 		return 503, "提供这个服务的设备现在不在线。"
-	case ctlFailed:
+	case tunnel.CtlFailed:
 		return 502, "设备在线，但它上面的这个服务没有运行。"
-	case whyPaused:
+	case tunnel.WhyPaused:
 		return 403, "这个地址已暂停使用。"
-	case whyQuota:
+	case tunnel.WhyQuota:
 		return 403, "这个地址所属的账号本月的流量额度已经用完。"
-	case whyCap:
+	case tunnel.WhyCap:
 		return 429, "这个地址上同时进行的连接太多了。"
 	}
 	return 503, "线路正忙，请稍后重试。"
@@ -236,21 +238,21 @@ func (h *hub) enter(w http.ResponseWriter, r *http.Request) {
 		deny(declined(why))
 		return
 	}
-	g := h.svc.engine()
-	var t *tunnel
+	g := h.svc.Engine()
+	var t *tunnel.Tunnel
 	if g != nil {
-		t = g.peek(route)
+		t = g.Peek(route)
 	}
 	// State for a route exists once its device has connected. Without it the
 	// device has not been seen since the relay started. A relay that has only
 	// just started gives it the same moment to return that an access side
 	// gets, so a restart of the relay is over for the visitor as soon as the
 	// device is back.
-	if t == nil && g != nil && time.Since(g.epoch) <= awayGrace {
-		t = g.adopt(route, false)
+	if t == nil && g != nil && time.Since(g.Epoch) <= tunnel.AwayGrace {
+		t = g.Adopt(route, false)
 	}
 	if t == nil {
-		deny(declined(whyOffline))
+		deny(declined(tunnel.WhyOffline))
 		return
 	}
 	hijacker, ok := w.(http.Hijacker)
@@ -277,7 +279,7 @@ func (h *hub) enter(w http.ResponseWriter, r *http.Request) {
 		defer h.mu.RUnlock()
 		return h.links[link] == route
 	}
-	if why := g.carry(t, c, cfg.Limits.Streams, current, nil); why != 0 {
+	if why := g.Carry(t, c, cfg.Limits.Streams, current, nil); why != 0 {
 		// Nothing has gone either way yet, so the answer is still plain HTTP.
 		status, text := declined(why)
 		if !current() {
@@ -308,5 +310,5 @@ func (h *hub) behind(link string) (route string, why byte) {
 	}
 	id := s.ID
 	h.mu.RUnlock()
-	return id, h.refusal(id)
+	return id, h.Refusal(id)
 }

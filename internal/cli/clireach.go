@@ -17,6 +17,8 @@ import (
 	"whalebridge/internal/version"
 
 	"whalebridge/internal/exit"
+
+	"whalebridge/internal/tunnel"
 )
 
 // Reaching a service, and finding out why one cannot be reached.
@@ -124,7 +126,7 @@ func (r relayCheck) print(w io.Writer) {
 
 // accessTo makes the access side of one route with this computer's
 // certificate. local is where it would listen; a probe never does.
-func accessTo(m *machine, route, local string) (*settings, error) {
+func accessTo(m *machine, route, local string) (*tunnel.Settings, error) {
 	secure, e := m.secure()
 	if e != nil {
 		return nil, e
@@ -132,7 +134,7 @@ func accessTo(m *machine, route, local string) (*settings, error) {
 	if local == "" {
 		local = "127.0.0.1:1"
 	}
-	return m.settingsFor(secure, "access", Route{Name: route, Local: local}, 1)
+	return m.settingsFor(secure, "access", tunnel.Route{Name: route, Local: local}, 1)
 }
 
 // resolved asks the hub where a service is reached from this device.
@@ -141,7 +143,7 @@ func resolved(ctx context.Context, m *machine, ref string) (*serviceSeen, error)
 	if e := m.call(ctx, "/api/v1/device/resolve", map[string]string{"service": ref}, &s); e != nil {
 		return nil, e
 	}
-	if !validID.MatchString(s.Route) {
+	if !tunnel.ValidID.MatchString(s.Route) {
 		return nil, errors.New("门户的回答格式不对，请确认两边版本一致")
 	}
 	if s.Server != "" && s.Server != m.state.Relay {
@@ -153,31 +155,31 @@ func resolved(ctx context.Context, m *machine, ref string) (*serviceSeen, error)
 // probeRoute asks the relay for a connection to the target of a route, as a
 // visitor would, and gives it up the moment the device has confirmed that the
 // target took it. No byte of anybody's data is involved.
-func probeRoute(ctx context.Context, cfg *settings) (time.Duration, error) {
-	g := newEngine(cfg)
-	defer g.stop(false)
+func probeRoute(ctx context.Context, cfg *tunnel.Settings) (time.Duration, error) {
+	g := tunnel.NewEngine(cfg)
+	defer g.Stop(false)
 	start := time.Now()
-	raw, e := g.dialTCP(ctx, g.Server)
+	raw, e := g.DialTCP(ctx, g.Server)
 	if e != nil {
 		return 0, &offlineError{"连不上中继 " + g.Server}
 	}
-	c := tls.Client(raw, g.tls)
+	c := tls.Client(raw, g.TLS)
 	defer c.Close()
-	timeout(c, g.Handshake)
+	tunnel.Timeout(c, g.Handshake)
 	if e = c.HandshakeContext(ctx); e != nil {
 		return 0, &offlineError{"和中继 " + g.Server + " 的握手没有成功"}
 	}
-	timeout(c, cfg.Wait+cfg.Dial+cfg.Handshake)
-	_, e = c.Write(preface(roleProbe, cfg.Routes[0].Name))
+	tunnel.Timeout(c, cfg.Wait+cfg.Dial+cfg.Handshake)
+	_, e = c.Write(tunnel.Preface(tunnel.RoleProbe, cfg.Routes[0].Name))
 	var b byte
 	if e == nil {
-		b, e = one(c)
+		b, e = tunnel.One(c)
 	}
 	switch {
 	case e != nil:
 		return 0, &apiError{403, "forbidden", "中继没有受理：这台设备不在这个服务的允许名单里，或者服务刚被移除"}
-	case b != ctlReady:
-		return 0, errors.New(reason(b))
+	case b != tunnel.CtlReady:
+		return 0, errors.New(tunnel.Reason(b))
 	}
 	return time.Since(start), nil
 }
@@ -206,7 +208,7 @@ func cmdPing(ctx context.Context, args []string) error {
 	if e != nil {
 		return e
 	}
-	var cfg *settings
+	var cfg *tunnel.Settings
 	if !d.Self {
 		where, e := resolved(ctx, m, s.ID)
 		if e != nil {
@@ -303,7 +305,7 @@ func cmdConnect(ctx context.Context, args []string) error {
 	if *stdio && *listen != "" {
 		return exit.Misuse("--stdio 和 --listen 只能用一个")
 	}
-	if *listen != "" && !addr(*listen, true) {
+	if *listen != "" && !tunnel.Addr(*listen, true) {
 		return exit.Misuse("--listen 只能是这台电脑的回环地址，例如 127.0.0.1:2222。鲸桥不会把别人的私有服务开在你的局域网上")
 	}
 	m, e := signedIn()
@@ -332,11 +334,11 @@ func cmdConnect(ctx context.Context, args []string) error {
 	if e != nil {
 		return e
 	}
-	svc, e := serve(cfg, false)
+	svc, e := tunnel.Serve(cfg, false)
 	if e != nil {
 		return fmt.Errorf("%s 监听失败：端口可能已被占用，换一个 --listen", local)
 	}
-	defer svc.close()
+	defer svc.Close()
 	fmt.Printf("已接上 %s/%s（%s）。连接本机的 %s 就是连接它。Ctrl-C 结束。\n", where.Device.Name, where.Name, where.Proto, local)
 	if took, e := probeRoute(ctx, cfg); e != nil {
 		fmt.Printf("注意：现在探测不通（%v）。这个端口会一直开着，对方恢复后就能用。\n", e)
@@ -350,17 +352,17 @@ func cmdConnect(ctx context.Context, args []string) error {
 // connectStdio carries one connection between this process's standard input
 // and output and the service. Nothing but the stream goes to standard output.
 func connectStdio(ctx context.Context, m *machine, where *serviceSeen) error {
-	logTo(io.Discard) // standard error belongs to whoever started this
+	tunnel.LogTo(io.Discard) // standard error belongs to whoever started this
 	cfg, e := accessTo(m, where.Route, "")
 	if e != nil {
 		return e
 	}
-	g := newEngine(cfg)
-	g.log = newJournal()
-	g.start()
-	defer g.stop(false)
-	near, far := duplex()
-	g.accept(far, where.Route)
+	g := tunnel.NewEngine(cfg)
+	g.Log = tunnel.NewJournal()
+	g.Start()
+	defer g.Stop(false)
+	near, far := tunnel.Duplex()
+	g.Accept(far, where.Route)
 	go func() {
 		_, _ = io.Copy(near, os.Stdin)
 		_ = near.CloseWrite()

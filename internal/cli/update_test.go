@@ -30,6 +30,8 @@ import (
 	"whalebridge/internal/exit"
 
 	"whalebridge/internal/hubapi"
+
+	"whalebridge/internal/tunnel"
 )
 
 // press publishes versions on a test hub, signed with a key this test's
@@ -858,10 +860,10 @@ func TestKnock(t *testing.T) {
 	wait := knockWait
 	t.Cleanup(func() { knockWait = wait })
 	knockWait = 300 * time.Millisecond
-	calling := func(cert tls.Certificate) *settings {
-		s := &settings{Config: defaults()}
+	calling := func(cert tls.Certificate) *tunnel.Settings {
+		s := &tunnel.Settings{Config: tunnel.Defaults()}
 		s.Server, s.Role = relay.Addr().String(), "device"
-		s.tls = &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: pool(rootCA), Certificates: []tls.Certificate{cert}, ServerName: "127.0.0.1"}
+		s.TLS = &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: pool(rootCA), Certificates: []tls.Certificate{cert}, ServerName: "127.0.0.1"}
 		return s
 	}
 	ctx := context.Background()
@@ -872,7 +874,7 @@ func TestKnock(t *testing.T) {
 		t.Fatalf("中继不认的证书应当被发现：%v", e)
 	}
 	stranger := calling(issue(known, knownKey, "device", x509.ExtKeyUsageClientAuth))
-	stranger.tls.RootCAs = pool(other)
+	stranger.TLS.RootCAs = pool(other)
 	if e := tryRelay(ctx, stranger); e == nil || !strings.Contains(e.Error(), "握手没有成功") {
 		t.Fatalf("中继的证书不可信时握手应当失败：%v", e)
 	}

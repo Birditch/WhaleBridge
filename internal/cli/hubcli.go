@@ -18,6 +18,8 @@ import (
 	"whalebridge/internal/version"
 
 	"whalebridge/internal/hubapi"
+
+	"whalebridge/internal/tunnel"
 )
 
 // A machine signs in through the browser of whoever sits in front of it. The
@@ -159,7 +161,7 @@ func (c *hubCall) cliStart() {
 		c.fail(errOutdated)
 		return
 	}
-	if !validID.MatchString(in.Resume) {
+	if !tunnel.ValidID.MatchString(in.Resume) {
 		in.Resume = ""
 	}
 	if c.cfg.secret == "" {
@@ -212,7 +214,7 @@ func (c *hubCall) cliStart() {
 	h.grants[g.code], h.polls[g.poll] = g, g
 	h.fmu.Unlock()
 	c.json(201, map[string]any{"secret": secret, "code": shown(g.code), "url": c.cfg.origin + "/link?code=" + shown(g.code),
-		"interval": 2, "expires": stamp(g.expires)})
+		"interval": 2, "expires": tunnel.Stamp(g.expires)})
 }
 
 func (c *hubCall) cliPoll() {
@@ -300,7 +302,7 @@ func (c *hubCall) cliRequest() {
 		return
 	}
 	view := map[string]any{"code": shown(g.code), "name": g.name, "platform": g.platform, "version": g.version, "from": g.from,
-		"replace": g.replace, "expires": stamp(g.expires), "same_origin": g.from == c.from}
+		"replace": g.replace, "expires": tunnel.Stamp(g.expires), "same_origin": g.from == c.from}
 	// What approving would do, or why it cannot be done as things stand. Both
 	// are worked out again when the person decides.
 	if e := c.h.fits(c.user, g); e != nil {
@@ -324,15 +326,15 @@ type landing struct {
 // reachable reports whether a device is connected to the relay: on the route
 // that says so, or, for a machine from before there was one, on any of its
 // services. The caller holds mu.
-func (h *hub) reachable(g *engine, d *hubDevice) bool {
+func (h *hub) reachable(g *tunnel.Engine, d *hubDevice) bool {
 	if g == nil {
 		return false
 	}
-	if t := g.peek(d.ID); t != nil && t.snapshot().Online {
+	if t := g.Peek(d.ID); t != nil && t.Snapshot().Online {
 		return true
 	}
 	for _, s := range d.services {
-		if t := g.peek(s.ID); t != nil && t.snapshot().Online {
+		if t := g.Peek(s.ID); t != nil && t.Snapshot().Online {
 			return true
 		}
 	}
@@ -344,7 +346,7 @@ func (h *hub) reachable(g *engine, d *hubDevice) bool {
 // addresses people already hold, so the person is told and has to say yes to
 // exactly that.
 func (h *hub) lands(uid int64, g *hubGrant) landing {
-	e := h.svc.engine()
+	e := h.svc.Engine()
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 	d := h.devices[g.resume]
@@ -510,7 +512,7 @@ func (c *hubCall) enroll() {
 		c.fail(refusal(429, "rate_limited", "登记过于频繁，请一小时后再试。"))
 		return
 	}
-	if !validID.MatchString(in.Resume) {
+	if !tunnel.ValidID.MatchString(in.Resume) {
 		in.Resume = ""
 	}
 	ask := enrolAsk{name: in.Name, csr: in.CSR, platform: in.Platform, version: in.Version, resume: in.Resume, replace: in.Replace, unique: in.Unique}
@@ -526,12 +528,12 @@ func (c *hubCall) enroll() {
 	}
 	c.enrolled = true
 	h.brief.Store(nil)
-	g := h.svc.engine()
+	g := h.svc.Engine()
 	h.mu.RLock()
 	cp := h.copyDevice(g, d)
 	h.mu.RUnlock()
 	c.json(201, map[string]any{"device": cp.view(false, true), "server": c.cfg.Relay, "certificate": string(cert), "ca": string(h.root), "issuer": string(h.issuer),
-		"expires": stamp(cp.Expires), "pool": h.pool, "account": c.user.Login, "hub": c.cfg.origin})
+		"expires": tunnel.Stamp(cp.Expires), "pool": h.pool, "account": c.user.Login, "hub": c.cfg.origin})
 }
 
 // --- a device speaking for itself -------------------------------------------------
@@ -585,7 +587,7 @@ func (h *hub) signed(f func(*deviceCall)) http.HandlerFunc {
 		der, e1 := base64.StdEncoding.DecodeString(r.Header.Get("X-Whale-Certificate"))
 		sig, e2 := base64.StdEncoding.DecodeString(r.Header.Get("X-Whale-Signature"))
 		sec, e3 := strconv.ParseInt(at, 10, 64)
-		if e1 != nil || e2 != nil || e3 != nil || !validID.MatchString(name) || !validNonce.MatchString(nonce) || len(sig) != ed25519.SignatureSize || len(der) > 4096 {
+		if e1 != nil || e2 != nil || e3 != nil || !tunnel.ValidID.MatchString(name) || !validNonce.MatchString(nonce) || len(sig) != ed25519.SignatureSize || len(der) > 4096 {
 			c.fail(errUnproven)
 			return
 		}
@@ -598,7 +600,7 @@ func (h *hub) signed(f func(*deviceCall)) http.HandlerFunc {
 		// a certificate this hub issued under that name. The certificate may
 		// have expired; a machine that was away for long renews it this way.
 		cert, e := x509.ParseCertificate(der)
-		if e != nil || cert.Subject.CommonName != name || cert.CheckSignatureFrom(h.ca.cert) != nil {
+		if e != nil || cert.Subject.CommonName != name || cert.CheckSignatureFrom(h.ca.Cert) != nil {
 			c.fail(errUnproven)
 			return
 		}
@@ -613,7 +615,7 @@ func (h *hub) signed(f func(*deviceCall)) http.HandlerFunc {
 		var owner *hubUser
 		held := false
 		if d != nil {
-			owner, held = h.users[d.User], d.holds(pin(cert), keyPin(cert))
+			owner, held = h.users[d.User], d.holds(tunnel.Pin(cert), tunnel.KeyPin(cert))
 		}
 		h.mu.RUnlock()
 		old := strings.HasPrefix(r.URL.Path, "/api/v1/machine/")
@@ -675,7 +677,7 @@ func (m *deviceCall) decode(v any) bool {
 
 // snapshot copies the calling device as it stands now.
 func (m *deviceCall) snapshot() (deviceCopy, bool) {
-	h, g := m.h, m.h.svc.engine()
+	h, g := m.h, m.h.svc.Engine()
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 	d := h.devices[m.device]
@@ -759,7 +761,7 @@ func (m *deviceCall) renew() {
 	// this request was on its way is not handed back by renewing.
 	h.mu.RLock()
 	d := h.devices[m.device]
-	held := d != nil && d.holds(pin(m.cert), keyPin(m.cert))
+	held := d != nil && d.holds(tunnel.Pin(m.cert), tunnel.KeyPin(m.cert))
 	h.mu.RUnlock()
 	if !held {
 		m.fail(errDeviceRevoked)
@@ -776,7 +778,7 @@ func (m *deviceCall) renew() {
 	d.Fingerprint, d.Expires = key, expires
 	h.mu.Unlock()
 	h.audit(m.owner.ID, "device.renew", d.ID, m.from)
-	m.json(200, map[string]any{"certificate": string(cert), "expires": stamp(expires)})
+	m.json(200, map[string]any{"certificate": string(cert), "expires": tunnel.Stamp(expires)})
 }
 
 // leave removes the device from its owner's account for good, with what it
@@ -821,7 +823,7 @@ func (m *deviceCall) rename() {
 // what another device offers are not among it: they are that device's to give
 // out.
 func (m *deviceCall) devices() {
-	h, g := m.h, m.h.svc.engine()
+	h, g := m.h, m.h.svc.Engine()
 	h.mu.RLock()
 	var list []deviceCopy
 	for _, d := range h.devices {
@@ -863,7 +865,7 @@ func (m *deviceCall) own(ref string) (string, bool) {
 
 // service renders one service of the account as the calling device may see it.
 func (m *deviceCall) service(id string, status int) {
-	h, g := m.h, m.h.svc.engine()
+	h, g := m.h, m.h.svc.Engine()
 	h.mu.RLock()
 	s := h.services[id]
 	var cp serviceCopy
@@ -976,7 +978,7 @@ func (m *deviceCall) resolve() {
 	if !m.decode(&in) {
 		return
 	}
-	h, g := m.h, m.h.svc.engine()
+	h, g := m.h, m.h.svc.Engine()
 	h.mu.RLock()
 	s, e := h.find(m.owner.ID, m.device, in.Service)
 	var cp serviceCopy
@@ -1023,7 +1025,7 @@ func (m *deviceCall) relays() { m.json(200, map[string]any{"relays": m.h.nodes(m
 // nodes lists the relays this hub hands its devices to. There is one: the
 // relay the hub runs in. The list is the shape more of them would be told in.
 func (h *hub) nodes(cfg *hubSettings) []any {
-	node := map[string]any{"id": "default", "address": cfg.Relay, "region": nil, "version": version.Current, "since": stamp(h.since), "default": true}
+	node := map[string]any{"id": "default", "address": cfg.Relay, "region": nil, "version": version.Current, "since": tunnel.Stamp(h.since), "default": true}
 	if cfg.Region != "" {
 		node["region"] = cfg.Region
 	}

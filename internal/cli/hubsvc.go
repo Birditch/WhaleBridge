@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"whalebridge/internal/tunnel"
 )
 
 // A service is one thing a device offers: a name, what travels inside, and
@@ -262,11 +264,11 @@ func (h *hub) editService(u *hubUser, id, device string, edit serviceEdit, origi
 		h.cut(func(route, _ string) bool { return route == id })
 	default:
 		if old.Link != next.Link || old.Host != next.Host || exposure(next.Mode) < exposure(old.Mode) {
-			h.cut(func(route, identity string) bool { return route == id && identity == linkPeer })
+			h.cut(func(route, identity string) bool { return route == id && identity == tunnel.LinkPeer })
 		}
 		if edit.allow != nil {
 			h.cut(func(route, identity string) bool {
-				return route == id && identity != linkPeer && identity != next.Device && !next.allows(identity)
+				return route == id && identity != tunnel.LinkPeer && identity != next.Device && !next.allows(identity)
 			})
 		}
 	}
@@ -305,9 +307,9 @@ func (h *hub) deleteService(u *hubUser, id, device, origin string) *hubError {
 	// The register no longer knows the route, so nothing new gets in. What is
 	// connected is closed now.
 	h.cut(func(route, _ string) bool { return route == id })
-	var t *tunnel
-	if g := h.svc.engine(); g != nil {
-		t = g.forget(id)
+	var t *tunnel.Tunnel
+	if g := h.svc.Engine(); g != nil {
+		t = g.Forget(id)
 	}
 	h.retire(u.ID, id, t)
 	h.audit(u.ID, "service.delete", id, origin)
@@ -346,7 +348,7 @@ func (h *hub) readdress(u *hubUser, id, device, origin string) *hubError {
 		h.hosts[s.Host] = id
 	}
 	h.mu.Unlock()
-	h.cut(func(route, identity string) bool { return route == id && identity == linkPeer })
+	h.cut(func(route, identity string) bool { return route == id && identity == tunnel.LinkPeer })
 	h.audit(u.ID, "service.readdress", id, origin)
 	return nil
 }
@@ -410,7 +412,7 @@ type serviceCopy struct {
 	off     bool   // its account is switched off or shut out
 	spent   bool   // its account has used up its month
 	reached bool   // its device is connected to the relay
-	tunnel  *tunnel
+	tunnel  *tunnel.Tunnel
 	traffic hubCount
 	address string
 }
@@ -419,20 +421,20 @@ type serviceCopy struct {
 type deviceCopy struct {
 	hubDevice
 	owner    hubUser
-	tunnel   *tunnel
+	tunnel   *tunnel.Tunnel
 	reached  bool // connected to the relay, on its own route or on one of its services
 	services []serviceCopy
 }
 
 // copyDevice is called with mu held.
-func (h *hub) copyDevice(g *engine, d *hubDevice) deviceCopy {
+func (h *hub) copyDevice(g *tunnel.Engine, d *hubDevice) deviceCopy {
 	c := deviceCopy{hubDevice: *d}
 	c.hubDevice.services = nil
 	if u := h.users[d.User]; u != nil {
 		c.owner = *u
 	}
 	if g != nil {
-		c.tunnel = g.peek(d.ID)
+		c.tunnel = g.Peek(d.ID)
 	}
 	c.reached = h.reachable(g, d)
 	for _, s := range d.services {
@@ -442,16 +444,16 @@ func (h *hub) copyDevice(g *engine, d *hubDevice) deviceCopy {
 }
 
 // copyService is called with mu held.
-func (h *hub) copyService(g *engine, s *hubService) serviceCopy {
+func (h *hub) copyService(g *tunnel.Engine, s *hubService) serviceCopy {
 	c := serviceCopy{hubService: *s, off: h.barred(h.users[s.User]), spent: h.over(s.User)}
 	c.Allow = slices.Clone(s.Allow)
 	if d := h.devices[s.Device]; d != nil {
 		c.device, c.vacant = d.Name, d.Fingerprint == ""
 	}
 	if g != nil {
-		c.tunnel = g.peek(s.ID)
-		if p := g.peek(s.Device); p != nil {
-			c.reached = p.snapshot().Online
+		c.tunnel = g.Peek(s.ID)
+		if p := g.Peek(s.Device); p != nil {
+			c.reached = p.Snapshot().Online
 		}
 	}
 	c.traffic = h.traffic(s.ID, c.tunnel)
@@ -461,7 +463,7 @@ func (h *hub) copyService(g *engine, s *hubService) serviceCopy {
 
 // serviceState says in one word whether a service can be reached, and if not,
 // what is in the way.
-func serviceState(s *serviceCopy, st *Status) string {
+func serviceState(s *serviceCopy, st *tunnel.Status) string {
 	switch {
 	case s.Paused || s.off:
 		return "paused"
@@ -490,16 +492,16 @@ func rtt(ms float64, online bool) any {
 	return ms
 }
 
-func probeView(p Probe) map[string]any {
-	return map[string]any{"state": p.State, "at": stamp(p.At), "ms": p.Ms, "error": p.Error}
+func probeView(p tunnel.Probe) map[string]any {
+	return map[string]any{"state": p.State, "at": tunnel.Stamp(p.At), "ms": p.Ms, "error": p.Error}
 }
 
 // view renders a service. Its address is the key to it: only its owner is
 // shown it.
 func (s *serviceCopy) view(withAddress bool) map[string]any {
-	st := Status{Target: "未知"}
+	st := tunnel.Status{Target: "未知"}
 	if s.tunnel != nil {
-		st = s.tunnel.snapshot()
+		st = s.tunnel.Snapshot()
 	}
 	target := map[string]string{"可达": "reachable", "不可达": "unreachable"}[st.Target]
 	if target == "" || !st.Online {
@@ -509,14 +511,14 @@ func (s *serviceCopy) view(withAddress bool) map[string]any {
 	if allow == nil {
 		allow = []string{}
 	}
-	out := map[string]any{"id": s.ID, "name": s.Name, "proto": s.Proto, "mode": s.Mode, "created": stamp(s.Created), "paused": s.Paused,
+	out := map[string]any{"id": s.ID, "name": s.Name, "proto": s.Proto, "mode": s.Mode, "created": tunnel.Stamp(s.Created), "paused": s.Paused,
 		"state": serviceState(s, &st), "device": map[string]any{"id": s.Device, "name": s.device},
-		"online": st.Online, "since": stamp(st.Since), "target": target, "allow": allow,
+		"online": st.Online, "since": tunnel.Stamp(st.Since), "target": target, "allow": allow,
 		"pool":    map[string]int{"idle": st.Spare, "unverified": st.Unverified, "active": st.Active, "waiting": st.Waiting},
 		"traffic": map[string]int64{"up": s.traffic.up, "down": s.traffic.down, "streams": s.traffic.streams},
 		"probe":   probeView(st.Probe), "lastError": nil}
 	if !st.ErrorAt.IsZero() {
-		out["lastError"] = map[string]any{"code": st.ErrorCode, "text": st.LastError, "at": stamp(st.ErrorAt)}
+		out["lastError"] = map[string]any{"code": st.ErrorCode, "text": st.LastError, "at": tunnel.Stamp(st.ErrorAt)}
 	}
 	if withAddress {
 		out["address"] = nil
@@ -530,9 +532,9 @@ func (s *serviceCopy) view(withAddress bool) map[string]any {
 // view renders a device with what it offers: with its owner for whoever runs
 // the hub, with the addresses of its services for whoever owns it.
 func (d *deviceCopy) view(withOwner, withAddresses bool) map[string]any {
-	st := Status{}
+	st := tunnel.Status{}
 	if d.tunnel != nil {
-		st = d.tunnel.snapshot()
+		st = d.tunnel.Snapshot()
 	}
 	version, platform := d.Version, d.Platform
 	if st.Online && st.Version != "" {
@@ -546,9 +548,9 @@ func (d *deviceCopy) view(withOwner, withAddresses bool) map[string]any {
 	for i := range d.services {
 		services = append(services, d.services[i].view(withAddresses))
 	}
-	out := map[string]any{"id": d.ID, "name": d.Name, "created": stamp(d.Created), "vacant": d.Fingerprint == "",
-		"online": d.reached, "since": stamp(st.Since), "seen": stamp(seen), "rttMs": rtt(st.RTTms, st.Online),
-		"version": version, "platform": platform, "expires": stamp(d.Expires), "services": services}
+	out := map[string]any{"id": d.ID, "name": d.Name, "created": tunnel.Stamp(d.Created), "vacant": d.Fingerprint == "",
+		"online": d.reached, "since": tunnel.Stamp(st.Since), "seen": tunnel.Stamp(seen), "rttMs": rtt(st.RTTms, st.Online),
+		"version": version, "platform": platform, "expires": tunnel.Stamp(d.Expires), "services": services}
 	if withOwner {
 		out["owner"] = map[string]any{"id": d.owner.ID, "login": d.owner.Login}
 	}

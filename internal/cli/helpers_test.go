@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"go.yaml.in/yaml/v3"
+
+	"whalebridge/internal/tunnel"
 )
 
 // What the tests of the engine and the tests of the whole program both
@@ -51,23 +53,23 @@ func echoServer(l net.Listener) {
 	}
 }
 
-func loadTest(t *testing.T, file string) *settings {
+func loadTest(t *testing.T, file string) *tunnel.Settings {
 	t.Helper()
-	s, e := load(file)
+	s, e := tunnel.Load(file)
 	must(t, e)
 	return s
 }
 
-func writeTest(t *testing.T, path string, c Config) {
+func writeTest(t *testing.T, path string, c tunnel.Config) {
 	t.Helper()
 	b, e := yaml.Marshal(c)
 	must(t, e)
 	must(t, os.WriteFile(path, b, 0600))
 }
 
-func launch(t *testing.T, path string) *service {
+func launch(t *testing.T, path string) *tunnel.Service {
 	t.Helper()
-	s, e := serve(loadTest(t, path), false)
+	s, e := tunnel.Serve(loadTest(t, path), false)
 	must(t, e)
 	return s
 }
@@ -78,7 +80,7 @@ func call(addr string, b []byte) error {
 		return e
 	}
 	defer c.Close()
-	timeout(c, 4*time.Second)
+	tunnel.Timeout(c, 4*time.Second)
 	if _, e = c.Write(b); e != nil {
 		return e
 	}

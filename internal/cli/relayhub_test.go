@@ -3,6 +3,8 @@ package cli
 import (
 	"testing"
 	"time"
+
+	"whalebridge/internal/tunnel"
 )
 
 // A computer that has just dropped off is waited for. One that has been away
@@ -16,12 +18,12 @@ func TestAwayDeviceIsNotWaitedFor(t *testing.T) {
 	r.signIn(owner, 2001, "alice", "")
 	_, b := r.linked(r.newKey(owner), "书房的 Mac")
 	path := r.within(b.Address)
-	tunnel := r.relay.engine().peek(b.ID)
+	route := r.relay.Engine().Peek(b.ID)
 	r.fleets[0].close()
 	r.fleets = nil
-	eventually(t, func() bool { return !tunnel.snapshot().Online })
+	eventually(t, func() bool { return !route.Snapshot().Online })
 
-	wait := r.relay.engine().Wait
+	wait := r.relay.Engine().Wait
 	begin := time.Now()
 	if code := r.status(path); code != 503 {
 		t.Fatalf("电脑不在线时应当回答 503：%d", code)
@@ -30,12 +32,12 @@ func TestAwayDeviceIsNotWaitedFor(t *testing.T) {
 		t.Fatalf("刚掉线的电脑应当等它回来，只等了 %v（等待上限 %v）", took, wait)
 	}
 	gone := func(since time.Time) {
-		tunnel.mu.Lock()
-		tunnel.status.Since = since
-		tunnel.mu.Unlock()
+		route.Mu.Lock()
+		route.Status.Since = since
+		route.Mu.Unlock()
 	}
-	gone(time.Now().Add(-awayGrace - time.Second))
-	before := tunnel.snapshot().QueueTimeouts
+	gone(time.Now().Add(-tunnel.AwayGrace - time.Second))
+	before := route.Snapshot().QueueTimeouts
 	begin = time.Now()
 	if code := r.status(path); code != 503 {
 		t.Fatalf("电脑离线已久时应当回答 503：%d", code)
@@ -43,7 +45,7 @@ func TestAwayDeviceIsNotWaitedFor(t *testing.T) {
 	if took := time.Since(begin); took > wait/3 {
 		t.Fatalf("离线已久的电脑不应让人等，等了 %v", took)
 	}
-	if now := tunnel.snapshot(); now.Waiting != 0 || now.QueueTimeouts != before+1 || now.ErrorCode != "device_offline" {
+	if now := route.Snapshot(); now.Waiting != 0 || now.QueueTimeouts != before+1 || now.ErrorCode != "device_offline" {
 		t.Fatalf("应当记为设备离线：%+v", now)
 	}
 }
@@ -61,8 +63,8 @@ func TestVisitorWaitsThroughRelayRestart(t *testing.T) {
 	// Both go down; the relay comes back first, with room to wait in.
 	r.fleets[0].close()
 	r.fleets = nil
-	r.restart(func(c *Config) { c.Wait = 8 * time.Second })
-	if r.relay.engine().peek(b.ID) != nil {
+	r.restart(func(c *tunnel.Config) { c.Wait = 8 * time.Second })
+	if r.relay.Engine().Peek(b.ID) != nil {
 		t.Fatal("中继刚启动时不应已有这台电脑的状态")
 	}
 	answered := make(chan string, 1)

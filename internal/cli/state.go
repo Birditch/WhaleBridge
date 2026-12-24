@@ -26,6 +26,8 @@ import (
 	"whalebridge/internal/version"
 
 	"whalebridge/internal/hubapi"
+
+	"whalebridge/internal/tunnel"
 )
 
 // What a computer that is signed in to a hub keeps on its own disk.
@@ -63,9 +65,9 @@ type localService struct {
 
 func (s localService) scope() int {
 	if s.LAN {
-		return scopeLAN
+		return tunnel.ScopeLAN
 	}
-	return scopeLoop
+	return tunnel.ScopeLoop
 }
 
 type localDevice struct {
@@ -109,7 +111,7 @@ func (s *localState) check() error {
 	switch {
 	case s.Schema > stateSchema:
 		return &newerState{s.Schema}
-	case s.Schema != stateSchema || !validID.MatchString(s.Device.ID) || !addr(s.Relay, false) || s.Pool < 0 || s.Pool > 4096:
+	case s.Schema != stateSchema || !tunnel.ValidID.MatchString(s.Device.ID) || !tunnel.Addr(s.Relay, false) || s.Pool < 0 || s.Pool > 4096:
 		return errBrokenState
 	}
 	if _, e := newPortal(s.Hub); e != nil {
@@ -118,12 +120,12 @@ func (s *localState) check() error {
 	seen := map[string]bool{}
 	for i := range s.Services {
 		v := &s.Services[i]
-		if !validID.MatchString(v.ID) || seen[v.ID] || v.Pool < 0 || v.Pool > 64 {
+		if !tunnel.ValidID.MatchString(v.ID) || seen[v.ID] || v.Pool < 0 || v.Pool > 64 {
 			return errBrokenState
 		}
 		seen[v.ID] = true
 		if v.Target != "" {
-			if e := permitted(v.Target, v.scope()); e != nil {
+			if e := tunnel.Permitted(v.Target, v.scope()); e != nil {
 				return fmt.Errorf("%s 里服务 %s 的目标 %s 不能用：%w", stateName, plain(v.Name), plain(v.Target), e)
 			}
 		}
@@ -194,10 +196,10 @@ func fromV1(dir string) (*localState, error) {
 		return nil, errNotEnrolled
 	}
 	var note joined
-	if e != nil || json.Unmarshal(raw, &note) != nil || note.Role != "device" || !validID.MatchString(note.Identity) {
+	if e != nil || json.Unmarshal(raw, &note) != nil || note.Role != "device" || !tunnel.ValidID.MatchString(note.Identity) {
 		return nil, errBrokenState
 	}
-	c := defaults()
+	c := tunnel.Defaults()
 	if raw, e = os.ReadFile(filepath.Join(dir, "bridge.yaml")); e != nil || yaml.Unmarshal(raw, &c) != nil || len(c.Routes) != 1 {
 		return nil, errBrokenState
 	}
@@ -205,8 +207,8 @@ func fromV1(dir string) (*localState, error) {
 		Pool: c.Pool, At: note.At, Update: note.Update, AllowSleep: c.AllowSleep, legacy: true}
 	// 0.3 carried one thing, and it was Orca.
 	v := localService{ID: c.Routes[0].Name, Name: "orca", Proto: "ws", Target: c.Routes[0].Target, Template: "orca"}
-	if permitted(v.Target, scopeLoop) != nil {
-		if v.LAN = true; permitted(v.Target, scopeLAN) != nil {
+	if tunnel.Permitted(v.Target, tunnel.ScopeLoop) != nil {
+		if v.LAN = true; tunnel.Permitted(v.Target, tunnel.ScopeLAN) != nil {
 			s.remark = "0.3 时设置的目标 " + plain(v.Target) + " 既不在本机也不在私有网段，这个版本不再接出这样的地址。请用 whale service update " + v.Name + " --target 重新指定"
 			v.Target, v.LAN = "", false
 		}
@@ -469,7 +471,7 @@ func (m *machine) renew(ctx context.Context) error {
 	var out struct {
 		Certificate string
 	}
-	if e = m.call(ctx, "/api/v1/device/renew", map[string]string{"csr": string(encode("CERTIFICATE REQUEST", csr))}, &out); e != nil {
+	if e = m.call(ctx, "/api/v1/device/renew", map[string]string{"csr": string(tunnel.Encode("CERTIFICATE REQUEST", csr))}, &out); e != nil {
 		return e
 	}
 	block, _ := pem.Decode([]byte(out.Certificate))
@@ -536,7 +538,7 @@ func (m *machine) secure() (*tls.Config, error) {
 		return nil, errBrokenState
 	}
 	host, _, _ := net.SplitHostPort(m.state.Relay)
-	return &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: roots, ServerName: host, NextProtos: []string{alpn}, DynamicRecordSizingDisabled: true,
+	return &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: roots, ServerName: host, NextProtos: []string{tunnel.ALPN}, DynamicRecordSizingDisabled: true,
 		Certificates:       []tls.Certificate{{Certificate: [][]byte{m.leaf.Raw}, PrivateKey: m.key, Leaf: m.leaf}},
 		ClientSessionCache: tls.NewLRUClientSessionCache(8)}, nil
 }
@@ -554,26 +556,26 @@ func (m *machine) poolFor(v localService) int {
 }
 
 // adjust lets tests shorten the timers of the engines a computer runs.
-var adjust func(*Config)
+var adjust func(*tunnel.Config)
 
 // settingsFor makes the configuration of one engine of this computer: the
 // device side of one route, or the access side of one.
-func (m *machine) settingsFor(secure *tls.Config, role string, r Route, pool int) (*settings, error) {
-	c := defaults()
+func (m *machine) settingsFor(secure *tls.Config, role string, r tunnel.Route, pool int) (*tunnel.Settings, error) {
+	c := tunnel.Defaults()
 	c.Role, c.Server, c.Drain, c.Pool = role, m.state.Relay, 3*time.Second, max(pool, 1)
 	if role == "device" {
 		c.BurstPool = 16
 	}
-	c.Routes = []Route{r}
+	c.Routes = []tunnel.Route{r}
 	if adjust != nil {
 		adjust(&c)
 	}
 	if role != "device" || r.Target != "" {
-		if e := c.validate(); e != nil {
+		if e := c.Validate(); e != nil {
 			return nil, e
 		}
 	}
-	return &settings{Config: c, tls: secure, dir: m.dir, leaf: m.leaf}, nil
+	return &tunnel.Settings{Config: c, TLS: secure, Dir: m.dir, Leaf: m.leaf}, nil
 }
 
 // --- settling an enrolment --------------------------------------------------------------
@@ -602,7 +604,7 @@ func (p *portal) register(ctx context.Context, bearer string, ask map[string]any
 	if e != nil {
 		return nil, nil, e
 	}
-	ask["csr"] = string(encode("CERTIFICATE REQUEST", csr))
+	ask["csr"] = string(tunnel.Encode("CERTIFICATE REQUEST", csr))
 	body, _ := json.Marshal(ask)
 	out := &enrolled{}
 	if e = p.ask(ctx, "/api/v1/enroll", map[string]string{"Authorization": "Bearer " + bearer}, body, out); e != nil {
@@ -611,7 +613,7 @@ func (p *portal) register(ctx context.Context, bearer string, ask map[string]any
 		}
 		return nil, nil, e
 	}
-	if !validID.MatchString(out.Device.ID) || !addr(out.Server, false) {
+	if !tunnel.ValidID.MatchString(out.Device.ID) || !tunnel.Addr(out.Server, false) {
 		return nil, nil, errors.New("门户的回答格式不对，请确认两边版本一致")
 	}
 	return out, priv, nil
@@ -623,7 +625,7 @@ func keyFiles(key ed25519.PrivateKey, out *enrolled) (map[string][]byte, error) 
 	if e != nil {
 		return nil, e
 	}
-	return map[string][]byte{"identity.key": encode("PRIVATE KEY", pk), "identity.crt": []byte(out.Certificate), "ca.crt": []byte(out.CA), "issuer.crt": []byte(out.Issuer)}, nil
+	return map[string][]byte{"identity.key": tunnel.Encode("PRIVATE KEY", pk), "identity.crt": []byte(out.Certificate), "ca.crt": []byte(out.CA), "issuer.crt": []byte(out.Issuer)}, nil
 }
 
 // settle writes a newly enrolled computer's directory. Everything is written
@@ -650,7 +652,7 @@ func settle(dir string, s *localState, key ed25519.PrivateKey, out *enrolled) er
 		}
 	}()
 	for _, name := range slices.Sorted(maps.Keys(files)) {
-		if e = save(tmp, name, files[name]); e != nil {
+		if e = tunnel.Save(tmp, name, files[name]); e != nil {
 			return e
 		}
 	}

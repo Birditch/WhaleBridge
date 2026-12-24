@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"whalebridge/internal/version"
+
+	"whalebridge/internal/tunnel"
 )
 
 // TestPreview serves the hub's pages with something in them, for a person or
@@ -149,7 +151,7 @@ func TestPreview(t *testing.T) {
 	offer(office, "", "tcp", "game", "")
 	unserved := offer(office, "", "tcp", "backup", "")
 	change(mia, "PATCH", "/api/v1/services/"+db, map[string]any{"allow": []string{laptop.state.Device.ID}})
-	f, e := newFleet(office, newJournal())
+	f, e := newFleet(office, tunnel.NewJournal())
 	must(t, e)
 	r.fleets = append(r.fleets, f)
 	f.apply(office.state.Services, map[string]bool{unserved: true})
@@ -175,11 +177,11 @@ func TestPreview(t *testing.T) {
 	// One that was connected and is not any more.
 	nas := device(key, "书房 NAS")
 	offer(nas, web, "nas", "", "")
-	gone, e := newFleet(nas, newJournal())
+	gone, e := newFleet(nas, tunnel.NewJournal())
 	must(t, e)
 	gone.apply(nas.state.Services, nil)
 	r.ready(nas, "nas")
-	r.hub.settle(r.relay.engine(), false)
+	r.hub.Settle(r.relay.Engine(), false)
 	gone.close()
 
 	// One whose key was taken away, and one with a name out to do harm.
@@ -203,7 +205,7 @@ func TestPreview(t *testing.T) {
 	for range 5 {
 		comesBack(t, local, strings.Repeat("whale", 100000))
 	}
-	r.hub.settle(r.relay.engine(), false)
+	r.hub.Settle(r.relay.Engine(), false)
 
 	code, pending := r.beginFrom("", map[string]any{"name": "new-server", "platform": "linux/amd64", "version": version.Current})
 	if code != 201 {
@@ -212,7 +214,7 @@ func TestPreview(t *testing.T) {
 	secret, e := os.ReadFile(r.root + "/kit/relay/admin.token")
 	must(t, e)
 	fmt.Printf("\n首页      %s/\n登录为    %s/as/mia  /as/nova（空账号）  /as/quinn（额度用完）  /as/captain（管理员）\n批准页    %s\n再发起    %s/begin?name=…&named=1&replace=1&resume=d-…\n管理页    http://%s/  admin:%s\n结束      %s/quit\n\n",
-		r.base, stand.URL, pending.URL, stand.URL, r.relay.engine().Admin, strings.TrimSpace(string(secret)), stand.URL)
+		r.base, stand.URL, pending.URL, stand.URL, r.relay.Engine().Admin, strings.TrimSpace(string(secret)), stand.URL)
 	select {
 	case <-quit:
 	case <-time.After(55 * time.Minute):

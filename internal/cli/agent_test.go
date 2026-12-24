@@ -14,6 +14,8 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"whalebridge/internal/exit"
+
+	"whalebridge/internal/tunnel"
 )
 
 // attentive has the service look around, and ask the hub, as often as a test
@@ -189,15 +191,15 @@ func TestLogoutWithoutTheHub(t *testing.T) {
 
 // asV1 turns the state of a signed-in computer into what whale 0.3 would
 // have left on its disk, and returns those two files as they were written.
-func asV1(t *testing.T, dir, update string, sleep bool, target string) (note, tunnel string) {
+func asV1(t *testing.T, dir, update string, sleep bool, target string) (note, bridge string) {
 	t.Helper()
 	s, e := readState(dir)
 	must(t, e)
 	old := joined{Hub: s.Hub, Bridge: s.Services[0].ID, Name: s.Device.Name, Identity: s.Device.ID, Role: "device", At: s.At, Update: update}
 	must(t, os.WriteFile(filepath.Join(dir, "join.json"), []byte(asText(old)+"\n"), 0600))
-	c := defaults()
+	c := tunnel.Defaults()
 	c.Role, c.Server, c.BurstPool, c.AllowSleep = "device", s.Relay, 16, sleep
-	c.Routes = []Route{{Name: s.Services[0].ID, Target: target}}
+	c.Routes = []tunnel.Route{{Name: s.Services[0].ID, Target: target}}
 	text, e := yaml.Marshal(c)
 	must(t, e)
 	must(t, os.WriteFile(filepath.Join(dir, "bridge.yaml"), text, 0600))
@@ -214,10 +216,10 @@ func TestStateOfTheVersionBefore(t *testing.T) {
 	d, dir, m := enrolDesk(t, r, "mini")
 	office := r.visitor(t)
 	target := r.echo.Addr().String()
-	note, tunnel := asV1(t, dir, "off", true, target)
+	note, bridge := asV1(t, dir, "off", true, target)
 	untouched := func(when string) {
 		t.Helper()
-		if content(filepath.Join(dir, "join.json")) != note || content(filepath.Join(dir, "bridge.yaml")) != tunnel {
+		if content(filepath.Join(dir, "join.json")) != note || content(filepath.Join(dir, "bridge.yaml")) != bridge {
 			t.Fatalf("%s：0.3 的文件应当一个字节都不变", when)
 		}
 	}
@@ -266,7 +268,7 @@ func TestStateOfTheVersionBefore(t *testing.T) {
 	// carried over, that is said, and everything else is. One in the private
 	// network was meant, and stays.
 	for old, want := range map[string]localService{"93.184.216.34:80": {}, "192.168.7.7:6768": {Target: "192.168.7.7:6768", LAN: true}} {
-		note, tunnel = asV1(t, dir, "", false, old)
+		note, bridge = asV1(t, dir, "", false, old)
 		s, e = readState(dir)
 		must(t, e)
 		if len(s.Services) != 1 || s.Services[0].Target != want.Target || s.Services[0].LAN != want.LAN || (s.remark != "") != (want.Target == "") {

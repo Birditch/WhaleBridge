@@ -11,6 +11,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"whalebridge/internal/tunnel"
 )
 
 // --- the enrolment authority ----------------------------------------------------
@@ -21,7 +23,7 @@ import (
 // vouch for a relay even if it were added to a peer's trust store. Holding it
 // is not enough to get in either: every certificate is also matched against
 // the fingerprint registered at enrolment.
-func openHubCA(dir string) (*authority, []byte, error) {
+func openHubCA(dir string) (*tunnel.Authority, []byte, error) {
 	bad := errors.New("门户登记 CA 不可用，请检查数据目录里的 hub-ca.crt 和 hub-ca.key")
 	crt, key := filepath.Join(dir, "hub-ca.crt"), filepath.Join(dir, "hub-ca.key")
 	cb, ce := os.ReadFile(crt)
@@ -47,10 +49,10 @@ func openHubCA(dir string) (*authority, []byte, error) {
 		if e != nil {
 			return nil, nil, bad
 		}
-		if os.MkdirAll(dir, 0700) != nil || save(dir, "hub-ca.key", encode("PRIVATE KEY", pk)) != nil || save(dir, "hub-ca.crt", encode("CERTIFICATE", der)) != nil {
+		if os.MkdirAll(dir, 0700) != nil || tunnel.Save(dir, "hub-ca.key", tunnel.Encode("PRIVATE KEY", pk)) != nil || tunnel.Save(dir, "hub-ca.crt", tunnel.Encode("CERTIFICATE", der)) != nil {
 			return nil, nil, bad
 		}
-		cb, kb = encode("CERTIFICATE", der), encode("PRIVATE KEY", pk)
+		cb, kb = tunnel.Encode("CERTIFICATE", der), tunnel.Encode("PRIVATE KEY", pk)
 	} else if ce != nil || ke != nil {
 		return nil, nil, bad
 	}
@@ -68,7 +70,7 @@ func openHubCA(dir string) (*authority, []byte, error) {
 	if e != nil || !ok || !priv.Public().(ed25519.PublicKey).Equal(cert.PublicKey) {
 		return nil, nil, bad
 	}
-	return &authority{cert, priv}, encode("CERTIFICATE", cert.Raw), nil
+	return &tunnel.Authority{Cert: cert, Key: priv}, tunnel.Encode("CERTIFICATE", cert.Raw), nil
 }
 
 // requested reads the key a machine asks a certificate for. Nothing but the
@@ -99,12 +101,12 @@ func (h *hub) certify(pub ed25519.PublicKey, identity string) (certificate []byt
 	}
 	now := time.Now()
 	expires = now.AddDate(1, 0, 0)
-	if expires.After(h.ca.cert.NotAfter) {
-		expires = h.ca.cert.NotAfter
+	if expires.After(h.ca.Cert.NotAfter) {
+		expires = h.ca.Cert.NotAfter
 	}
 	t := &x509.Certificate{SerialNumber: serial, Subject: pkix.Name{CommonName: identity}, NotBefore: now.Add(-5 * time.Minute), NotAfter: expires,
 		BasicConstraintsValid: true, KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}
-	der, e := x509.CreateCertificate(rand.Reader, t, h.ca.cert, pub, h.ca.key)
+	der, e := x509.CreateCertificate(rand.Reader, t, h.ca.Cert, pub, h.ca.Key)
 	if e != nil {
 		return nil, "", expires, e
 	}
@@ -112,5 +114,5 @@ func (h *hub) certify(pub ed25519.PublicKey, identity string) (certificate []byt
 	if e != nil {
 		return nil, "", expires, e
 	}
-	return encode("CERTIFICATE", der), keyPin(cert), cert.NotAfter.UTC(), nil
+	return tunnel.Encode("CERTIFICATE", der), tunnel.KeyPin(cert), cert.NotAfter.UTC(), nil
 }

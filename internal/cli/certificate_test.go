@@ -20,6 +20,8 @@ import (
 	"whalebridge/internal/version"
 
 	"whalebridge/internal/exit"
+
+	"whalebridge/internal/tunnel"
 )
 
 const day = 24 * time.Hour
@@ -34,7 +36,7 @@ func (r *hubRig) reissue(dir string, from, until time.Time) {
 
 // reissueAs is reissue by the given authority, or with none by the computer's
 // own key: a certificate the hub never saw.
-func (r *hubRig) reissueAs(dir string, from, until time.Time, ca *authority) {
+func (r *hubRig) reissueAs(dir string, from, until time.Time, ca *tunnel.Authority) {
 	r.t.Helper()
 	m := mustOpen(r.t, dir)
 	serial, e := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 100))
@@ -42,11 +44,11 @@ func (r *hubRig) reissueAs(dir string, from, until time.Time, ca *authority) {
 	tmpl := &x509.Certificate{SerialNumber: serial, Subject: pkix.Name{CommonName: m.state.Device.ID}, NotBefore: from, NotAfter: until,
 		BasicConstraintsValid: true, KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}
 	if ca == nil {
-		ca = &authority{cert: tmpl, key: m.key}
+		ca = &tunnel.Authority{Cert: tmpl, Key: m.key}
 	}
-	der, e := x509.CreateCertificate(rand.Reader, tmpl, ca.cert, m.key.Public(), ca.key)
+	der, e := x509.CreateCertificate(rand.Reader, tmpl, ca.Cert, m.key.Public(), ca.Key)
 	must(r.t, e)
-	must(r.t, os.WriteFile(filepath.Join(dir, "identity.crt"), encode("CERTIFICATE", der), 0600))
+	must(r.t, os.WriteFile(filepath.Join(dir, "identity.crt"), tunnel.Encode("CERTIFICATE", der), 0600))
 }
 
 // outage stands between this test's computers and the hub. While it lasts,
@@ -132,10 +134,10 @@ func TestServiceRenewsACertificateThatRanOut(t *testing.T) {
 
 	// With time left it starts as it always did: the hub is not asked for
 	// anything first.
-	before := pin(mustOpen(t, dir).leaf)
+	before := tunnel.Pin(mustOpen(t, dir).leaf)
 	s := d.start()
 	eventually(t, online)
-	if e := s.stop(); e != nil || net.renewals.Load() != 0 || pin(mustOpen(t, dir).leaf) != before {
+	if e := s.stop(); e != nil || net.renewals.Load() != 0 || tunnel.Pin(mustOpen(t, dir).leaf) != before {
 		t.Fatalf("证书还有效时启动不应去续期：%v，问了 %d 次", e, net.renewals.Load())
 	}
 

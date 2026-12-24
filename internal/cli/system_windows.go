@@ -15,6 +15,8 @@ import (
 	"golang.org/x/sys/windows/svc/mgr"
 
 	"whalebridge/internal/exit"
+
+	"whalebridge/internal/tunnel"
 )
 
 // The machine's service on Windows is a service of the system's own kind,
@@ -264,7 +266,7 @@ func underManager(ctx context.Context, run func(context.Context) error) error {
 		path := logPathFor(dir)
 		_ = os.MkdirAll(filepath.Dir(path), 0700)
 		if f, e := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600); e == nil {
-			logTo(f)
+			tunnel.LogTo(f)
 			os.Stdout, os.Stderr = f, f
 		}
 	}

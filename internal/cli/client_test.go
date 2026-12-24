@@ -34,6 +34,8 @@ import (
 	"whalebridge/internal/version"
 
 	"whalebridge/internal/hubapi"
+
+	"whalebridge/internal/tunnel"
 )
 
 // desk is one computer as the command line sees it: its own home directory,
@@ -259,9 +261,9 @@ func (d *desk) start() *shift {
 func away(t *testing.T, m *machine) *fleet {
 	t.Helper()
 	secure := &tls.Config{MinVersion: tls.VersionTLS13}
-	cfg, e := m.settingsFor(secure, "device", Route{Name: m.state.Device.ID}, 1)
+	cfg, e := m.settingsFor(secure, "device", tunnel.Route{Name: m.state.Device.ID}, 1)
 	must(t, e)
-	return &fleet{m: m, secure: secure, relay: m.state.Relay, journal: newJournal(), beacon: newEngine(cfg), served: map[string]*serving{}, failed: map[string]string{}}
+	return &fleet{m: m, secure: secure, relay: m.state.Relay, journal: tunnel.NewJournal(), beacon: tunnel.NewEngine(cfg), served: map[string]*serving{}, failed: map[string]string{}}
 }
 
 // keeps is the housekeeping of a computer the relay does not have. It does
@@ -672,14 +674,14 @@ func TestMachineSpeaksForItself(t *testing.T) {
 
 	// Renewal: a later certificate for the same key. Nothing is taken away by
 	// it, so an answer that never arrives leaves the computer as it was.
-	before := pin(m.leaf)
+	before := tunnel.Pin(m.leaf)
 	was, e := os.ReadFile(filepath.Join(dir, "identity.crt"))
 	must(t, e)
 	time.Sleep(1100 * time.Millisecond) // certificates carry whole seconds
 	must(t, m.renew(context.Background()))
 	after, e := openMachine(dir)
 	must(t, e)
-	if pin(after.leaf) == before || keyPin(after.leaf) != keyPin(m.leaf) || !after.leaf.NotAfter.After(time.Now().AddDate(0, 11, 0)) {
+	if tunnel.Pin(after.leaf) == before || tunnel.KeyPin(after.leaf) != tunnel.KeyPin(m.leaf) || !after.leaf.NotAfter.After(time.Now().AddDate(0, 11, 0)) {
 		t.Fatal("续期应当为同一把密钥换成一张新证书")
 	}
 	if _, e = after.status(context.Background()); e != nil {
@@ -688,7 +690,7 @@ func TestMachineSpeaksForItself(t *testing.T) {
 	lost := &machine{dir: m.dir, state: m.state, key: m.key, hub: m.hub}
 	lost.leaf, e = x509.ParseCertificate(mustBlock(t, "CERTIFICATE", was))
 	must(t, e)
-	if pin(lost.leaf) != before {
+	if tunnel.Pin(lost.leaf) != before {
 		t.Fatal("测试用的旧证书不对")
 	}
 	if _, e = lost.status(context.Background()); e != nil {
@@ -696,7 +698,7 @@ func TestMachineSpeaksForItself(t *testing.T) {
 	}
 	self := m.state.Device.ID
 	for _, route := range []string{self, added.seen.ID} {
-		if !r.hub.admits(route, self, before, keyPin(lost.leaf), true) || !r.hub.admits(route, self, pin(after.leaf), keyPin(after.leaf), true) {
+		if !r.hub.Admits(route, self, before, tunnel.KeyPin(lost.leaf), true) || !r.hub.Admits(route, self, tunnel.Pin(after.leaf), tunnel.KeyPin(after.leaf), true) {
 			t.Fatalf("续期前后的证书都应当被中继接受（%s）", route)
 		}
 	}
@@ -706,13 +708,13 @@ func TestMachineSpeaksForItself(t *testing.T) {
 	r.hub.mu.Unlock()
 	var pinned string
 	must(t, r.hub.store.row([]any{&pinned}, "SELECT fingerprint FROM wb_devices WHERE id = ?", self))
-	if pinned != keyPin(m.leaf) || record.Fingerprint != pinned || !record.holds(before, keyPin(lost.leaf)) {
+	if pinned != tunnel.KeyPin(m.leaf) || record.Fingerprint != pinned || !record.holds(before, tunnel.KeyPin(lost.leaf)) {
 		t.Fatalf("登记里记的应当是密钥：%s", pinned)
 	}
 	// A record from before keys were pinned names one certificate, and still
 	// lets that certificate in.
 	legacy := hubDevice{Fingerprint: before}
-	if !legacy.holds(before, keyPin(lost.leaf)) || legacy.holds(pin(after.leaf), "") || record.holds(before, "") {
+	if !legacy.holds(before, tunnel.KeyPin(lost.leaf)) || legacy.holds(tunnel.Pin(after.leaf), "") || record.holds(before, "") {
 		t.Fatal("旧登记只认它记下的那张证书，新登记只认密钥")
 	}
 	// Another key cannot be slipped in by renewing.
@@ -720,7 +722,7 @@ func TestMachineSpeaksForItself(t *testing.T) {
 	foreign, e := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{Subject: pkix.Name{CommonName: "whalebridge"}}, other)
 	must(t, e)
 	var fail *apiError
-	if e = after.call(context.Background(), "/api/v1/device/renew", map[string]string{"csr": string(encode("CERTIFICATE REQUEST", foreign))}, nil); !errors.As(e, &fail) || fail.status != 422 {
+	if e = after.call(context.Background(), "/api/v1/device/renew", map[string]string{"csr": string(tunnel.Encode("CERTIFICATE REQUEST", foreign))}, nil); !errors.As(e, &fail) || fail.status != 422 {
 		t.Fatalf("续期不能换成别的密钥：%v", e)
 	}
 	// A certificate this hub never issued proves nothing, whatever it says.

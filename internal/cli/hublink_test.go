@@ -18,6 +18,8 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"whalebridge/internal/hubapi"
+
+	"whalebridge/internal/tunnel"
 )
 
 // webTarget stands in for the service a device offers: an HTTP server that
@@ -357,10 +359,10 @@ func TestListsShutOutEnrolledComputers(t *testing.T) {
 	}
 	address := b.Address
 	path := r.within(address)
-	g := r.relay.engine()
+	g := r.relay.Engine()
 	online := func(id string) bool {
-		route := g.peek(id)
-		return route != nil && route.snapshot().Online
+		route := g.Peek(id)
+		return route != nil && route.Snapshot().Online
 	}
 	c, br, status := r.open(address, "")
 	if status != "HTTP/1.1 101 Switching Protocols" {
@@ -388,7 +390,7 @@ func TestListsShutOutEnrolledComputers(t *testing.T) {
 		must(t, os.WriteFile(filepath.Join(dir, "hub.yaml"), raw, 0600))
 		next, e := loadHub(dir)
 		must(t, e)
-		must(t, r.hub.apply(next))
+		must(t, r.hub.Apply(next))
 	}
 
 	lists(func(c *HubConfig) { c.Block = []string{"2001"} })
@@ -396,7 +398,7 @@ func TestListsShutOutEnrolledComputers(t *testing.T) {
 	// not let back in while the list names its account.
 	expectClosed(t, c, br)
 	eventually(t, func() bool { return !online(b.ID) && !online(home.state.Device.ID) })
-	if r.hub.refusal(b.ID) != whyPaused {
+	if r.hub.Refusal(b.ID) != tunnel.WhyPaused {
 		t.Fatal("账号被名单拒绝后，它的服务应算作已暂停")
 	}
 	if code := r.status(path); code != 403 {
@@ -405,18 +407,18 @@ func TestListsShutOutEnrolledComputers(t *testing.T) {
 	// The hub says so itself. A relay that has restarted since knows nothing
 	// of this computer and would answer that it is offline.
 	key := path[strings.LastIndex(path, "/")+1:]
-	if route, off := r.hub.behind(key); route != b.ID || off != whyPaused {
+	if route, off := r.hub.behind(key); route != b.ID || off != tunnel.WhyPaused {
 		t.Fatalf("门户应当自己认出被名单拒绝的账号的地址：%q %v", route, off)
 	}
 	if admitted() || online(b.ID) || online(home.state.Device.ID) {
 		t.Fatal("被名单拒绝的账号的电脑不应再被中继接纳")
 	}
-	if n := r.relay.journal.count("accounts_barred"); n != 1 {
+	if n := r.relay.Journal.Count("accounts_barred"); n != 1 {
 		t.Fatalf("名单把账号挡在外面时应记一条事件，记了 %d 条", n)
 	}
 	// Nobody else is touched by it.
 	expectEcho(t, near, nbr, "neighbour", "neighbour")
-	if !online(theirs.ID) || r.hub.refusal(theirs.ID) != 0 {
+	if !online(theirs.ID) || r.hub.Refusal(theirs.ID) != 0 {
 		t.Fatal("名单没有提到的账号不应受影响")
 	}
 
@@ -437,7 +439,7 @@ func TestListsShutOutEnrolledComputers(t *testing.T) {
 	expectEcho(t, c, br, "", "early")
 	expectEcho(t, c, br, "after", "after")
 	c.Close()
-	if n := r.relay.journal.count("accounts_barred"); n != 1 {
+	if n := r.relay.Journal.Count("accounts_barred"); n != 1 {
 		t.Fatalf("放回名单不应再记一条，共 %d 条", n)
 	}
 
@@ -470,8 +472,8 @@ func TestLinkGateHoldsAfterRegistering(t *testing.T) {
 	_, b := r.linked(r.newKey(owner), "书房的 Mac")
 	address := b.Address
 	path := r.within(address)
-	g := r.relay.engine()
-	route := g.peek(b.ID)
+	g := r.relay.Engine()
+	route := g.Peek(b.ID)
 	if route == nil {
 		t.Fatal("中继里没有这个服务的状态")
 	}
@@ -482,7 +484,7 @@ func TestLinkGateHoldsAfterRegistering(t *testing.T) {
 		defer near.Close()
 		// One that is let through would wait for its visitor: do not wait with it.
 		defer time.AfterFunc(3*time.Second, func() { near.Close() }).Stop()
-		return g.carry(route, far, 8, still, nil)
+		return g.Carry(route, far, 8, still, nil)
 	}
 	served := func() int {
 		target.mu.Lock()
@@ -491,7 +493,7 @@ func TestLinkGateHoldsAfterRegistering(t *testing.T) {
 	}
 
 	// The address was replaced on the way in.
-	if why := late(func() bool { return false }); why != whyPaused {
+	if why := late(func() bool { return false }); why != tunnel.WhyPaused {
 		t.Fatalf("地址已被更换的连接应被拒绝，得到 %d", why)
 	}
 	if got, _ := r.serviceOf(owner, b.ID); served() != 0 || got.Traffic.Streams != 0 || got.Pool.Active != 0 {
@@ -511,10 +513,10 @@ func TestLinkGateHoldsAfterRegistering(t *testing.T) {
 		t.Fatalf("停用账号失败：%d", code)
 	}
 	expectClosed(t, c, br)
-	if r.hub.refusal(b.ID) != whyPaused {
+	if r.hub.Refusal(b.ID) != tunnel.WhyPaused {
 		t.Fatal("账号停用后，它的服务应算作已暂停")
 	}
-	if why := late(nil); why != whyPaused {
+	if why := late(nil); why != tunnel.WhyPaused {
 		t.Fatalf("账号停用时赶上的连接应被拒绝，得到 %d", why)
 	}
 	if code := r.status(path); code != 403 {
@@ -523,7 +525,7 @@ func TestLinkGateHoldsAfterRegistering(t *testing.T) {
 	if code := r.do(admin, "PATCH", "/api/v1/admin/users/2001", map[string]any{"disabled": false}, nil); code != 200 {
 		t.Fatalf("恢复账号失败：%d", code)
 	}
-	if r.hub.refusal(b.ID) != 0 {
+	if r.hub.Refusal(b.ID) != 0 {
 		t.Fatal("账号恢复后服务不应还算暂停")
 	}
 	// Switching the account off ended its sessions as well.

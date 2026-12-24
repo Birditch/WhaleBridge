@@ -25,6 +25,8 @@ import (
 	"whalebridge/internal/exit"
 
 	"whalebridge/internal/hubapi"
+
+	"whalebridge/internal/tunnel"
 )
 
 // A new version is taken only when its manifest carries a signature from one
@@ -558,24 +560,24 @@ var knockWait = time.Second
 // both sides having shown their certificates, and closes it again. No role
 // is announced, so the relay has nothing to act on and the service at work
 // keeps its place.
-func tryRelay(ctx context.Context, cfg *settings) error {
-	g := newEngine(cfg)
-	defer g.cancel()
-	defer g.kill()
-	raw, e := g.dialTCP(ctx, cfg.Server)
+func tryRelay(ctx context.Context, cfg *tunnel.Settings) error {
+	g := tunnel.NewEngine(cfg)
+	defer g.Cancel()
+	defer g.Kill()
+	raw, e := g.DialTCP(ctx, cfg.Server)
 	if e != nil {
 		return errors.New("连不上中继 " + cfg.Server)
 	}
 	defer raw.Close()
-	c := tls.Client(raw, cfg.tls)
-	timeout(c, cfg.Handshake)
+	c := tls.Client(raw, cfg.TLS)
+	tunnel.Timeout(c, cfg.Handshake)
 	if e = c.HandshakeContext(ctx); e != nil {
 		return errors.New("和中继 " + cfg.Server + " 的握手没有成功")
 	}
 	// A relay that does not accept the certificate says so only after the
 	// handshake has ended on this side. Silence means it is waiting to hear
 	// who is calling.
-	timeout(c, knockWait)
+	tunnel.Timeout(c, knockWait)
 	var first [1]byte
 	_, e = c.Read(first[:])
 	var op *net.OpError
@@ -625,9 +627,9 @@ func selfCheck(ctx context.Context) error {
 		return fail("relay", errors.New("这台电脑的证书不在有效期内，中继不会接纳它。等后台服务续期之后再检查"))
 	}
 	secure, e := m.secure()
-	var cfg *settings
+	var cfg *tunnel.Settings
 	if e == nil {
-		cfg, e = m.settingsFor(secure, "device", Route{Name: m.state.Device.ID}, 1)
+		cfg, e = m.settingsFor(secure, "device", tunnel.Route{Name: m.state.Device.ID}, 1)
 	}
 	if e != nil {
 		return fail("state", e)
