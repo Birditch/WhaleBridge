@@ -411,3 +411,46 @@ func TestStaggeredAttemptsWhileThePathIsSilent(t *testing.T) {
 		t.Fatalf("始终没有应答：%v %v，拨了 %d 次，用了 %v", c, e, attempts.Load(), took)
 	}
 }
+
+// With the default settings the attempts on a silent path set out 0.4 s
+// apart, so that the SYN the kernel repeats after one second falls halfway
+// between two fresh ones. A rhythm that divides a second would put it on top
+// of one.
+func TestSoundingRhythmLeavesRoomForTheRepeatedSYN(t *testing.T) {
+	l := setup(t, 8)
+	g := newEngine(loadTest(t, l.path("device")))
+	defer g.stop(false)
+	g.RetryMin = defaults().RetryMin
+	beat := g.rhythm()
+	if beat != 400*time.Millisecond || time.Second%beat*2 != beat {
+		t.Fatalf("默认配置下每 %v 发起一次", beat)
+	}
+	g.RetryMin = 100 * time.Millisecond
+	if beat = g.rhythm(); beat != 200*time.Millisecond {
+		t.Fatalf("retry_min 100ms 时每 %v 发起一次，不应密于 200 毫秒", beat)
+	}
+	// The attempts keep to the rhythm closely: it is what the spacing relies on.
+	var mu sync.Mutex
+	var at []time.Time
+	const step = 80 * time.Millisecond
+	staggered(context.Background(), 5*step+step/2, step, func(ctx context.Context) (net.Conn, error) {
+		mu.Lock()
+		at = append(at, time.Now())
+		mu.Unlock()
+		<-ctx.Done()
+		return nil, ctx.Err()
+	})
+	mu.Lock()
+	defer mu.Unlock()
+	if len(at) < 5 {
+		t.Fatalf("5 拍半里只发起了 %d 次", len(at))
+	}
+	for i := 1; i < len(at); i++ {
+		if d := at[i].Sub(at[i-1]); d < step*19/20 {
+			t.Fatalf("第 %d 次与上一次只隔了 %v，节奏是 %v", i+1, d, step)
+		}
+	}
+	if span := at[4].Sub(at[0]); span > 4*step*23/20 {
+		t.Fatalf("前 5 次用了 %v，节奏是 %v", span, step)
+	}
+}

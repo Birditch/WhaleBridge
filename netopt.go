@@ -74,12 +74,20 @@ func (g *engine) dialTCP(ctx context.Context, address string) (net.Conn, error) 
 // A path that drops packets in silence gives the kernel nothing to go by. It
 // repeats the SYN after one second, then after two more, then four, and when
 // the path comes back the next one may be seconds away. So while an attempt
-// hangs, a further one sets out about every retry_min, each with a SYN of its
+// hangs, a further one sets out at a steady rhythm, each with a SYN of its
 // own and its own repeats. What this spends is a packet per attempt: only the
 // connection that comes about goes on to a handshake.
+//
+// The rhythm is four fifths of retry_min, 0.4 s by default, and on purpose no
+// divisor of a second: the repeat one second after each SYN then falls
+// halfway between two fresh ones, and the path is tried about every 0.2 s
+// with a new connection only every 0.4 s.
 func (g *engine) sound(ctx context.Context, address string) (net.Conn, error) {
-	return staggered(ctx, g.Dial, g.RetryMin, func(ctx context.Context) (net.Conn, error) { return g.dialTCP(ctx, address) })
+	return staggered(ctx, g.Dial, g.rhythm(), func(ctx context.Context) (net.Conn, error) { return g.dialTCP(ctx, address) })
 }
+
+// rhythm is how far apart the attempts of sound set out.
+func (g *engine) rhythm() time.Duration { return max(g.RetryMin*4/5, 200*time.Millisecond) }
 
 // staggered runs dial and, for as long as no attempt has returned, starts
 // another one about every beat. Whichever returns first decides, with a
@@ -111,7 +119,7 @@ func staggered(ctx context.Context, limit, beat time.Duration, dial func(context
 	}
 	launch()
 	for {
-		next := time.NewTimer(beat*3/4 + time.Duration(rand.Int64N(int64(beat)/2+1)))
+		next := time.NewTimer(beat*19/20 + time.Duration(rand.Int64N(int64(beat)/10+1)))
 		select {
 		case r := <-results:
 			next.Stop()
