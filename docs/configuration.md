@@ -233,7 +233,7 @@ tunnel:
 | `limits.devices` | 5 | 1 到 1000 | 每个账号的设备数 |
 | `limits.services` | 8 | 1 到 64 | 每台设备的服务数 |
 | `limits.keys` | 10 | 1 到 100 | 每个账号的 API 密钥数 |
-| `limits.streams` | 32 | 1 到 4096 | 每个服务同时进行的流，含排队中的 |
+| `limits.streams` | 32 | 1 到 4096 | 每个服务同时进行的流，含排队中的。访问端为同一个服务在中继上预先保持的连接（`whale connect` 的 `--pool`）合计也不超过这个数 |
 | `limits.quota` | 0 | 不小于 0，字节 | 每个账号每个自然月（UTC）可以经过的字节数，上下行相加。0 不限 |
 | `limits.rate` | 0 | 0，或不小于 4096，字节每秒 | 每条流每个方向的速率。0 表示用 `bridge.yaml` 的 `rate` |
 | `limits.bridges` | — | — | 0.3 的键。没写 `devices` 时当作它 |

@@ -34,7 +34,8 @@ type Rule struct {
 type peer struct {
 	route, identity string
 	visitor         bool
-	cap             int // a cap the hub sets on its own routes, 0 for none
+	ready           bool // an access side's connection kept for later: no visitor yet
+	cap             int  // a cap the hub sets on its own routes, 0 for none
 }
 
 // narrow combines two caps on simultaneous requests, where 0 means none.
@@ -62,6 +63,7 @@ type management struct {
 	rules  map[string]Rule
 	peers  map[net.Conn]peer
 	visits map[string]int
+	kept   map[string]int // connections kept ready for later, by route
 }
 
 func openManagement(dir string) (*management, error) {
@@ -96,7 +98,7 @@ func openManagement(dir string) (*management, error) {
  PRAGMA user_version=1;`); e != nil {
 		return nil, failure
 	}
-	m := &management{db: db, rules: map[string]Rule{}, peers: map[net.Conn]peer{}, visits: map[string]int{}}
+	m := &management{db: db, rules: map[string]Rule{}, peers: map[net.Conn]peer{}, visits: map[string]int{}, kept: map[string]int{}}
 	rows, e := db.Query("SELECT key,alias,paused,cap,revision FROM rules")
 	if e != nil {
 		return nil, failure
@@ -131,6 +133,16 @@ func (m *management) enter(c net.Conn, p peer) byte {
 		}
 		m.visits[p.route]++
 	}
+	if p.ready {
+		// A route of the hub's has no more connections kept ready than it may
+		// carry at once. One of them costs whoever holds it nothing, and all
+		// of them come out of what the relay has for everybody. A route of
+		// the configuration file is held by identities its operator named.
+		if p.cap != 0 && m.kept[p.route] >= narrow(r.Cap, p.cap) {
+			return wire.WhyCap
+		}
+		m.kept[p.route]++
+	}
 	m.peers[c] = p
 	return 0
 }
@@ -150,10 +162,20 @@ func (m *management) activate(c net.Conn) byte {
 	case narrow(r.Cap, p.cap) != 0 && m.visits[p.route] >= narrow(r.Cap, p.cap):
 		return wire.WhyCap
 	}
-	p.visitor = true
+	if p.ready {
+		m.release(p.route)
+	}
+	p.visitor, p.ready = true, false
 	m.peers[c] = p
 	m.visits[p.route]++
 	return 0
+}
+
+// release gives back one connection kept ready. The caller holds the lock.
+func (m *management) release(route string) {
+	if m.kept[route]--; m.kept[route] <= 0 {
+		delete(m.kept, route)
+	}
 }
 
 // paused reports whether the route or its device identity is paused.
@@ -165,10 +187,13 @@ func (m *management) paused(route, device string) bool {
 func (m *management) leave(c net.Conn) {
 	m.Mu.Lock()
 	defer m.Mu.Unlock()
-	p := m.peers[c]
+	p, ok := m.peers[c]
 	delete(m.peers, c)
 	if p.visitor {
 		m.visits[p.route]--
+	}
+	if ok && p.ready {
+		m.release(p.route)
 	}
 }
 func (m *management) list(c Config) map[string]Rule {

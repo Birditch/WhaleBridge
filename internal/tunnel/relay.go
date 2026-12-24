@@ -163,7 +163,7 @@ func (g *Engine) incoming(raw net.Conn, from string) {
 			return
 		}
 	}
-	if why := g.Management.enter(raw, peer{t.Name, name, kind == wire.RoleVisitor || kind == wire.RoleProbe, limit}); why != 0 {
+	if why := g.Management.enter(raw, peer{route: t.Name, identity: name, visitor: kind == wire.RoleVisitor || kind == wire.RoleProbe, ready: kind == wire.RoleStandby, cap: limit}); why != 0 {
 		refuse(c, why)
 		return
 	}
@@ -900,7 +900,7 @@ func (g *Engine) Carry(t *Tunnel, c net.Conn, limit int, still func() bool, read
 		return wire.WhyFull
 	}
 	defer release(g.visitors)
-	if why := g.Management.enter(c, peer{t.Name, LinkPeer, true, limit}); why != 0 {
+	if why := g.Management.enter(c, peer{route: t.Name, identity: LinkPeer, visitor: true, cap: limit}); why != 0 {
 		return why
 	}
 	defer g.Management.leave(c)

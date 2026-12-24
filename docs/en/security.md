@@ -124,7 +124,7 @@ Residual risk and advice: `public` has no pass that could protect it, and the se
 ### 5.8 Abuse and resource exhaustion
 
 What exists: request rate limits by source (login, API, address guessing and downloads each have a limit), limits on the number of devices per account, services per device and keys,
-a limit on simultaneous connections per service, a rate limit per stream (`limits.rate`), a monthly traffic quota per account (`limits.quota`, settled about every 30 seconds,
+a limit on simultaneous connections per service (the idle connections that access sides keep ready for one service are, taken together, limited to the same number, so that one account cannot fill what the relay has for everybody with connections that cost it nothing), a rate limit per stream (`limits.rate`), a monthly traffic quota per account (`limits.quota`, settled about every 30 seconds,
 so it may be exceeded by at most about 30 seconds of traffic), administrators disabling accounts, and handshake and idle timeouts.
 
 What does not exist: adjusting the quota for an individual account, block or allow lists by IP or country, automatic banning, DDoS scrubbing. Against high-volume attacks you have to rely on the hosting provider or upstream protection.

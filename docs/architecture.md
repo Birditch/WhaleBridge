@@ -291,7 +291,7 @@ sequenceDiagram
 | `Admits(route, identity, fingerprint, key, device)` | 这张证书（身份名、证书摘要、公钥摘要）此刻能否以设备或访问者的身份使用这条路由 | 设备：身份就是路由的提供者，且公钥是登记的那一把。访问者：与服务同一账号，服务的名单允许它，且公钥对得上。账号被停用或被名单挡住时一律否 |
 | `Presence(route)` | 这条路由是不是设备的报到路由（`d-…`） | 是的话，中继只接受监测连接，不承载数据 |
 | `Refusal(route)` | 这条路由眼下为什么不转发 | `p` 暂停或账号停用，`q` 额度用完，0 表示照常 |
-| `Streams(route)` | 同时进行的流的上限 | `limits.streams`，0 表示不限 |
+| `Streams(route)` | 同时进行的流的上限；访问端为这条路由预先保持的连接合计也以它为限 | `limits.streams`，0 表示不限 |
 | `Rate(route)` | 单条流的字节每秒 | `limits.rate`，0 表示用中继自己的 `rate` |
 
 - `Admits` 与 `Refusal` 在登记一条访客流之前和之后各问一次，这样吊销、暂停与正在进门的连接之间没有空隙。

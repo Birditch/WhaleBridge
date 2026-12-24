@@ -525,6 +525,79 @@ func TestStreamCapOnAName(t *testing.T) {
 	eventually(t, func() bool { got, _ := w.ask(w.visitor(), "GET", one+"/", nil); return got.StatusCode == 200 })
 }
 
+// TestNoMoreKeptReadyThanCarried: a service has no more connections of access
+// sides kept ready at the relay than it may carry at once, however many are
+// asked for and by however many. What comes to an access side that got fewer
+// is carried all the same. A connection that was used, and one whose owner
+// went away, give their place back. Another service has places of its own.
+func TestNoMoreKeptReadyThanCarried(t *testing.T) {
+	r := hubStage(t, func(c *hub.Config) { c.Limits.Streams = 2 })
+	alice := browser()
+	r.signIn(alice, 2001, "alice", "")
+	key := r.newKey(alice, "enroll")
+	home, e := r.device(key, "home", false)
+	must(t, e)
+	laptop, e := r.device(key, "laptop", false)
+	must(t, e)
+	one, e := r.offer(home, "tcp", "one", "")
+	must(t, e)
+	two, e := r.offer(home, "tcp", "two", "")
+	must(t, e)
+	r.run(home)
+	r.ready(home, "one")
+	r.ready(home, "two")
+	kept := func(id string) int {
+		if at := r.relay.Engine().Peek(id); at != nil {
+			return at.Snapshot().Warm
+		}
+		return 0
+	}
+	// An access side that asks for four, which is what the stage lets it ask.
+	open := func(id string) (shut func(), local string) {
+		l := listener(t)
+		local = l.Addr().String()
+		l.Close()
+		cfg, e := cli.AccessWith(laptop, id, local, 4)
+		must(t, e)
+		s, e := tunnel.Serve(cfg, false)
+		must(t, e)
+		shut = sync.OnceFunc(s.Close)
+		t.Cleanup(shut)
+		return shut, local
+	}
+	first, a := open(one.Seen.ID)
+	second, b := open(one.Seen.ID)
+	eventually(t, func() bool { return kept(one.Seen.ID) == 2 })
+	time.Sleep(300 * time.Millisecond)
+	if n := kept(one.Seen.ID); n != 2 {
+		t.Fatalf("一个同时只能承载 2 条的服务，中继上应当只有 2 条预备连接，实际 %d 条", n)
+	}
+	for i := range 6 {
+		if !comesBack(t, a, "through-a") || !comesBack(t, b, "through-b") {
+			t.Fatalf("第 %d 次：拿到的预备连接少了，送到它的连接也应当照常承载", i+1)
+		}
+		if n := kept(one.Seen.ID); n > 2 {
+			t.Fatalf("用过之后中继上有 %d 条预备连接", n)
+		}
+	}
+	// Each one that was used gave its place back, or there would be none now.
+	eventually(t, func() bool { return kept(one.Seen.ID) == 2 })
+	_, c := open(two.Seen.ID)
+	eventually(t, func() bool { return kept(two.Seen.ID) == 2 && kept(one.Seen.ID) == 2 })
+	if !comesBack(t, c, "through-c") {
+		t.Fatal("另一个服务有自己的名额")
+	}
+	// So does one whose owner went away.
+	first()
+	second()
+	eventually(t, func() bool { return kept(one.Seen.ID) == 0 })
+	_, d := open(one.Seen.ID)
+	eventually(t, func() bool { return kept(one.Seen.ID) == 2 })
+	if !comesBack(t, d, "through-d") {
+		t.Fatal("原来的访问端走了以后，新来的应当接得上")
+	}
+}
+
 // TestClosedWhileAtTheDoor: a machine that was let past the first question the
 // moment before a service was closed is stopped by the second, whatever closed
 // it. A pause that has already hung up on everybody does not come back for it.

@@ -235,7 +235,7 @@ tunnel:
 | `limits.devices` | 5 | 1 to 1000 | Devices per account |
 | `limits.services` | 8 | 1 to 64 | Services per device |
 | `limits.keys` | 10 | 1 to 100 | API keys per account |
-| `limits.streams` | 32 | 1 to 4096 | Simultaneous streams per service, including those waiting in the queue |
+| `limits.streams` | 32 | 1 to 4096 | Simultaneous streams per service, including those waiting in the queue. The connections that access sides keep ready at the relay for one service (the `--pool` of `whale connect`) are, taken together, limited to the same number |
 | `limits.quota` | 0 | Not less than 0, bytes | Bytes each account may move per calendar month (UTC), both directions added together. 0 means no limit |
 | `limits.rate` | 0 | 0, or not less than 4096, bytes per second | Rate of each stream in each direction. 0 means the `rate` in `bridge.yaml` is used |
 | `limits.bridges` | — | — | A key from 0.3. Treated as `devices` when `devices` is not written |
