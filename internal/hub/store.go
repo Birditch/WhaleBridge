@@ -153,7 +153,7 @@ func hubDeadline() (context.Context, context.CancelFunc) {
 func (s *hubStore) Exec(query string, args ...any) error {
 	ctx, cancel := hubDeadline()
 	defer cancel()
-	_, e := s.DB.ExecContext(ctx, s.q(query), args...) //nolint:gosec // G701: see above
+	_, e := s.DB.ExecContext(ctx, s.q(query), args...)
 	return e
 }
 
@@ -182,7 +182,7 @@ func (s *hubStore) txWithin(ctx context.Context, f func(run func(query string, a
 func (s *hubStore) Row(dest []any, query string, args ...any) error {
 	ctx, cancel := hubDeadline()
 	defer cancel()
-	return s.DB.QueryRowContext(ctx, s.q(query), args...).Scan(dest...) //nolint:gosec // G701: see exec
+	return s.DB.QueryRowContext(ctx, s.q(query), args...).Scan(dest...)
 }
 
 func (s *hubStore) rows(scan func(*sql.Rows) error, query string, args ...any) error {
