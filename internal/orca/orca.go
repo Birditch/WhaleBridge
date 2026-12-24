@@ -20,6 +20,7 @@ import (
 	"os/exec"
 	"runtime"
 	"strings"
+	"testing"
 
 	"whalebridge/internal/agent"
 	"whalebridge/internal/hubapi"
@@ -28,9 +29,16 @@ import (
 
 // Command finds Orca's own command line. On Linux it is called orca-ide;
 // plain "orca" there is the GNOME screen reader and is never run.
+//
+// Inside a test it finds only what WHALE_ORCA names. Running the Orca of the
+// computer the tests happen to run on makes a real access link there, and no
+// test may do that by forgetting to say otherwise.
 func Command() string {
 	if v := os.Getenv("WHALE_ORCA"); v != "" {
 		return v
+	}
+	if testing.Testing() {
+		return ""
 	}
 	name := "orca"
 	if runtime.GOOS == "linux" {

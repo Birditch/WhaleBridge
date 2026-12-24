@@ -20,6 +20,15 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
+// Without the setting a test finds no Orca at all, whatever is installed on
+// this computer: Command does not look for one from inside a test.
+func TestCommandLooksNowhereInATest(t *testing.T) {
+	t.Setenv("WHALE_ORCA", "")
+	if found := Command(); found != "" {
+		t.Fatalf("测试里没有设置 WHALE_ORCA 时不应当找到任何 Orca 命令行，却找到了 %s", found)
+	}
+}
+
 // The guard holds: what a test of this package would run is not there.
 func TestNoTestFindsTheRealOrca(t *testing.T) {
 	found := Command()
