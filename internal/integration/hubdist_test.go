@@ -74,8 +74,10 @@ func TestHubDownloads(t *testing.T) {
 	r.stock(map[string]string{file: "0123456789", "SHA256SUMS": "sums\n", "RELEASE.json": `{"version":"9.9.9","files":{}}`})
 	// A directory with a listed name is not a file to serve.
 	must(t, os.Mkdir(filepath.Join(r.hub.Shelf.Dir, "whalebridge-linux-arm64"), 0755))
-	if res, _ := r.fetch("/dl/whalebridge-linux-arm64"); res.StatusCode != 302 {
-		t.Fatalf("目录不应被当作文件：%d", res.StatusCode)
+	// What the shelf lacks comes from the release it holds, not from the newest.
+	res, _ = r.fetch("/dl/whalebridge-linux-arm64")
+	if to := res.Header.Get("Location"); res.StatusCode != 302 || to != hub.Repo+"/releases/download/v9.9.9/whalebridge-linux-arm64" {
+		t.Fatalf("目录不应被当作文件，缺的文件应指向同一个版本：%d %q", res.StatusCode, to)
 	}
 	for _, path := range []string{"/dl/" + file, "/dl/" + file + "?v=9.9.9"} {
 		if res, body := r.fetch(path); res.StatusCode != 200 || body != "0123456789" || res.Header.Get("X-Content-Type-Options") != "nosniff" {
@@ -89,8 +91,8 @@ func TestHubDownloads(t *testing.T) {
 	// The signature of SHA256SUMS is handed out like the rest: from the shelf
 	// when it is there, and from the release page when this hub has none.
 	res, _ = r.fetch("/dl/SHA256SUMS.sig")
-	if to := res.Header.Get("Location"); res.StatusCode != 302 || to != hub.Repo+"/releases/latest/download/SHA256SUMS.sig" {
-		t.Fatalf("没有签名文件时应指向发布页：%d %q", res.StatusCode, to)
+	if to := res.Header.Get("Location"); res.StatusCode != 302 || to != hub.Repo+"/releases/download/v9.9.9/SHA256SUMS.sig" {
+		t.Fatalf("没有签名文件时应指向发布页上的同一个版本：%d %q", res.StatusCode, to)
 	}
 	r.stock(map[string]string{"SHA256SUMS.sig": "-----BEGIN SSH SIGNATURE-----\n"})
 	if res, body := r.fetch("/dl/SHA256SUMS.sig"); res.StatusCode != 200 || body != "-----BEGIN SSH SIGNATURE-----\n" {

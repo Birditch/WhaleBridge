@@ -64,6 +64,10 @@ func (s *shelf) offered() string {
 // download serves one file from the shelf. A request may name the version it
 // wants; when the shelf holds another one, or nothing, the answer points at
 // the project's release page, so the same address works on every hub.
+//
+// A shelf that holds a version answers for that version: a file it lacks
+// comes from the release page of the same one. The newest release may be
+// another, and its files would not go with the ones handed out here.
 func (h *Hub) download(w http.ResponseWriter, r *http.Request) {
 	cfg := h.Cfg.Load()
 	secure(w, cfg)
@@ -77,7 +81,8 @@ func (h *Hub) download(w http.ResponseWriter, r *http.Request) {
 		c.fail(refusal(429, "rate_limited", "请求过于频繁，请稍后再试。"))
 		return
 	}
-	if want == "" || want == h.Shelf.offered() {
+	offered := h.Shelf.offered()
+	if want == "" || want == offered {
 		if f, e := os.Open(filepath.Join(h.Shelf.Dir, name)); e == nil {
 			defer f.Close()
 			if st, e := f.Stat(); e == nil && st.Mode().IsRegular() {
@@ -91,6 +96,9 @@ func (h *Hub) download(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if repo := strings.TrimRight(cfg.Repo, "/"); strings.HasPrefix(repo, "https://") {
+		if want == "" {
+			want = offered
+		}
 		at := "/releases/latest/download/"
 		if want != "" {
 			at = "/releases/download/v" + want + "/"
