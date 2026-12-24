@@ -1,8 +1,12 @@
 package main
 
 import (
+	"crypto/tls"
+	"errors"
 	"io"
 	"net"
+	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -33,6 +37,9 @@ func TestProberRestsBrieflyWhileThePathGivesNoAnswer(t *testing.T) {
 	if !unheard(silent) || unheard(io.EOF) || unheard(&net.OpError{Op: "read", Err: syscall.ECONNRESET}) || unheard(nil) {
 		t.Fatal("没有分清“没连上”和“连上之后失败”")
 	}
+	if !unheard(errors.Join(errSilent, io.EOF)) || unheard(errors.Join(errRefused, io.EOF)) {
+		t.Fatal("没有分清“握手前被断开”和“握手后被拒绝”")
+	}
 	rest(silent) // the first attempt goes out at once
 	for i := range 10 {
 		if d := rest(silent); d > 300*time.Millisecond {
@@ -54,5 +61,57 @@ func TestProberRestsBrieflyWhileThePathGivesNoAnswer(t *testing.T) {
 	gt.mu.Unlock()
 	if d := rest(silent); d < 900*time.Millisecond {
 		t.Fatalf("断线已经超过 %v，探测前只歇了 %v", eager, d)
+	}
+}
+
+// A connection that is accepted and then cut before the relay has said a word
+// cost the relay nothing: a forwarder whose target is down, a relay that sheds
+// load before it reads, a reset from the path. Such an attempt is paced like a
+// path that gives no answer. One that the relay took through the handshake and
+// then dropped was turned down, and backs off.
+func TestConnectionCutBeforeTheHandshakeCountsAsNoAnswer(t *testing.T) {
+	l := listener(t)
+	defer l.Close()
+	addr := l.Addr().String()
+	o := options{dir: filepath.Join(t.TempDir(), "kit"), server: addr, listen: addr, target: "127.0.0.1:1", local: "127.0.0.1:1", admin: "127.0.0.1:1", route: "orca"}
+	must(t, initialize(o))
+	relay := loadTest(t, filepath.Join(o.dir, "relay", "bridge.yaml"))
+	behave := make(chan string, 1)
+	go func() {
+		for {
+			raw, e := l.Accept()
+			if e != nil {
+				return
+			}
+			switch <-behave {
+			case "close":
+			case "reset":
+				raw.(*net.TCPConn).SetLinger(0)
+			case "drop after the handshake":
+				c := tls.Server(raw, relay.tls)
+				timeout(c, 2*time.Second)
+				c.Read(make([]byte, 64))
+			}
+			raw.Close()
+		}
+	}()
+	g := newEngine(loadTest(t, filepath.Join(o.dir, "device", "bridge.yaml")))
+	defer g.stop(false)
+	tn := g.routes["orca"]
+	for _, c := range []struct {
+		how    string
+		silent bool
+	}{{"close", true}, {"reset", true}, {"drop after the handshake", false}} {
+		behave <- c.how
+		conn, refused, e := g.enroll(tn, roleMonitor)
+		if conn != nil || e == nil {
+			t.Fatalf("%s：注册不应成功", c.how)
+		}
+		if unheard(e) != c.silent {
+			t.Fatalf("%s：unheard=%v，错误是 %v", c.how, unheard(e), e)
+		}
+		if why := g.diagnose(refused, e); c.silent != strings.Contains(why, "未等到握手应答") {
+			t.Fatalf("%s：诊断是“%s”", c.how, why)
+		}
 	}
 }

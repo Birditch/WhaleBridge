@@ -4,13 +4,21 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"io"
 	"math/rand/v2"
 	"net"
 	"sync"
+	"syscall"
 	"time"
 )
 
 var errRefused = errors.New("relay declined the registration")
+
+// errSilent marks a connection that was cut before one byte of the handshake
+// came back: a forwarder with nothing behind it, a relay that sheds load
+// before it reads, a reset from somewhere on the path. Nobody has done any
+// work for such an attempt.
+var errSilent = errors.New("connection ended before the relay answered")
 
 // gate paces every dial one process makes to the relay for one route.
 //
@@ -23,9 +31,10 @@ var errRefused = errors.New("relay declined the registration")
 // first to register and to learn the relay's heartbeat.
 //
 // How long the prober rests depends on how far the last attempt got. One that
-// was answered and turned down, or that died in the handshake, cost the relay
-// something: those back off to retry_max. One that never became a TCP
-// connection cost a packet or nothing at all, and says that the path is down
+// was answered and turned down, or that failed after the relay had taken part
+// in the handshake, cost the relay something: those back off to retry_max.
+// One that never became a TCP connection, or that was cut before the relay
+// said a word, cost a packet or nothing at all, and says that the path is down
 // rather than that the relay is busy. For the first minutes of an outage such
 // attempts follow each other about every retry_min, so that the tunnel is
 // back within a second of the path instead of at the end of a long rest.
@@ -53,11 +62,21 @@ func newGate(g *engine, t *tunnel, leader bool) *gate {
 	return &gate{g: g, t: t, leader: leader, shut: leader, since: time.Now(), wake: make(chan struct{}), poke: make(chan struct{}, 1)}
 }
 
-// unheard reports whether an attempt failed before a TCP connection came
-// about: nothing answered, the port was closed, or there was no way out.
+// unheard reports whether an attempt failed without the relay having done
+// anything for it. Either no TCP connection came about: nothing answered, the
+// port was closed, there was no way out. Or one did and was cut before the
+// handshake got an answer.
 func unheard(e error) bool {
 	var op *net.OpError
-	return errors.As(e, &op) && op.Op == "dial"
+	return errors.Is(e, errSilent) || errors.As(e, &op) && op.Op == "dial"
+}
+
+// cut reports whether a handshake ended because the connection did, as opposed
+// to an alert, a certificate that does not verify, or a deadline. TLS 1.3 has
+// the relay speak first, so a client handshake that ends this way has not seen
+// its first flight complete.
+func cut(e error) bool {
+	return errors.Is(e, io.EOF) || errors.Is(e, io.ErrUnexpectedEOF) || errors.Is(e, syscall.ECONNRESET) || errors.Is(e, syscall.EPIPE)
 }
 
 // enter blocks until the caller may dial. probe is true for the one caller
@@ -212,7 +231,10 @@ func (g *engine) dial(ctx context.Context, t *tunnel, role byte) (*tls.Conn, err
 	stop := context.AfterFunc(g.life, func() { raw.Close() })
 	defer stop()
 	timeout(c, g.Handshake)
-	if e = c.HandshakeContext(ctx); e == nil {
+	if e = c.HandshakeContext(ctx); e != nil && cut(e) {
+		e = errors.Join(errSilent, e)
+	}
+	if e == nil {
 		first := preface(role, t.Name)
 		v2 := speaksV2(c)
 		g.relaySpeaks(v2)
@@ -326,6 +348,8 @@ func (g *engine) diagnose(refused byte, e error) string {
 		return "正在停止"
 	case errors.Is(e, errRefused):
 		return "中继未接受本机身份，检查指纹登记、隧道名称和证书有效期"
+	case errors.Is(e, errSilent):
+		return "连接建立后未等到握手应答就被断开，中继可能正在重启或正忙，也可能是途中的转发设备所为"
 	}
 	return "网络不可达或握手超时"
 }
