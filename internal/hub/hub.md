@@ -127,7 +127,7 @@ ssh -o ProxyCommand='whale connect build-box/ssh --stdio' user@build-box
 whale ping build-box/db
 ```
 
-`--listen` 只接受回环地址。`whale ping` 探测别的设备的服务时，从这台设备出发，和 `whale connect` 走同一条路，一直到对方的目标端口；探测自己提供的服务时由中继发起，测的是中继到目标端口这一段。
+`--listen` 只接受回环地址。`whale connect` 预先在中继上保持 4 条连接，同时新建的连接不超过这个数时不用等；客户端会同时开更多连接时用 `--pool` 调大（1 到 16），并在提供服务的设备上用 `whale service update <服务> --pool <数量>` 调到同样的数。`whale ping` 探测别的设备的服务时，从这台设备出发，和 `whale connect` 走同一条路，一直到对方的目标端口；探测自己提供的服务时由中继发起，测的是中继到目标端口这一段。
 
 ## 状态与维护
 
