@@ -34,6 +34,21 @@ func (e *UsageError) Error() string { return e.text }
 // write instead.
 func Misuse(format string, a ...any) error { return &UsageError{fmt.Sprintf(format, a...)} }
 
+// StatusError is a failure that has an exit status of its own, with the
+// words for it.
+type StatusError struct {
+	Status int
+	text   string
+}
+
+func (e *StatusError) Error() string { return e.text }
+
+// Clash is the error of a command that would collide with what is there, and
+// has left that as it was.
+func Clash(format string, a ...any) error {
+	return &StatusError{Conflict, fmt.Sprintf(format, a...)}
+}
+
 // ErrSaid ends a command that has already told the person what went wrong.
 var ErrSaid = errors.New("已经说明")
 

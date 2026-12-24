@@ -33,6 +33,7 @@ import (
 
 	"whalebridge/internal/agent"
 	"whalebridge/internal/cli"
+	"whalebridge/internal/exit"
 	"whalebridge/internal/hub"
 	"whalebridge/internal/hubapi"
 	"whalebridge/internal/logs"
@@ -368,6 +369,29 @@ func (s *shift) stop() error {
 	}
 }
 
+// ownPrivateAddress is an address in a private network that belongs to this
+// computer, with a port nothing listens on: somewhere a service may lead only
+// when that was allowed, and that a test can name without anything being sent
+// to another machine. It is empty on a computer that has no such address.
+func ownPrivateAddress(t *testing.T) string {
+	t.Helper()
+	found, _ := net.InterfaceAddrs()
+	for _, a := range found {
+		ip, ok := a.(*net.IPNet)
+		if !ok || ip.IP.To4() == nil || !ip.IP.IsPrivate() {
+			continue
+		}
+		l, e := net.Listen("tcp4", net.JoinHostPort(ip.IP.String(), "0"))
+		if e != nil {
+			continue
+		}
+		at := l.Addr().String()
+		_ = l.Close()
+		return at
+	}
+	return ""
+}
+
 func TestWhaleUp(t *testing.T) {
 	r := hubStage(t, func(c *hub.Config) { c.Limits.Devices = 3 })
 	orca := switched(t)
@@ -455,6 +479,64 @@ func TestWhaleUp(t *testing.T) {
 	again := agent.Survey(ctx, dir)
 	if code != 0 || complaint != "" || strings.Contains(out, "已接出服务") || len(again.Services) != 1 || again.Services[0].Address != first.Address || again.ID != now.ID || len(mini.seen) != 1 || !again.Online {
 		t.Fatalf("重复运行不应重新登记，也不应重复添加服务：%d %q %q %+v", code, out, complaint, again)
+	}
+	// Written out with the target the service has, it is the same thing said
+	// twice.
+	if code, out, complaint = typed(t, "up", "orca", orca, "--no-service"); code != 0 || complaint != "" || strings.Contains(out, "已接出服务") {
+		t.Fatalf("目标和已有的服务一样时不应有任何提示：%d %q %q", code, out, complaint)
+	}
+	// With another target it is not done, and the command says so: nothing is
+	// changed, and it does not end as if it had been.
+	elsewhere := func(code int, complaint string) {
+		t.Helper()
+		after := agent.Survey(ctx, dir)
+		if code != exit.Conflict || !strings.Contains(complaint, "没有按 127.0.0.1:9 接出") || !strings.Contains(complaint, "通向 "+orca) ||
+			!strings.Contains(complaint, "service update orca --target 127.0.0.1:9") || !strings.Contains(complaint, "service add orca 127.0.0.1:9 --name") {
+			t.Fatalf("写了别的目标应当说明没有采用，并以 %d 结束：%d %q", exit.Conflict, code, complaint)
+		}
+		if len(after.Services) != 1 || after.Services[0].Target != orca || after.Services[0].Address != first.Address || len(mini.seen) != 1 {
+			t.Fatalf("写了别的目标不应改动已有的服务：%+v", after.Services)
+		}
+	}
+	code, out, complaint = typed(t, "up", "orca", "127.0.0.1:9", "--no-service")
+	if elsewhere(code, complaint); !strings.Contains(out, "已连上中继") || strings.Contains(out, "已接出服务") {
+		t.Fatalf("状态照常显示，只是不说接出了什么：%q", out)
+	}
+	// Asked for as JSON, what is printed is still the whole state and nothing
+	// else. The explanation goes where a script does not read it as data.
+	code, out, complaint = typed(t, "up", "orca", "9", "--no-service", "--json")
+	var shownAs agent.Standing
+	if elsewhere(code, complaint); json.Unmarshal([]byte(out), &shownAs) != nil || len(shownAs.Services) != 1 || shownAs.Services[0].Target != orca {
+		t.Fatalf("--json 的输出应当还是完整的状态：%q", out)
+	}
+	// A target that could not be one is turned down before anything is asked
+	// of the hub or of this computer.
+	for bad, why := range map[string]string{"0": "1 到 65535", "70000": "1 到 65535", "example.com:80": "请写 IP 地址", "192.168.1.9:80": "service add orca 192.168.1.9:80 --allow-lan", "8.8.8.8:53": "不会把服务接到公网地址"} {
+		for _, template := range []string{"orca", "web"} {
+			want := strings.ReplaceAll(why, "add orca", "add "+template)
+			if code, out, complaint = typed(t, "up", template, bad, "--no-service"); code != exit.Usage || out != "" || !strings.Contains(complaint, want) {
+				t.Fatalf("whale up %s %s 应当是用法错误并说明原因（%s）：%d %q %q", template, bad, want, code, out, complaint)
+			}
+		}
+	}
+	if after := agent.Survey(ctx, dir); len(after.Services) != 1 || len(mini.seen) != 1 {
+		t.Fatalf("写错的命令不应改动什么：%+v", after.Services)
+	}
+	// A service that was allowed to lead beyond this computer is there
+	// already: naming it once more is the same thing said twice here too. The
+	// address is one of this computer's own, so that nothing leaves it.
+	if beyond := ownPrivateAddress(t); beyond != "" {
+		_, e = cli.AddService(ctx, mustOpen(t, dir), cli.AddOptions{Template: "web", Target: beyond, LAN: true, Mode: "private"})
+		must(t, e)
+		if code, out, complaint = typed(t, "up", "web", beyond, "--no-service"); code != 0 || complaint != "" || strings.Contains(out, "已接出服务") {
+			t.Fatalf("已经接到本机之外的服务，再写一遍不应报错：%d %q %q", code, out, complaint)
+		}
+		if code, _, complaint = typed(t, "up", "web", "192.168.1.10:80", "--no-service"); code != exit.Usage || !strings.Contains(complaint, "--allow-lan") {
+			t.Fatalf("换成局域网里另一台设备应当先说明要用 service add：%d %q", code, complaint)
+		}
+		if code, _, complaint = typed(t, "service", "remove", "web", "--yes"); code != 0 {
+			t.Fatalf("移除服务：%d %q", code, complaint)
+		}
 	}
 	if _, e = agent.Login(ctx, agent.LoginOptions{Hub: "https://other.example", Foreground: true}); e == nil || !strings.Contains(e.Error(), "whale uninstall") {
 		t.Fatalf("换门户应当先卸载：%v", e)

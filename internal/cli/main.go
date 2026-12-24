@@ -222,9 +222,12 @@ func ExitStatus(e error) int {
 	var fail *agent.APIError
 	var off *agent.OfflineError
 	var denied *platform.DeniedError
+	var own *exit.StatusError
 	switch {
 	case e == nil, errors.Is(e, flag.ErrHelp):
 		return 0
+	case errors.As(e, &own):
+		return own.Status
 	case errors.As(e, &use):
 		return exit.Usage
 	case errors.As(e, &denied):

@@ -5,11 +5,13 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"slices"
 
 	"whalebridge/internal/agent"
 	"whalebridge/internal/exit"
 	"whalebridge/internal/platform"
 	"whalebridge/internal/templates"
+	"whalebridge/internal/tunnel"
 )
 
 func loginFlags(f *flag.FlagSet, o *agent.LoginOptions) (asJSON *bool) {
@@ -67,6 +69,17 @@ func cmdLogin(ctx context.Context, args []string) error {
 	return nil
 }
 
+// leadsThere reports whether this computer has a service made from the
+// template that leads to the target already.
+func leadsThere(template, target string) bool {
+	dir, e := platform.StateDir()
+	if e != nil {
+		return false
+	}
+	s, e := agent.ReadState(dir)
+	return e == nil && slices.ContainsFunc(s.Services, func(v agent.LocalService) bool { return v.Template == template && v.Target == target })
+}
+
 func cmdUp(ctx context.Context, args []string) error {
 	var o agent.LoginOptions
 	f := flag.NewFlagSet("up", flag.ContinueOnError)
@@ -84,48 +97,81 @@ func cmdUp(ctx context.Context, args []string) error {
 		}
 		return exit.Misuse("没有 %s 这个模板。可用的模板见 whale service templates", platform.Plain(rest[0]))
 	}
+	// What was written is read before anything is done, so that a command
+	// with a mistake in it changes nothing.
+	want := ""
+	if len(rest) == 2 {
+		t := templates.Of(rest[0])
+		if want, e = templates.TargetFrom(rest[1], t); e != nil {
+			return e
+		}
+		// Somewhere else than this computer is for "service add" to allow. A
+		// service that leads there already is the same thing said twice.
+		if e = tunnel.Permitted(want, tunnel.ScopeLoop); e != nil && !leadsThere(t.Name, want) {
+			if tunnel.Permitted(want, tunnel.ScopeLAN) == nil {
+				return exit.Misuse("这个目标不在本机上，whale up 只接本机（127.0.0.1）的服务。确实要接局域网里另一台设备上的服务，请用\n  %s service add %s %s --allow-lan", agent.Invocation(), t.Name, want)
+			}
+			return exit.Misuse("%s", e.Error())
+		}
+	}
 	now, e := runLogin(ctx, f, o, *asJSON)
 	if e != nil {
 		return e
 	}
 	var added *Addition
+	var other *agent.Offered // made from this template already, and leading somewhere else than was written
 	if len(rest) > 0 {
 		t := templates.Of(rest[0])
-		have := false
+		var made []agent.Offered
 		for _, v := range now.Services {
-			have = have || v.Template == t.Name
-		}
-		if !have {
-			written := ""
-			if len(rest) == 2 {
-				written = rest[1]
+			if v.Template == t.Name {
+				made = append(made, v)
 			}
+		}
+		switch {
+		case len(made) == 0:
 			m, e := signedIn()
 			if e != nil {
 				return e
 			}
-			if added, e = AddService(ctx, m, AddOptions{Template: t.Name, Target: written}); e != nil {
+			if added, e = AddService(ctx, m, AddOptions{Template: t.Name, Target: want}); e != nil {
 				return e
 			}
 			dir, _ := platform.StateDir()
 			now = agent.Survey(ctx, dir)
+		case want != "" && !slices.ContainsFunc(made, func(v agent.Offered) bool { return v.Target == want }):
+			other = &made[0]
 		}
 	}
+	// A target that was asked for and not taken is said, and is no success:
+	// the service that is there still leads where it led.
+	var elsewhere error
+	if other != nil {
+		self := agent.Invocation()
+		elsewhere = exit.Clash("没有按 %s 接出：这台电脑已经用 %s 模板接出了服务 %s，它通向 %s，这次没有改动。\n  改它的目标：%s service update %s --target %s\n  再接出一个：%s service add %s %s --name <另一个名字>",
+			want, other.Template, platform.Plain(other.Name), platform.Plain(other.Target), self, platform.Plain(other.Name), want, self, other.Template, want)
+	}
 	if *asJSON {
-		return emit(now)
+		if e = emit(now); e != nil {
+			return e
+		}
+		return elsewhere
 	}
 	afterLogin(now, o)
-	if added != nil {
+	switch {
+	case added != nil:
 		fmt.Println()
 		added.print(os.Stdout)
-	} else if len(rest) > 0 {
+	case elsewhere != nil:
+		fmt.Println()
+	case len(rest) > 0:
 		if t := templates.Of(rest[0]); t.Next != "" {
 			fmt.Printf("\n下一步：%s\n", t.Hint(t.Name, now.Name))
 		}
-	} else if len(now.Services) == 0 {
+	case len(now.Services) == 0:
 		fmt.Printf("\n下一步：把这台电脑上的一个服务接出去，例如\n  %s service add ssh\n", agent.Invocation())
 	}
-	return nil
+	return elsewhere
 }
 
 func cmdLogout(ctx context.Context, args []string) error {
