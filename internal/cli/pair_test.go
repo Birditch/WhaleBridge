@@ -15,6 +15,7 @@ import (
 	"whalebridge/internal/agent"
 	"whalebridge/internal/exit"
 	"whalebridge/internal/hub"
+	"whalebridge/internal/orca"
 	"whalebridge/internal/platform"
 )
 
@@ -47,7 +48,7 @@ func TestPairLeavesTheServiceAsItIs(t *testing.T) {
 	called := d.orcaStub()
 	t.Setenv("WHALE_HUB", r.base)
 	dir, _ := platform.StateDir()
-	orca := r.echo.Addr().String()
+	orcaAddr := r.echo.Addr().String()
 	address := func() string {
 		t.Helper()
 		s := agent.Survey(ctx, dir)
@@ -72,14 +73,14 @@ func TestPairLeavesTheServiceAsItIs(t *testing.T) {
 		t.Fatalf("没有接出 Orca 时 whale pair 应当说明怎么做：%d %q", code, said)
 	}
 	// One command does both, and pairing hands Orca the address it was given.
-	if code, out, said = typed(t, "up", "orca", orca); code != 0 || said != "" || len(d.seen) != 1 || !d.live || d.ran("launchctl bootstrap") != 1 {
+	if code, out, said = typed(t, "up", "orca", orcaAddr); code != 0 || said != "" || len(d.seen) != 1 || !d.live || d.ran("launchctl bootstrap") != 1 {
 		t.Fatalf("whale up orca：%d %q %q", code, out, said)
 	}
 	first := address()
 	if code, out, said = typed(t, "pair"); code != 0 || said != "" {
 		t.Fatalf("whale pair：%d %q %q", code, out, said)
 	}
-	if got := called(); got != "pair\n--address\n"+first+"\n" || !ownAddress(r.base, first) {
+	if got := called(); got != "pair\n--address\n"+first+"\n" || !orca.OwnAddress(r.base, first) {
 		t.Fatalf("交给 Orca 的应当是这台电脑的地址：%q", got)
 	}
 
@@ -158,7 +159,7 @@ func TestPairLeavesTheServiceAsItIs(t *testing.T) {
 		change, undo []string
 		want         string
 	}{
-		{[]string{"service", "update", "orca", "--target", gone.Addr().String()}, []string{"service", "update", "orca", "--target", orca}, "Orca 没有在这台电脑上运行"},
+		{[]string{"service", "update", "orca", "--target", gone.Addr().String()}, []string{"service", "update", "orca", "--target", orcaAddr}, "Orca 没有在这台电脑上运行"},
 		{[]string{"service", "disable", "orca"}, []string{"service", "enable", "orca"}, "已暂停"},
 		{[]string{"service", "update", "orca", "--mode", "private"}, []string{"service", "update", "orca", "--mode", "link"}, "--mode link"},
 	} {
@@ -183,7 +184,7 @@ func TestPairLeavesTheServiceAsItIs(t *testing.T) {
 	if code != exit.Failed || !strings.Contains(said, "whale login") || len(d.seen) != 1 || d.live || d.ran("launchctl bootstrap") != 3 || agent.Parked(dir) != agent.ParkedManual || called() != "" {
 		t.Fatalf("被移除后 whale pair 应当说明，并且什么都不动：%d %q %v", code, said, d.calls)
 	}
-	if code, out, said = typed(t, "up", "orca", orca, "--no-service"); code != 0 || said != "" || len(d.seen) != 2 || d.live || d.ran("launchctl bootstrap") != 3 || agent.Parked(dir) != agent.ParkedManual {
+	if code, out, said = typed(t, "up", "orca", orcaAddr, "--no-service"); code != 0 || said != "" || len(d.seen) != 2 || d.live || d.ran("launchctl bootstrap") != 3 || agent.Parked(dir) != agent.ParkedManual {
 		t.Fatalf("whale up orca 应当重新登录并重新接出：%d %q %q", code, out, said)
 	}
 	if code, out, said = typed(t, "pair"); code != 0 || said != "" {
@@ -264,11 +265,11 @@ func TestPairChecksTheAddress(t *testing.T) {
 		"wss://bridge.example/t/" + link + "/..": false,
 		"":                                       false,
 	} {
-		if ownAddress("https://bridge.example", address) != want {
+		if orca.OwnAddress("https://bridge.example", address) != want {
 			t.Fatalf("%q 是否算本门户的地址应当是 %v", address, want)
 		}
 	}
-	if ownAddress("ftp://bridge.example", "wss://bridge.example/t/"+link) || ownAddress("", "ws:///t/"+link) {
+	if orca.OwnAddress("ftp://bridge.example", "wss://bridge.example/t/"+link) || orca.OwnAddress("", "ws:///t/"+link) {
 		t.Fatal("门户地址本身不对时什么都不应放行")
 	}
 }

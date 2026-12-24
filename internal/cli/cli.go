@@ -19,6 +19,7 @@ import (
 
 	"whalebridge/internal/agent"
 	"whalebridge/internal/exit"
+	"whalebridge/internal/orca"
 	"whalebridge/internal/platform"
 	"whalebridge/internal/templates"
 	"whalebridge/internal/version"
@@ -472,7 +473,7 @@ func cmdPair(ctx context.Context, args []string) error {
 		}
 		return exit.Misuse("%v\n要传给 orca 的选项请写在 -- 之后：%s", e, strings.Join(append(own, rest...), " "))
 	}
-	return pair(ctx, *mobile, f.Args())
+	return orca.Pair(ctx, *mobile, f.Args())
 }
 
 func cmdUninstall(ctx context.Context, args []string) error {

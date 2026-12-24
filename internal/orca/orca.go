@@ -1,4 +1,16 @@
-package cli
+// Package orca is the Orca adapter. Everything this program knows about Orca
+// is here and in one line of the templates: where Orca's own command line is
+// found, and how it is asked to make an access link that carries an address.
+// The relay, the hub and the wire protocol know nothing of it; to them the
+// service made from the orca template is a WebSocket service like any other.
+//
+// The adapter gives Orca an address and nothing else. It does not read
+// Orca's configuration, its pairing links or its keys, and who may use the
+// link Orca prints is Orca's own business.
+//
+// Only the command line imports this package. A test that can reach it must
+// keep it away from the Orca of the computer the tests run on, see TestMain.
+package orca
 
 import (
 	"context"
@@ -14,19 +26,9 @@ import (
 	"whalebridge/internal/platform"
 )
 
-// The Orca adapter. Everything this program knows about Orca is in this file
-// and in one line of templates.go: where Orca's own command line is found,
-// and how it is asked to make an access link that carries an address. The
-// relay, the hub and the wire protocol know nothing of it; to them the
-// service made from the orca template is a WebSocket service like any other.
-//
-// The adapter gives Orca an address and nothing else. It does not read
-// Orca's configuration, its pairing links or its keys, and who may use the
-// link Orca prints is Orca's own business.
-
-// orcaCommand finds Orca's own command line. On Linux it is called orca-ide;
+// Command finds Orca's own command line. On Linux it is called orca-ide;
 // plain "orca" there is the GNOME screen reader and is never run.
-func orcaCommand() string {
+func Command() string {
 	if v := os.Getenv("WHALE_ORCA"); v != "" {
 		return v
 	}
@@ -45,12 +47,12 @@ func orcaCommand() string {
 	return ""
 }
 
-// ownAddress reports whether address is the address the hub this computer is
+// OwnAddress reports whether address is the address the hub this computer is
 // signed in to gives a service that is reached by its link:
 // ws(s)://<the hub's host>/t/<link>, and nothing before, between or after.
 // What the hub answers is passed to another program as an argument, and is
 // not taken on trust for that.
-func ownAddress(hub, address string) bool {
+func OwnAddress(hub, address string) bool {
 	var front string
 	if host, ok := strings.CutPrefix(hub, "https://"); ok {
 		front = "wss://" + host + "/t/"
@@ -63,10 +65,10 @@ func ownAddress(hub, address string) bool {
 	return ok && hubapi.ValidLink.MatchString(link)
 }
 
-// pair has Orca make an access link that carries the address of this
+// Pair has Orca make an access link that carries the address of this
 // computer's Orca service. The computer is only asked about: its background
 // service is left as the person left it.
-func pair(ctx context.Context, mobile bool, extra []string) error {
+func Pair(ctx context.Context, mobile bool, extra []string) error {
 	say := func(format string, args ...any) { fmt.Printf(format+"\n", args...) }
 	dir, e := platform.StateDir()
 	if e != nil {
@@ -97,7 +99,7 @@ func pair(ctx context.Context, mobile bool, extra []string) error {
 		return fmt.Errorf("服务 %s 已暂停。恢复它：whale service enable %s", svc.Name, svc.Name)
 	case svc.Address == "":
 		return errors.New("门户没有给出这个服务的地址，请稍后再试")
-	case !ownAddress(now.Hub, svc.Address):
+	case !OwnAddress(now.Hub, svc.Address):
 		return fmt.Errorf("门户给出的地址不是 %s 上的鲸桥地址，没有交给 Orca：%s", now.Hub, platform.Plain(svc.Address))
 	case svc.Local == "unreachable":
 		return fmt.Errorf("Orca 没有在这台电脑上运行（%s 连不上）。请先打开 Orca，再运行 whale pair", svc.Target) //nolint:staticcheck // ST1005: the sentence begins with the name of a product
@@ -112,7 +114,7 @@ func pair(ctx context.Context, mobile bool, extra []string) error {
 		say("注意：这台电脑还没有连上中继，后台服务正在重试。连上之后链接才打得开。\n")
 	}
 	address := platform.Plain(svc.Address)
-	bin := orcaCommand()
+	bin := Command()
 	if bin == "" {
 		say("没有找到 Orca 的命令行。请在这台电脑的 Orca 里手动生成链接：\n\n  Settings → Remote Orca Servers → This computer → Share\n  “Who will open the link” 选 Custom address，填入下面的地址，再点 Create link\n\n  %s\n\n把生成的 Access link 交给另一台设备的 Orca 即可。", address)
 		return nil

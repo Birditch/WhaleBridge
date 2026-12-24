@@ -3,6 +3,8 @@ package cli
 import (
 	"os"
 	"testing"
+
+	"whalebridge/internal/orca"
 )
 
 // noOrca is where every test finds Orca's command line unless it puts a
@@ -10,7 +12,7 @@ import (
 const noOrca = "/nonexistent/whalebridge-test/orca"
 
 // TestMain keeps the tests away from the Orca of the computer they run on.
-// whale pair hands an address to whatever orcaCommand finds, and on a
+// whale pair hands an address to whatever orca.Command finds, and on a
 // developer's computer that is the real thing: asking it makes a real access
 // link and may change which interfaces Orca listens on. A test that means to
 // see Orca asked uses orcaStub; one that forgets gets a command that does not
@@ -28,7 +30,7 @@ func TestMain(m *testing.M) {
 // of Orca: what it would run is not there.
 func TestNoTestFindsTheRealOrca(t *testing.T) {
 	sit(t, "mini")
-	found := orcaCommand()
+	found := orca.Command()
 	if found == "" {
 		t.Fatal("测试里 Orca 的命令行应当指向一个不存在的路径，而不是去找本机的")
 	}
