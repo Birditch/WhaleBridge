@@ -35,9 +35,10 @@ var errSilent = errors.New("connection ended before the relay answered")
 // in the handshake, cost the relay something: those back off to retry_max.
 // One that never became a TCP connection, or that was cut before the relay
 // said a word, cost a packet or nothing at all, and says that the path is down
-// rather than that the relay is busy. For the first minutes of an outage such
-// attempts follow each other about every retry_min, so that the tunnel is
-// back within a second of the path instead of at the end of a long rest.
+// rather than that the relay is busy. Such attempts follow each other several
+// times a second for the first seconds, which is when a restarting relay
+// returns, and about every retry_min for the first minutes, so that the tunnel
+// is back within a moment of the path instead of at the end of a long rest.
 type gate struct {
 	g      *engine
 	t      *tunnel
@@ -55,8 +56,13 @@ type gate struct {
 }
 
 // eager is how long a path that gives no answer is tried at the short rest.
-// An outage that lasts longer falls back to the usual backoff.
-const eager = 5 * time.Minute
+// An outage that lasts longer falls back to the usual backoff. For the first
+// keen of it the rest is a quarter of that: most outages of a relay are a
+// restart, which is over within seconds.
+const (
+	eager = 5 * time.Minute
+	keen  = 10 * time.Second
+)
 
 func newGate(g *engine, t *tunnel, leader bool) *gate {
 	return &gate{g: g, t: t, leader: leader, shut: leader, since: time.Now(), wake: make(chan struct{}), poke: make(chan struct{}, 1)}
@@ -91,15 +97,7 @@ func (gt *gate) enter(lead bool) (probe, ok bool) {
 		}
 		if !gt.probing && (lead || !gt.leader) {
 			gt.probing = true
-			var wait time.Duration
-			switch {
-			case gt.fails == 1:
-				wait = g.RetryMin/2 + time.Duration(rand.Int64N(int64(g.RetryMin)/2+1))
-			case gt.fails > 1 && gt.unheard && time.Since(gt.since) < eager:
-				wait = min(g.RetryMax, g.RetryMin+time.Duration(rand.Int64N(int64(g.RetryMin)+1)))
-			case gt.fails > 1:
-				wait = g.backoff(gt.fails - 2)
-			}
+			wait := gt.pace(time.Since(gt.since))
 			gt.mu.Unlock()
 			if gt.rest(wait) {
 				return true, true
@@ -121,6 +119,24 @@ func (gt *gate) enter(lead bool) (probe, ok bool) {
 			return false, false
 		}
 	}
+}
+
+// pace is how long the prober rests before its next attempt, the gate having
+// been shut for the given time. The caller holds the lock.
+func (gt *gate) pace(shut time.Duration) time.Duration {
+	g := gt.g
+	between := func(lo time.Duration) time.Duration { return lo + time.Duration(rand.Int64N(int64(lo)+1)) }
+	switch {
+	case gt.fails == 0:
+		return 0
+	case gt.unheard && shut < keen:
+		return between(min(max(g.RetryMin/4, 100*time.Millisecond), g.RetryMin))
+	case gt.fails == 1:
+		return between(g.RetryMin / 2)
+	case gt.unheard && shut < eager:
+		return min(g.RetryMax, between(g.RetryMin))
+	}
+	return g.backoff(gt.fails - 2)
 }
 
 func (gt *gate) rest(d time.Duration) bool {
