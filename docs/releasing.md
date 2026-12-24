@@ -1,0 +1,285 @@
+# 发布
+
+本文面向维护者：怎样切一个版本，签名密钥怎样保管，各个分发渠道需要什么、现在到了哪一步，出了问题怎样退回去。运维一个门户看 [operations.md](operations.md)，检查与测试看 [development.md](development.md)。
+
+**现状（2026-12-24）：**
+
+- **0.4.0 没有发布。** 没有标签，没有 GitHub Release，没有向任何渠道提交过。仓库里最新的标签和 Release 是 v0.2.0；0.3.0 也没有发布过。
+- 本文按仓库里的脚本与工作流写成。工作流的签名与各渠道的作业**从来没有实际运行过**，需要的 GitHub 环境、机密、外部仓库和账号都要所有者去建，见[需要运营者提供](#需要运营者提供)。
+- 推送、打标签、创建 Release、部署官方门户、向任何渠道提交，每一次都要所有者当次明确授权。
+
+## 版本与标签
+
+| 标签 | 是什么 | 去向 |
+|---|---|---|
+| `vX.Y.Z` | 正式版本 | GitHub Release，标为最新；配置好的各个渠道 |
+| `vX.Y.Z-rc.N` | `X.Y.Z` 的候选版本 | GitHub 的 pre-release，不标为最新；**不进任何渠道** |
+
+- 版本号的唯一来源是 `main.go` 里的 `var version`。候选版本的源码里写的仍是 `X.Y.Z`，`-rc.N` 只在标签上，由 `scripts/release.sh` 传给构建。
+- 候选版本只适合手工安装试用。程序的更新只认 `X.Y.Z` 三段：门户的下载目录里放候选版本不会被当作可更新的版本；装了候选版本的程序也**不会自动更新**到正式版，要手工重装。
+- 标签指向的提交必须已经在 `origin/main` 的历史上，并且与源码里的版本一致，否则发布流程第一步就停下。
+- 已经发布的标签不要移动或重用。发布流程不会覆盖已有的 Release。
+
+## 一个 Release 里有什么
+
+`scripts/release.sh` 在 `.release/` 里生成 20 个文件，发布流程再加两份签名，一共 22 个。清单由 `scripts/package.py verify` 核对，多一个或少一个都不通过。
+
+| 文件 | 数量 | 内容 |
+|---|---|---|
+| `whalebridge-<系统>-<架构>[.exe]` | 6 | 程序：darwin、linux、windows，各 amd64、arm64 |
+| `whalebridge_<版本>_<amd64\|arm64>.deb` | 2 | Debian、Ubuntu 安装包，**包本身没有签名** |
+| `whalebridge-<版本>-1.<x86_64\|aarch64>.rpm` | 2 | Fedora、RHEL 系安装包，**包本身没有签名** |
+| `whalebridge-<版本>-<x64\|arm64>.msi` | 2 | Windows 安装包，**没有代码签名** |
+| `whalebridge-docker-linux-<架构>.tar.gz` | 2 | 镜像归档，用 `docker load` 导入。没有推送到任何镜像仓库 |
+| `whalebridge-v<版本>.tar.gz` | 1 | 完整包：六个程序、源码、文档和部署模板 |
+| `whalebridge-<版本>.cdx.json` | 1 | CycloneDX 格式的依赖清单 |
+| `whalebridge.rb` | 1 | Homebrew 公式 |
+| `SETUP.md` | 1 | 安装说明 |
+| `RELEASE.json` | 1 | 自动更新用的清单：版本号，六个程序的大小与 SHA-256 |
+| `SHA256SUMS` | 1 | 以上各文件的校验和 |
+| `RELEASE.json.sig` | 1 | 清单的 Ed25519 签名，给已安装的程序核对。发布流程添加 |
+| `SHA256SUMS.sig` | 1 | `SHA256SUMS` 的签名，OpenSSH 格式，给人和安装脚本核对。发布流程添加 |
+
+发布流程还会尝试生成 GitHub 的构建来源证明。这一步允许失败，不保证每个版本都有。
+
+macOS 的程序没有 Apple Developer ID 签名和公证，Windows 的程序和 MSI 没有 Authenticode 签名。
+
+任何人都可以核对下载：
+
+```sh
+sha256sum -c --ignore-missing SHA256SUMS
+ssh-keygen -Y verify -f packaging/allowed_signers -I whalebridge-release \
+  -n whalebridge-release -s SHA256SUMS.sig < SHA256SUMS
+```
+
+`packaging/allowed_signers` 里是发布公钥，应当取自你信任的来源，而不是与下载放在一起的那份。
+
+## 发布签名密钥
+
+一把 Ed25519 密钥，签两样东西：`RELEASE.json` 和 `SHA256SUMS`。
+
+| 一半 | 在哪里 |
+|---|---|
+| 公钥 | `update.go` 的 `releaseKeys`（编译进每个程序）；`packaging/allowed_signers`、`install.sh`、`install.ps1` 里各有一份，`package.py audit <标签>` 核对它们与程序内置的一致 |
+| 私钥 | 只由所有者保管，离线。**不在仓库、镜像和门户服务器上** |
+
+已安装的程序自动更新时，只采用同时满足下面各条的版本：清单带有内置公钥之一的有效签名；版本更高；大小与 SHA-256 一致；试运行 `version` 成功；在这台设备上的预检通过。因此发布页、门户服务器或线路被攻破，都不足以让设备运行被篡改的程序。能做到这一点的只有这把私钥。
+
+它不保护从门户首次安装：那时只有 HTTPS 和同源的 `SHA256SUMS`。从 GitHub 安装 0.4.0 及以后的版本，安装脚本会核对 `SHA256SUMS.sig`，但脚本里的公钥与脚本来自同一个地方，见 [security.md](security.md#59-供应链安装与更新)。
+
+### 生成与保管
+
+```sh
+go run scripts/sign-release.go -new release.key
+```
+
+- 生成 PKCS#8 格式的私钥文件（权限 0600，已存在则拒绝覆盖），并打印公钥。
+- 原件离线保管：加密的移动介质、硬件密钥或密码管理器。至少两份，分开存放。
+- 不要在共享的机器上生成，不要把私钥文件放进仓库目录。
+
+发布流程需要用它签名，办法是把 PEM 全文放进 GitHub 机密 `RELEASE_SIGNING_KEY`。要清楚几件事：
+
+- **放在哪一级，决定了谁接触得到它。** 对仓库有写权限的人读得到仓库一级的机密。请放在名为 `release` 的环境里，并给环境加保护规则。
+- **GitHub 本身始终接触得到。** 这是把签名放进发布流程的代价，换来的是发布不依赖某一台电脑。
+- **它不是备份。** 机密不能从设置页面读回。
+
+推荐的设置（仓库设置 → Environments → `release`，由所有者操作，**没有核对过是否已经配置**）：
+
+1. 先建好环境再放机密。工作流引用一个不存在的环境时，GitHub 会自动建一个没有任何规则的同名环境。
+2. Required reviewers 填所有者自己：每一次发布都要本人点一次批准。
+3. Deployment branches and tags 选 Selected branches and tags，加一条类型为 Tag、模式为 `v*` 的规则。
+4. 取消 Allow administrators to bypass configured protection rules。
+5. 把 `RELEASE_SIGNING_KEY` 加为这个环境的机密，并删掉仓库一级的同名机密。
+
+### 轮换
+
+`releaseKeys` 可以同时列两把公钥。轮换分三次发布完成：
+
+| 发布 | `releaseKeys` | 用哪把私钥签 | 目的 |
+|---|---|---|---|
+| N | 旧 + 新 | 旧 | 现有程序认旧钥，升级后开始同时认新钥 |
+| N+1 及以后 | 旧 + 新 | 新 | 已升级到 N 的程序都能验证 |
+| 再晚一些 | 只有新 | 新 | 去掉旧钥 |
+
+- 跳过了版本 N 的设备不认新钥签的清单，会停在旧版本，要重新安装。N 发布后要等足够久再换。
+- 换用新钥的那一次发布之前，把机密 `RELEASE_SIGNING_KEY` 换成新私钥，并把 `packaging/allowed_signers`、`install.sh`、`install.ps1` 里的公钥换成新的。
+- **没有吊销机制。** 旧私钥泄露后，在还没升级的设备上它始终有效。攻击者还需要控制下载来源才能利用，但这不能当作保障：应尽快完成轮换并通知用户升级。
+- 这套流程按代码的校验逻辑推出，没有演练过。
+
+<a id="分发渠道"></a>
+
+## 分发渠道
+
+每个渠道是 `release.yml` 里独立的一个作业。没有配置齐的渠道自动跳过，并在运行记录里写明缺什么；安装包照样附在 GitHub Release 里。
+
+| 渠道 | 仓库里有什么 | 外部还缺什么 | 状态 |
+|---|---|---|---|
+| GitHub Release | `release.yml` 的 `publish` | `release` 环境与签名机密 | 0.4 未发布 |
+| 门户下载目录 | `scripts/deploy-hub.sh` | 官方门户尚未升级到 0.4 | 未部署 0.4 |
+| Homebrew | 公式由 `package.py formula` 生成 | tap 仓库、令牌 | 未上线，没有用 `brew install` 验证过 |
+| APT、YUM/DNF 仓库 | `scripts/packages.sh`、`scripts/repo.sh` | 托管主机、仓库 GPG 密钥、SSH 账号 | 未上线 |
+| WinGet | `packaging/winget/`，`scripts/channels.py winget` | 令牌、首次提交与微软审核 | 未提交 |
+| Scoop | `packaging/scoop/`，`scripts/channels.py scoop` | bucket 仓库、令牌 | 未上线 |
+| 镜像仓库 | 没有。只有 Release 里的归档 | — | 没有计划写进工作流 |
+
+安装包本身在哪些系统上验证过：CI 里写了 deb、rpm 在 Debian 12、Ubuntu 24.04、Fedora、Rocky 9、AlmaLinux 9 容器里的安装与卸载，以及 MSI 在 Windows 上的安装与卸载（后者允许失败）。**这些作业还没有在 GitHub 上运行过**，本地的验证结果待确认：以打包负责人的 `packaging/README.md` 为准，写本文时它还不存在。
+
+### 机密与变量
+
+除签名密钥外，都放在名为 `channels` 的 GitHub 环境里。
+
+| 名称 | 类型 | 渠道 | 内容与最小权限 |
+|---|---|---|---|
+| `RELEASE_SIGNING_KEY` | 机密，`release` 环境 | GitHub Release | 发布私钥的 PEM 全文 |
+| `HOMEBREW_TAP_TOKEN` | 机密 | Homebrew | 细粒度令牌，只选 tap 仓库，权限 Contents: write |
+| `HOMEBREW_TAP` | 变量，可选 | Homebrew | tap 仓库，默认 `Birditch/homebrew-tap` |
+| `LINUX_REPO_GPG_KEY` | 机密 | APT、YUM/DNF | 仓库签名用的 GPG 私钥，ASCII 格式，恰好一把。**不要与发布密钥共用** |
+| `LINUX_REPO_GPG_PASSPHRASE` | 机密，可选 | 同上 | 它的口令 |
+| `LINUX_REPO_SSH_KEY` | 机密 | 同上 | 上传用的 SSH 私钥。对应的账号只应能写仓库目录 |
+| `LINUX_REPO_BASE_URL` | 变量 | 同上 | 用户访问的网址，末尾不带斜杠，例如 `https://REPO_HOST_PLACEHOLDER/whalebridge` |
+| `LINUX_REPO_TARGET` | 变量 | 同上 | rsync 目标，形如 `用户@主机:/目录` |
+| `LINUX_REPO_KNOWN_HOSTS` | 变量 | 同上 | 那台主机的 `known_hosts` 行。严格核对，不会自动接受 |
+| `WINGET_TOKEN` | 机密 | WinGet | 能派生 `microsoft/winget-pkgs`、写自己的派生仓库、并向上游提 PR 的令牌。需要的确切权限待确认；建议用专门的账号 |
+| `SCOOP_BUCKET_TOKEN` | 机密 | Scoop | 细粒度令牌，只选 bucket 仓库，权限 Contents: write |
+| `SCOOP_BUCKET` | 变量，可选 | Scoop | bucket 仓库，默认 `Birditch/scoop-bucket` |
+
+工作流自己的 `github.token` 只有 `publish` 作业有写权限：`contents`（建 Release）、`id-token` 与 `attestations`（来源证明）。`publish` 不检出仓库，不运行仓库里的代码。
+
+### 要在外部办的事
+
+| 事项 | 用于 |
+|---|---|
+| 新建公开仓库 `Birditch/homebrew-tap`，里面有 `Formula/` | `brew install birditch/tap/whalebridge` |
+| 新建公开仓库 `Birditch/scoop-bucket`，里面有 `bucket/` | Scoop |
+| 一台静态文件主机和域名，支持 HTTPS 与经 SSH 的 rsync | APT、YUM/DNF 仓库 |
+| 生成仓库专用的 GPG 密钥，公布它的指纹 | 同上 |
+| 向 `microsoft/winget-pkgs` 首次提交并通过审核 | WinGet。标识是 `Birditch.WhaleBridge` |
+| Apple Developer ID 与公证 | macOS 程序不再被系统拦下。工作流里没有这一步 |
+| Windows 代码签名证书 | SmartScreen 与企业环境。工作流里没有这一步 |
+
+### 软件包仓库的布局
+
+`scripts/repo.sh <软件包目录> <输出目录>` 把 deb 与 rpm 变成一个静态目录，只生成，不上传：
+
+| 路径 | 内容 |
+|---|---|
+| `whalebridge.asc` | 仓库公钥 |
+| `whalebridge.list`、`whalebridge.repo` | 用户机器上的来源配置 |
+| `apt/` | `dists/stable/`（签过名的 `InRelease`、`Release.gpg`）和 `pool/` |
+| `rpm/x86_64/`、`rpm/aarch64/` | 逐个签名的 rpm 和签过名的 `repodata/` |
+
+- 它只包含交给它的那一版，不保留历史索引；上传时旧的包文件留在服务器上。
+- rpm 在这里重新签了名，所以与 Release 里的同名文件 SHA-256 不同。
+- 候选版本会被拒绝。
+
+## 在自己的电脑上构建与签名
+
+给[自建的门户](operations.md#六准备程序文件)准备程序文件，或者演练。从一份干净导出的源码构建，未提交的改动和未跟踪的文件就进不了产物：
+
+```sh
+rev=$(git rev-parse --short=12 HEAD)
+src=$(mktemp -d)
+git archive HEAD | tar -xf - -C "$src"
+cd "$src"
+REVISION=$rev ./scripts/build.sh
+go run scripts/sign-release.go -key <发布签名私钥> -dir dist -version 0.4.0
+```
+
+- 导出的目录里没有 Git 仓库，所以**必须**给 `REVISION`，否则部署脚本读不出正确的修订。
+- `dist/` 里得到六个程序、`SHA256SUMS`、`SHA256SUMS.sig`、`RELEASE.json`、`RELEASE.json.sig`，可以直接交给 `deploy-hub.sh`。
+- `-version` 必须等于程序的版本，部署脚本会核对。
+- 用自己的密钥时，先把公钥写进 `update.go` 的 `releaseKeys` 再构建，否则设备不认这份签名。
+
+完整演练一遍发布资产（需要 Docker 与 buildx，并联网下载固定版本的工具）：
+
+```sh
+./scripts/release.sh v0.4.0 --allow-dirty
+```
+
+结果在 `.release/`，没有签名。目录已存在时脚本拒绝运行。`--allow-dirty` 只用于演练。
+
+## 切一个版本
+
+### 一、准备
+
+1. 改 `main.go` 的 `version`。
+2. 改引用它的文件：`compose.yaml`、`deploy/compose.device.yaml`、`deploy/compose.hub.yaml`、`scripts/compose_smoke.py`、`scripts/check-deploy.sh`、`SETUP.md`、`SECURITY.md`。漏了哪个，`python3 scripts/package.py audit` 会指出来。
+3. 在 `CHANGELOG.md` 写 `## [X.Y.Z]` 小节，更新 `RELEASE.md`。Release 的正文就是 `RELEASE.md` 全文加上变更记录里这个版本的小节。候选版本按 `X.Y.Z-rc.N` 找小节，找不到就只用 `RELEASE.md`。
+4. 确认旧版本还能升上来：`whale version` 的格式和 `whale daemon --check` 的结论行不能变，新版本要读得懂旧版本的状态目录。
+5. 数据库的表结构变了的，写清楚迁移和回滚。
+6. `./scripts/check.sh` 全部通过，再用 `./scripts/release.sh vX.Y.Z` 演练一遍。
+
+### 二、发布（需要所有者授权）
+
+1. 合并到 `main` 并推送，等 CI 通过。
+2. 建议先打 `vX.Y.Z-rc.1`，走一遍完整流程，从 pre-release 手工安装试用。
+3. 打标签并推送：
+
+   ```sh
+   git tag -a vX.Y.Z -m "WhaleBridge vX.Y.Z"
+   git push origin vX.Y.Z
+   ```
+
+4. `release.yml` 依次运行：
+
+   | 作业 | 做什么 |
+   |---|---|
+   | `tag` | 审计；标签等于源码版本；提交在 `origin/main` 上 |
+   | `checks` | 重跑 CI，用 `release.sh` 生成资产，在两种架构上安装演示，在五个发行版里装卸 deb、rpm |
+   | `publish` | 等 `release` 环境批准 → 核对校验和与清单 → 确认私钥与程序内置的公钥相符 → 签名并各自验证 → 来源证明 → 确认标签没有移动 → 建 Release |
+   | `channels` | 看哪些渠道配置齐了 |
+   | `homebrew`、`linux`、`winget`、`scoop` | 各自发布，前两个和 Scoop 发布后会取回来比对 |
+
+   没有配置签名机密，或私钥对不上，就不发布。
+
+### 三、部署官方门户（需要所有者授权）
+
+设备向自己登录的门户要更新，所以新版本要放进门户的下载目录才算到了用户手里：把 Release 的资产下载到一个目录，先备份数据库，再运行 `deploy-hub.sh <目录>`，见 [operations.md](operations.md#升级与回滚)。
+
+先门户，后设备：Release 一旦标为最新，下载目录为空的门户就会把更新请求转到它。
+
+### 四、发布之后核对
+
+- [ ] 从 Release 下载，按[上面的命令](#一个-release-里有什么)核对校验和与签名。
+- [ ] 用 `install.sh` 在一台干净的机器上安装。
+- [ ] 在一台测试设备上 `whale update --check` 看到新版本，更新后 `whale status` 正常。
+- [ ] 各个已配置的渠道装得上。WinGet 要等微软合并 PR 才有。
+
+## 出了问题怎样退回去
+
+**已经更新的设备不会自动降级**，程序只接受更高的版本。唯一的例外是新版本装上以后一直连不上中继：设备会自己换回旧版本，并跳过那个版本。所以真正的修复办法是**尽快发布一个更高的版本**；下面的做法只是止住扩散。
+
+| 渠道 | 怎样止住 |
+|---|---|
+| 门户 | `deploy-hub.sh --rollback` 换回上一个镜像和上一套下载文件，还没更新的设备就停在旧版本。表结构变过的要先处理数据库，见[回滚](operations.md#回滚) |
+| GitHub Release | 把它改成 pre-release，或把上一个版本重新标为最新。不要删掉标签再用同一个版本号重发 |
+| Homebrew、Scoop | 在 tap、bucket 仓库里还原那一次提交。已经装上的用户不会自动降级 |
+| APT、YUM/DNF | 用上一版的 deb、rpm 重新运行 `repo.sh` 并上传，新安装的就回到旧版。已经装上的不会自动降级 |
+| WinGet | 向 `microsoft/winget-pkgs` 提 PR 移除那个版本 |
+
+这些步骤都没有演练过。
+
+想让一个版本慢慢铺开，目前没有按比例发布的机制。能控制的只有门户：先不放进下载目录，用几台测试设备手工安装；确认之后再放。
+
+## 仍要手工做的
+
+- 改版本号、写变更记录、打标签、批准 `release` 环境。
+- 部署门户。工作流不会碰任何门户。
+- 签名密钥、仓库 GPG 密钥的生成、保管与轮换。
+- WinGet 的审核跟进。
+- macOS 公证与 Windows 代码签名：没有证书，也没有写进流程。
+- 在真实的 Windows 机器上验证。
+
+## 需要运营者提供
+
+| 事项 | 状态 |
+|---|---|
+| 0.4.0 是否发布、何时发布，要不要先发候选版本 | 待运营者确定 |
+| `release` 环境、保护规则和 `RELEASE_SIGNING_KEY` 是否已经配置 | 待运营者确定 |
+| 发布私钥的离线备份在哪里、有几份 | 待运营者确定。不要把答案写进仓库 |
+| Homebrew tap 与 Scoop bucket 的仓库名和令牌 | 待运营者确定 |
+| 软件包仓库的主机、域名、SSH 账号 | 待运营者确定，文档里用 `REPO_HOST_PLACEHOLDER` |
+| 仓库 GPG 密钥及其公开的指纹 | 待运营者确定 |
+| WinGet 由哪个账号提交 | 待运营者确定 |
+| 是否购买 Apple Developer ID 与 Windows 代码签名证书 | 待运营者确定 |
+| 是否把镜像推送到公共镜像仓库 | 待运营者确定 |
