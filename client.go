@@ -876,11 +876,12 @@ func logout(ctx context.Context, force bool) (done []string, err error) {
 
 // agentStanding is the background service of this computer.
 type agentStanding struct {
-	Installed bool `json:"installed"`
-	Running   bool `json:"running"`
-	PID       int  `json:"pid,omitempty"`
-	Disabled  bool `json:"disabled,omitempty"` // macOS: switched off in System Settings, so not started at login
-	ByHand    bool `json:"byHand,omitempty"`   // a whale daemon somebody runs by hand is at work, not the service the system keeps
+	Installed bool   `json:"installed"`
+	Running   bool   `json:"running"`
+	PID       int    `json:"pid,omitempty"`
+	Disabled  bool   `json:"disabled,omitempty"` // macOS: switched off in System Settings, so not started at login
+	ByHand    bool   `json:"byHand,omitempty"`   // a whale daemon somebody runs by hand is at work, not the service the system keeps
+	Scope     string `json:"scope"`              // user: the service of whoever signed in; system: the machine's, started with it
 }
 
 // offered is one service of this device: what the hub says about it, and
@@ -962,6 +963,9 @@ func survey(ctx context.Context, dir string) *standing {
 	o.Managed = packaging()
 	if b, e := newBackground(); e == nil {
 		o.Agent.Installed, o.Agent.Running, o.Agent.PID = b.state()
+		if o.Agent.Scope = "user"; b.machine() {
+			o.Agent.Scope = "system"
+		}
 		o.Agent.Disabled = o.Agent.Installed && b.disabled()
 		o.log = b.logs()
 	}
@@ -1099,6 +1103,11 @@ func (o *standing) print(w io.Writer) {
 	_, _ = fmt.Fprintf(w, "鲸桥 %s\n", o.Version)
 	if !o.Enrolled {
 		line("状态    ", "这台电脑还没有登录。运行 whale login 开始")
+		// Somebody without administrator rights looks at their own service by
+		// default, and may not know the machine has one of its own.
+		if o.Agent.Scope == "user" && systemHome() != "" && exists(systemHome()) {
+			line("提示    ", "这台机器上有系统级的鲸桥服务，它由管理员管理：用 sudo whale status 查看")
+		}
 		return
 	}
 	name := o.Name
@@ -1144,6 +1153,8 @@ func (o *standing) print(w io.Writer) {
 		switch {
 		case o.Agent.Running && o.Agent.Disabled:
 			line("后台服务", "运行中（进程 "+strconv.Itoa(o.Agent.PID)+"），但已在“系统设置 → 通用 → 登录项与扩展”里被关闭，下次登录不会自动启动。在那里重新打开，或运行 whale start")
+		case o.Agent.Running && o.Agent.Scope == "system":
+			line("后台服务", "运行中（进程 "+strconv.Itoa(o.Agent.PID)+"），系统级服务，开机自动启动")
 		case o.Agent.Running:
 			line("后台服务", "运行中（进程 "+strconv.Itoa(o.Agent.PID)+"），登录后自动启动")
 		case o.Agent.ByHand:
