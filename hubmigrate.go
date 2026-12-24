@@ -20,9 +20,17 @@ import (
 // same as before. A machine enrolled with an older program therefore stays
 // connected across the upgrade.
 //
+// Who may reach a service privately stays who could: the machines that were
+// enrolled to reach that bridge, and where there were none, nobody. A list
+// left empty would mean every device of the account, and the upgrade is not
+// the one to open that.
+//
 // The old tables are read and left as they are. Going back to the program
 // that wrote them means setting the schema entry of wb_meta back to 1; what
-// was changed in between is then missing from them.
+// was changed in between is then missing from them. Upgrading once more
+// starts from the old tables again, which were the ones in use meanwhile:
+// what 0.4 had added before, devices that signed in with it and services
+// beyond the first, is dropped, and those devices sign in again.
 func (s *hubStore) migrate1() error {
 	type bridge struct {
 		id, name, link  string
@@ -69,28 +77,41 @@ func (s *hubStore) migrate1() error {
 		}
 	}
 	// Device names are unique within an account. A machine that reached a
-	// bridge privately was called by a label, which may be anything.
+	// bridge privately was called by a label, which may be anything. It is the
+	// one to give way: computers are named first and keep what they are called.
 	taken := map[int64]map[string]bool{}
 	name := func(uid int64, want string) string {
 		if taken[uid] == nil {
 			taken[uid] = map[string]bool{}
 		}
-		if clean, ok := deviceName(want); ok {
+		// 0.3 took a slash in a name.
+		if clean, ok := deviceName(strings.ReplaceAll(want, "/", "-")); ok {
 			want = clean
 		} else {
 			want = "设备"
 		}
-		got := want
+		got, base := want, []rune(want)
 		for n := 2; taken[uid][got]; n++ {
-			got = want + "-" + strconv.Itoa(n)
+			tail := "-" + strconv.Itoa(n)
+			got = strings.TrimSpace(string(base[:min(len(base), 48-len(tail))])) + tail
 		}
 		taken[uid][got] = true
 		return got
 	}
+	called := map[string]string{}
+	for _, b := range bridges {
+		called[b.id] = name(b.uid, b.name)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	return s.txWithin(ctx, func(run func(string, ...any) error) error {
-		// A run that was cut off left nothing: all of it is one change.
+		// A run that was cut off left nothing: all of it is one change. What
+		// an upgrade before a return to 0.3 wrote makes way.
+		for _, table := range []string{"wb_services", "wb_devices"} {
+			if e := run("DELETE FROM " + table + " WHERE 1 = 1"); e != nil {
+				return e
+			}
+		}
 		const device = "INSERT INTO wb_devices (id, uid, name, fingerprint, created, expires, seen, platform, version) VALUES (?, ?, ?, ?, ?, ?, 0, '', '')"
 		for _, b := range bridges {
 			id, fingerprint, expires := "", "", int64(0)
@@ -100,7 +121,7 @@ func (s *hubStore) migrate1() error {
 				// A bridge whose computer was taken off it waits for the next one.
 				id = randomID("d-", 12)
 			}
-			if e := run(device, id, b.uid, name(b.uid, b.name), fingerprint, b.created, expires); e != nil {
+			if e := run(device, id, b.uid, called[b.id], fingerprint, b.created, expires); e != nil {
 				return e
 			}
 			var allow []string
@@ -109,6 +130,9 @@ func (s *hubStore) migrate1() error {
 					return e
 				}
 				allow = append(allow, a.id)
+			}
+			if len(allow) == 0 {
+				allow = []string{id}
 			}
 			// What a bridge carried before 0.4 was Orca, reached through its
 			// address. That is what the service says now.
