@@ -725,3 +725,69 @@ func TestSoundingRhythmLeavesRoomForTheRepeatedSYN(t *testing.T) {
 		t.Fatalf("前 5 次用了 %v，节奏是 %v", span, step)
 	}
 }
+
+// On a device, losing the presence connection shuts the gate at once, even
+// while slots still look alive: its return is then a probe from the first
+// attempt on, which goes out without a rest, and a slot that fails meanwhile
+// waits for it. Against a relay older than wb2 the gate stays open, because
+// there the pool would have to test it and a healthy pool does not dial.
+func TestLosingTheMonitorShutsTheGate(t *testing.T) {
+	l := setup(t, 8)
+	g := newEngine(loadTest(t, l.path("device")))
+	gt := g.routes["orca"].gate
+	if probe, ok := gt.enter(true); !probe || !ok {
+		t.Fatal("监测连接没有轮到探测")
+	}
+	gt.settle(true, true, nil, "")
+	gt.settle(false, true, nil, "") // a slot beside it
+	gt.lost()
+	if shut, live := gt.state(); !shut || live != 1 {
+		t.Fatalf("监测连接断开后 shut=%v live=%d", shut, live)
+	}
+	waiting := make(chan bool, 1)
+	go func() {
+		probe, ok := gt.enter(false)
+		waiting <- !probe && ok
+	}()
+	select {
+	case <-waiting:
+		t.Fatal("监测连接还没有回来，一条通道就过了闸门")
+	case <-time.After(50 * time.Millisecond):
+	}
+	begun := time.Now()
+	if probe, ok := gt.enter(true); !probe || !ok || time.Since(begun) > 50*time.Millisecond {
+		t.Fatalf("重新注册的那一次应当立即作为探测出发：probe=%v ok=%v，等了 %v", probe, ok, time.Since(begun))
+	}
+	if !gt.searching() {
+		t.Fatal("刚断开的监测连接应当密集探测")
+	}
+	gt.settle(true, true, nil, "")
+	if shut, live := gt.state(); shut || live != 2 {
+		t.Fatalf("重新注册后 shut=%v live=%d", shut, live)
+	}
+	select {
+	case through := <-waiting:
+		if !through {
+			t.Fatal("闸门打开后等着的通道没有通过")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("闸门打开后等着的通道仍在等")
+	}
+	g.stop(false)
+
+	g = newEngine(loadTest(t, l.path("device")))
+	defer g.stop(false)
+	gt = g.routes["orca"].gate
+	g.relaySpeaks(false)
+	if probe, ok := gt.enter(true); !probe || !ok {
+		t.Fatal("首次注册没有轮到监测连接")
+	}
+	gt.settle(true, true, nil, "") // the relay turns out to be an old one
+	if !gt.old {
+		t.Fatal("中继没有说 wb2，闸门却没有按旧中继处理")
+	}
+	gt.lost()
+	if shut, _ := gt.state(); shut {
+		t.Fatal("对着旧中继，监测连接断开不应当关上闸门")
+	}
+}

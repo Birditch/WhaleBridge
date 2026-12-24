@@ -73,7 +73,7 @@ func (g *engine) keepMonitor(t *tunnel) {
 		}
 		why := g.attend(t, c, func() byte { return g.probeTarget(t) })
 		c.Close()
-		t.gate.left()
+		t.gate.lost()
 		t.update(func(s *Status) {
 			s.Online, s.Since = false, time.Now().UTC()
 			s.ReconnectReason, s.ReconnectAt = why, s.Since

@@ -30,6 +30,16 @@ var errSilent = errors.New("connection ended before the relay answered")
 // On a device only the presence connection probes, which also makes it the
 // first to register and to learn the relay's heartbeat.
 //
+// On a device the gate also shuts the moment the presence connection is lost,
+// whatever else still looks alive. That connection is the one whose silence
+// is noticed within seconds; idle slots learn of a dead path a heartbeat
+// later. Its return is then a probe from the first attempt on, paced and
+// repeated like one, instead of a dial among others that backs off on its
+// own, and the slots that find out meanwhile wait for it instead of each
+// starting a dial that the kernel repeats only seconds apart. The access side
+// keeps its gate open when its presence connection goes: measured, requests
+// that each dial for themselves were back no later than behind one prober.
+//
 // A relay older than wb2 admits the presence connection and the pool
 // independently of each other, and keeps turning a new presence connection
 // down until its own heartbeat has noticed that the previous one is gone. A
@@ -253,6 +263,21 @@ func (gt *gate) settle(probe, ok bool, e error, why string) {
 func (gt *gate) left() {
 	gt.mu.Lock()
 	gt.live--
+	gt.mu.Unlock()
+}
+
+// lost gives back the place of a device's presence connection and shuts the
+// gate, so that its next registration is the probe. The first attempt goes
+// out at once. Against a relay older than wb2 the gate stays as it is: there
+// the pool tests it, and a healthy pool has no reason to dial.
+func (gt *gate) lost() {
+	gt.mu.Lock()
+	gt.live--
+	if !gt.shut && !gt.old {
+		gt.shut, gt.fails, gt.unheard, gt.cuts = true, 0, false, false
+		gt.since = time.Now()
+		gt.begun = gt.since
+	}
 	gt.mu.Unlock()
 }
 
