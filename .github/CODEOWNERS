@@ -5,34 +5,61 @@
 # 以下文件关系到安全红线（见 CONTRIBUTING.md），单独列出。
 # 增加维护者时，这些条目应继续保留熟悉安全边界的审阅者。
 
-# 证书签发、配置校验与 TLS 参数、指纹计算
-/pki.go @Birditch
-/config.go @Birditch
+# 证书签发、配置校验与 TLS 参数、指纹计算、信任的根
+/internal/tunnel/pki.go @Birditch
+/internal/tunnel/config.go @Birditch
+/internal/tunnel/roots.go @Birditch
 
-# 中继的身份、指纹与路由授权检查，线协议
-/relay.go @Birditch
-/wire.go @Birditch
+# 中继的身份、指纹与路由授权检查，经公开地址进来的连接，线协议
+/internal/tunnel/relay.go @Birditch
+/internal/wire/ @Birditch
 
 # 管理接口的认证与监听、规则写入、管理页面
-/runtime.go @Birditch
-/management.go @Birditch
-/console.html @Birditch
+/internal/tunnel/runtime.go @Birditch
+/internal/tunnel/management.go @Birditch
+/internal/tunnel/console.html @Birditch
 
-# 固定目标拨号、回环接入、断流且不重放
-/device.go @Birditch
-/access.go @Birditch
-/session.go @Birditch
+# 固定目标拨号、目标只能在本机或经明确同意的私有网段、回环接入、断流且不重放
+/internal/tunnel/device.go @Birditch
+/internal/tunnel/scope.go @Birditch
+/internal/tunnel/access.go @Birditch
+/internal/tunnel/session.go @Birditch
+
+# 服务模板：哪些目标可以接出，默认的访问方式
+/internal/templates/ @Birditch
+
+# 门户：登录、会话与密钥、设备身份的签发、谁能改什么
+/internal/hub/ @Birditch
+
+# 门户的网页与它的内容安全策略
+/internal/webui/ @Birditch
+/web/ @Birditch
+
+# 设备端：凭据的保存、自动更新认哪些发布公钥、卸载
+/internal/agent/ @Birditch
+
+# 后台服务的安装与权限
+/internal/platform/ @Birditch
+
+# 对特定应用的适配，只能留在这里，不进引擎
+/internal/orca/ @Birditch
 
 # 依赖
 /go.mod @Birditch
 /go.sum @Birditch
+/web/package.json @Birditch
+/web/package-lock.json @Birditch
 
-# 部署边界、发布内容与自动化
+# 安装脚本、部署边界、发布内容与自动化
+/install.sh @Birditch
+/install.ps1 @Birditch
+/embed.go @Birditch
 /Dockerfile @Birditch
 /.dockerignore @Birditch
 /.gitignore @Birditch
 /compose.yaml @Birditch
 /deploy/ @Birditch
+/packaging/ @Birditch
 /scripts/ @Birditch
 /.github/ @Birditch
 /SECURITY.md @Birditch
