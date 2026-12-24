@@ -14,11 +14,6 @@ import (
 	"syscall"
 )
 
-var version = "0.4.0"
-
-// revision names the source a release was built from. The build fills it in.
-var revision = ""
-
 func main() {
 	setupLog()
 	os.Exit(finish(execute(os.Args[1:]), os.Stderr))

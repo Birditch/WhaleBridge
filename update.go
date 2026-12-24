@@ -18,7 +18,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -32,22 +31,6 @@ import (
 // releaseKeys are the Ed25519 public keys that may sign a release manifest.
 // A second key is listed for a while when the first is being replaced.
 var releaseKeys = []string{"W0pNnr7t/dPO/ZMRtpBn9revPPmwTM17Zl053u7vzjU="}
-
-// newer reports whether version a is later than b.
-func newer(a, b string) bool {
-	if !validVersion.MatchString(a) || !validVersion.MatchString(b) {
-		return false
-	}
-	x, y := strings.Split(a, "."), strings.Split(b, ".")
-	for i := range x {
-		m, _ := strconv.Atoi(x[i])
-		n, _ := strconv.Atoi(y[i])
-		if m != n {
-			return m > n
-		}
-	}
-	return false
-}
 
 func assetName() string {
 	name := "whalebridge-" + runtime.GOOS + "-" + runtime.GOARCH

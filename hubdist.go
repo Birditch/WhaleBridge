@@ -21,7 +21,6 @@ var hubInstaller string
 
 var (
 	validDownload = regexp.MustCompile(`^(?:whalebridge-(?:darwin|linux|windows)-(?:amd64|arm64)(?:\.exe)?|SHA256SUMS|RELEASE\.json|RELEASE\.json\.sig)$`)
-	validVersion  = regexp.MustCompile(`^(?:0|[1-9][0-9]{0,5})\.(?:0|[1-9][0-9]{0,5})\.(?:0|[1-9][0-9]{0,5})$`)
 )
 
 // manifest describes one published version. Clients accept it only with a
