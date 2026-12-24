@@ -380,6 +380,7 @@ func (k *keeper) consult(ctx context.Context, now time.Time, online bool) (vouch
 		k.denied, k.deniedAt, k.out = 0, time.Time{}, false
 		k.explain(nil)
 		k.reconcile(v, was)
+		debugf("已向门户对账：账号里这台设备有 %d 个服务，本机在跑 %d 个，其中 %d 个被停用", len(v.Device.Services), len(k.m.state.Services), len(k.halted))
 		return vouched, false
 	case revoked(e):
 		k.denied, k.deniedAt = 0, time.Time{}

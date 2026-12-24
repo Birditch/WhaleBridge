@@ -19,7 +19,10 @@ var version = "0.4.0"
 // revision names the source a release was built from. The build fills it in.
 var revision = ""
 
-func main() { os.Exit(finish(execute(os.Args[1:]), os.Stderr)) }
+func main() {
+	setupLog()
+	os.Exit(finish(execute(os.Args[1:]), os.Stderr))
+}
 
 // errSaid ends a command that has already told the person what went wrong.
 var errSaid = errors.New("已经说明")

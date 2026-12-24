@@ -1,7 +1,6 @@
 package main
 
 import (
-	"log"
 	"sync"
 	"time"
 )
@@ -61,18 +60,7 @@ func (j *journal) add(level, route, peer, code, text string) {
 	if quiet {
 		return
 	}
-	where := route
-	if peer != "" {
-		where += "/" + peer
-	}
-	if where != "" {
-		where += " "
-	}
-	if skipped > 0 {
-		log.Printf("[%s] %s%s (%s，此前 %d 条同类已省略)", level, where, text, code, skipped)
-	} else {
-		log.Printf("[%s] %s%s (%s)", level, where, text, code)
-	}
+	logs.event(Event{At: now, Level: level, Route: route, Peer: peer, Code: code, Text: text}, skipped)
 }
 
 // recent returns up to limit events, newest first.

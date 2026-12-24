@@ -7,7 +7,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"log"
 	"net"
 	"net/http"
 	"net/url"
@@ -355,7 +354,7 @@ func cmdConnect(ctx context.Context, args []string) error {
 // connectStdio carries one connection between this process's standard input
 // and output and the service. Nothing but the stream goes to standard output.
 func connectStdio(ctx context.Context, m *machine, where *serviceSeen) error {
-	log.SetOutput(io.Discard) // standard error belongs to whoever started this
+	logTo(io.Discard) // standard error belongs to whoever started this
 	cfg, e := accessTo(m, where.Route, "")
 	if e != nil {
 		return e
