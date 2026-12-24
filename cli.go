@@ -689,42 +689,6 @@ func noArgs(name string, args []string) error {
 	return nil
 }
 
-// restart has the service manager end the service and start it again.
-func (b *background) restart() error {
-	switch b.system {
-	case "linux-system", "windows-system":
-		if installed, _, _ := b.state(); !installed {
-			return b.ensure()
-		}
-		if e := b.systemRestart(); e != nil {
-			return e
-		}
-	case "darwin":
-		found := b.loaded()
-		if len(found) == 0 {
-			return b.ensure()
-		}
-		for _, l := range found {
-			if out, e := tool("/bin/launchctl", "kickstart", "-k", l.domain+"/"+serviceLabel); e != nil {
-				return errors.New("系统没有重新启动后台服务（" + l.domain + "）：" + plain(out))
-			}
-		}
-	case "linux":
-		if installed, _, _ := b.state(); !installed {
-			return b.ensure()
-		}
-		if out, e := tool("systemctl", "--user", "restart", serviceUnit); e != nil {
-			return errors.New("后台服务没有重新启动：" + plain(out))
-		}
-	default:
-		return errNoService
-	}
-	if !b.started() {
-		return errors.New("后台服务重新启动后没有保持运行。查看日志：whale logs")
-	}
-	return nil
-}
-
 func cmdLogs(ctx context.Context, args []string) error {
 	f := flag.NewFlagSet("logs", flag.ContinueOnError)
 	n := f.Int("n", 80, "显示最后多少行")
@@ -824,4 +788,107 @@ func tail(file *os.File, w io.Writer, n int) error {
 // versionInfo is what "version --json" prints.
 func versionInfo() map[string]string {
 	return map[string]string{"version": version, "revision": revision, "os": runtime.GOOS, "arch": runtime.GOARCH, "go": runtime.Version()}
+}
+
+func updateCommand(ctx context.Context, f *flag.FlagSet, args []string) error {
+	auto := f.String("auto", "", "on 或 off：是否自动更新")
+	only := f.Bool("check", false, "只检查，不安装")
+	if e := parse(f, args); e != nil {
+		return e
+	}
+	if f.NArg() != 0 {
+		return misuse("多余参数，请查看 whale update -h")
+	}
+	if *auto != "" && *auto != "on" && *auto != "off" {
+		return misuse("auto 请填 on 或 off")
+	}
+	dir, e := stateDir()
+	if e != nil {
+		return e
+	}
+	// A computer that signed out still knows its hub and keeps its settings,
+	// and is updated like any other.
+	var known *localState
+	m, e := openMachine(dir)
+	switch {
+	case e == nil:
+		known = m.state
+	case errors.Is(e, errLoggedOut):
+		if known, e = readState(dir); e != nil {
+			return e
+		}
+	case !errors.Is(e, errNotEnrolled):
+		return e
+	}
+	exe, brewed, e := program()
+	if e != nil {
+		return e
+	}
+	if *auto != "" {
+		if known == nil {
+			return errNotEnrolled
+		}
+		want := ""
+		if *auto == "off" {
+			want = "off"
+		}
+		if e = amend(dir, func(st *localState) (bool, error) {
+			changed := st.Update != want
+			st.Update = want
+			return changed, nil
+		}); e != nil {
+			return e
+		}
+		switch {
+		case *auto == "off":
+			fmt.Println("已关闭自动更新。需要时运行 whale update。")
+		case brewed:
+			fmt.Println(upgradeWith(packaging()))
+		default:
+			fmt.Println("已打开自动更新：有新版本时，后台服务在空闲时自动换用。")
+		}
+		return nil
+	}
+	var p *portal
+	if m != nil {
+		p = m.hub
+	} else {
+		address := os.Getenv("WHALE_HUB")
+		if known != nil {
+			address = known.Hub
+		}
+		if address == "" {
+			address = officialHub
+		}
+		if p, e = newPortal(address); e != nil {
+			return e
+		}
+	}
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Minute)
+	defer cancel()
+	r, e := latest(ctx, p)
+	if e != nil {
+		return e
+	}
+	switch {
+	case !newer(r.Version, version):
+		fmt.Printf("已是最新版本 %s。\n", version)
+	case brewed:
+		fmt.Printf("有新版本 %s。%s\n", r.Version, upgradeWith(packaging()))
+	case *only:
+		fmt.Printf("有新版本 %s（现在是 %s）。运行 whale update 安装。\n", r.Version, version)
+	default:
+		note, e := upgrade(ctx, p, r, exe, dir, false)
+		if e != nil {
+			return e
+		}
+		if note != "" {
+			fmt.Println(note)
+		}
+		fmt.Printf("已更新到 %s。后台服务会在没有人连接时自动换用新版本，通常在一两分钟内。\n", r.Version)
+		if m != nil {
+			fmt.Printf("原来的 %s 先留着：新版本连上服务器后删除，一直连不上就自动换回。\n", version)
+		}
+	}
+	return nil
 }

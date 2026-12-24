@@ -674,3 +674,39 @@ func lingering() bool {
 	out, e := tool("loginctl", "show-user", strconv.Itoa(os.Getuid()), "--property=Linger")
 	return e != nil || !strings.Contains(out, "Linger=no")
 }
+
+// restart has the service manager end the service and start it again.
+func (b *background) restart() error {
+	switch b.system {
+	case "linux-system", "windows-system":
+		if installed, _, _ := b.state(); !installed {
+			return b.ensure()
+		}
+		if e := b.systemRestart(); e != nil {
+			return e
+		}
+	case "darwin":
+		found := b.loaded()
+		if len(found) == 0 {
+			return b.ensure()
+		}
+		for _, l := range found {
+			if out, e := tool("/bin/launchctl", "kickstart", "-k", l.domain+"/"+serviceLabel); e != nil {
+				return errors.New("系统没有重新启动后台服务（" + l.domain + "）：" + plain(out))
+			}
+		}
+	case "linux":
+		if installed, _, _ := b.state(); !installed {
+			return b.ensure()
+		}
+		if out, e := tool("systemctl", "--user", "restart", serviceUnit); e != nil {
+			return errors.New("后台服务没有重新启动：" + plain(out))
+		}
+	default:
+		return errNoService
+	}
+	if !b.started() {
+		return errors.New("后台服务重新启动后没有保持运行。查看日志：whale logs")
+	}
+	return nil
+}

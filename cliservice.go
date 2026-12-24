@@ -117,11 +117,6 @@ func addService(ctx context.Context, m *machine, o addOptions) (*addition, error
 	return out, nil
 }
 
-// hint fills a template's advice in for one service.
-func (t template) hint(name, device string) string {
-	return strings.NewReplacer("{name}", name, "{device}", device).Replace(t.next)
-}
-
 // reaching says how a service is reached, for whoever has just made or
 // changed it.
 func reaching(w io.Writer, s serviceSeen, t template, device string) {

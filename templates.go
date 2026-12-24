@@ -87,3 +87,8 @@ func targetFrom(written string, t template) (string, error) {
 	}
 	return net.JoinHostPort(host, port), nil
 }
+
+// hint fills a template's advice in for one service.
+func (t template) hint(name, device string) string {
+	return strings.NewReplacer("{name}", name, "{device}", device).Replace(t.next)
+}
