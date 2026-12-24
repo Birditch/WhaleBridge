@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"whalebridge/internal/version"
 )
 
 // A reading of the relay counts what really happened: the stream that was
@@ -30,7 +32,7 @@ func TestVitalsCountWhatHappened(t *testing.T) {
 	if after.Up != int64(len(payload)) || after.Down != int64(len(payload)) {
 		t.Fatalf("流量计数不对：上行 %d，下行 %d，应为 %d", after.Up, after.Down, len(payload))
 	}
-	if after.Routines == 0 || after.Memory == 0 || after.Heap == 0 || after.Uptime <= 0 || after.Version != version {
+	if after.Routines == 0 || after.Memory == 0 || after.Heap == 0 || after.Uptime <= 0 || after.Version != version.Current {
 		t.Fatalf("进程自身的读数缺失：%+v", after)
 	}
 	// A dial check is not a stream and does not count as one.

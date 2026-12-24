@@ -16,6 +16,8 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	"whalebridge/internal/version"
 )
 
 type service struct {
@@ -82,7 +84,7 @@ func (s *service) report() report {
 	if g == nil {
 		return report{ReloadFailed: true}
 	}
-	r := report{Limit: g.Limit, Version: version, ReloadFailed: s.bad, Expires: g.leaf.NotAfter}
+	r := report{Limit: g.Limit, Version: version.Current, ReloadFailed: s.bad, Expires: g.leaf.NotAfter}
 	if s.management != nil {
 		r.Rules = s.management.list(g.Config)
 	}
@@ -290,7 +292,7 @@ func run(ctx context.Context, cfg *settings, path string, container bool) error 
 		return e
 	}
 	defer svc.close()
-	log.Printf("WhaleBridge %s 已启动，角色 %s", version, cfg.Role)
+	log.Printf("WhaleBridge %s 已启动，角色 %s", version.Current, cfg.Role)
 	if cfg.Role == "device" && !cfg.AllowSleep {
 		if release, ok := keepAwake(); ok {
 			defer release()

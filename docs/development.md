@@ -24,7 +24,7 @@ go build -o whale ./cmd/whale           # 只构建当前平台
 
 | 环境变量 | 作用 |
 |---|---|
-| `VERSION` | 覆盖 `main.version`，`主.次.修订` 或 `主.次.修订-rc.N` |
+| `VERSION` | 覆盖源码里的版本号，`主.次.修订` 或 `主.次.修订-rc.N` |
 | `REVISION` | 覆盖 `whale version` 显示的修订。从没有 Git 仓库的导出目录构建时必须给 |
 | `DIST` | 输出目录，默认 `dist` |
 

@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"whalebridge"
+
+	"whalebridge/internal/version"
 )
 
 // The hub hands out the client program itself, so a machine needs nothing but
@@ -53,7 +55,7 @@ func (s *shelf) offered() string {
 	}
 	s.version, s.stamp = "", st.ModTime()
 	var r manifest
-	if b, e := os.ReadFile(file); e == nil && json.Unmarshal(b, &r) == nil && validVersion.MatchString(r.Version) {
+	if b, e := os.ReadFile(file); e == nil && json.Unmarshal(b, &r) == nil && version.Valid.MatchString(r.Version) {
 		s.version = r.Version
 	}
 	return s.version
@@ -67,7 +69,7 @@ func (h *hub) download(w http.ResponseWriter, r *http.Request) {
 	secure(w, cfg)
 	c := &hubCall{h: h, w: w, r: r, cfg: cfg, from: cfg.caller(r)}
 	name, want := r.PathValue("name"), r.URL.Query().Get("v")
-	if !validDownload.MatchString(name) || want != "" && !validVersion.MatchString(want) {
+	if !validDownload.MatchString(name) || want != "" && !version.Valid.MatchString(want) {
 		c.fail(refusal(404, "not_found", "没有这个文件。"))
 		return
 	}

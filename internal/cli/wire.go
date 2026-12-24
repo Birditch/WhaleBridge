@@ -8,6 +8,8 @@ import (
 	"io"
 	"runtime"
 	"time"
+
+	"whalebridge/internal/version"
 )
 
 // WB1 is the only wire format. Every connection starts, inside TLS 1.3, with
@@ -88,7 +90,7 @@ type hello struct {
 const helloLimit = 1024
 
 func localHello(heartbeat time.Duration) hello {
-	return hello{Version: version, Platform: runtime.GOOS + "/" + runtime.GOARCH, Heartbeat: heartbeat.Milliseconds()}
+	return hello{Version: version.Current, Platform: runtime.GOOS + "/" + runtime.GOARCH, Heartbeat: heartbeat.Milliseconds()}
 }
 
 func helloBytes(h hello) []byte {

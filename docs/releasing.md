@@ -15,7 +15,7 @@
 | `vX.Y.Z` | 正式版本 | GitHub Release，标为最新；配置好的各个渠道 |
 | `vX.Y.Z-rc.N` | `X.Y.Z` 的候选版本 | GitHub 的 pre-release，不标为最新；**不进任何渠道** |
 
-- 版本号的唯一来源是 `main.go` 里的 `var version`。候选版本的源码里写的仍是 `X.Y.Z`，`-rc.N` 只在标签上，由 `scripts/release.sh` 传给构建。
+- 版本号的唯一来源是 `internal/version/version.go` 里的 `var Current`。候选版本的源码里写的仍是 `X.Y.Z`，`-rc.N` 只在标签上，由 `scripts/release.sh` 传给构建。
 - 候选版本只适合手工安装试用。程序的更新只认 `X.Y.Z` 三段：门户的下载目录里放候选版本不会被当作可更新的版本；装了候选版本的程序也**不会自动更新**到正式版，要手工重装。
 - 标签指向的提交必须已经在 `origin/main` 的历史上，并且与源码里的版本一致，否则发布流程第一步就停下。
 - 已经发布的标签不要移动或重用。发布流程不会覆盖已有的 Release。
@@ -202,7 +202,7 @@ go run scripts/sign-release.go -key <发布签名私钥> -dir dist -version 0.4.
 
 ### 一、准备
 
-1. 改 `main.go` 的 `version`。
+1. 改 `internal/version/version.go` 的 `Current`。
 2. 改引用它的文件：`compose.yaml`、`deploy/compose.device.yaml`、`deploy/compose.hub.yaml`、`scripts/compose_smoke.py`、`scripts/check-deploy.sh`、`SETUP.md`、`SECURITY.md`。漏了哪个，`python3 scripts/package.py audit` 会指出来。
 3. 在 `CHANGELOG.md` 写 `## [X.Y.Z]` 小节，更新 `RELEASE.md`。Release 的正文就是 `RELEASE.md` 全文加上变更记录里这个版本的小节。候选版本按 `X.Y.Z-rc.N` 找小节，找不到就只用 `RELEASE.md`。
 4. 确认旧版本还能升上来：`whale version` 的格式和 `whale daemon --check` 的结论行不能变，新版本要读得懂旧版本的状态目录。

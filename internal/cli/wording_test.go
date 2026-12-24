@@ -4,11 +4,13 @@ import (
 	"context"
 	"strings"
 	"testing"
+
+	"whalebridge/internal/version"
 )
 
 // statusOf is what status prints for a computer in the given state.
 func statusOf(o standing) string {
-	o.Version, o.Enrolled, o.Name, o.Certificate = version, true, "mini", "2027-01-01"
+	o.Version, o.Enrolled, o.Name, o.Certificate = version.Current, true, "mini", "2027-01-01"
 	out := &strings.Builder{}
 	o.print(out)
 	return out.String()

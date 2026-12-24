@@ -22,6 +22,8 @@ import (
 	"time"
 
 	"go.yaml.in/yaml/v3"
+
+	"whalebridge/internal/version"
 )
 
 // What a computer that is signed in to a hub keeps on its own disk.
@@ -97,7 +99,7 @@ var (
 type newerState struct{ schema int }
 
 func (e *newerState) Error() string {
-	return fmt.Sprintf("本机的状态文件是更新版本的 whale 写的（schema %d），这个版本（%s）只认识到 schema %d，不会改动它。请把 whale 升级到写它的那个版本或更新的版本", e.schema, version, stateSchema)
+	return fmt.Sprintf("本机的状态文件是更新版本的 whale 写的（schema %d），这个版本（%s）只认识到 schema %d，不会改动它。请把 whale 升级到写它的那个版本或更新的版本", e.schema, version.Current, stateSchema)
 }
 
 // check reports what keeps a state from being used.

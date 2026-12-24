@@ -9,7 +9,7 @@ export CGO_ENABLED=0 LC_ALL=C
 
 flags="-s -w"
 # Where the version and the revision are declared.
-where=whalebridge/internal/cli
+where=whalebridge/internal/version
 # The revision is shown by "whale version": which source a program was built from.
 # REVISION names it when building from an exported tree that has no repository.
 revision=${REVISION:-}
@@ -20,14 +20,14 @@ case $revision in *[!0-9A-Za-z._-]*)
     echo "REVISION 只能包含字母、数字、点、下划线和连字符" >&2
     exit 2 ;;
 esac
-[ -z "$revision" ] || flags="$flags -X $where.revision=$revision"
+[ -z "$revision" ] || flags="$flags -X $where.Revision=$revision"
 if [ -n "${VERSION:-}" ]; then
     case $VERSION in *[!0-9.rc-]*) valid=no ;; *) valid=yes ;; esac
     if [ "$valid" = no ] || ! echo "$VERSION" | grep -Eqx '(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}(-rc\.[1-9][0-9]*)?'; then
         echo "VERSION 必须是 主.次.修订 或 主.次.修订-rc.N" >&2
         exit 2
     fi
-    flags="$flags -X $where.version=$VERSION"
+    flags="$flags -X $where.Current=$VERSION"
 fi
 
 [ $# -gt 0 ] || set -- darwin/amd64 darwin/arm64 linux/amd64 linux/arm64 windows/amd64 windows/arm64

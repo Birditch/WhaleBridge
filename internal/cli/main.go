@@ -11,6 +11,8 @@ import (
 	"os/signal"
 	"slices"
 	"syscall"
+
+	"whalebridge/internal/version"
 )
 
 func Main() {
@@ -70,7 +72,7 @@ func execute(args []string) error {
 	}
 	switch cmd := args[0]; {
 	case cmd == "--version" || cmd == "-v":
-		fmt.Println(banner())
+		fmt.Println(version.Banner())
 		return nil
 	case cmd == "version":
 		f := flag.NewFlagSet("version", flag.ContinueOnError)
@@ -81,7 +83,7 @@ func execute(args []string) error {
 		if *asJSON {
 			return emit(versionInfo())
 		}
-		fmt.Println(banner())
+		fmt.Println(version.Banner())
 		return nil
 	case cmd == "help" || cmd == "--help" || cmd == "-h":
 		if len(args) > 1 {

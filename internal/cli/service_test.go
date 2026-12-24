@@ -12,6 +12,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"whalebridge/internal/version"
 )
 
 // typed is one command typed at the current desk: its exit status, what it
@@ -195,7 +197,7 @@ func TestDownIsTruthful(t *testing.T) {
 
 	// What is left for the person to do is not a failure.
 	brew := sit(t, "用 Homebrew 装的")
-	brew.exe = filepath.Join(brew.home, "brew", "Cellar", "whalebridge", version, "bin", "whale")
+	brew.exe = filepath.Join(brew.home, "brew", "Cellar", "whalebridge", version.Current, "bin", "whale")
 	must(t, os.MkdirAll(filepath.Dir(brew.exe), 0755))
 	must(t, os.WriteFile(brew.exe, []byte("#!/bin/sh\n"), 0755))
 	code, out, said = typed(t, "uninstall", "--yes")

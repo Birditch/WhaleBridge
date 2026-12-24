@@ -16,6 +16,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"whalebridge/internal/version"
 )
 
 const day = 24 * time.Hour
@@ -283,7 +285,7 @@ func TestRenewalPressesWhenTheCertificateRunsOut(t *testing.T) {
 	// the certificate is good, the ten minutes begin.
 	r.reissue(dir, start.Add(-400*day), start.Add(-35*day))
 	net.renewal.Store(true)
-	must(t, updateState{Pending: &updatePending{From: "0.2.9", To: version, Starts: 1}}.save(dir))
+	must(t, updateState{Pending: &updatePending{From: "0.2.9", To: version.Current, Starts: 1}}.save(dir))
 	k = keeper()
 	k.pending = true
 	for _, n := range []int{0, 2, 7, 12, 17, 60} {

@@ -13,6 +13,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"whalebridge/internal/version"
 )
 
 // as posts JSON the way a program with this User-Agent does.
@@ -38,8 +40,8 @@ func TestGateTurnsOldProgramsAway(t *testing.T) {
 	alice := browser()
 	r.signIn(alice, 2001, "alice", "")
 	key := r.newKey(alice, "enroll")
-	if newer(minimumClient, version) {
-		t.Fatalf("这个版本（%s）过不了自己的门槛（%s）", version, minimumClient)
+	if version.Newer(minimumClient, version.Current) {
+		t.Fatalf("这个版本（%s）过不了自己的门槛（%s）", version.Current, minimumClient)
 	}
 	start := map[string]any{"name": "mini", "platform": "darwin/arm64", "version": "0.3.0", "replace": false, "named": true, "resume": ""}
 	// What 0.3 sends to enrol: it calls things by other names.
@@ -71,9 +73,9 @@ func TestGateTurnsOldProgramsAway(t *testing.T) {
 		t.Fatalf("登录没有批准：%q", state)
 	}
 	refused(t, r.as("whale/0.3.0", ticket, "/api/v1/enroll", enrol03(), nil), 426, "upgrade_required")
-	must(t, r.as("whale/"+version, ticket, "/api/v1/enroll", map[string]any{"csr": requestFor(t)}, nil))
+	must(t, r.as("whale/"+version.Current, ticket, "/api/v1/enroll", map[string]any{"csr": requestFor(t)}, nil))
 
-	for i, agent := range []string{"whale/" + version, "whale/" + minimumClient, "whale/0.10.0", "whale/1.0.0", "whale/dev", "curl/8.0", "Go-http-client/1.1"} {
+	for i, agent := range []string{"whale/" + version.Current, "whale/" + minimumClient, "whale/0.10.0", "whale/1.0.0", "whale/dev", "curl/8.0", "Go-http-client/1.1"} {
 		must(t, r.as(agent, "", "/api/v1/cli/start", start, nil))
 		if i < 4 {
 			must(t, r.as(agent, key, "/api/v1/enroll", map[string]any{"name": "mini-" + itoa(int64(i)), "csr": requestFor(t)}, nil))

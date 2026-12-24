@@ -19,6 +19,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"whalebridge/internal/version"
 )
 
 // What a person types on a computer that offers something:
@@ -263,7 +265,7 @@ func (p *portal) do(ctx context.Context, method, path string, head map[string]st
 		return e
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", "whale/"+version)
+	req.Header.Set("User-Agent", "whale/"+version.Current)
 	for k, v := range head {
 		req.Header.Set(k, v)
 	}
@@ -409,7 +411,7 @@ var computerName = func() string {
 // signIn has the person in front of this computer approve it in a browser and
 // returns the ticket that enrols it.
 func signIn(ctx context.Context, p *portal, name, resume string, replace, named bool, say func(string, ...any)) (ticket string, err error) {
-	body, _ := json.Marshal(map[string]any{"name": name, "platform": runtime.GOOS + "/" + runtime.GOARCH, "version": version, "replace": replace, "named": named, "resume": resume})
+	body, _ := json.Marshal(map[string]any{"name": name, "platform": runtime.GOOS + "/" + runtime.GOARCH, "version": version.Current, "replace": replace, "named": named, "resume": resume})
 	var start struct {
 		Secret, Code, URL string
 		Interval          int
@@ -688,7 +690,7 @@ func enlist(ctx context.Context, dir string, o loginOptions, prior *localState, 
 			return nil, e
 		}
 	}
-	out, key, e := p.register(ctx, bearer, map[string]any{"name": name, "platform": runtime.GOOS + "/" + runtime.GOARCH, "version": version,
+	out, key, e := p.register(ctx, bearer, map[string]any{"name": name, "platform": runtime.GOOS + "/" + runtime.GOARCH, "version": version.Current,
 		"replace": o.replace, "unique": !named && prior == nil, "resume": resume})
 	if e != nil {
 		return nil, e
@@ -903,7 +905,7 @@ func answers(v localService) string {
 
 // survey gathers what is known about this computer right now.
 func survey(ctx context.Context, dir string) *standing {
-	o := &standing{Version: version, Services: []offered{}}
+	o := &standing{Version: version.Current, Services: []offered{}}
 	_, brewed, _ := program()
 	o.Managed = packaging()
 	if b, e := newBackground(); e == nil {
@@ -1170,13 +1172,13 @@ func (o *standing) print(w io.Writer) {
 		}
 	}
 	switch {
-	case o.Offered != "" && newer(o.Offered, o.Version) && o.Managed != "":
+	case o.Offered != "" && version.Newer(o.Offered, o.Version) && o.Managed != "":
 		line("更新    ", "有新版本 "+o.Offered+"。"+upgradeWith(o.Managed))
-	case o.Offered != "" && newer(o.Offered, o.Version) && o.Skipped == o.Offered:
+	case o.Offered != "" && version.Newer(o.Offered, o.Version) && o.Skipped == o.Offered:
 		line("更新    ", "有新版本 "+o.Offered+"，但它在这台电脑上没有通过检查，已跳过，不再自动安装。可以运行 whale update 再试一次")
-	case o.Offered != "" && newer(o.Offered, o.Version) && o.AutoUpdate:
+	case o.Offered != "" && version.Newer(o.Offered, o.Version) && o.AutoUpdate:
 		line("更新    ", "有新版本 "+o.Offered+"，空闲时自动安装（或运行 whale update）")
-	case o.Offered != "" && newer(o.Offered, o.Version):
+	case o.Offered != "" && version.Newer(o.Offered, o.Version):
 		line("更新    ", "有新版本 "+o.Offered+"：whale update")
 	}
 }

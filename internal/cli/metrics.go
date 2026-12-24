@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"whalebridge/internal/version"
 )
 
 // What whoever runs a relay needs to see at a glance, and what a monitoring
@@ -63,7 +65,7 @@ func (s *service) vitals() vitals {
 	var m runtime.MemStats
 	runtime.ReadMemStats(&m)
 	cpu, files := consumption()
-	v := vitals{Version: version, Since: stamp(booted), Uptime: time.Since(booted).Seconds(), Platform: runtime.GOOS + "/" + runtime.GOARCH,
+	v := vitals{Version: version.Current, Since: stamp(booted), Uptime: time.Since(booted).Seconds(), Platform: runtime.GOOS + "/" + runtime.GOARCH,
 		Go: runtime.Version(), CPU: cpu, Memory: m.Sys, Heap: m.HeapAlloc, Routines: runtime.NumGoroutine(), Files: files, FileLimit: descriptors()}
 	g := s.engine()
 	if g == nil {

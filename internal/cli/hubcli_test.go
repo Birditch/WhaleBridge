@@ -15,6 +15,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"whalebridge/internal/version"
 )
 
 type pendingSignIn struct{ Secret, Code, URL string }
@@ -22,7 +24,7 @@ type pendingSignIn struct{ Secret, Code, URL string }
 // begin is the command line asking to be let in.
 func (r *hubRig) begin(name string) (s pendingSignIn) {
 	r.t.Helper()
-	if code := r.do(nil, "POST", "/api/v1/cli/start", map[string]any{"name": name, "platform": "darwin/arm64", "version": version}, &s); code != 201 || !validPoll.MatchString(s.Secret) {
+	if code := r.do(nil, "POST", "/api/v1/cli/start", map[string]any{"name": name, "platform": "darwin/arm64", "version": version.Current}, &s); code != 201 || !validPoll.MatchString(s.Secret) {
 		r.t.Fatalf("发起登录返回 %d：%+v", code, s)
 	}
 	return s
@@ -354,7 +356,7 @@ func TestApprovalNamesThePlace(t *testing.T) {
 	other := offering(two.Device.ID)
 
 	// Taking over says which computer goes, and needs the word.
-	code, third := r.beginFrom("", map[string]any{"name": "书房的 Mac mini", "platform": "darwin/arm64", "version": version, "replace": true, "named": true})
+	code, third := r.beginFrom("", map[string]any{"name": "书房的 Mac mini", "platform": "darwin/arm64", "version": version.Current, "replace": true, "named": true})
 	if code != 201 {
 		t.Fatalf("发起接管返回 %d", code)
 	}
@@ -402,7 +404,7 @@ func TestApprovalNamesThePlace(t *testing.T) {
 	if code != 201 || aside.Device.ID == late || len(aside.Device.Services) != 0 || aside.Device.Name != "客厅的电脑-2" {
 		t.Fatalf("批准的是新位置，不应住进后来出现的空位：%d %s", code, text)
 	}
-	code, sixth := r.beginFrom("", map[string]any{"name": "卧室的电脑", "platform": "darwin/arm64", "version": version, "named": true})
+	code, sixth := r.beginFrom("", map[string]any{"name": "卧室的电脑", "platform": "darwin/arm64", "version": version.Current, "named": true})
 	if code != 201 {
 		t.Fatalf("发起登录返回 %d", code)
 	}
@@ -419,7 +421,7 @@ func TestApprovalNamesThePlace(t *testing.T) {
 	}
 
 	// The place that was agreed to is gone: nothing else is taken instead.
-	code, seventh := r.beginFrom("", map[string]any{"name": "书房的 Mac mini", "platform": "darwin/arm64", "version": version, "replace": true, "named": true})
+	code, seventh := r.beginFrom("", map[string]any{"name": "书房的 Mac mini", "platform": "darwin/arm64", "version": version.Current, "replace": true, "named": true})
 	if code != 201 {
 		t.Fatalf("发起接管返回 %d", code)
 	}
@@ -435,7 +437,7 @@ func TestApprovalNamesThePlace(t *testing.T) {
 	}
 
 	// What cannot be approved is said before anybody clicks.
-	code, eighth := r.beginFrom("203.0.113.9", map[string]any{"name": "书房的 Mac mini-2", "platform": "darwin/arm64", "version": version, "named": true})
+	code, eighth := r.beginFrom("203.0.113.9", map[string]any{"name": "书房的 Mac mini-2", "platform": "darwin/arm64", "version": version.Current, "named": true})
 	if code != 201 {
 		t.Fatalf("发起登录返回 %d", code)
 	}
@@ -452,7 +454,7 @@ func TestApprovalNamesThePlace(t *testing.T) {
 		"mini\u202egnp.exe": 422, "mi\u200bni": 422, "\u2066mini\u2069": 422, "mini\u00ad": 422, "mini\ufeff": 422, "mi\nni": 422, "mi/ni": 422,
 		"家人 \U0001F468\u200d\U0001F469\u200d\U0001F467 的电脑": 201, "می\u200cخواهم": 201,
 	} {
-		if code, _ := r.beginFrom("198.51.100.7", map[string]any{"name": name, "platform": "darwin/arm64", "version": version}); code != want {
+		if code, _ := r.beginFrom("198.51.100.7", map[string]any{"name": name, "platform": "darwin/arm64", "version": version.Current}); code != want {
 			t.Fatalf("名字 %q 应当返回 %d，得到 %d", name, want, code)
 		}
 	}

@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"whalebridge/internal/version"
 )
 
 // A machine signs in through the browser of whoever sits in front of it. The
@@ -55,7 +57,7 @@ var (
 // use the same API.
 func outdated(r *http.Request) bool {
 	v, ok := strings.CutPrefix(r.Header.Get("User-Agent"), "whale/")
-	return ok && newer(minimumClient, v)
+	return ok && version.Newer(minimumClient, v)
 }
 
 var errOutdated = refusal(426, "upgrade_required", "这个版本的 whale 太旧，和这台服务器说不到一起。请升级到 "+minimumClient+" 或更新的版本后重试：whale update，或重新运行安装命令。")
@@ -174,7 +176,7 @@ func (c *hubCall) cliStart() {
 	if !validPlatform.MatchString(in.Platform) {
 		in.Platform = ""
 	}
-	if !validVersion.MatchString(in.Version) {
+	if !version.Valid.MatchString(in.Version) {
 		in.Version = ""
 	}
 	secret := "wbd_" + token(32)
@@ -1019,7 +1021,7 @@ func (m *deviceCall) relays() { m.json(200, map[string]any{"relays": m.h.nodes(m
 // nodes lists the relays this hub hands its devices to. There is one: the
 // relay the hub runs in. The list is the shape more of them would be told in.
 func (h *hub) nodes(cfg *hubSettings) []any {
-	node := map[string]any{"id": "default", "address": cfg.Relay, "region": nil, "version": version, "since": stamp(h.since), "default": true}
+	node := map[string]any{"id": "default", "address": cfg.Relay, "region": nil, "version": version.Current, "since": stamp(h.since), "default": true}
 	if cfg.Region != "" {
 		node["region"] = cfg.Region
 	}

@@ -6,6 +6,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"whalebridge/internal/version"
 )
 
 // printed runs f and returns what it wrote to standard output.
@@ -78,7 +80,7 @@ func TestStatusSaysWhatTheHubSaid(t *testing.T) {
 		"unreachable":      "连不上门户 https://bridge.example",
 		"busy":             "暂时无法从门户取得状态：门户繁忙",
 	} {
-		o := &standing{Version: version, Enrolled: true, Name: "mini", Hub: "https://bridge.example", Problem: "门户繁忙", Reason: reason, Certificate: "2027-01-01"}
+		o := &standing{Version: version.Current, Enrolled: true, Name: "mini", Hub: "https://bridge.example", Problem: "门户繁忙", Reason: reason, Certificate: "2027-01-01"}
 		var said bytes.Buffer
 		if o.print(&said); !strings.Contains(said.String(), want) {
 			t.Fatalf("%s 时的状态应当提到“%s”：\n%s", reason, want, said.String())

@@ -24,6 +24,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"whalebridge/internal/version"
 )
 
 // press publishes versions on a test hub, signed with a key this test's
@@ -144,7 +146,7 @@ func TestUpdateIsCheckedFirst(t *testing.T) {
 		t.Fatalf("通过预检的新版本应当被采用：%q", line)
 	}
 	st := readUpdate(dir)
-	if content(d.exe) != pretend("9.9.10", "ok", 0) || content(previousOf(d.exe)) != current || st.Pending == nil || st.Pending.From != version || st.Pending.To != "9.9.10" || st.Pending.Starts != 0 {
+	if content(d.exe) != pretend("9.9.10", "ok", 0) || content(previousOf(d.exe)) != current || st.Pending == nil || st.Pending.From != version.Current || st.Pending.To != "9.9.10" || st.Pending.Starts != 0 {
 		t.Fatalf("采用新版本时应当留下上一版和待确认的记录：%+v", st)
 	}
 	if info, _ := os.Stat(d.exe); info.Mode().Perm() != 0755 {
@@ -299,7 +301,7 @@ func TestNewVersionHasToProveItself(t *testing.T) {
 	// The next start finds the count used up, and puts the old program back.
 	proving, reverted, note := settleUpdate(dir, d.exe, "9.9.9")
 	st := readUpdate(dir)
-	if proving || !reverted || !strings.Contains(note, "已换回 "+version) || content(d.exe) != old || exists(previousOf(d.exe)) || st.Pending != nil || st.Skip != "9.9.9" {
+	if proving || !reverted || !strings.Contains(note, "已换回 "+version.Current) || content(d.exe) != old || exists(previousOf(d.exe)) || st.Pending != nil || st.Skip != "9.9.9" {
 		t.Fatalf("三次都没连上应当换回上一版并跳过这个版本：%q %+v", note, st)
 	}
 	if info, e := os.Stat(d.exe); e != nil || info.Mode() != mode || info.Mode().Perm()&0100 == 0 {
@@ -307,7 +309,7 @@ func TestNewVersionHasToProveItself(t *testing.T) {
 	}
 	// The old program starts again, with nothing left to settle, and does not
 	// fetch that version a second time.
-	if proving, reverted, note = settleUpdate(dir, d.exe, version); proving || reverted || note != "" {
+	if proving, reverted, note = settleUpdate(dir, d.exe, version.Current); proving || reverted || note != "" {
 		t.Fatalf("换回之后不应再有待确认的更新：%q", note)
 	}
 	if line := refresh(ctx, dir, d.exe); line != "" || content(d.exe) != old {
@@ -324,10 +326,10 @@ func TestNewVersionHasToProveItself(t *testing.T) {
 	shop.publish("9.9.10", pretend("9.9.10", "ok", 0))
 	next, e := latest(ctx, p)
 	must(t, e)
-	oldVersion := version
-	version = "9.9.9"
+	oldVersion := version.Current
+	version.Current = "9.9.9"
 	_, e = upgrade(ctx, p, next, d.exe, dir, false)
-	version = oldVersion
+	version.Current = oldVersion
 	must(t, e)
 	if st = readUpdate(dir); st.Pending == nil || st.Pending.From != oldVersion || st.Pending.To != "9.9.10" || st.Pending.Starts != 0 || content(previousOf(d.exe)) != old {
 		t.Fatalf("接连两次更新时，留着备用的应当还是最早那一版：%+v", st)
@@ -347,7 +349,7 @@ func TestNewVersionHasToProveItself(t *testing.T) {
 	// service is stopped from outside before it could show anything.
 	must(t, os.WriteFile(d.exe, []byte(old), 0755))
 	must(t, os.WriteFile(previousOf(d.exe), []byte("the one before"), 0755))
-	must(t, updateState{Pending: &updatePending{From: "0.2.9", To: version}}.save(dir))
+	must(t, updateState{Pending: &updatePending{From: "0.2.9", To: version.Current}}.save(dir))
 	// One that ends because the program cannot run this computer stays
 	// counted: that is what the count is for.
 	for _, name := range []string{"whale.yaml", "ca.crt"} {
@@ -361,7 +363,7 @@ func TestNewVersionHasToProveItself(t *testing.T) {
 			t.Fatalf("读不了 %s 的那次启动应当算数：%+v", name, st)
 		}
 		must(t, os.WriteFile(file, []byte(good), 0600))
-		must(t, updateState{Pending: &updatePending{From: "0.2.9", To: version}}.save(dir))
+		must(t, updateState{Pending: &updatePending{From: "0.2.9", To: version.Current}}.save(dir))
 	}
 	stopped, cancel := context.WithCancel(ctx)
 	ended := make(chan error, 1)
@@ -404,7 +406,7 @@ func TestNewVersionGivesUpAStartThatLeadsNowhere(t *testing.T) {
 	// that never has it.
 	trial := func() *keeper {
 		t.Helper()
-		must(t, updateState{Pending: &updatePending{From: "0.2.9", To: version, Starts: 1}}.save(dir))
+		must(t, updateState{Pending: &updatePending{From: "0.2.9", To: version.Current, Starts: 1}}.save(dir))
 		k := keeps(t, m, d.exe, false)
 		k.update, k.pending = start.Add(24*time.Hour), true
 		return k
@@ -517,7 +519,7 @@ func TestNewVersionGivesUpAStartThatLeadsNowhere(t *testing.T) {
 	// switched on again the computer is let in and the update is done.
 	account(true)
 	must(t, os.WriteFile(previousOf(d.exe), []byte("the one before"), 0755))
-	must(t, updateState{Pending: &updatePending{From: "0.2.9", To: version}}.save(dir))
+	must(t, updateState{Pending: &updatePending{From: "0.2.9", To: version.Current}}.save(dir))
 	program := content(d.exe)
 	d.serve(r)
 	eventually(t, func() bool { st := readUpdate(dir); return st.Pending != nil && st.Pending.Starts == 1 })
@@ -554,7 +556,7 @@ func TestNewVersionProvesItselfWhileServicesArePaused(t *testing.T) {
 	}
 	brisk(t)
 	must(t, os.WriteFile(previousOf(d.exe), []byte("the one before"), 0755))
-	must(t, updateState{Pending: &updatePending{From: "0.2.9", To: version}}.save(dir))
+	must(t, updateState{Pending: &updatePending{From: "0.2.9", To: version.Current}}.save(dir))
 	program := content(d.exe)
 	d.serve(r)
 	eventually(t, func() bool { return readUpdate(dir).Pending == nil && !exists(previousOf(d.exe)) })

@@ -15,6 +15,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"whalebridge/internal/version"
 )
 
 // The daemon is what the background service runs: this computer's end of
@@ -680,7 +682,7 @@ func daemonIn(ctx context.Context, dir, exe string, brewed bool) error {
 		// that has failed to come up before.
 		var reverted bool
 		var note string
-		if proving, reverted, note = settleUpdate(dir, exe, version); note != "" {
+		if proving, reverted, note = settleUpdate(dir, exe, version.Current); note != "" {
 			log.Print(note)
 		}
 		if reverted {
@@ -763,7 +765,7 @@ func daemonIn(ctx context.Context, dir, exe string, brewed bool) error {
 		}
 		k.fleet = f
 		k.power(m.state.AllowSleep)
-		log.Printf("%s 已启动：%s，%d 个服务", banner(), plain(m.state.Device.Name), len(m.state.Services))
+		log.Printf("%s 已启动：%s，%d 个服务", version.Banner(), plain(m.state.Device.Name), len(m.state.Services))
 		for _, note := range f.apply(m.state.Services, k.halted) {
 			log.Print(note)
 		}
@@ -787,9 +789,9 @@ func daemonIn(ctx context.Context, dir, exe string, brewed bool) error {
 			return e
 		}
 	case now.Before(m.leaf.NotBefore):
-		log.Printf("%s：这台电脑的证书从 %s 起才有效，系统时间多半不对。时间校准后自动接上，登记没有改动", banner(), m.leaf.NotBefore.Local().Format("2006-01-02"))
+		log.Printf("%s：这台电脑的证书从 %s 起才有效，系统时间多半不对。时间校准后自动接上，登记没有改动", version.Banner(), m.leaf.NotBefore.Local().Format("2006-01-02"))
 	default:
-		log.Printf("%s：这台电脑的证书已于 %s 过期，中继不会接纳它。向门户续期成功后自动接上，登记没有改动", banner(), m.leaf.NotAfter.UTC().Format("2006-01-02"))
+		log.Printf("%s：这台电脑的证书已于 %s 过期，中继不会接纳它。向门户续期成功后自动接上，登记没有改动", version.Banner(), m.leaf.NotAfter.UTC().Format("2006-01-02"))
 	}
 	tick := time.NewTicker(loopEvery)
 	defer tick.Stop()

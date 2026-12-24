@@ -19,6 +19,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"whalebridge/internal/version"
 )
 
 // A new version is taken only when its manifest carries a signature from one
@@ -53,7 +55,7 @@ func (p *portal) fetch(ctx context.Context, path string, limit int64, w io.Write
 	if e != nil {
 		return e
 	}
-	req.Header.Set("User-Agent", "whale/"+version)
+	req.Header.Set("User-Agent", "whale/"+version.Current)
 	res, e := client.Do(req)
 	if e != nil {
 		return errors.New("下载没有成功，请检查网络")
@@ -96,7 +98,7 @@ func latest(ctx context.Context, p *portal) (*manifest, error) {
 		return nil, errors.New("版本清单没有有效的签名，不予采用")
 	}
 	r := &manifest{}
-	if json.Unmarshal(text.b, r) != nil || !validVersion.MatchString(r.Version) {
+	if json.Unmarshal(text.b, r) != nil || !version.Valid.MatchString(r.Version) {
 		return nil, errors.New("版本清单无法解析")
 	}
 	return r, nil
@@ -138,13 +140,13 @@ func readUpdate(dir string) (s updateState) {
 	if e != nil || json.Unmarshal(raw, &s) != nil {
 		return updateState{}
 	}
-	if !validVersion.MatchString(s.Skip) {
+	if !version.Valid.MatchString(s.Skip) {
 		s.Skip = ""
 	}
-	if !validVersion.MatchString(s.Doubted) || s.Doubts < 1 {
+	if !version.Valid.MatchString(s.Doubted) || s.Doubts < 1 {
 		s.Doubted, s.Doubts = "", 0
 	}
-	if p := s.Pending; p != nil && (!validVersion.MatchString(p.From) || !validVersion.MatchString(p.To) || p.Starts < 0) {
+	if p := s.Pending; p != nil && (!version.Valid.MatchString(p.From) || !version.Valid.MatchString(p.To) || p.Starts < 0) {
 		s.Pending = nil
 	}
 	return s
@@ -271,9 +273,9 @@ func vet(ctx context.Context, m *machine, staged, dir, to string, auto bool) (no
 	case verdict == checkUnsure && auto:
 		return "", fmt.Errorf("新版本 %s 的预检没能完成（%s），这次不更新，稍后再试", to, why)
 	case verdict == checkUnsure:
-		return fmt.Sprintf("注意：新版本的预检没能完成（%s）。已按你的要求更新；它连不上服务器的话，后台服务会自动换回 %s。", why, version), nil
+		return fmt.Sprintf("注意：新版本的预检没能完成（%s）。已按你的要求更新；它连不上服务器的话，后台服务会自动换回 %s。", why, version.Current), nil
 	case !auto:
-		return "", fmt.Errorf("新版本 %s 没有通过预检（%s），没有采用。现在的 %s 没有改动", to, why, version)
+		return "", fmt.Errorf("新版本 %s 没有通过预检（%s），没有采用。现在的 %s 没有改动", to, why, version.Current)
 	}
 	st := readUpdate(dir)
 	if verdict == checkFailed {
@@ -493,9 +495,9 @@ func upgrade(ctx context.Context, p *portal, r *manifest, exe, dir string, auto 
 	was := st
 	// An earlier update that has not proved itself yet is replaced in turn.
 	// What is kept to go back to stays the program from before both.
-	again := m != nil && runtime.GOOS != "windows" && st.Pending != nil && st.Pending.To == version && exists(previous)
+	again := m != nil && runtime.GOOS != "windows" && st.Pending != nil && st.Pending.To == version.Current && exists(previous)
 	if m != nil {
-		from := version
+		from := version.Current
 		if again {
 			from = st.Pending.From
 		}
@@ -529,7 +531,7 @@ func refresh(ctx context.Context, dir, exe string) string {
 	}
 	defer m.hub.client.CloseIdleConnections()
 	r, e := latest(ctx, m.hub)
-	if e != nil || !newer(r.Version, version) {
+	if e != nil || !version.Newer(r.Version, version.Current) {
 		return ""
 	}
 	if st := readUpdate(dir); st.Skip == r.Version || st.Pending != nil {

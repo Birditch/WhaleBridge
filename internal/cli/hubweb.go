@@ -20,6 +20,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"whalebridge/internal/version"
 )
 
 //go:embed home.html
@@ -1128,7 +1130,7 @@ func (h *hub) summarize(cfg *hubSettings) *hubBrief {
 	if b := h.brief.Load(); b != nil && time.Since(b.at) < 2*time.Second {
 		return b
 	}
-	b := &hubBrief{at: time.Now(), Version: version, Since: stamp(h.born), Signup: "open", Login: cfg.secret != "", Repo: cfg.Repo, Web: cfg.Tunnel.Domain != ""}
+	b := &hubBrief{at: time.Now(), Version: version.Current, Since: stamp(h.born), Signup: "open", Login: cfg.secret != "", Repo: cfg.Repo, Web: cfg.Tunnel.Domain != ""}
 	if len(cfg.Allow) > 0 {
 		b.Signup = "invite"
 	}
@@ -1216,7 +1218,7 @@ func (h *hub) handler() http.Handler {
 	mux.HandleFunc("GET /link", page(hubLink, "text/html; charset=utf-8"))
 	mux.HandleFunc("GET /setup.md", func(w http.ResponseWriter, r *http.Request) {
 		cfg := h.cfg.Load()
-		text := strings.NewReplacer("{{HUB}}", cfg.origin, "{{RELAY}}", cfg.Relay, "{{REPO}}", cfg.Repo, "{{VERSION}}", version).Replace(hubGuide)
+		text := strings.NewReplacer("{{HUB}}", cfg.origin, "{{RELAY}}", cfg.Relay, "{{REPO}}", cfg.Repo, "{{VERSION}}", version.Current).Replace(hubGuide)
 		page([]byte(text), "text/markdown; charset=utf-8")(w, r)
 	})
 	mux.HandleFunc("GET /install.sh", h.installer)

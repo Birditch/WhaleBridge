@@ -30,6 +30,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"whalebridge/internal/version"
 )
 
 // desk is one computer as the command line sees it: its own home directory,
@@ -64,7 +66,7 @@ func sit(t *testing.T, name string) *desk {
 	must(t, e)
 	d.exe = filepath.Join(d.home, "bin", "whale")
 	must(t, os.MkdirAll(filepath.Dir(d.exe), 0755))
-	must(t, os.WriteFile(d.exe, []byte("#!/bin/sh\necho 'WhaleBridge "+version+" test'\n"), 0755))
+	must(t, os.WriteFile(d.exe, []byte("#!/bin/sh\necho 'WhaleBridge "+version.Current+" test'\n"), 0755))
 	d.use(name)
 	t.Setenv("WHALE_POLL_MS", "20")
 	t.Setenv("WHALE_KEY", "")
@@ -381,7 +383,7 @@ func TestWhaleUp(t *testing.T) {
 	if len(mini.seen) != 1 || !strings.HasPrefix(mini.seen[0], r.base+"/link?code=") {
 		t.Fatalf("应当恰好打开一次批准页：%v", mini.seen)
 	}
-	if shown["name"] != "书房的 Mac mini" || shown["platform"] != runtime.GOOS+"/"+runtime.GOARCH || shown["version"] != version || shown["replace"] != false {
+	if shown["name"] != "书房的 Mac mini" || shown["platform"] != runtime.GOOS+"/"+runtime.GOARCH || shown["version"] != version.Current || shown["replace"] != false {
 		t.Fatalf("批准页看到的内容不对：%v", shown)
 	}
 	// Signing in makes a device, and nothing of the computer is offered by it.
@@ -900,7 +902,7 @@ func TestSelfUpdate(t *testing.T) {
 	publish("9.9.9", script("9.9.9"), key)
 	m, e := latest(ctx, p)
 	must(t, e)
-	if m.Version != "9.9.9" || !newer(m.Version, version) || newer(version, m.Version) || newer("1.2.3", "1.2.3") || !newer("1.10.0", "1.9.9") || newer("x", "1.0.0") {
+	if m.Version != "9.9.9" || !version.Newer(m.Version, version.Current) || version.Newer(version.Current, m.Version) || version.Newer("1.2.3", "1.2.3") || !version.Newer("1.10.0", "1.9.9") || version.Newer("x", "1.0.0") {
 		t.Fatalf("版本比较不对：%+v", m)
 	}
 	// This computer is not enrolled: there is nothing a new program could be
@@ -1012,7 +1014,7 @@ func TestKeeper(t *testing.T) {
 	if list := r.roster(alice); len(list) != 1 || len(list[0].Services) != 1 {
 		t.Fatal("手动删除程序不应把电脑从账号里注销")
 	}
-	must(t, os.WriteFile(d.exe, []byte("#!/bin/sh\necho 'WhaleBridge "+version+" test'\n"), 0755))
+	must(t, os.WriteFile(d.exe, []byte("#!/bin/sh\necho 'WhaleBridge "+version.Current+" test'\n"), 0755))
 	t.Setenv("WHALE_KEY", "")
 	if back, e := login(ctx, loginOptions{foreground: true, say: d.say}); e != nil || back.Name != "mini" || back.Reason != "" || len(d.seen) != 0 || len(back.Services) != 1 || back.Services[0].Target != r.echo.Addr().String() {
 		t.Fatalf("重新装上程序后 whale login 应当原样恢复，不必重新登录：%+v %v", back, e)
@@ -1025,7 +1027,7 @@ func TestKeeper(t *testing.T) {
 	// own in front of the one that holds the link to the formula.
 	brew := sit(t, "用 Homebrew 装的")
 	prefix := filepath.Join(brew.home, "opt", "homebrew")
-	keg := filepath.Join(prefix, "Cellar", "whalebridge", version)
+	keg := filepath.Join(prefix, "Cellar", "whalebridge", version.Current)
 	link := filepath.Join(prefix, "opt", "whalebridge")
 	brew.exe = filepath.Join(keg, "bin", "whale")
 	must(t, os.MkdirAll(filepath.Dir(brew.exe), 0755))

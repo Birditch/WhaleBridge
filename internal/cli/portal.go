@@ -11,6 +11,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"whalebridge/internal/version"
 )
 
 // How the command line talks to a hub, and what it makes of the answers.
@@ -61,7 +63,7 @@ func (p *portal) send(path string, head map[string]string, body []byte, out any)
 		return e
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", "whale/"+version)
+	req.Header.Set("User-Agent", "whale/"+version.Current)
 	for k, v := range head {
 		req.Header.Set(k, v)
 	}

@@ -14,6 +14,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"whalebridge/internal/version"
 )
 
 // TestPreview serves the hub's pages with something in them, for a person or
@@ -68,7 +70,7 @@ func TestPreview(t *testing.T) {
 		case path == "/begin":
 			// A command line asking to be let in: /begin?name=…&named=1&replace=1&resume=d-…
 			v := q.URL.Query()
-			body, _ := json.Marshal(map[string]any{"name": v.Get("name"), "platform": "linux/amd64", "version": version,
+			body, _ := json.Marshal(map[string]any{"name": v.Get("name"), "platform": "linux/amd64", "version": version.Current,
 				"replace": v.Get("replace") != "", "named": v.Get("named") != "", "resume": v.Get("resume")})
 			res, e := http.Post(r.base+"/api/v1/cli/start", "application/json", bytes.NewReader(body))
 			if e != nil {
@@ -203,7 +205,7 @@ func TestPreview(t *testing.T) {
 	}
 	r.hub.settle(r.relay.engine(), false)
 
-	code, pending := r.beginFrom("", map[string]any{"name": "new-server", "platform": "linux/amd64", "version": version})
+	code, pending := r.beginFrom("", map[string]any{"name": "new-server", "platform": "linux/amd64", "version": version.Current})
 	if code != 201 {
 		t.Fatalf("发起登录返回 %d", code)
 	}

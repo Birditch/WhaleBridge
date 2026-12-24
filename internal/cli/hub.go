@@ -29,6 +29,8 @@ import (
 
 	_ "github.com/lib/pq"
 	"go.yaml.in/yaml/v3"
+
+	"whalebridge/internal/version"
 )
 
 // The hub is the control plane of a relay: people sign in with GitHub, enrol
@@ -1227,7 +1229,7 @@ func (h *hub) enrol(u *hubUser, ask enrolAsk, origin string) (*hubDevice, []byte
 	if !validPlatform.MatchString(ask.platform) {
 		ask.platform = ""
 	}
-	if !validVersion.MatchString(ask.version) {
+	if !version.Valid.MatchString(ask.version) {
 		ask.version = ""
 	}
 	h.wmu.Lock()

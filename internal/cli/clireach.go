@@ -13,6 +13,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"whalebridge/internal/version"
 )
 
 // Reaching a service, and finding out why one cannot be reached.
@@ -446,7 +448,7 @@ func cmdNetcheck(ctx context.Context, args []string) error {
 		r.Proxied = r.Proxied || os.Getenv(k) != ""
 	}
 	req, _ := http.NewRequestWithContext(ctx, "GET", p.base+"/healthz", nil)
-	req.Header.Set("User-Agent", "whale/"+version)
+	req.Header.Set("User-Agent", "whale/"+version.Current)
 	start := time.Now()
 	res, e := p.client.Do(req)
 	switch {
@@ -550,7 +552,7 @@ func examineAll(ctx context.Context) (list []finding) {
 		}
 		list = append(list, finding{check, ok, detail, fix})
 	}
-	add("程序", true, banner(), "")
+	add("程序", true, version.Banner(), "")
 	dir, e := stateDir()
 	if e != nil {
 		add("状态目录", false, e.Error(), "")

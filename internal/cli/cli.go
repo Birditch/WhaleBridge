@@ -16,6 +16,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"whalebridge/internal/version"
 )
 
 // The command line of a signed-in computer. Every command here does what its
@@ -787,7 +789,7 @@ func tail(file *os.File, w io.Writer, n int) error {
 
 // versionInfo is what "version --json" prints.
 func versionInfo() map[string]string {
-	return map[string]string{"version": version, "revision": revision, "os": runtime.GOOS, "arch": runtime.GOARCH, "go": runtime.Version()}
+	return map[string]string{"version": version.Current, "revision": version.Revision, "os": runtime.GOOS, "arch": runtime.GOARCH, "go": runtime.Version()}
 }
 
 func updateCommand(ctx context.Context, f *flag.FlagSet, args []string) error {
@@ -871,12 +873,12 @@ func updateCommand(ctx context.Context, f *flag.FlagSet, args []string) error {
 		return e
 	}
 	switch {
-	case !newer(r.Version, version):
-		fmt.Printf("已是最新版本 %s。\n", version)
+	case !version.Newer(r.Version, version.Current):
+		fmt.Printf("已是最新版本 %s。\n", version.Current)
 	case brewed:
 		fmt.Printf("有新版本 %s。%s\n", r.Version, upgradeWith(packaging()))
 	case *only:
-		fmt.Printf("有新版本 %s（现在是 %s）。运行 whale update 安装。\n", r.Version, version)
+		fmt.Printf("有新版本 %s（现在是 %s）。运行 whale update 安装。\n", r.Version, version.Current)
 	default:
 		note, e := upgrade(ctx, p, r, exe, dir, false)
 		if e != nil {
@@ -887,7 +889,7 @@ func updateCommand(ctx context.Context, f *flag.FlagSet, args []string) error {
 		}
 		fmt.Printf("已更新到 %s。后台服务会在没有人连接时自动换用新版本，通常在一两分钟内。\n", r.Version)
 		if m != nil {
-			fmt.Printf("原来的 %s 先留着：新版本连上服务器后删除，一直连不上就自动换回。\n", version)
+			fmt.Printf("原来的 %s 先留着：新版本连上服务器后删除，一直连不上就自动换回。\n", version.Current)
 		}
 	}
 	return nil

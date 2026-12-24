@@ -103,7 +103,7 @@ shasum -a 256 -c SHA256SUMS   # macOS
 
 #### 一、版本号
 
-1. 改 `main.go` 里的 `var version = "X.Y.Z"`。它是唯一的来源。
+1. 改 `internal/version/version.go` 里的 `var Current = "X.Y.Z"`。它是唯一的来源。
 2. 改所有引用它的地方。`python3 scripts/package.py audit` 会核对这些文件，不一致就失败：
 
    | 文件 | 引用 |

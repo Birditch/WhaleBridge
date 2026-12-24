@@ -34,6 +34,8 @@ MANIFEST, SIGNATURE = "RELEASE.json", "RELEASE.json.sig"
 # The signature of SHA256SUMS, for people: ssh-keygen -Y verify reads it.
 SUMS_SIGNATURE = "SHA256SUMS.sig"
 FORMULA = "whalebridge.rb"
+# The one place the version is written.
+VERSION_FILE = "internal/version/version.go"
 REPOSITORY = "https://github.com/Birditch/WhaleBridge"
 
 DIRS = r"(?:[\w.-]+/)*"
@@ -92,7 +94,7 @@ REFERENCES = {name: re.compile(rule) for name, rule in {
 # The bundle is useless without these: licence terms, manual, demo, compose build, source build.
 REQUIRED = DIST | {
     "LICENSE", "NOTICE", "SETUP.md", "README.md", "Dockerfile", ".dockerignore", "compose.yaml", "deploy/volume/.keep",
-    "go.mod", "go.sum", "cmd/whale/main.go", "scripts/setup.py", "scripts/demo.py", "scripts/compose_smoke.py",
+    "go.mod", "go.sum", "cmd/whale/main.go", VERSION_FILE, "scripts/setup.py", "scripts/demo.py", "scripts/compose_smoke.py",
 }
 
 
@@ -183,10 +185,10 @@ def go_sources():
 
 
 def source_version():
-    found = [v for path in go_sources()
-             for v in re.findall(r'(?m)^var version = "([^"]*)"', path.read_text(encoding="utf-8"))]
+    place = Path(VERSION_FILE)
+    found = re.findall(r'(?m)^var Current = "([^"]*)"', place.read_text(encoding="utf-8")) if place.is_file() else []
     if len(found) != 1 or not re.fullmatch(SEMVER, found[0]):
-        raise SystemExit('Go 源码中需要唯一的 var version = "主.次.修订"')
+        raise SystemExit(f'{VERSION_FILE} 中需要唯一的 var Current = "主.次.修订"')
     return found[0]
 
 
