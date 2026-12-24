@@ -91,6 +91,7 @@ go test ./internal/tunnel -run TestConfig -count=1  # 只跑一个
 - 测试分三处。引擎自己的在 `internal/tunnel`。要把命令行、设备端、门户和中继接在一起才测得了的，在 `internal/integration`，这个包里只有测试。其余各包的单元测试在各自的目录里。
 - 除了标成跳过的，都不需要网络、root 或外部服务，也不需要先构建网页：门户的测试用一组小的替身页面。
 - 测试进程里找不到本机的 Orca：`internal/orca` 在测试中不去 `PATH` 里找它，免得测试碰到真实的应用。
+- 测试进程也出不了本机：`internal/integration` 一开始就把代理的环境变量指到本机上一个没有人应答的地址，回环地址除外。门户的下载目录里缺文件时会把请求指到 GitHub 的发布页，程序和安装脚本里的 `curl` 都会跟过去；在测试里这样的请求当场失败，而不是真的发出去。
 - 断线、黑洞和恢复类的测试含真实等待，对机器负载敏感。偶发失败先在空闲时复测，**不要靠放宽断言或时限解决**。
 
 ### 测试用的门户
@@ -142,6 +143,20 @@ docker rm -f whale-test
 ```
 
 `GOARCH` 要与容器一致。上面的命令是示意，按你手边的镜像调整。需要改内核网络的那几个在引擎的包里，编译时把最后的 `./internal/integration` 换成 `./internal/tunnel`；给 `docker run` 加 `--cap-add NET_ADMIN`，`docker exec` 加 `-e WB_KERNEL_TEST=1`，用 `-test.run Kernel` 选中，镜像里还要有 `tc`（`iproute2` 包）。
+
+持续集成跑在 Linux 上。推送之前想先在本机把整套测试放到 Linux 上跑一遍，可以把已提交的源码导出来，放进没有网络的容器，用普通用户运行：
+
+```sh
+mkdir -p bench/.work/linux && git archive HEAD | tar -x -C bench/.work/linux
+docker run --rm --network none -v "$PWD/bench/.work/linux:/src:ro" -v "$(go env GOMODCACHE):/go/pkg/mod:ro" \
+  golang:1.27 sh -c 'useradd -m tester && cp -a /src /home/tester/w && chown -R tester /home/tester/w &&
+    su tester -c "cd /home/tester/w && PATH=/usr/local/go/bin:\$PATH GOPATH=/go GOPROXY=off GOFLAGS=-mod=readonly go test -count=1 ./..."'
+rm -rf bench/.work/linux
+```
+
+- 依赖从本机的模块缓存只读挂进去，容器因此不需要网络。镜像里的 Go 不能比 `go.mod` 要求的旧。
+- 导出的只有已提交的内容。目录放在仓库里被忽略的 `bench/.work/` 下面，是因为有的 Docker 只把主目录挂进虚拟机，`/tmp` 里的东西容器看不到。
+- 这样跑会跳过几个：没有网络的容器里没有回环以外的地址，`TestReachIsHeldToItsScope` 跑不了；没有构建网页，`TestEmbeddedSite` 也跑不了；要 root 的和要改内核网络的照上面的办法另外跑。
 
 ### 页面预览
 
