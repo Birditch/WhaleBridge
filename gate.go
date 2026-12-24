@@ -52,9 +52,12 @@ var errSilent = errors.New("connection ended before the relay answered")
 // One that never became a TCP connection, or that was cut before the relay
 // said a word, cost a packet or nothing at all, and says that the path is down
 // rather than that the relay is busy. Such attempts follow each other several
-// times a second for the first seconds, which is when a restarting relay
+// times a second for the first half minute, which is when a restarting relay
 // returns, and about every retry_min for the first minutes, so that the tunnel
 // is back within a moment of the path instead of at the end of a long rest.
+// One that never got as far as the relay's address, for want of a route, an
+// interface or an answer to the name, cost nobody anything and keeps the
+// short rest through those minutes.
 //
 // The prober's registration takes three round trips, and what it proves is
 // known after the first: something answered. At that moment one waiter is let
@@ -75,6 +78,7 @@ type gate struct {
 	old     bool      // the relay last heard from predates wb2: the pool probes, not the presence connection
 	unheard bool      // the last probe never reached the relay
 	cuts    bool      // it had a TCP connection all the same: a forwarder answers for the relay
+	offline bool      // it never got as far as the relay's address: no route, no interface, no name
 	since   time.Time // when the gate shut
 	begun   time.Time // when the prober's latest attempt set out
 	live    int       // registered connections whose liveness is being supervised
@@ -87,10 +91,11 @@ type gate struct {
 // eager is how long a path that gives no answer is tried at the short rest.
 // An outage that lasts longer falls back to the usual backoff. For the first
 // keen of it the rest is a quarter of that: most outages of a relay are a
-// restart, which is over within seconds.
+// restart. One that lets its streams end first takes the drain time of its
+// configuration before the new process listens, 20 s unless it was changed.
 const (
 	eager = 5 * time.Minute
-	keen  = 10 * time.Second
+	keen  = 30 * time.Second
 )
 
 func newGate(g *engine, t *tunnel, leader bool) *gate {
@@ -104,6 +109,15 @@ func newGate(g *engine, t *tunnel, leader bool) *gate {
 func unheard(e error) bool {
 	var op *net.OpError
 	return errors.Is(e, errSilent) || errors.As(e, &op) && op.Op == "dial"
+}
+
+// offline reports whether an attempt failed before it got as far as the
+// relay's address: the network is down, there is no route, or the name did
+// not resolve, which is what a machine without a network sees when the relay
+// is given by name. Retrying such an attempt costs a system call or a lookup.
+func offline(e error) bool {
+	var name *net.DNSError
+	return errors.Is(e, syscall.ENETUNREACH) || errors.Is(e, syscall.EHOSTUNREACH) || errors.Is(e, syscall.ENETDOWN) || errors.As(e, &name)
 }
 
 // cut reports whether a handshake ended because the connection did, as opposed
@@ -179,7 +193,7 @@ func (gt *gate) pace(shut, spent time.Duration) time.Duration {
 	switch {
 	case gt.fails == 0:
 		return 0
-	case gt.unheard && shut < keen:
+	case gt.unheard && (shut < keen || gt.offline && shut < eager):
 		d = between(min(max(g.RetryMin/4, 100*time.Millisecond), g.RetryMin))
 	case gt.fails == 1:
 		return between(g.RetryMin / 2)
@@ -229,18 +243,18 @@ func (gt *gate) settle(probe, ok bool, e error, why string) {
 		gt.live++
 		if gt.shut {
 			opened = gt.fails > 0
-			gt.shut, gt.fails, gt.first, gt.cuts = false, 0, true, false
+			gt.shut, gt.fails, gt.first, gt.cuts, gt.offline = false, 0, true, false, false
 			close(gt.wake)
 			gt.wake = make(chan struct{})
 		}
 	case gt.shut:
 		if probe {
 			gt.fails++
-			gt.unheard, gt.cuts = unheard(e), errors.Is(e, errSilent)
+			gt.unheard, gt.cuts, gt.offline = unheard(e), errors.Is(e, errSilent), offline(e)
 		}
 	case gt.live == 0:
 		gt.shut, gt.fails, closed = true, 1, true
-		gt.unheard, gt.cuts, gt.since = unheard(e), errors.Is(e, errSilent), time.Now()
+		gt.unheard, gt.cuts, gt.offline, gt.since = unheard(e), errors.Is(e, errSilent), offline(e), time.Now()
 		gt.begun = gt.since
 	}
 	if old := gt.g.relayOld(); old != gt.old {
@@ -274,7 +288,7 @@ func (gt *gate) lost() {
 	gt.mu.Lock()
 	gt.live--
 	if !gt.shut && !gt.old {
-		gt.shut, gt.fails, gt.unheard, gt.cuts = true, 0, false, false
+		gt.shut, gt.fails, gt.unheard, gt.cuts, gt.offline = true, 0, false, false, false
 		gt.since = time.Now()
 		gt.begun = gt.since
 	}

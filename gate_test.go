@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -67,10 +68,11 @@ func TestProberRestsBrieflyWhileThePathGivesNoAnswer(t *testing.T) {
 	}
 }
 
-// For the first seconds after the gate shut, an unanswered path is tried
+// For the first half minute after the gate shut, an unanswered path is tried
 // several times a second: that is when a restarting relay comes back. After
 // that about every retry_min for some minutes, then the usual backoff. An
-// attempt the relay answered never takes the short rests.
+// attempt that never left this machine keeps the short rest through those
+// minutes. One the relay answered never takes the short rests.
 func TestProberPaceFollowsTheAgeOfTheOutage(t *testing.T) {
 	l := setup(t, 8)
 	s := loadTest(t, l.path("device"))
@@ -78,10 +80,10 @@ func TestProberPaceFollowsTheAgeOfTheOutage(t *testing.T) {
 	g := newEngine(s)
 	defer g.stop(false)
 	gt := g.routes["orca"].gate
-	span := func(fails int, unheard bool, shut time.Duration) (lo, hi time.Duration) {
+	span := func(fails int, unheard, offline bool, shut time.Duration) (lo, hi time.Duration) {
 		gt.mu.Lock()
 		defer gt.mu.Unlock()
-		gt.fails, gt.unheard = fails, unheard
+		gt.fails, gt.unheard, gt.offline = fails, unheard, offline
 		lo = time.Hour
 		for range 400 {
 			d := gt.pace(shut, 0)
@@ -94,19 +96,22 @@ func TestProberPaceFollowsTheAgeOfTheOutage(t *testing.T) {
 		what    string
 		fails   int
 		unheard bool
+		offline bool
 		shut    time.Duration
 		lo, hi  time.Duration
 	}{
-		{"尚未失败", 0, true, 0, 0, 0},
-		{"毫无应答，第 1 次失败后", 1, true, time.Second, 125 * ms, 250 * ms},
-		{"毫无应答，头 10 秒内", 7, true, 9 * time.Second, 125 * ms, 250 * ms},
-		{"毫无应答，10 秒之后", 30, true, 11 * time.Second, 500 * ms, 1000 * ms},
-		{"毫无应答，5 分钟之后", 300, true, 6 * time.Minute, 2500 * ms, 5000 * ms},
-		{"中继应答过，第 1 次失败后", 1, false, time.Second, 250 * ms, 500 * ms},
-		{"中继应答过，第 2 次失败后", 2, false, 2 * time.Second, 500 * ms, 1000 * ms},
-		{"中继应答过，多次失败后", 9, false, 5 * time.Second, 2500 * ms, 5000 * ms},
+		{"尚未失败", 0, true, false, 0, 0, 0},
+		{"毫无应答，第 1 次失败后", 1, true, false, time.Second, 125 * ms, 250 * ms},
+		{"毫无应答，头 30 秒内", 90, true, false, 29 * time.Second, 125 * ms, 250 * ms},
+		{"毫无应答，30 秒之后", 100, true, false, 31 * time.Second, 500 * ms, 1000 * ms},
+		{"毫无应答，5 分钟之后", 300, true, false, 6 * time.Minute, 2500 * ms, 5000 * ms},
+		{"没有出本机，30 秒之后", 100, true, true, 2 * time.Minute, 125 * ms, 250 * ms},
+		{"没有出本机，5 分钟之后", 300, true, true, 6 * time.Minute, 2500 * ms, 5000 * ms},
+		{"中继应答过，第 1 次失败后", 1, false, false, time.Second, 250 * ms, 500 * ms},
+		{"中继应答过，第 2 次失败后", 2, false, false, 2 * time.Second, 500 * ms, 1000 * ms},
+		{"中继应答过，多次失败后", 9, false, false, 5 * time.Second, 2500 * ms, 5000 * ms},
 	} {
-		if lo, hi := span(c.fails, c.unheard, c.shut); lo < c.lo || hi > c.hi || hi-lo < (c.hi-c.lo)/2 {
+		if lo, hi := span(c.fails, c.unheard, c.offline, c.shut); lo < c.lo || hi > c.hi || hi-lo < (c.hi-c.lo)/2 {
 			t.Errorf("%s：歇 %v–%v，应当在 %v–%v 之间散开", c.what, lo, hi, c.lo, c.hi)
 		}
 	}
@@ -124,7 +129,7 @@ func TestProberPaceFollowsTheAgeOfTheOutage(t *testing.T) {
 	// A retry_min below 400 ms does not take the rest of the first seconds
 	// under 100 ms, and it is never longer than retry_min itself.
 	g.RetryMin = 100 * ms
-	if lo, hi := span(3, true, time.Second); lo < 100*ms || hi > 200*ms {
+	if lo, hi := span(3, true, false, time.Second); lo < 100*ms || hi > 200*ms {
 		t.Errorf("retry_min 100ms：歇 %v–%v", lo, hi)
 	}
 }
@@ -789,5 +794,67 @@ func TestLosingTheMonitorShutsTheGate(t *testing.T) {
 	gt.lost()
 	if shut, _ := gt.state(); shut {
 		t.Fatal("对着旧中继，监测连接断开不应当关上闸门")
+	}
+}
+
+// A dial that fails for want of a route, an interface or an answer to the
+// relay's name never left this machine. The gate tells it from one that was
+// refused or went unanswered, and goes on trying it several times a second
+// after the first half minute, so that the tunnel is back the moment the
+// network is.
+func TestAttemptThatNeverLeftTheMachineIsRetriedSoon(t *testing.T) {
+	dial := func(errno syscall.Errno) error {
+		return &net.OpError{Op: "dial", Net: "tcp", Err: os.NewSyscallError("connect", errno)}
+	}
+	for _, errno := range []syscall.Errno{syscall.ENETUNREACH, syscall.EHOSTUNREACH, syscall.ENETDOWN} {
+		if !offline(dial(errno)) || !unheard(dial(errno)) {
+			t.Errorf("%v 应当算作没有出本机的失败", errno)
+		}
+	}
+	if e := error(&net.OpError{Op: "dial", Net: "tcp", Err: &net.DNSError{Err: "no such host", Name: "relay.example", IsNotFound: true}}); !offline(e) || !unheard(e) {
+		t.Error("名字解析不出来应当算作没有出本机的失败")
+	}
+	for _, e := range []error{dial(syscall.ECONNREFUSED), dial(syscall.ETIMEDOUT), errSilent, errRefused, context.DeadlineExceeded} {
+		if offline(e) {
+			t.Errorf("%v 不应当算作没有出本机的失败", e)
+		}
+	}
+	l := setup(t, 8)
+	s := loadTest(t, l.path("device"))
+	s.RetryMin, s.RetryMax = 500*time.Millisecond, 5*time.Second
+	g := newEngine(s)
+	defer g.stop(false)
+	gt := g.routes["orca"].gate
+	rest := func(e error) time.Duration {
+		if probe, ok := gt.enter(true); !probe || !ok {
+			t.Fatal("监测连接没有轮到探测")
+		}
+		gt.settle(true, false, e, "")
+		gt.mu.Lock()
+		defer gt.mu.Unlock()
+		gt.fails = 200
+		return gt.pace(2*time.Minute, 0)
+	}
+	if d := rest(dial(syscall.ENETUNREACH)); d > 250*time.Millisecond {
+		t.Errorf("本机没有出口，断线 2 分钟时探测前歇了 %v", d)
+	}
+	if d := rest(dial(syscall.ECONNREFUSED)); d < 500*time.Millisecond {
+		t.Errorf("端口关着，断线 2 分钟时探测前只歇了 %v", d)
+	}
+	// Once the relay is reached, what the last failure was is forgotten.
+	if probe, ok := gt.enter(true); !probe || !ok {
+		t.Fatal("监测连接没有轮到探测")
+	}
+	gt.settle(true, false, dial(syscall.ENETUNREACH), "")
+	gt.kick()
+	if probe, ok := gt.enter(true); !probe || !ok {
+		t.Fatal("监测连接没有轮到探测")
+	}
+	gt.settle(true, true, nil, "")
+	gt.mu.Lock()
+	kept := gt.offline
+	gt.mu.Unlock()
+	if kept {
+		t.Error("闸门打开后仍记着上一次失败没有出本机")
 	}
 }
