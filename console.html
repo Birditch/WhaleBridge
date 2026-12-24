@@ -2,21 +2,23 @@
 <html lang="zh-CN">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>鲸桥 · 连接管理</title>
+<title>鲸桥 · 中继管理</title>
 <style>
-:root{color-scheme:light dark;--bg:#f3f6f7;--paper:white;--ink:#102f42;--sub:#526875;--line:#dce5e9;--accent:#007668;--soft:#ddf6ec;--warn:#97470f;--sand:#fff0d8;--nav:#0d3041}
-@media(prefers-color-scheme:dark){:root{--bg:#0c1820;--paper:#132630;--ink:#edf7fa;--sub:#abc2ca;--line:#2a414b;--accent:#79e5c5;--soft:#114438;--warn:#ffce89;--sand:#49321e;--nav:#132630}}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 system-ui,"PingFang SC",sans-serif}header{background:var(--nav);color:white}main,header>div{max-width:1100px;margin:auto;padding:0 26px}header>div,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}header>div{padding-block:19px}h1,h2,h3,p{margin:0}h1{display:flex;align-items:center;gap:12px;font-size:21px}h1 span{font-size:13px;color:#a7c6d4;font-weight:500}main{padding-bottom:60px}h2{font-size:19px;margin:30px 0 13px}h3{font-size:18px;overflow-wrap:anywhere}small,p,label{color:var(--sub);font-size:13px}button,a,input{font:inherit;border-radius:8px;border:1px solid var(--line);color:var(--ink);background:var(--paper);padding:7px 13px}button,a{cursor:pointer;font-size:13px;font-weight:600;text-decoration:none}button:hover,a:hover{border-color:var(--accent);color:var(--accent)}a{background:none;color:white;border-color:#60818e}a:hover{color:#8de0d8}article,section{border:1px solid var(--line);border-radius:15px;background:var(--paper);padding:20px 22px;margin-top:12px}#summary{margin:26px 0 6px;font-size:clamp(21px,4vw,28px);letter-spacing:-.6px;font-weight:650}b{font-variant-numeric:tabular-nums}em{font-style:normal;font-size:12px;font-weight:600;display:inline-block;padding:4px 10px;border-radius:20px;background:var(--soft);color:var(--accent)}.warn{background:var(--sand);color:var(--warn)}.metrics{margin:18px 0;display:grid;grid-template-columns:repeat(6,1fr);gap:12px}.metrics b{display:block;margin-top:3px;font-size:17px}.detail{border-top:1px solid var(--line);padding-top:13px;display:flex;gap:6px 24px;flex-wrap:wrap}#peers section{margin:0;border-radius:0;border-bottom:0}#peers section:first-child{border-radius:14px 14px 0 0}#peers section:last-child{border-bottom:1px solid var(--line);border-radius:0 0 14px 14px}#notice:not(:empty){padding:12px;margin-top:16px;border-radius:9px}dialog{background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:16px;max-width:min(400px,94vw);padding:24px}dialog::backdrop{background:#06263480}label,input{display:block;width:100%;margin:12px 0}input{font-size:16px}form>.row{margin-top:22px}#save{background:var(--nav);color:white}#failure{color:var(--warn)}#peers h3{font-size:16px}.muted{opacity:.64}footer{margin-top:25px}
+:root{color-scheme:light dark;--bg:#f5f7f7;--paper:#fff;--ink:#152024;--sub:#4d5b61;--line:#d9e0e2;--edge:#7d8b91;--accent:#0a5a6e;--on:#fff;--ok:#14663c;--soft:#e6f3eb;--warn:#855000;--sand:#fbf0dc}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1415;--paper:#161d1f;--ink:#e5ebec;--sub:#a5b3b8;--line:#2a3437;--edge:#6f7f85;--accent:#7ccbdc;--on:#062028;--ok:#6fca97;--soft:#13301f;--warn:#e6b25f;--sand:#322710}}
+[hidden]{display:none!important}:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 system-ui,"PingFang SC",sans-serif}header{background:var(--paper);border-bottom:1px solid var(--line)}main,header>div{max-width:1100px;margin:auto;padding:0 26px}header>div,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}header>div{padding-block:12px}h1,h2,h3,p{margin:0}h1{display:flex;align-items:center;gap:12px;font-size:21px}h1 span{font-size:13px;color:var(--sub);font-weight:450}main{padding-bottom:60px}h2{font-size:19px;margin:30px 0 13px}h3{font-size:18px;overflow-wrap:anywhere}small,p,label{color:var(--sub);font-size:13px}button,a,input{font:inherit;border-radius:6px;border:1px solid var(--edge);color:var(--ink);background:var(--paper);padding:7px 13px}button,a{cursor:pointer;font-size:13px;font-weight:600;text-decoration:none}button:hover,a:hover{border-color:var(--accent);color:var(--accent)}article,section{border:1px solid var(--line);border-radius:8px;background:var(--paper);padding:20px 22px;margin-top:12px}#summary{margin:26px 0 6px;font-size:clamp(21px,4vw,28px);letter-spacing:-.6px;font-weight:650}b{font-variant-numeric:tabular-nums}em{font-style:normal;font-size:12px;font-weight:600;display:inline-block;padding:4px 10px;border-radius:20px;background:var(--soft);color:var(--ok)}.warn{background:var(--sand);color:var(--warn)}.metrics{margin:18px 0;display:grid;grid-template-columns:repeat(6,1fr);gap:12px}.metrics b{display:block;margin-top:3px;font-size:17px}.detail{border-top:1px solid var(--line);padding-top:13px;display:flex;gap:6px 24px;flex-wrap:wrap}#peers section{margin:0;border-radius:0;border-bottom:0}#peers section:first-child{border-radius:8px 8px 0 0}#peers section:last-child{border-bottom:1px solid var(--line);border-radius:0 0 8px 8px}#notice:not(:empty){padding:12px;margin-top:16px;border-radius:9px}dialog{background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:10px;max-width:min(400px,94vw);padding:24px}dialog::backdrop{background:#06263480}label,input{display:block;width:100%;margin:12px 0}input{font-size:16px}form>.row{margin-top:22px}#save{background:var(--accent);color:var(--on);border-color:var(--accent)}#failure{color:var(--warn)}#peers h3{font-size:16px}.muted{opacity:.64}footer{margin-top:25px}
 @media(max-width:800px){.metrics{grid-template-columns:repeat(3,1fr)}}
 @media(max-width:560px){main,header>div{padding-inline:15px}article,section{padding:16px}.metrics{grid-template-columns:repeat(2,1fr)}.metrics b{font-size:16px}h1 span{display:none}button{min-height:40px}#summary{font-size:22px}}
 </style>
-<header><div><h1><svg aria-hidden="true" width="42" height="34" viewBox="0 0 48 38"><path fill="#67decc" d="M3 23Q19 4 33 21Q35 15 31 10Q38 9 40 15Q43 10 48 11Q47 19 40 21Q36 34 18 33Q7 32 3 23"/><path d="M3 25Q12 33 26 27M21 9Q21 4 16 4M24 9Q24 3 29 2" fill="none" stroke="#f6ffff" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="21" r="1.8" fill="#102f42"/></svg>鲸桥 <span>WhaleBridge</span></h1><a download="whalebridge.json" href="/diagnose">导出诊断 ↓</a></div></header>
+<header><div><h1><svg aria-hidden="true" width="42" height="34" viewBox="0 0 48 38"><path fill="var(--accent)" d="M3 23Q19 4 33 21Q35 15 31 10Q38 9 40 15Q43 10 48 11Q47 19 40 21Q36 34 18 33Q7 32 3 23"/><g fill="none" stroke-width="2.4" stroke-linecap="round"><path stroke="var(--paper)" d="M4 25Q12 33 26 27"/><path stroke="var(--accent)" d="M21 9Q21 4 16 4M24 9Q24 3 29 2"/></g><circle cx="12" cy="21" r="1.8" fill="var(--paper)"/></svg>鲸桥 <span>WhaleBridge</span></h1><a download="whalebridge.json" href="/diagnose">导出诊断 ↓</a></div></header>
 <main>
 <div id="notice" role="alert" class="warn"></div>
 <div id="summary">正在读取连接状态…</div><div class="row"><p id="hint"></p><small id="clock"></small></div>
-<h2>隧道</h2><div id="routes"></div>
-<h2>设备与接入端</h2><div id="peers"></div>
-<footer><p>每 5 秒刷新 · 目标探测只验证 TCP 建连。请在 Orca 中确认配对与会话。</p><p>授权与目标地址由配置文件管理。诊断包含设备标识和别名，分享前请检查。</p></footer>
+<h2>整个中继</h2><section><div id="all" class="metrics"></div><p>通过门户登录的设备（编号 d-…）和它们的服务（编号 s-…）只计入这里的合计。请在门户的控制台里管理它们。</p></section>
+<h2>配置文件里的线路</h2><p id="none" hidden>bridge.yaml 里没有写线路。</p><div id="routes"></div>
+<div id="certs"><h2>配置文件里的身份</h2><div id="peers"></div></div>
+<footer><p>每 5 秒刷新。目标探测只验证能否建立 TCP 连接，不代表程序本身工作正常。</p><p>线路的授权和目标由配置文件决定。诊断里有设备标识和别名，分享前请检查。</p></footer>
 </main>
 <dialog id="editor"><form id="form">
 <h3 id="editName"></h3>
@@ -32,7 +34,7 @@ const el=(tag,value,style)=>{const node=document.createElement(tag);node.textCon
 const box=(style,...nodes)=>{const n=el('div','',style);n.append(...nodes);return n}
 const date=v=>!v||v.startsWith('0001')?'暂无':new Date(v).toLocaleString('zh-CN',{hour12:false})
 const expiry=v=>!v?'证书待连接后读取':(Date.parse(v)-Date.now()<30*86400000?'⚠ 证书即将或已经到期 · ':'证书到期 ')+date(v)
-const amount=v=>v<1024?v+' B':v<1048576?(v/1024).toFixed(1)+' KiB':(v/1048576).toFixed(2)+' MiB'
+const amount=v=>{let i=0;while(v>=1024&&i<4){v/=1024;i++}return(i?v.toFixed(1):v)+' '+['B','KiB','MiB','GiB','TiB'][i]}
 let current
 function edit(rule,limit){
  const btn=el('button','编辑')
@@ -62,10 +64,13 @@ by('form').onsubmit=async e=>{
  }catch(err){by('failure').textContent=err.message}
  finally{by('save').disabled=false}
 }
-function render(data){
- const routes=data.Routes,rules=data.Rules
+function render(data,v){
+ // A relay whose devices all come from the hub has no routes of its own, and says null.
+ const routes=data.Routes||[],rules=data.Rules||{}
  by('notice').textContent=data.ReloadFailed?'配置更新失败，仍使用上一份有效配置。请运行 check。':''
- by('summary').textContent=routes.filter(r=>r.Ready).length+' / '+routes.length+' 条隧道就绪'
+ by('summary').textContent=v.devices+' 台门户设备在线'+(routes.length?'，'+routes.filter(r=>r.Ready).length+' / '+routes.length+' 条配置线路就绪':'')
+ by('all').replaceChildren(...[['已连上的服务与线路',v.routesOnline+' / '+v.routes],['其中可以访问',v.routesReady],['进行中的连接',v.streamsActive],['启动以来的连接',v.streamsTotal],['启动以来的流量',amount(v.bytesUp+v.bytesDown)],['启动时间',date(v.since)]].map(([k,x])=>box('',el('small',k),el('b',x))))
+ by('none').hidden=routes.length>0
  by('hint').textContent='中继 v'+data.Version+' · '+expiry(data.Expires)
  by('clock').textContent='更新于 '+new Date().toLocaleTimeString()
  const certificates={}
@@ -80,6 +85,7 @@ function render(data){
  return node
  })
  by('routes').replaceChildren(...cards)
+ by('certs').hidden=!Object.keys(rules).some(k=>k.startsWith('peer/'))
  by('peers').replaceChildren(...Object.values(rules).filter(r=>r.Key.startsWith('peer/')).map(rule=>{
  const id=rule.Key.slice(5),node=el('section','','row')
  const role=routes.some(r=>r.Device===id)?'设备端':'接入端'
@@ -90,10 +96,12 @@ function render(data){
 let generation=0
 async function refresh(){
  const seq=++generation
- try{const response=await fetch('/diagnose',{cache:'no-store',signal:AbortSignal.timeout(4500)})
+ try{const [data,v]=await Promise.all(['/diagnose','/vitals'].map(async p=>{
+ const response=await fetch(p,{cache:'no-store',signal:AbortSignal.timeout(4500)})
  if(!response.ok)throw Error()
- const data=await response.json()
- if(seq===generation)render(data)
+ return response.json()
+ }))
+ if(seq===generation)render(data,v)
  }catch{if(seq===generation){by('notice').textContent='无法读取中继状态，请检查登录和管理端口。下方数据可能已过期。';by('summary').textContent='状态未知'}}
 }
 refresh()
