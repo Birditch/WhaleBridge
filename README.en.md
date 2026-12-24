@@ -181,6 +181,7 @@ Whoever visits a `login`, `link` or `public` service does not need to install an
 | [Performance](docs/performance.md) (in Chinese) | Measurements of latency, throughput and recovery on poor networks |
 | [Roadmap](docs/en/roadmap.md) | What is done and the directions not yet implemented |
 | [Development](docs/development.md) (in Chinese) · [Releasing](docs/releasing.md) (in Chinese) | Building, testing, packaging and the distribution channels |
+| [Notes on the 0.4 rework](docs/productization.md) (in Chinese) | For reviewers: what this round changed, what it left out, and the decisions that await the owner |
 | [Changelog](CHANGELOG.md) (in Chinese) | Changes in each version |
 | [Offline package](SETUP.md) (in Chinese) | Verifying and rehearsing the full package, and deploying without a hub |
 

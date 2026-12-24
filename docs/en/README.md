@@ -22,6 +22,7 @@ The Chinese documentation in [`docs/`](../) is the reference, and the documents 
 | [Architecture](../architecture.md) | The components, how an access flows, how connections are established and recovered, and the interface between the control plane and the data plane |
 | [Releasing](../releasing.md) | For maintainers: cutting a version, keeping the signing key, the state of each distribution channel, and rolling back |
 | [Development](../development.md) | Environment, building, checks, tests, where the code is, and adding a service template |
+| [Notes on the 0.4 rework](../productization.md) | For reviewers of the 0.4 branch: what there was before, what was done and what was not, the decisions taken along the way, and what the owner has to decide or provide |
 | [Performance](../performance.md) | Measurements of 0.3.0, compared with 0.2.0 and the older revtcp; not measured again for 0.4.0 |
 | [Optimization report](../optimization-report.md) | What the review between 0.2.0 and 0.3.0 found, what was changed, how it was verified and what was not done |
 | [Acceptance record](../acceptance.md) | The acceptance checks of the 0.3.0 candidate version and what was not verified |
