@@ -155,6 +155,7 @@ func cmdUp(ctx context.Context, args []string) error {
 			if added, e = AddService(ctx, m, AddOptions{Template: t.Name, Target: want}); e != nil {
 				return e
 			}
+			added.Await(ctx, m)
 			dir, _ := platform.StateDir()
 			now = agent.Survey(ctx, dir)
 		case want != "" && !slices.ContainsFunc(made, func(v agent.Offered) bool { return v.Target == want }):

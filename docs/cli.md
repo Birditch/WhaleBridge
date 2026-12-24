@@ -125,6 +125,8 @@ whale service add <模板> [端口|主机:端口] [选项]
 
 把一个服务接出去。只能在提供它的电脑上运行，控制台和 API 密钥都做不了。
 
+后台服务在运行时，命令等它把新服务接上再返回，最多 8 秒：返回之后服务就可以用，不必再等。目标连不上、或者等不到时，输出里会说明；没有后台服务在运行时不等待，并提示 `whale start`。
+
 | 选项 | 作用 |
 |---|---|
 | `--name 名字` | 服务名，默认用模板名。1–32 个字符，小写字母开头，只用小写字母、数字和连字符，不以连字符结尾 |
@@ -155,8 +157,10 @@ $ whale service add ssh
 
 ```console
 $ whale service add tcp 5432 --name db --json
-{"address":"","allowLan":false,"id":"s-bn3vgh4k5ezb","mode":"private","name":"db","note":"","proto":"tcp","target":"127.0.0.1:5432","template":"tcp"}
+{"address":"","allowLan":false,"id":"s-bn3vgh4k5ezb","mode":"private","name":"db","note":"","proto":"tcp","state":"ready","target":"127.0.0.1:5432","template":"tcp"}
 ```
+
+`state` 是命令返回时这个服务的状态，取值见 [whale status](#whale-status) 的表：通常是 `ready`（可以访问）、`target_down`（目标连不上）或 `not_served`（后台服务还没有把它接上）。没有后台服务在运行时为空。
 
 ### whale service list
 

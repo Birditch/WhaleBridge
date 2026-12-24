@@ -87,6 +87,7 @@ func cmdSetup(ctx context.Context, args []string) error {
 	if e != nil {
 		return e
 	}
+	added.Await(ctx, m)
 	fmt.Println()
 	added.print(os.Stdout)
 	fmt.Println("\n第 3 步：检查。运行 whale status 看状态，whale doctor 逐层检查。")

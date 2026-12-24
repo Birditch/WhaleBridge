@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -397,6 +398,78 @@ func (i *interlude) RoundTrip(q *http.Request) (*http.Response, error) {
 		do()
 	}
 	return res, e
+}
+
+// A command that has added a service comes back once the service at work on
+// this computer has taken it up: what it prints can be tried straight away.
+// The service at work looks at what was changed every few seconds, and until
+// it has, the hub says of the new service that nobody offers it.
+func TestAddedServiceIsTakenUpBeforeTheCommandReturns(t *testing.T) {
+	r := hubStage(t, nil)
+	_, dir, m := enrolDesk(t, r, "mini")
+	ctx := context.Background()
+	was := cli.ServeWait
+	t.Cleanup(func() { cli.ServeWait = was })
+	add := func(name, target string) *cli.Addition {
+		a, e := cli.AddService(ctx, mustOpen(t, dir), cli.AddOptions{Template: "tcp", Name: name, Target: target})
+		must(t, e)
+		return a
+	}
+
+	// Nothing is at work here: there is nothing to wait for, and that is said.
+	a := add("idle", r.echo.Addr().String())
+	if start := time.Now(); a.Await(ctx, m) || a.State != "" || time.Since(start) > 2*time.Second {
+		t.Fatalf("没有后台服务时不应等待：%q", a.State)
+	}
+
+	// The service at work, as far as this is about it: it holds the lock, and
+	// takes up what whale.yaml says a moment after it was written.
+	release, e := agent.Alone(ctx, dir)
+	must(t, e)
+	defer release()
+	f := r.run(m)
+	later := func() {
+		time.Sleep(300 * time.Millisecond)
+		s, e := agent.ReadState(dir)
+		if e != nil {
+			t.Error(e)
+			return
+		}
+		f.Apply(s.Services, nil)
+	}
+	a = add("db", r.echo.Addr().String())
+	if got := r.seen(m).Device.Services; !slices.ContainsFunc(got, func(s agent.ServiceSeen) bool { return s.ID == a.Seen.ID && s.State == "not_served" }) {
+		t.Fatalf("刚添加、还没有接上的服务应当是 not_served：%+v", got)
+	}
+	go later()
+	start := time.Now()
+	if !a.Await(ctx, m) || a.State != "ready" || time.Since(start) < 250*time.Millisecond {
+		t.Fatalf("应当等到后台服务把它接上：%q，等了 %v", a.State, time.Since(start))
+	}
+	// It can be used at once.
+	if local, e := r.reach(m, "db"); e != nil || !comesBack(t, local, "at once") {
+		t.Fatalf("命令返回之后应当立刻能用：%v", e)
+	}
+
+	// Where it leads nothing is listening: that is what the command comes
+	// back with, and it does not wait for it to change.
+	gone := listener(t)
+	nowhere := gone.Addr().String()
+	gone.Close()
+	a = add("down", nowhere)
+	go later()
+	if !a.Await(ctx, m) || a.State != "target_down" {
+		t.Fatalf("目标没有在运行时应当这样报告：%q", a.State)
+	}
+
+	// The service at work does not get to it: the command comes back all the
+	// same, and says so.
+	cli.ServeWait = 600 * time.Millisecond
+	a = add("slow", r.echo.Addr().String())
+	start = time.Now()
+	if !a.Await(ctx, m) || a.State != "not_served" || time.Since(start) < 500*time.Millisecond || time.Since(start) > 5*time.Second {
+		t.Fatalf("等不到时应当照实报告并返回：%q，等了 %v", a.State, time.Since(start))
+	}
 }
 
 // A service somebody adds while the hub is being asked is not in the answer.

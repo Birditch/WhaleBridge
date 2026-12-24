@@ -34,11 +34,45 @@ type AddOptions struct {
 // Addition is a service that has just been added.
 type Addition struct {
 	Seen   agent.ServiceSeen
+	State  string // how it is doing once the service at work here has taken it up, see Await
 	target string
 	lan    bool
 	tmpl   templates.Template
 	device string
 	note   string // what was done differently from what was asked, and why
+}
+
+// ServeWait is how long a command that has just added a service waits for the
+// service at work on this computer to take it up. That one looks at what was
+// changed here every few seconds. Until it has, the new service leads nowhere,
+// and whoever tries it straight away is told that nobody offers it. Tests
+// shorten it.
+var ServeWait = 8 * time.Second
+
+// Await waits until the service at work on this computer has taken up the one
+// that was just added, and notes how that one is doing then. It reports
+// whether a service is at work here at all: where none is, nothing is waited
+// for.
+func (a *Addition) Await(ctx context.Context, m *agent.Machine) (working bool) {
+	if _, running, _ := agentState(); !running && !agent.Working(m.Dir) {
+		return false
+	}
+	for end := time.Now().Add(ServeWait); ; {
+		if v, e := m.Status(ctx); e == nil {
+			if i := slices.IndexFunc(v.Device.Services, func(s agent.ServiceSeen) bool { return s.ID == a.Seen.ID }); i >= 0 {
+				a.State = v.Device.Services[i].State
+			}
+		}
+		// Not taken up yet, or taken up a moment ago and not ready for anybody.
+		if settling := a.State == "" || a.State == "not_served" || a.State == "no_slots"; !settling || !time.Now().Before(end) {
+			return true
+		}
+		select {
+		case <-ctx.Done():
+			return true
+		case <-time.After(400 * time.Millisecond):
+		}
+	}
 }
 
 const publicWarning = "公开访问：任何知道地址的人都能打开这个服务，不需要登录，鲸桥只负责转发。\n这个服务自己必须有可靠的登录或鉴权；管理界面、终端、数据库一类的服务不要公开。"
@@ -158,6 +192,12 @@ func (a *Addition) print(w io.Writer) {
 		_, _ = fmt.Fprintln(w, a.note)
 	}
 	reaching(w, a.Seen, a.tmpl, a.device)
+	switch a.State {
+	case "not_served":
+		_, _ = fmt.Fprintln(w, "\n注意：后台服务还没有把它接上。稍后用 whale service list 查看；一直没有接上的话，运行 whale doctor")
+	case "target_down":
+		_, _ = fmt.Fprintf(w, "\n注意：目标 %s 现在连不上。启动那个程序之后这个服务才通\n", a.target)
+	}
 }
 
 func cmdServiceAdd(ctx context.Context, args []string) error {
@@ -188,12 +228,13 @@ func cmdServiceAdd(ctx context.Context, args []string) error {
 	if e != nil {
 		return e
 	}
+	working := added.Await(ctx, m)
 	if *asJSON {
-		return emit(map[string]any{"id": added.Seen.ID, "name": added.Seen.Name, "proto": added.Seen.Proto, "mode": added.Seen.Mode,
+		return emit(map[string]any{"id": added.Seen.ID, "name": added.Seen.Name, "proto": added.Seen.Proto, "mode": added.Seen.Mode, "state": added.State,
 			"address": added.Seen.Address, "target": added.target, "allowLan": added.lan, "template": added.tmpl.Name, "note": added.note})
 	}
 	added.print(os.Stdout)
-	if _, running, _ := agentState(); !running && !agent.Working(m.Dir) {
+	if !working {
 		fmt.Println("\n注意：后台服务没有在运行，这个服务现在还接不上。运行 whale start")
 	}
 	return nil
