@@ -477,7 +477,7 @@ func TestMigrationLetsNobodyElseIn(t *testing.T) {
 	}
 }
 
-// TestUpgradeAfterGoingBack: hubmigrate.go says how to go back to 0.3, by
+// TestUpgradeAfterGoingBack: migrate.go of the hub says how to go back to 0.3, by
 // setting the schema entry to 1. The next upgrade starts from the old tables
 // again and is not stopped by what the first one wrote.
 func TestUpgradeAfterGoingBack(t *testing.T) {

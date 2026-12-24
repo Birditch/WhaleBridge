@@ -35,7 +35,7 @@ import (
 // machine. The address therefore carries WebSocket handshakes and nothing
 // else: a browser cannot be sent there to load a page, the hub's cookies are
 // not passed on, and the answer cannot set any. A service that serves pages
-// gets a host name of its own instead, see hubhost.go.
+// gets a host name of its own instead, see hosts.go.
 
 const LinkLength = 26 // 130 bits from a 32-letter alphabet
 

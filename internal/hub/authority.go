@@ -15,8 +15,6 @@ import (
 	"whalebridge/internal/tunnel"
 )
 
-// --- the enrolment authority ----------------------------------------------------
-
 // OpenCA loads the authority that signs the certificates of enrolled
 // machines, creating it on first use. The relay accepts it for client
 // certificates only, and it is marked for that single purpose, so it cannot
