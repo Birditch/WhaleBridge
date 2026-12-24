@@ -100,3 +100,33 @@ golang.org/x/sys v0.49.0
 The Go standard library and runtime, https://go.dev
   License: BSD-3-Clause
   Copyright 2009 The Go Authors.
+
+===============================================================================
+Third-party software in the pages of the hub
+===============================================================================
+
+The executables also contain the pages a hub serves. They are static files,
+built from the application in web/ with the packages pinned in
+web/package-lock.json, and compiled into every executable. The build puts the
+following into those files. The complete license text of each is in the npm
+package of the listed version.
+
+next 16.5.3
+  License: MIT
+  Copyright (c) 2025 Vercel, Inc.
+  Its runtime for the browser. That runtime contains builds of other works
+  which Next.js ships inside its own package:
+    React, React DOM and Scheduler 19.3.0-canary-89d7b2b4-20261123, MIT
+      Copyright (c) Meta Platforms, Inc. and affiliates.
+    core-js 3.38.1, MIT. In the one file that browsers without support for
+    JavaScript modules load.
+      Copyright (c) 2014-2024 Denis Pushkarev
+
+@swc/helpers 0.5.24
+  License: Apache-2.0
+  Copyright 2024 SWC contributors.
+
+The other packages named in web/package-lock.json are tools of the build.
+Nothing of them is in what is built. The packages react and react-dom are
+installed because Next.js requires them; the React that reaches the pages is
+the build named above.
