@@ -15,6 +15,10 @@ var errNoSystemService = errors.New("这个系统上没有系统级的后台服�
 
 func machineWide() bool { return false }
 
+func machineService() bool { return false }
+
+const asAdministrator, sudoPrefix = "", ""
+
 func SystemHome() string { return "" }
 
 func enterSystem(bool) error {

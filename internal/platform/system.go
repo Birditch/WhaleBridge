@@ -62,6 +62,28 @@ func EnterScope(daemon bool) error {
 	return enterSystem(daemon)
 }
 
+// MachineNote is for somebody whose command is about their own service, on a
+// machine that has a service of its own as well. Without administrator rights
+// a command means the person's, and whoever leaves out the sudo a hint was
+// written for would otherwise be led to sign in a second time, as themselves.
+// It is "" where there is nothing of the kind to say.
+func MachineNote() string {
+	if SystemScope() || !machineService() {
+		return ""
+	}
+	return "这台机器上有系统级的鲸桥服务，它由管理员管理：要查看或操作它，请" + asAdministrator
+}
+
+// Administrator is how a whale command for the machine's service is written
+// down for somebody to run: with sudo in front where that is how administrator
+// rights are had, as it is where they come with the terminal.
+func Administrator(command string) string {
+	if SystemScope() {
+		return sudoPrefix + command
+	}
+	return command
+}
+
 var packagerWord = regexp.MustCompile(`^[a-z][a-z0-9-]{0,15}$`)
 
 // PackagerOf names the package manager that installed the program, from the

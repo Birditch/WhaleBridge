@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -29,7 +30,23 @@ func runLogin(ctx context.Context, f *flag.FlagSet, o agent.LoginOptions, asJSON
 	if asJSON {
 		o.Say = func(format string, a ...any) { fmt.Fprintf(os.Stderr, format+"\n", a...) }
 	}
+	// Said before a second enrolment is made on a machine that was given a
+	// service of its own, and only then: a person may well want their own.
+	if note := platform.MachineNote(); note != "" && !signedInHere() {
+		fmt.Fprintln(os.Stderr, "提示：这条命令登录的是你自己的后台服务，它在你登录系统之后才运行。\n"+note+"\n")
+	}
 	return agent.Login(ctx, o)
+}
+
+// signedInHere reports whether the directory this command acts on holds an
+// enrolment, signed out or not.
+func signedInHere() bool {
+	dir, e := platform.StateDir()
+	if e != nil {
+		return false
+	}
+	_, e = agent.ReadState(dir)
+	return !errors.Is(e, agent.ErrNotEnrolled)
 }
 
 func afterLogin(now *agent.Standing, o agent.LoginOptions) {
@@ -64,7 +81,8 @@ func cmdLogin(ctx context.Context, args []string) error {
 	}
 	afterLogin(now, o)
 	if len(now.Services) == 0 {
-		fmt.Printf("\n下一步：把这台电脑上的一个服务接出去\n  %s service add ssh          SSH\n  %s service add web 3000     本机 3000 端口上的网页\n  %s service templates        全部模板\n", agent.Invocation(), agent.Invocation(), agent.Invocation())
+		self := platform.Administrator(agent.Invocation())
+		fmt.Printf("\n下一步：把这台电脑上的一个服务接出去\n  %s service add ssh          SSH\n  %s service add web 3000     本机 3000 端口上的网页\n  %s service templates        全部模板\n", self, self, self)
 	}
 	return nil
 }

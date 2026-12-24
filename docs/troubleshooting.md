@@ -220,7 +220,7 @@ Linux 上用 `su` 切换过来的终端通常没有 systemd 用户会话，请�
 
 ### 看到的不是同一份安装
 
-Linux 上用户级和系统级是两份独立的登录。装了 deb 或 rpm 的机器上，普通用户运行 `whale status` 看到的是自己的那一份，会提示“这台机器上有系统级的鲸桥服务，它由管理员管理：用 sudo whale status 查看”。用 `--system` 和 `--user` 明确指定。
+Linux 上用户级和系统级是两份独立的登录。装了 deb 或 rpm 的机器上，不加 `sudo` 的命令说的是你自己的那一份：`whale status` 和“还没有登录”的报错后面都会提示“这台机器上有系统级的鲸桥服务，它由管理员管理：要查看或操作它，请在命令前加 sudo，例如 sudo whale status”，`whale login` 会先说明它登录的是你自己的后台服务。系统级的 `sudo whale status` 末尾则提醒上面提到的命令都要加 `sudo`。用 `--system` 和 `--user` 明确指定。
 
 ## 连不上中继
 

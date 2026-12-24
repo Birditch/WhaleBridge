@@ -166,6 +166,13 @@ func cmdStop(_ context.Context, args []string) error {
 		if agent.Working(dir) {
 			return errors.New("这台电脑没有装后台服务，没有需要停止的。" + byHand)
 		}
+		if !signedInHere() {
+			fmt.Println("后台服务本来就没有安装，没有需要停止的。")
+			if note := platform.MachineNote(); note != "" {
+				fmt.Println(note)
+			}
+			return nil
+		}
 		fmt.Println("后台服务本来就没有安装，没有需要停止的。登录还在，whale start 随时恢复。")
 		return nil
 	}

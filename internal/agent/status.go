@@ -240,11 +240,11 @@ func (o *Standing) Print(w io.Writer) {
 	line := func(k, v string) { _, _ = fmt.Fprintf(w, "  %s  %s\n", k, v) }
 	_, _ = fmt.Fprintf(w, "鲸桥 %s\n", o.Version)
 	if !o.Enrolled {
-		line("状态    ", "这台电脑还没有登录。运行 whale login 开始")
+		line("状态    ", "这台电脑还没有登录。运行 "+platform.Administrator("whale login")+" 开始")
 		// Somebody without administrator rights looks at their own service by
 		// default, and may not know the machine has one of its own.
-		if o.Agent.Scope == "user" && platform.SystemHome() != "" && platform.Exists(platform.SystemHome()) {
-			line("提示    ", "这台机器上有系统级的鲸桥服务，它由管理员管理：用 sudo whale status 查看")
+		if note := platform.MachineNote(); note != "" {
+			line("提示    ", note)
 		}
 		return
 	}
@@ -347,6 +347,9 @@ func (o *Standing) Print(w io.Writer) {
 		line("额度    ", fmt.Sprintf("%s 已用 %s，共 %s", u.Period, Size(u.Bytes), Size(u.Quota)))
 	}
 	if o.SignedOut {
+		if o.Agent.Scope == "system" && platform.Administrator("") != "" {
+			line("提示    ", "这是系统级的后台服务：上面提到的 whale 命令要在前面加 sudo")
+		}
 		return
 	}
 	switch o.Awake {
@@ -371,5 +374,10 @@ func (o *Standing) Print(w io.Writer) {
 		line("更新    ", "有新版本 "+o.Offered+"，空闲时自动安装（或运行 whale update）")
 	case o.Offered != "" && version.Newer(o.Offered, o.Version):
 		line("更新    ", "有新版本 "+o.Offered+"：whale update")
+	}
+	// One remark for all the commands named above, where they take a word in
+	// front that the lines themselves do not carry.
+	if o.Agent.Scope == "system" && platform.Administrator("") != "" {
+		line("提示    ", "这是系统级的后台服务：上面提到的 whale 命令要在前面加 sudo")
 	}
 }

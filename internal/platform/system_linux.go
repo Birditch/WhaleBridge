@@ -33,6 +33,16 @@ func packagedUnit() bool { return slices.ContainsFunc(unitPlaces, Exists) }
 
 func machineWide() bool { return os.Geteuid() == 0 && packagedUnit() }
 
+// machineService reports whether the machine has a service of its own: the
+// package that brings it is installed, whether or not anybody has signed the
+// machine in yet.
+func machineService() bool { return packagedUnit() }
+
+const (
+	asAdministrator = "在命令前加 sudo，例如 sudo whale status"
+	sudoPrefix      = "sudo "
+)
+
 func SystemHome() string { return systemState }
 
 // enterSystem lets the service's own account and an administrator through,

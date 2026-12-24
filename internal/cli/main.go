@@ -39,6 +39,11 @@ func Finish(e error, w io.Writer) int {
 		return told.Status
 	}
 	_, _ = fmt.Fprintln(w, e)
+	// A command that finds nobody signed in may have been meant for the
+	// machine's service, and run without the rights that takes.
+	if note := platform.MachineNote(); note != "" && errors.Is(e, agent.ErrNotEnrolled) {
+		_, _ = fmt.Fprintln(w, note)
+	}
 	return ExitStatus(e)
 }
 

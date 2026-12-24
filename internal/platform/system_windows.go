@@ -41,6 +41,16 @@ func asService() bool {
 
 func machineWide() bool { return asService() || windows.GetCurrentProcessToken().IsElevated() }
 
+// machineService reports whether the machine has a service of its own: its
+// state directory is made when an administrator signs the machine in.
+func machineService() bool { return Exists(SystemHome()) }
+
+// An administrator's terminal is one, whatever is typed into it.
+const (
+	asAdministrator = "在“以管理员身份运行”的终端里执行同样的命令"
+	sudoPrefix      = ""
+)
+
 func SystemHome() string {
 	base := os.Getenv("ProgramData")
 	if base == "" {
