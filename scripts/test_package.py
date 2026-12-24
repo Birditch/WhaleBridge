@@ -516,8 +516,11 @@ class PackageTests(unittest.TestCase):
         self.assertIn('shell_output("#{bin}/whale version")', text)
         self.assertNotIn("windows", text)
         self.assertNotIn("Orca", text)
-        self.assertIn('run [opt_bin/"whale", "daemon"]\n    keep_alive true\n', text)
-        for command in ("whale login", "whale service add", "brew services start whalebridge", "whale uninstall"):
+        # Homebrew starts the service whether or not anybody has signed in, and starts it again
+        # whenever it ends: it has to be the one that waits.
+        self.assertIn('run [opt_bin/"whale", "daemon", "--wait"]\n    keep_alive true\n', text)
+        for command in ("whale login", "whale service add", "whale stop", "brew services start whalebridge",
+                        "whale login --no-service", "whale uninstall"):
             self.assertIn(command, text)
 
     def test_signers_are_read_from_the_source(self):

@@ -634,7 +634,10 @@ func Working(dir string) bool {
 	return !ok && e == nil
 }
 
-func Daemon(ctx context.Context) error {
+// Daemon runs the service of this computer. With wait set it was started by
+// a service manager that does not know whether anybody has signed in, see
+// DaemonWaiting.
+func Daemon(ctx context.Context, wait bool) error {
 	dir, e := platform.StateDir()
 	if e != nil {
 		return e
@@ -643,7 +646,59 @@ func Daemon(ctx context.Context) error {
 	if e != nil {
 		return e
 	}
-	return platform.UnderManager(ctx, func(ctx context.Context) error { return DaemonIn(ctx, dir, exe, brewed) })
+	return platform.UnderManager(ctx, func(ctx context.Context) error {
+		if wait {
+			return DaemonWaiting(ctx, dir, exe, brewed)
+		}
+		return DaemonIn(ctx, dir, exe, brewed)
+	})
+}
+
+// EnrolRetry is how often a service that was told to wait looks whether
+// somebody has signed in. Tests shorten it.
+var EnrolRetry = 5 * time.Second
+
+// EnrolSettle is how long an enrolment that cannot be read is given to
+// become one that can: whoever signs in writes several files, and a service
+// that looks in between sees half of them. Tests shorten it.
+var EnrolSettle = 3 * time.Second
+
+// DaemonWaiting is DaemonIn for a service manager that starts the service
+// whether or not anybody has signed in, and starts it again whenever it ends:
+// Homebrew's, or one somebody set up themselves. With nothing to run, a
+// service that ended would be started over and over, so this one stays, says
+// once what it waits for, and begins as soon as the computer is signed in. It
+// removes no registration either: the one it was started through is not this
+// program's to remove.
+//
+// Once it has begun it ends like any other: for a new version of the
+// program, or because the computer was signed out or in again. The service
+// manager starts it again, and it waits again if that is what there is to do.
+func DaemonWaiting(ctx context.Context, dir, exe string, brewed bool) error {
+	var unread time.Time // since when what is on disk could not be read
+	for said := false; ; {
+		_, e := OpenMachine(dir)
+		switch {
+		case e == nil:
+			return DaemonIn(ctx, dir, exe, brewed)
+		case errors.Is(e, ErrNotEnrolled) || errors.Is(e, ErrLoggedOut):
+			if unread = (time.Time{}); !said {
+				said = true
+				trimLog(platform.LogPathFor(dir))
+				log.Print("这台电脑还没有登录，后台服务先等着。运行 whale login --no-service 之后它会自己接上，不需要重新启动")
+			}
+		case unread.IsZero():
+			unread = time.Now()
+		case time.Since(unread) >= EnrolSettle:
+			// It stays that way. The service proper says what is wrong with it.
+			return DaemonIn(ctx, dir, exe, brewed)
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(EnrolRetry):
+		}
+	}
 }
 
 // stateDigest names what whale.yaml says right now, so that a change is

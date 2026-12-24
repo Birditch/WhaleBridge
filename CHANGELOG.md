@@ -29,6 +29,7 @@
 - **登录与设备**：`whale login`、`logout`、`setup`、`device list/info/rename/revoke`。退出登录后，设备、服务和地址都保留，再次登录就恢复。
 - **诊断**：`whale ping` 端到端探测一个服务；`whale doctor` 逐层检查并给出建议；`whale netcheck` 不登录也能检查网络；`whale relay list/status` 测量到中继的连接。
 - **后台服务**：`whale start`、`stop`、`restart`、`logs`。Linux 上可以作为整台机器的系统服务，开机就运行，由 deb、rpm 包提供。Windows 服务已经实现，但没有在 Windows 上运行过，属于实验性。
+- **`whale daemon --wait`**：给不管有没有登录都会启动后台服务的服务管理器用。没有登录时等着，登录后自己接上，不会每隔几秒重启一次。Homebrew 公式里的服务用的是它。
 - **日志**：`WHALE_LOG_LEVEL` 控制级别，`WHALE_LOG_FORMAT=json` 输出 JSON。
 - 中继的管理端增加 `/metrics` 和 `/vitals`。
 - 门户可以限制每条连接的速率（`limits.rate`）、每个账号每月的流量（`limits.quota`）和每台设备的服务数。

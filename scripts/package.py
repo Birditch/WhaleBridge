@@ -491,7 +491,7 @@ class Whalebridge < Formula
   end
 
   service do
-    run [opt_bin/"whale", "daemon"]
+    run [opt_bin/"whale", "daemon", "--wait"]
     keep_alive true
     log_path var/"log/whalebridge.log"
     error_log_path var/"log/whalebridge.log"
@@ -505,8 +505,12 @@ class Whalebridge < Formula
         whale service add ssh
         whale service add web 3000
 
-      whale login 会自己装好后台服务。想改由 Homebrew 管理，
-      先运行 whale stop，再运行 brew services start whalebridge，两者只用一个。
+      whale login 会自己装好后台服务，通常不需要别的。想改由 Homebrew 管理，
+      两种方式只用一种：
+        whale stop                        已经登录过的话，先停掉 whale 自己装的
+        brew services start whalebridge
+        whale login --no-service          还没有登录的话；先后顺序不要紧
+      Homebrew 启动的服务在登录之前只是等着，不会反复重启。
 
       卸载前请先运行 whale uninstall，它会停掉后台服务、
       在门户注销这台电脑并删除本机的登记；然后再 brew uninstall whalebridge。

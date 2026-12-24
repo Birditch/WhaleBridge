@@ -95,10 +95,16 @@ func verbs() map[string]verb {
 			if len(args) == 1 && args[0] == "--check" {
 				return agent.SelfCheck(ctx)
 			}
-			if e := parse(flag.NewFlagSet("daemon", flag.ContinueOnError), args); e != nil {
+			f := flag.NewFlagSet("daemon", flag.ContinueOnError)
+			wait := f.Bool("wait", false, "没有登录时不结束，等到登录为止：给不管有没有登录都会启动、结束了就重新启动它的服务管理器用")
+			rest, e := scan(f, args)
+			if e != nil {
 				return e
 			}
-			return agent.Daemon(ctx)
+			if len(rest) != 0 {
+				return exit.Misuse("多余参数，请查看 whale daemon -h")
+			}
+			return agent.Daemon(ctx, *wait)
 		},
 		"device list": cmdDeviceList, "device info": cmdDeviceInfo, "device rename": cmdDeviceRename, "device revoke": cmdDeviceRevoke,
 		"service add": cmdServiceAdd, "service list": cmdServiceList, "service info": cmdServiceInfo, "service update": cmdServiceUpdate,

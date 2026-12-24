@@ -2,6 +2,7 @@ package integration
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"whalebridge/internal/agent"
+	"whalebridge/internal/exit"
 	"whalebridge/internal/platform"
 )
 
@@ -216,6 +218,121 @@ func TestServiceWaitsForItsPlace(t *testing.T) {
 	}
 	if platform.Exists((&platform.Background{Home: d.home}).Plist()) {
 		t.Fatal("没有登记时后台服务应当自行移除")
+	}
+}
+
+// A service that was told to wait stays when nobody has signed in: it does not
+// end to be started over and over, takes no registration away, and goes to
+// work by itself once the computer is signed in. Signed out, the next one
+// waits again.
+func TestServiceWaitsToBeSignedIn(t *testing.T) {
+	r := hubStage(t, nil)
+	d := sit(t, "mini")
+	old := agent.EnrolRetry
+	agent.EnrolRetry = 10 * time.Millisecond
+	t.Cleanup(func() { agent.EnrolRetry = old })
+	dir, e := platform.StateDir()
+	must(t, e)
+	// A registration of this program's own that happens to be there is not
+	// the one this service was started through.
+	plist := (&platform.Background{Home: d.home}).Plist()
+	waits := func(when string) (stop func() error) {
+		t.Helper()
+		must(t, os.MkdirAll(filepath.Dir(plist), 0755))
+		must(t, os.WriteFile(plist, []byte("x"), 0644))
+		asked := d.ran("launchctl")
+		ctx, cancel := context.WithCancel(context.Background())
+		ended := make(chan error, 1)
+		go func() { ended <- agent.DaemonWaiting(ctx, dir, d.exe, false) }()
+		select {
+		case e := <-ended:
+			t.Fatalf("%s：应当等着，而不是结束：%v", when, e)
+		case <-time.After(200 * time.Millisecond):
+		}
+		if !platform.Exists(plist) || d.ran("launchctl") != asked {
+			t.Fatalf("%s：等着的服务不应动任何登记，也不必问系统：%v", when, d.calls)
+		}
+		return func() error {
+			cancel()
+			select {
+			case e := <-ended:
+				return e
+			case <-time.After(10 * time.Second):
+				t.Fatalf("%s：后台服务没有停下", when)
+				return nil
+			}
+		}
+	}
+	stop := waits("没有登录")
+	if now := agent.Survey(context.Background(), dir); now.Enrolled || now.Online {
+		t.Fatalf("等着的服务不应留下登记：%s", asText(now))
+	}
+
+	// Somebody signs in, and installs no service of this program's own. The
+	// one that waited goes to work without being started again.
+	owner := browser()
+	r.signIn(owner, 2001, "alice", "")
+	key := r.newKey(owner)
+	t.Setenv("WHALE_HUB", r.base)
+	t.Setenv("WHALE_KEY", key)
+	code, out, said := typed(t, "login", "--no-service")
+	t.Setenv("WHALE_KEY", "")
+	if code != 0 || said != "" {
+		t.Fatalf("whale login --no-service：%d %q %q", code, out, said)
+	}
+	eventually(t, func() bool { return agent.Survey(context.Background(), dir).Online })
+	if d.ran("launchctl bootstrap") != 0 {
+		t.Fatalf("--no-service 不应安装后台服务：%v", d.calls)
+	}
+	if e = stop(); e != nil {
+		t.Fatalf("等到登录的后台服务应当正常停下：%v", e)
+	}
+
+	// Signed out: what is kept of the computer is no enrolment, and the next
+	// service waits like the first.
+	if code, out, said = typed(t, "logout"); code != 0 || said != "" {
+		t.Fatalf("whale logout：%d %q %q", code, out, said)
+	}
+	if _, e = agent.OpenMachine(dir); !errors.Is(e, agent.ErrLoggedOut) {
+		t.Fatalf("退出登录之后应当报告已退出：%v", e)
+	}
+	stop = waits("退出登录之后")
+	t.Setenv("WHALE_KEY", key)
+	code, out, said = typed(t, "login", "--no-service")
+	t.Setenv("WHALE_KEY", "")
+	if code != 0 || said != "" {
+		t.Fatalf("重新登录：%d %q %q", code, out, said)
+	}
+	eventually(t, func() bool { return agent.Survey(context.Background(), dir).Online })
+	if e = stop(); e != nil {
+		t.Fatalf("后台服务应当正常停下：%v", e)
+	}
+	// What is on disk and stays unreadable is not waited for: after a moment
+	// the service says what is wrong with it, the way it does without waiting.
+	file := filepath.Join(dir, agent.StateName)
+	good := content(file)
+	must(t, os.WriteFile(file, []byte("schema: 2\nhub: [\n"), 0600))
+	settle := agent.EnrolSettle
+	agent.EnrolSettle = 100 * time.Millisecond
+	t.Cleanup(func() { agent.EnrolSettle = settle })
+	broken := make(chan error, 1)
+	began := time.Now()
+	go func() { broken <- agent.DaemonWaiting(context.Background(), dir, d.exe, false) }()
+	select {
+	case e = <-broken:
+		if e == nil || time.Since(began) < agent.EnrolSettle {
+			t.Fatalf("读不了的登记应当先等一小会儿，再报告出来：%v（%v）", e, time.Since(began))
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("读不了的登记不应一直等下去")
+	}
+	must(t, os.WriteFile(file, []byte(good), 0600))
+	// The command takes the option, and nothing it does not know.
+	if code, out, said = typed(t, "daemon", "-h"); code != 0 || !strings.Contains(out, "-wait") {
+		t.Fatalf("whale daemon -h 应当说明 --wait：%d %q %q", code, out, said)
+	}
+	if code, _, said = typed(t, "daemon", "--wait", "extra"); code != exit.Usage || !strings.Contains(said, "多余参数") {
+		t.Fatalf("多余的参数应当是用法错误：%d %q", code, said)
 	}
 }
 

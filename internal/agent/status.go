@@ -296,7 +296,7 @@ func (o *Standing) Print(w io.Writer) {
 		case o.Agent.Running:
 			line("后台服务", "运行中（进程 "+strconv.Itoa(o.Agent.PID)+"），登录后自动启动")
 		case o.Agent.ByHand:
-			line("后台服务", "手动运行中：有一个 whale daemon 在运行，它不是系统管理的后台服务，结束后这台设备就离线。要它开机自动运行，先结束它，再运行 whale start")
+			line("后台服务", "手动运行中：有一个 whale daemon 在运行，它不是 whale 自己装的后台服务（是你自己运行的，或者由 brew services 这样的服务管理器启动的），结束后这台设备就离线。要改用 whale 自己的后台服务，先结束它，再运行 whale start")
 		case o.Agent.Disabled:
 			line("后台服务", "已在“系统设置 → 通用 → 登录项与扩展”里被关闭，所以没有运行。在那里重新打开，或运行 whale start")
 		case o.Agent.Installed:

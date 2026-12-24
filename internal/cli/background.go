@@ -149,7 +149,7 @@ func cmdStop(_ context.Context, args []string) error {
 	// A whale daemon somebody runs by hand is not this command's to stop, and
 	// the computer stays connected through it. That is said, and is not passed
 	// off as done.
-	byHand := "这台设备还在线：有一个手动运行的 whale daemon，它不归后台服务管。请在运行它的地方结束它（例如按 Ctrl-C）"
+	byHand := "这台设备还在线：有一个手动运行的 whale daemon，它不归后台服务管。请在运行它的地方结束它（例如按 Ctrl-C；由 Homebrew 启动的用 brew services stop whalebridge）"
 	installed, running, _ := b.State()
 	gone, e := b.Remove(false)
 	// Said only once it is true: the service manager is asked again.
