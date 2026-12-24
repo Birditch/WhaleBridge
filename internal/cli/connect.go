@@ -23,8 +23,9 @@ import (
 // one to be made, which is a TCP and a TLS handshake with the relay: with one
 // kept ready and 20 ms to the relay and back, clients that came four at a time
 // each waited a fifth longer for their first byte than with four. Four is also
-// what a device keeps ready for a service of most templates, and beyond what
-// the device keeps ready a request waits for the device instead.
+// what a device keeps ready for a service of the tcp, api and ws templates,
+// and beyond what the device keeps ready a request waits for the device
+// instead. The measurement is in docs/performance.md.
 const ConnectPool = 4
 
 // connectPoolMax is the most one "whale connect" may ask the relay to hold.
