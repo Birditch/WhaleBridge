@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"whalebridge/internal/version"
+
+	"whalebridge/internal/platform"
 )
 
 // How the command line talks to a hub, and what it makes of the answers.
@@ -81,7 +83,7 @@ func (p *portal) send(path string, head map[string]string, body []byte, out any)
 			Error struct{ Code, Message string } `json:"error"`
 		}
 		if json.Unmarshal(raw, &fail) == nil && fail.Error.Message != "" {
-			return &apiError{res.StatusCode, fail.Error.Code, plain(fail.Error.Message)}
+			return &apiError{res.StatusCode, fail.Error.Code, platform.Plain(fail.Error.Message)}
 		}
 		return fmt.Errorf("门户返回 HTTP %d，请确认 %s 是鲸桥门户", res.StatusCode, p.base)
 	}

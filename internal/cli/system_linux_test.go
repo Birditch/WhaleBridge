@@ -11,15 +11,17 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"whalebridge/internal/platform"
 )
 
 // An administrator's command for the machine's service acts as the service's
 // account: what it writes is the service's, and it gets its rights back only
 // for the tool that tells systemd.
 func TestAdministratorActsAsTheService(t *testing.T) {
-	account, e := user.Lookup(serviceAccount)
+	account, e := user.Lookup(platform.ServiceAccount)
 	if os.Geteuid() != 0 || e != nil {
-		t.Skip("需要以 root 运行，并且系统里有 " + serviceAccount + " 账户（在容器里跑）")
+		t.Skip("需要以 root 运行，并且系统里有 " + platform.ServiceAccount + " 账户（在容器里跑）")
 	}
 	uid, _ := strconv.Atoi(account.Uid)
 	gid, _ := strconv.Atoi(account.Gid)
@@ -30,11 +32,11 @@ func TestAdministratorActsAsTheService(t *testing.T) {
 	dir := filepath.Join(root, "state")
 	t.Setenv("WHALE_HOME", dir)
 	t.Cleanup(func() {
-		elevate = nil
+		platform.Elevate = nil
 		_ = syscall.Seteuid(0)
 		_ = syscall.Setegid(0)
 	})
-	must(t, stepDown(uid, gid))
+	must(t, platform.StepDown(uid, gid))
 	if os.Geteuid() != uid || os.Getegid() != gid || os.Getuid() != 0 {
 		t.Fatalf("应当只换掉有效身份：euid=%d egid=%d uid=%d", os.Geteuid(), os.Getegid(), os.Getuid())
 	}
@@ -46,8 +48,8 @@ func TestAdministratorActsAsTheService(t *testing.T) {
 	if who, mode := owner(dir); who != uid || mode != 0700 {
 		t.Fatalf("状态目录应当是服务账户的、只有它能进：%d %o", who, mode)
 	}
-	must(t, writeFile(filepath.Join(dir, "whale.yaml"), []byte("schema: 2\n"), 0600))
-	release, ok, e := hold(filepath.Join(dir, "state.lock"))
+	must(t, platform.WriteFile(filepath.Join(dir, "whale.yaml"), []byte("schema: 2\n"), 0600))
+	release, ok, e := platform.Hold(filepath.Join(dir, "state.lock"))
 	if e != nil || !ok {
 		t.Fatalf("拿不到锁：%v", e)
 	}
@@ -65,7 +67,7 @@ func TestAdministratorActsAsTheService(t *testing.T) {
 	}
 	// A tool of the system runs with the rights the command was started with,
 	// anything else as the service's account.
-	if out, e := tool("id", "-u"); e != nil || out != "0" {
+	if out, e := platform.Tool("id", "-u"); e != nil || out != "0" {
 		t.Fatalf("系统工具应当以管理员身份运行：%q %v", out, e)
 	}
 	out, e := exec.Command("id", "-u").Output()

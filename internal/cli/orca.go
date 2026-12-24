@@ -10,6 +10,8 @@ import (
 	"strings"
 
 	"whalebridge/internal/hubapi"
+
+	"whalebridge/internal/platform"
 )
 
 // The Orca adapter. Everything this program knows about Orca is in this file
@@ -66,7 +68,7 @@ func ownAddress(hub, address string) bool {
 // service is left as the person left it.
 func pair(ctx context.Context, mobile bool, extra []string) error {
 	say := func(format string, args ...any) { fmt.Printf(format+"\n", args...) }
-	dir, e := stateDir()
+	dir, e := platform.StateDir()
 	if e != nil {
 		return e
 	}
@@ -96,7 +98,7 @@ func pair(ctx context.Context, mobile bool, extra []string) error {
 	case svc.Address == "":
 		return errors.New("门户没有给出这个服务的地址，请稍后再试")
 	case !ownAddress(now.Hub, svc.Address):
-		return fmt.Errorf("门户给出的地址不是 %s 上的鲸桥地址，没有交给 Orca：%s", now.Hub, plain(svc.Address))
+		return fmt.Errorf("门户给出的地址不是 %s 上的鲸桥地址，没有交给 Orca：%s", now.Hub, platform.Plain(svc.Address))
 	case svc.Local == "unreachable":
 		return fmt.Errorf("Orca 没有在这台电脑上运行（%s 连不上）。请先打开 Orca，再运行 whale pair", svc.Target) //nolint:staticcheck // ST1005: the sentence begins with the name of a product
 	}
@@ -109,7 +111,7 @@ func pair(ctx context.Context, mobile bool, extra []string) error {
 	default:
 		say("注意：这台电脑还没有连上中继，后台服务正在重试。连上之后链接才打得开。\n")
 	}
-	address := plain(svc.Address)
+	address := platform.Plain(svc.Address)
 	bin := orcaCommand()
 	if bin == "" {
 		say("没有找到 Orca 的命令行。请在这台电脑的 Orca 里手动生成链接：\n\n  Settings → Remote Orca Servers → This computer → Share\n  “Who will open the link” 选 Custom address，填入下面的地址，再点 Create link\n\n  %s\n\n把生成的 Access link 交给另一台设备的 Orca 即可。", address)

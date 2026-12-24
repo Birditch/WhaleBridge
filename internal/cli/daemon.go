@@ -21,6 +21,8 @@ import (
 	"whalebridge/internal/exit"
 
 	"whalebridge/internal/tunnel"
+
+	"whalebridge/internal/platform"
 )
 
 // The daemon is what the background service runs: this computer's end of
@@ -192,7 +194,7 @@ func trimLog(path string) {
 	if i := strings.IndexByte(string(tail), '\n'); i >= 0 {
 		tail = tail[i+1:]
 	}
-	if writeFile(path+".1", tail, 0600) == nil {
+	if platform.WriteFile(path+".1", tail, 0600) == nil {
 		_ = os.Truncate(path, 0)
 	}
 }
@@ -221,8 +223,8 @@ func (k *keeper) missing() int {
 		}
 		return missingUnknown
 	}
-	prefix, formula, ok := brewPlace(k.exe)
-	if !ok || !folder(prefix) || exists(filepath.Join(prefix, "Cellar", formula)) || exists(filepath.Join(prefix, "opt", formula)) {
+	prefix, formula, ok := platform.BrewPlace(k.exe)
+	if !ok || !folder(prefix) || platform.Exists(filepath.Join(prefix, "Cellar", formula)) || platform.Exists(filepath.Join(prefix, "opt", formula)) {
 		return missingUnknown
 	}
 	return missingUninstalled
@@ -244,7 +246,7 @@ func (k *keeper) current() (same, sure bool) {
 	der := pemBlock(k.m.dir, "identity.crt")
 	if der == nil {
 		// Signed out: the key and the certificate went together.
-		return false, !exists(filepath.Join(k.m.dir, "identity.crt")) && !exists(filepath.Join(k.m.dir, "identity.key"))
+		return false, !platform.Exists(filepath.Join(k.m.dir, "identity.crt")) && !platform.Exists(filepath.Join(k.m.dir, "identity.key"))
 	}
 	leaf, e := x509.ParseCertificate(der)
 	if e != nil {
@@ -305,16 +307,16 @@ func (k *keeper) reconcile(v *statusSeen, was *localState) {
 		why := ""
 		switch {
 		case r.State == "quota":
-			why = "这个账号本月的流量额度已经用完，服务 " + plain(r.Name) + " 暂停接出，下个月自动恢复"
+			why = "这个账号本月的流量额度已经用完，服务 " + platform.Plain(r.Name) + " 暂停接出，下个月自动恢复"
 		case r.Paused || r.State == "paused":
-			why = "服务 " + plain(r.Name) + " 已被暂停，停止接出；恢复后自动接上"
+			why = "服务 " + platform.Plain(r.Name) + " 已被暂停，停止接出；恢复后自动接上"
 		}
 		if why != "" {
 			halted[l.ID] = true
 		}
 		if why != k.said[l.ID] {
 			if why == "" {
-				why = "服务 " + plain(r.Name) + " 已经恢复，重新接出"
+				why = "服务 " + platform.Plain(r.Name) + " 已经恢复，重新接出"
 				delete(k.said, l.ID)
 			} else {
 				k.said[l.ID] = why
@@ -420,8 +422,8 @@ func (k *keeper) consult(ctx context.Context, now time.Time, online bool) (vouch
 	default:
 		log.Print("门户确认这台电脑已经从账号里移除：删除本机的登记并停止后台服务。需要时重新运行 whale login")
 		clearState(k.m.dir)
-		if b, e := newBackground(); e == nil {
-			_, _ = b.remove(true)
+		if b, e := platform.NewBackground(); e == nil {
+			_, _ = b.Remove(true)
 		}
 	}
 	return false, true
@@ -509,7 +511,7 @@ func (k *keeper) tick(ctx context.Context, now time.Time) (stop bool) {
 	}
 	if !now.Before(k.look) {
 		k.look = now.Add(20 * time.Second)
-		trimLog(logPathFor(k.m.dir))
+		trimLog(platform.LogPathFor(k.m.dir))
 		// Someone signed this computer in again, or out, while this process
 		// was running: it starts over with what is on disk now. Where a
 		// command only renewed the certificate, that one is taken up as it is.
@@ -532,8 +534,8 @@ func (k *keeper) tick(ctx context.Context, now time.Time) (stop bool) {
 				return true
 			case missingDeleted:
 				log.Print("程序文件 ", k.exe, " 不见了。这台电脑的登记和密钥都保留，后台服务停止并取消自动启动。重新安装后运行 whale start 即可恢复")
-				if b, e := newBackground(); e == nil {
-					_, _ = b.remove(true)
+				if b, e := platform.NewBackground(); e == nil {
+					_, _ = b.Remove(true)
 				}
 				return true
 			}
@@ -600,7 +602,7 @@ var lockRetry = 2 * time.Second
 func alone(ctx context.Context, dir string) (release func(), err error) {
 	path := filepath.Join(dir, "daemon.lock")
 	for waiting := false; ; {
-		release, ok, e := hold(path)
+		release, ok, e := platform.Hold(path)
 		switch {
 		case ok:
 			return release, nil
@@ -624,10 +626,10 @@ func alone(ctx context.Context, dir string) (release func(), err error) {
 // a service that starts in that instant waits its turn and tries again.
 func working(dir string) bool {
 	path := filepath.Join(dir, "daemon.lock")
-	if dir == "" || !exists(path) {
+	if dir == "" || !platform.Exists(path) {
 		return false
 	}
-	release, ok, e := hold(path)
+	release, ok, e := platform.Hold(path)
 	if ok {
 		release()
 	}
@@ -635,15 +637,15 @@ func working(dir string) bool {
 }
 
 func daemon(ctx context.Context) error {
-	dir, e := stateDir()
+	dir, e := platform.StateDir()
 	if e != nil {
 		return e
 	}
-	exe, brewed, e := program()
+	exe, brewed, e := platform.Program()
 	if e != nil {
 		return e
 	}
-	return underManager(ctx, func(ctx context.Context) error { return daemonIn(ctx, dir, exe, brewed) })
+	return platform.UnderManager(ctx, func(ctx context.Context) error { return daemonIn(ctx, dir, exe, brewed) })
 }
 
 // stateDigest names what whale.yaml says right now, so that a change is
@@ -661,9 +663,9 @@ func stateDigest(dir string) (sum [32]byte) {
 func daemonIn(ctx context.Context, dir, exe string, brewed bool) error {
 	// First of all, so that a service which ends at once, over and over, does
 	// not fill the disk with what it says each time.
-	trimLog(logPathFor(dir))
-	enrolled := exists(filepath.Join(dir, stateName)) || exists(filepath.Join(dir, "join.json"))
-	if !enrolled && !exists(filepath.Dir(dir)) {
+	trimLog(platform.LogPathFor(dir))
+	enrolled := platform.Exists(filepath.Join(dir, stateName)) || platform.Exists(filepath.Join(dir, "join.json"))
+	if !enrolled && !platform.Exists(filepath.Dir(dir)) {
 		// The place the enrolment is kept in is not there at all: a disk that
 		// is not mounted yet. Nothing is concluded from that.
 		select {
@@ -699,7 +701,7 @@ func daemonIn(ctx context.Context, dir, exe string, brewed bool) error {
 	if errors.Is(e, errNotEnrolled) || errors.Is(e, errLoggedOut) {
 		// Started by the system with nothing to run. The registration goes, so
 		// that it is not started over and over.
-		if systemScope() {
+		if platform.SystemScope() {
 			// The machine's service is not this process's to remove. It ends
 			// with the status its service manager does not answer by starting
 			// it again.
@@ -711,8 +713,8 @@ func daemonIn(ctx context.Context, dir, exe string, brewed bool) error {
 		} else {
 			log.Print("这台电脑没有登录，后台服务自行移除。需要时运行 whale login")
 		}
-		if b, e := newBackground(); e == nil {
-			_, _ = b.remove(true)
+		if b, e := platform.NewBackground(); e == nil {
+			_, _ = b.Remove(true)
 		}
 		return nil
 	}
@@ -735,7 +737,7 @@ func daemonIn(ctx context.Context, dir, exe string, brewed bool) error {
 		}
 	}
 	if keys := m.state.unknown(); len(keys) > 0 {
-		log.Print(stateName, " 里有这个版本不认识的设置，原样保留、不起作用：", plain(strings.Join(keys, "、")))
+		log.Print(stateName, " 里有这个版本不认识的设置，原样保留、不起作用：", platform.Plain(strings.Join(keys, "、")))
 	}
 	// The keeper comes first and the tunnels second: a computer whose
 	// certificate has run out has things to see to before it can have any.
@@ -769,7 +771,7 @@ func daemonIn(ctx context.Context, dir, exe string, brewed bool) error {
 		}
 		k.fleet = f
 		k.power(m.state.AllowSleep)
-		log.Printf("%s 已启动：%s，%d 个服务", version.Banner(), plain(m.state.Device.Name), len(m.state.Services))
+		log.Printf("%s 已启动：%s，%d 个服务", version.Banner(), platform.Plain(m.state.Device.Name), len(m.state.Services))
 		for _, note := range f.apply(m.state.Services, k.halted) {
 			log.Print(note)
 		}

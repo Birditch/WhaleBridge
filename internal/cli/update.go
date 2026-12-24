@@ -27,6 +27,8 @@ import (
 	"whalebridge/internal/hubapi"
 
 	"whalebridge/internal/tunnel"
+
+	"whalebridge/internal/platform"
 )
 
 // A new version is taken only when its manifest carries a signature from one
@@ -170,7 +172,7 @@ func (s updateState) save(dir string) error {
 	if e != nil {
 		return e
 	}
-	return writeFile(path, append(text, '\n'), 0600)
+	return platform.WriteFile(path, append(text, '\n'), 0600)
 }
 
 // previousOf is where the program that was replaced is kept until its
@@ -501,7 +503,7 @@ func upgrade(ctx context.Context, p *portal, r *hubapi.Manifest, exe, dir string
 	was := st
 	// An earlier update that has not proved itself yet is replaced in turn.
 	// What is kept to go back to stays the program from before both.
-	again := m != nil && runtime.GOOS != "windows" && st.Pending != nil && st.Pending.To == version.Current && exists(previous)
+	again := m != nil && runtime.GOOS != "windows" && st.Pending != nil && st.Pending.To == version.Current && platform.Exists(previous)
 	if m != nil {
 		from := version.Current
 		if again {
@@ -604,7 +606,7 @@ func selfCheck(ctx context.Context) error {
 		fmt.Println("whale-check: " + stage)
 		return exit.ErrSaid
 	}
-	dir, e := stateDir()
+	dir, e := platform.StateDir()
 	if e != nil {
 		return fail("state", e)
 	}

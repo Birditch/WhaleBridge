@@ -22,6 +22,8 @@ import (
 	"whalebridge/internal/exit"
 
 	"whalebridge/internal/tunnel"
+
+	"whalebridge/internal/platform"
 )
 
 const day = 24 * time.Hour
@@ -270,7 +272,7 @@ func TestRenewalPressesWhenTheCertificateRunsOut(t *testing.T) {
 	if k.tick(ctx, at); k.renewal.Sub(at) != askEvery || k.retry != 0 || reasonOf(k.m.renew(ctx)) != "account_disabled" {
 		t.Fatalf("账号被停用时续期应当隔几分钟再试：%v", k.renewal.Sub(at))
 	}
-	if !exists(filepath.Join(dir, "whale.yaml")) || said.count("证书续期没有成功") != 3 {
+	if !platform.Exists(filepath.Join(dir, "whale.yaml")) || said.count("证书续期没有成功") != 3 {
 		t.Fatalf("续期被拒绝不应清理登记，换了原因写一行日志：%d 行", said.count("证书续期没有成功"))
 	}
 	// Switched on again: renewed, and from then on there is nothing pressing.
@@ -322,14 +324,14 @@ func TestRenewalPressesWhenTheCertificateRunsOut(t *testing.T) {
 	}
 	k = keeper()
 	for _, n := range []int{0, 2, 7, 11} {
-		if k.tick(ctx, minute(n)) || !exists(filepath.Join(dir, "whale.yaml")) {
+		if k.tick(ctx, minute(n)) || !platform.Exists(filepath.Join(dir, "whale.yaml")) {
 			t.Fatalf("门户只说了 %d 次已移除时不应清理登记（第 %d 分钟）", k.denied, n)
 		}
 	}
 	if k.denied != 2 || !forgotten(k.m.renew(ctx)) {
 		t.Fatalf("续期被拒绝不算进确认的次数：%d", k.denied)
 	}
-	if !k.tick(ctx, minute(12)) || exists(filepath.Join(dir, "whale.yaml")) {
+	if !k.tick(ctx, minute(12)) || platform.Exists(filepath.Join(dir, "whale.yaml")) {
 		t.Fatal("门户十分钟里三次都说已移除，才清理登记")
 	}
 }
@@ -432,7 +434,7 @@ func TestLoginRenewsACertificateThatRanOut(t *testing.T) {
 	expire()
 	net.all.Store(true)
 	starts := d.ran("launchctl bootstrap")
-	must(t, os.Remove((&background{home: d.home}).plist()))
+	must(t, os.Remove((&platform.Background{Home: d.home}).Plist()))
 	d.live = false
 	if code, _, said = typed(t, "start"); code != exit.Offline || d.live || d.ran("launchctl bootstrap") != starts || !strings.Contains(said, "登记没有改动") {
 		t.Fatalf("证书过期又续不上时 whale start 也不应装后台服务：%d %q", code, said)

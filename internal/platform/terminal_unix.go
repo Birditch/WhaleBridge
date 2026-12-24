@@ -1,6 +1,6 @@
 //go:build unix
 
-package cli
+package platform
 
 import (
 	"os"
@@ -8,9 +8,9 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// terminal reports whether somebody may be sitting at a file. Being a
+// Terminal reports whether somebody may be sitting at a file. Being a
 // character device is not enough: /dev/null is one, and nobody answers there.
-func terminal(f *os.File) bool {
+func Terminal(f *os.File) bool {
 	_, e := unix.IoctlGetWinsize(int(f.Fd()), unix.TIOCGWINSZ)
 	return e == nil
 }

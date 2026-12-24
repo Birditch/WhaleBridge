@@ -6,6 +6,8 @@ import (
 	"sync"
 
 	"whalebridge/internal/tunnel"
+
+	"whalebridge/internal/platform"
 )
 
 // A fleet is everything a signed-in computer keeps connected to the relay:
@@ -55,7 +57,7 @@ func (f *fleet) launch(cfg *tunnel.Settings) *tunnel.Engine {
 
 func label(v localService) string {
 	if v.Name != "" {
-		return plain(v.Name)
+		return platform.Plain(v.Name)
 	}
 	return v.ID
 }

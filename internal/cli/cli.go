@@ -22,6 +22,8 @@ import (
 	"whalebridge/internal/exit"
 
 	"whalebridge/internal/templates"
+
+	"whalebridge/internal/platform"
 )
 
 // The command line of a signed-in computer. Every command here does what its
@@ -37,7 +39,7 @@ func exitStatus(e error) int {
 	var use *exit.UsageError
 	var fail *apiError
 	var off *offlineError
-	var denied *deniedError
+	var denied *platform.DeniedError
 	switch {
 	case e == nil, errors.Is(e, flag.ErrHelp):
 		return 0
@@ -217,7 +219,7 @@ func confirm(question string) bool {
 
 // signedIn opens this computer for a command that needs it signed in.
 func signedIn() (*machine, error) {
-	dir, e := stateDir()
+	dir, e := platform.StateDir()
 	if e != nil {
 		return nil, e
 	}
@@ -283,14 +285,14 @@ func command(args []string) error {
 		}
 		run := table[cmd+" "+rest[0]]
 		if run == nil {
-			return exit.Misuse("没有 whale %s %s 这个命令。\n\n%s", cmd, plain(rest[0]), groupText(cmd))
+			return exit.Misuse("没有 whale %s %s 这个命令。\n\n%s", cmd, platform.Plain(rest[0]), groupText(cmd))
 		}
 		return run(ctx, rest[1:])
 	}
 	if run := table[cmd]; run != nil {
 		return run(ctx, rest)
 	}
-	return exit.Misuse("没有 %s 这个命令。\n\n%s", plain(cmd), usageText())
+	return exit.Misuse("没有 %s 这个命令。\n\n%s", platform.Plain(cmd), usageText())
 }
 
 // --- signing in and out ---------------------------------------------------------------------
@@ -365,7 +367,7 @@ func cmdUp(ctx context.Context, args []string) error {
 		if why, ok := templates.Planned[rest[0]]; ok {
 			return exit.Misuse("%s", why)
 		}
-		return exit.Misuse("没有 %s 这个模板。可用的模板见 whale service templates", plain(rest[0]))
+		return exit.Misuse("没有 %s 这个模板。可用的模板见 whale service templates", platform.Plain(rest[0]))
 	}
 	now, e := runLogin(ctx, f, o, *asJSON)
 	if e != nil {
@@ -390,7 +392,7 @@ func cmdUp(ctx context.Context, args []string) error {
 			if added, e = addService(ctx, m, addOptions{template: t.Name, target: written}); e != nil {
 				return e
 			}
-			dir, _ := stateDir()
+			dir, _ := platform.StateDir()
 			now = survey(ctx, dir)
 		}
 	}
@@ -438,7 +440,7 @@ func cmdStatus(ctx context.Context, args []string) error {
 	if len(rest) != 0 {
 		return exit.Misuse("多余参数，请查看 whale status -h")
 	}
-	dir, e := stateDir()
+	dir, e := platform.StateDir()
 	if e != nil {
 		return e
 	}
@@ -467,7 +469,7 @@ func cmdPair(ctx context.Context, args []string) error {
 				own = append(own, a)
 			case "--":
 			default:
-				rest = append(rest, plain(a))
+				rest = append(rest, platform.Plain(a))
 			}
 		}
 		return exit.Misuse("%v\n要传给 orca 的选项请写在 -- 之后：%s", e, strings.Join(append(own, rest...), " "))
@@ -541,7 +543,7 @@ func cmdSetup(ctx context.Context, args []string) error {
 		}
 		return line
 	}
-	dir, e := stateDir()
+	dir, e := platform.StateDir()
 	if e != nil {
 		return e
 	}
@@ -566,7 +568,7 @@ func cmdSetup(ctx context.Context, args []string) error {
 		return nil
 	}
 	if !templates.Known(name) {
-		return exit.Misuse("没有 %s 这个模板", plain(name))
+		return exit.Misuse("没有 %s 这个模板", platform.Plain(name))
 	}
 	t := templates.Of(name)
 	hint := ""
@@ -594,7 +596,7 @@ func cmdStart(ctx context.Context, args []string) error {
 	if e := noArgs("start", args); e != nil {
 		return e
 	}
-	dir, e := stateDir()
+	dir, e := platform.StateDir()
 	if e != nil {
 		return e
 	}
@@ -605,14 +607,14 @@ func cmdStart(ctx context.Context, args []string) error {
 	if e = certified(ctx, m, func(format string, a ...any) { fmt.Printf(format+"\n", a...) }); e != nil {
 		return e
 	}
-	b, e := newBackground()
+	b, e := platform.NewBackground()
 	if e != nil {
 		return e
 	}
 	park(dir, "")
-	if e = b.ensure(); e != nil {
-		if errors.Is(e, errNoService) {
-			return fmt.Errorf("%w。\n请让下面这条命令一直运行（例如放进你自己的服务管理器）：\n  %s daemon", e, quoted(b.exe))
+	if e = b.Ensure(); e != nil {
+		if errors.Is(e, platform.ErrNoService) {
+			return fmt.Errorf("%w。\n请让下面这条命令一直运行（例如放进你自己的服务管理器）：\n  %s daemon", e, platform.Quoted(b.Exe))
 		}
 		return e
 	}
@@ -625,23 +627,23 @@ func cmdStop(_ context.Context, args []string) error {
 	if e := noArgs(name, args); e != nil {
 		return e
 	}
-	b, e := newBackground()
+	b, e := platform.NewBackground()
 	if e != nil {
 		return e
 	}
 	// Remembered, so that a later command does not start it again.
-	dir, _ := stateDir()
-	if dir != "" && (exists(filepath.Join(dir, stateName)) || exists(filepath.Join(dir, "join.json"))) {
+	dir, _ := platform.StateDir()
+	if dir != "" && (platform.Exists(filepath.Join(dir, stateName)) || platform.Exists(filepath.Join(dir, "join.json"))) {
 		park(dir, parkedStopped)
 	}
 	// A whale daemon somebody runs by hand is not this command's to stop, and
 	// the computer stays connected through it. That is said, and is not passed
 	// off as done.
 	byHand := "这台设备还在线：有一个手动运行的 whale daemon，它不归后台服务管。请在运行它的地方结束它（例如按 Ctrl-C）"
-	installed, running, _ := b.state()
-	gone, e := b.remove(false)
+	installed, running, _ := b.State()
+	gone, e := b.Remove(false)
 	// Said only once it is true: the service manager is asked again.
-	if still, alive, _ := b.state(); e == nil && (still || alive) {
+	if still, alive, _ := b.State(); e == nil && (still || alive) {
 		e = errors.New("后台服务还在，没有停掉。请再运行一次 whale stop")
 	}
 	if e != nil {
@@ -671,14 +673,14 @@ func cmdRestart(ctx context.Context, args []string) error {
 	if _, e := signedIn(); e != nil {
 		return e
 	}
-	b, e := newBackground()
+	b, e := platform.NewBackground()
 	if e != nil {
 		return e
 	}
-	if e = b.restart(); e != nil {
+	if e = b.Restart(); e != nil {
 		return e
 	}
-	dir, _ := stateDir()
+	dir, _ := platform.StateDir()
 	park(dir, "")
 	fmt.Println("后台服务已经重新启动。")
 	return nil
@@ -706,30 +708,30 @@ func cmdLogs(ctx context.Context, args []string) error {
 	if len(rest) != 0 || *n < 0 || *n > 100000 {
 		return exit.Misuse("请查看 whale logs -h")
 	}
-	b, e := newBackground()
+	b, e := platform.NewBackground()
 	if e != nil {
 		return e
 	}
-	if b.system == "linux" || b.system == "linux-system" {
+	if b.System == "linux" || b.System == "linux-system" {
 		// The journal keeps the log there, and its own tool reads it best.
-		argv := []string{"--user", "-u", serviceUnit, "-n", fmt.Sprint(*n), "--no-pager"}
-		if b.machine() {
+		argv := []string{"--user", "-u", platform.ServiceUnit, "-n", fmt.Sprint(*n), "--no-pager"}
+		if b.Machine() {
 			argv = argv[1:]
 		}
 		if *follow {
 			argv = append(argv, "-f")
 		}
 		cmd := exec.CommandContext(ctx, "journalctl", argv...) //nolint:gosec // G204: the system's journal reader, by name, with arguments this program composes
-		if elevate != nil {
-			elevate(cmd)
+		if platform.Elevate != nil {
+			platform.Elevate(cmd)
 		}
 		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 		if e = cmd.Run(); e != nil && ctx.Err() == nil {
-			return errors.New("没能读取日志。可以直接运行：" + b.logs())
+			return errors.New("没能读取日志。可以直接运行：" + b.Logs())
 		}
 		return nil
 	}
-	path := logPathFor(b.dir)
+	path := platform.LogPathFor(b.Dir)
 	file, e := os.Open(path)
 	if errors.Is(e, os.ErrNotExist) {
 		return fmt.Errorf("还没有日志（%s）。后台服务启动过之后才会有", path)
@@ -808,7 +810,7 @@ func updateCommand(ctx context.Context, f *flag.FlagSet, args []string) error {
 	if *auto != "" && *auto != "on" && *auto != "off" {
 		return exit.Misuse("auto 请填 on 或 off")
 	}
-	dir, e := stateDir()
+	dir, e := platform.StateDir()
 	if e != nil {
 		return e
 	}
@@ -826,7 +828,7 @@ func updateCommand(ctx context.Context, f *flag.FlagSet, args []string) error {
 	case !errors.Is(e, errNotEnrolled):
 		return e
 	}
-	exe, brewed, e := program()
+	exe, brewed, e := platform.Program()
 	if e != nil {
 		return e
 	}
@@ -849,7 +851,7 @@ func updateCommand(ctx context.Context, f *flag.FlagSet, args []string) error {
 		case *auto == "off":
 			fmt.Println("已关闭自动更新。需要时运行 whale update。")
 		case brewed:
-			fmt.Println(upgradeWith(packaging()))
+			fmt.Println(platform.UpgradeWith(platform.Packaging()))
 		default:
 			fmt.Println("已打开自动更新：有新版本时，后台服务在空闲时自动换用。")
 		}
@@ -880,7 +882,7 @@ func updateCommand(ctx context.Context, f *flag.FlagSet, args []string) error {
 	case !version.Newer(r.Version, version.Current):
 		fmt.Printf("已是最新版本 %s。\n", version.Current)
 	case brewed:
-		fmt.Printf("有新版本 %s。%s\n", r.Version, upgradeWith(packaging()))
+		fmt.Printf("有新版本 %s。%s\n", r.Version, platform.UpgradeWith(platform.Packaging()))
 	case *only:
 		fmt.Printf("有新版本 %s（现在是 %s）。运行 whale update 安装。\n", r.Version, version.Current)
 	default:

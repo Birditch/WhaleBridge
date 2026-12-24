@@ -27,6 +27,8 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"whalebridge/internal/tunnel"
+
+	"whalebridge/internal/platform"
 )
 
 // ownedDevice is a device as the console and API keys see it.
@@ -610,7 +612,7 @@ func TestHubQuotaAndReplace(t *testing.T) {
 	if _, e := r.newcomer(key, "second", "书房", false); e == nil || !strings.Contains(e.Error(), "--replace") {
 		t.Fatalf("重名的登记应被拒绝并提示 --replace：%v", e)
 	}
-	if exists(filepath.Join(r.root, "second")) {
+	if platform.Exists(filepath.Join(r.root, "second")) {
 		t.Fatal("登记失败后留下了配置目录")
 	}
 	second, e := r.newcomer(key, "second", "书房", true)
@@ -639,9 +641,9 @@ func TestHubQuotaAndReplace(t *testing.T) {
 	t.Setenv("WHALE_HOME", laptop.dir)
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("WHALE_KEY", key)
-	real := tool
-	t.Cleanup(func() { tool = real })
-	tool = func(string, ...string) (string, error) { return "", errors.New("not available in tests") }
+	real := platform.Tool
+	t.Cleanup(func() { platform.Tool = real })
+	platform.Tool = func(string, ...string) (string, error) { return "", errors.New("not available in tests") }
 	before, e := os.ReadFile(filepath.Join(laptop.dir, "identity.crt"))
 	must(t, e)
 	_, e = login(context.Background(), loginOptions{hub: r.base, foreground: true})

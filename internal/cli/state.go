@@ -30,6 +30,8 @@ import (
 	"whalebridge/internal/tunnel"
 
 	"whalebridge/internal/templates"
+
+	"whalebridge/internal/platform"
 )
 
 // What a computer that is signed in to a hub keeps on its own disk.
@@ -128,7 +130,7 @@ func (s *localState) check() error {
 		seen[v.ID] = true
 		if v.Target != "" {
 			if e := tunnel.Permitted(v.Target, v.scope()); e != nil {
-				return fmt.Errorf("%s 里服务 %s 的目标 %s 不能用：%w", stateName, plain(v.Name), plain(v.Target), e)
+				return fmt.Errorf("%s 里服务 %s 的目标 %s 不能用：%w", stateName, platform.Plain(v.Name), platform.Plain(v.Target), e)
 			}
 		}
 	}
@@ -211,7 +213,7 @@ func fromV1(dir string) (*localState, error) {
 	v := localService{ID: c.Routes[0].Name, Name: "orca", Proto: "ws", Target: c.Routes[0].Target, Template: "orca"}
 	if tunnel.Permitted(v.Target, tunnel.ScopeLoop) != nil {
 		if v.LAN = true; tunnel.Permitted(v.Target, tunnel.ScopeLAN) != nil {
-			s.remark = "0.3 时设置的目标 " + plain(v.Target) + " 既不在本机也不在私有网段，这个版本不再接出这样的地址。请用 whale service update " + v.Name + " --target 重新指定"
+			s.remark = "0.3 时设置的目标 " + platform.Plain(v.Target) + " 既不在本机也不在私有网段，这个版本不再接出这样的地址。请用 whale service update " + v.Name + " --target 重新指定"
 			v.Target, v.LAN = "", false
 		}
 	}
@@ -233,7 +235,7 @@ func (s *localState) save(dir string) error {
 	if e != nil {
 		return e
 	}
-	if e = writeFile(filepath.Join(dir, stateName), append([]byte(stateHead), text...), 0600); e != nil {
+	if e = platform.WriteFile(filepath.Join(dir, stateName), append([]byte(stateHead), text...), 0600); e != nil {
 		return errors.New("状态没能写入 " + dir + "，请检查这个目录的权限")
 	}
 	s.legacy = false
@@ -251,7 +253,7 @@ func amend(dir string, change func(*localState) (bool, error)) error {
 	path := filepath.Join(dir, "state.lock")
 	var release func()
 	for end := time.Now().Add(amendWait); ; time.Sleep(50 * time.Millisecond) {
-		r, ok, e := hold(path)
+		r, ok, e := platform.Hold(path)
 		if ok {
 			release = r
 			break
@@ -304,7 +306,7 @@ func openMachine(dir string) (*machine, error) {
 	if m.hub, e = newPortal(s.Hub); e != nil {
 		return nil, errBrokenState
 	}
-	if !exists(filepath.Join(dir, "identity.key")) && !exists(filepath.Join(dir, "identity.crt")) {
+	if !platform.Exists(filepath.Join(dir, "identity.key")) && !platform.Exists(filepath.Join(dir, "identity.crt")) {
 		return nil, errLoggedOut
 	}
 	parsed, e := x509.ParsePKCS8PrivateKey(pemBlock(dir, "identity.key"))
@@ -487,7 +489,7 @@ func (m *machine) renew(ctx context.Context) error {
 	if pub, ok := leaf.PublicKey.(ed25519.PublicKey); !ok || !pub.Equal(m.key.Public()) || !leaf.NotAfter.After(m.leaf.NotAfter) || leaf.Subject.CommonName != m.state.Device.ID {
 		return errors.New("门户签发的证书不属于这台电脑")
 	}
-	if e = writeFile(filepath.Join(m.dir, "identity.crt"), []byte(out.Certificate), 0600); e != nil {
+	if e = platform.WriteFile(filepath.Join(m.dir, "identity.crt"), []byte(out.Certificate), 0600); e != nil {
 		return errors.New("新证书没能写入 " + m.dir)
 	}
 	m.leaf = leaf
@@ -682,7 +684,7 @@ func resettle(dir string, s *localState, key ed25519.PrivateKey, out *enrolled) 
 	// The key goes last: until it is there, the directory is that of a
 	// computer that is signed out, which is what it was.
 	for _, name := range []string{"ca.crt", "issuer.crt", "identity.crt", "identity.key"} {
-		if e = writeFile(filepath.Join(dir, name), files[name], 0600); e != nil {
+		if e = platform.WriteFile(filepath.Join(dir, name), files[name], 0600); e != nil {
 			return errors.New("新的登记没能写入 " + dir + "，请检查这个目录的权限")
 		}
 	}

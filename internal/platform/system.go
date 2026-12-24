@@ -1,4 +1,4 @@
-package cli
+package platform
 
 import (
 	"cmp"
@@ -27,12 +27,12 @@ import (
 // administrator runs the command on a machine that has that service, and the
 // person's everywhere else.
 
-// scopeAsked is what --system or --user said, "system" or "user".
-var scopeAsked string
+// ScopeAsked is what --system or --user said, "system" or "user".
+var ScopeAsked string
 
-// systemScope reports whether this run is about the machine's service.
-func systemScope() bool {
-	switch cmp.Or(scopeAsked, os.Getenv("WHALE_SCOPE")) {
+// SystemScope reports whether this run is about the machine's service.
+func SystemScope() bool {
+	switch cmp.Or(ScopeAsked, os.Getenv("WHALE_SCOPE")) {
 	case "system":
 		return true
 	case "user":
@@ -41,22 +41,22 @@ func systemScope() bool {
 	return machineWide()
 }
 
-// takeScope reads --system and --user off the front of a command line.
-func takeScope(args []string) []string {
+// TakeScope reads --system and --user off the front of a command line.
+func TakeScope(args []string) []string {
 	for len(args) > 0 && (args[0] == "--system" || args[0] == "--user") {
-		scopeAsked, args = strings.TrimPrefix(args[0], "--"), args[1:]
+		ScopeAsked, args = strings.TrimPrefix(args[0], "--"), args[1:]
 	}
 	return args
 }
 
-// enterScope settles, before a command touches anything, whose service it is
+// EnterScope settles, before a command touches anything, whose service it is
 // about and whether whoever runs it may. For the machine's service it also
 // gives up what rights the command does not need, see stepDown.
-func enterScope(daemon bool) error {
-	if v := os.Getenv("WHALE_SCOPE"); scopeAsked == "" && v != "" && v != "system" && v != "user" {
+func EnterScope(daemon bool) error {
+	if v := os.Getenv("WHALE_SCOPE"); ScopeAsked == "" && v != "" && v != "system" && v != "user" {
 		return exit.Misuse("环境变量 WHALE_SCOPE 请填 system 或 user")
 	}
-	if !systemScope() {
+	if !SystemScope() {
 		return nil
 	}
 	return enterSystem(daemon)
@@ -64,11 +64,11 @@ func enterScope(daemon bool) error {
 
 var packagerWord = regexp.MustCompile(`^[a-z][a-z0-9-]{0,15}$`)
 
-// packagerOf names the package manager that installed the program, from the
+// PackagerOf names the package manager that installed the program, from the
 // one word its package left for that: beside the library files on Linux,
 // beside the program on Windows. A program that has one is replaced by its
 // package manager and never by itself.
-func packagerOf(exe string) string {
+func PackagerOf(exe string) string {
 	place := filepath.Join(filepath.Dir(filepath.Dir(exe)), "lib", "whalebridge", "managed")
 	if runtime.GOOS == "windows" {
 		place = filepath.Join(filepath.Dir(exe), "managed")
@@ -83,10 +83,10 @@ func packagerOf(exe string) string {
 	return ""
 }
 
-// packaging is the package manager that owns the running program, "" when it
+// Packaging is the package manager that owns the running program, "" when it
 // was put where it is by hand or by the install script.
-func packaging() string {
-	exe, e := executable()
+func Packaging() string {
+	exe, e := Executable()
 	if e != nil {
 		return ""
 	}
@@ -96,12 +96,12 @@ func packaging() string {
 	if _, _, cellar := brewCut(exe, "/Cellar/"); cellar {
 		return "homebrew"
 	}
-	return packagerOf(exe)
+	return PackagerOf(exe)
 }
 
-// upgradeWith says how a program that a package manager owns is brought up to
+// UpgradeWith says how a program that a package manager owns is brought up to
 // date.
-func upgradeWith(packager string) string {
+func UpgradeWith(packager string) string {
 	switch packager {
 	case "homebrew":
 		return "这份程序由 Homebrew 管理，更新请用：brew upgrade whalebridge"
@@ -115,9 +115,9 @@ func upgradeWith(packager string) string {
 	return "这份程序由包管理器（" + packager + "）管理，更新请用它来做"
 }
 
-// removeWith says how the program file itself goes, where a package manager
+// RemoveWith says how the program file itself goes, where a package manager
 // put it.
-func removeWith(packager string) string {
+func RemoveWith(packager string) string {
 	switch packager {
 	case "homebrew":
 		return "brew uninstall whalebridge"
@@ -131,7 +131,7 @@ func removeWith(packager string) string {
 	return ""
 }
 
-// deniedError is a command that whoever ran it is not allowed to run.
-type deniedError struct{ text string }
+// DeniedError is a command that whoever ran it is not allowed to run.
+type DeniedError struct{ Text string }
 
-func (e *deniedError) Error() string { return e.text }
+func (e *DeniedError) Error() string { return e.Text }

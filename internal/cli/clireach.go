@@ -19,6 +19,8 @@ import (
 	"whalebridge/internal/exit"
 
 	"whalebridge/internal/tunnel"
+
+	"whalebridge/internal/platform"
 )
 
 // Reaching a service, and finding out why one cannot be reached.
@@ -242,7 +244,7 @@ func cmdPing(ctx context.Context, args []string) error {
 			if e = m.call(ctx, "/api/v1/device/probe", map[string]string{"service": s.ID}, &p); e != nil {
 				return e
 			}
-			t = try{OK: p.State == "ok", Ms: p.Ms, Error: plain(p.Error)}
+			t = try{OK: p.State == "ok", Ms: p.Ms, Error: platform.Plain(p.Error)}
 			if !t.OK {
 				last = errors.New(t.Error)
 			}
@@ -418,7 +420,7 @@ func cmdNetcheck(ctx context.Context, args []string) error {
 		return exit.Misuse("多余参数，请查看 whale netcheck -h")
 	}
 	var r netReport
-	dir, e := stateDir()
+	dir, e := platform.StateDir()
 	if e != nil {
 		return e
 	}
@@ -557,7 +559,7 @@ func examineAll(ctx context.Context) (list []finding) {
 		list = append(list, finding{check, ok, detail, fix})
 	}
 	add("程序", true, version.Banner(), "")
-	dir, e := stateDir()
+	dir, e := platform.StateDir()
 	if e != nil {
 		add("状态目录", false, e.Error(), "")
 		return list
@@ -568,9 +570,9 @@ func examineAll(ctx context.Context) (list []finding) {
 		return list
 	}
 	defer m.hub.client.CloseIdleConnections()
-	add("登录", true, "已登录为 "+plain(m.state.Device.Name)+"，门户 "+m.state.Hub, "")
+	add("登录", true, "已登录为 "+platform.Plain(m.state.Device.Name)+"，门户 "+m.state.Hub, "")
 	if keys := m.state.unknown(); len(keys) > 0 {
-		add("状态文件", true, stateName+" 里有这个版本不认识的设置（原样保留，不起作用）："+plain(strings.Join(keys, "、")), "")
+		add("状态文件", true, stateName+" 里有这个版本不认识的设置（原样保留，不起作用）："+platform.Plain(strings.Join(keys, "、")), "")
 	}
 	now := time.Now()
 	switch {
@@ -608,7 +610,7 @@ func examineAll(ctx context.Context) (list []finding) {
 		}
 		add("门户", false, e.Error(), fix)
 	} else {
-		add("门户", true, "门户认可这台设备，账号 "+plain(v.Account), "")
+		add("门户", true, "门户认可这台设备，账号 "+platform.Plain(v.Account), "")
 	}
 	relay := measureRelay(ctx, m)
 	if !relay.OK {
@@ -624,7 +626,7 @@ func examineAll(ctx context.Context) (list []finding) {
 		add("服务", true, "这台设备还没有提供服务（whale service add）", "")
 	}
 	for _, r := range v.Device.Services {
-		what := "服务 " + plain(r.Name)
+		what := "服务 " + platform.Plain(r.Name)
 		l := m.state.find(r.ID)
 		switch {
 		case l == nil || l.Target == "":
@@ -653,7 +655,7 @@ func examineAll(ctx context.Context) (list []finding) {
 			continue
 		}
 		if p.State != "ok" {
-			add(what, false, "端到端探测不通（中继 → 这台设备 → "+l.Target+"）："+plain(p.Error), "whale logs 看这台设备这边的记录")
+			add(what, false, "端到端探测不通（中继 → 这台设备 → "+l.Target+"）："+platform.Plain(p.Error), "whale logs 看这台设备这边的记录")
 			continue
 		}
 		add(what, true, fmt.Sprintf("端到端探测通过（中继 → 这台设备 → %s，%.0f ms），%s", l.Target, p.Ms, modeWord(r.Mode)), "")

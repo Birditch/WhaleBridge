@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"whalebridge/internal/version"
+
+	"whalebridge/internal/platform"
 )
 
 // statusOf is what status prints for a computer in the given state.
@@ -92,22 +94,22 @@ func TestStatusSaysWhereTheLogIs(t *testing.T) {
 	}
 	// On a Mac it is a file, on Linux the journal has it.
 	sit(t, "mini")
-	b, e := newBackground()
+	b, e := platform.NewBackground()
 	must(t, e)
-	if b.logs() != logPathFor(b.dir) {
-		t.Fatalf("macOS 上日志是一个文件：%q", b.logs())
+	if b.Logs() != platform.LogPathFor(b.Dir) {
+		t.Fatalf("macOS 上日志是一个文件：%q", b.Logs())
 	}
-	if b.system = "linux"; b.logs() != "journalctl --user -u "+serviceUnit {
-		t.Fatalf("Linux 上日志在 journal 里：%q", b.logs())
+	if b.System = "linux"; b.Logs() != "journalctl --user -u "+platform.ServiceUnit {
+		t.Fatalf("Linux 上日志在 journal 里：%q", b.Logs())
 	}
 	// And the command fills it in.
 	r := hubStage(t, nil)
 	d, dir, _ := enrolDesk(t, r, "mini")
 	d.live = true
-	if now := survey(context.Background(), dir); now.log != logPathFor(dir) {
+	if now := survey(context.Background(), dir); now.log != platform.LogPathFor(dir) {
 		t.Fatalf("状态里应当带上日志位置：%q", now.log)
 	}
-	if _, out, _ := typed(t, "status"); !strings.Contains(out, "日志      "+logPathFor(dir)) {
+	if _, out, _ := typed(t, "status"); !strings.Contains(out, "日志      "+platform.LogPathFor(dir)) {
 		t.Fatalf("whale status 应当给出日志位置：%q", out)
 	}
 }

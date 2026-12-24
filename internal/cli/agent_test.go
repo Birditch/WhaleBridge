@@ -16,6 +16,8 @@ import (
 	"whalebridge/internal/exit"
 
 	"whalebridge/internal/tunnel"
+
+	"whalebridge/internal/platform"
 )
 
 // attentive has the service look around, and ask the hub, as often as a test
@@ -71,7 +73,7 @@ func TestLogoutKeepsTheDevice(t *testing.T) {
 	if _, e = openMachine(dir); !errors.Is(e, errLoggedOut) {
 		t.Fatalf("退出登录之后应当报告 errLoggedOut：%v", e)
 	}
-	if exists(filepath.Join(dir, "identity.key")) || exists(filepath.Join(dir, "identity.crt")) {
+	if platform.Exists(filepath.Join(dir, "identity.key")) || platform.Exists(filepath.Join(dir, "identity.crt")) {
 		t.Fatal("退出登录应当删除本机的密钥和证书")
 	}
 	kept, e := readState(dir)
@@ -257,7 +259,7 @@ func TestStateOfTheVersionBefore(t *testing.T) {
 	eventually(t, func() bool { return comesBack(t, local, "carried over") })
 	now, e := readState(dir)
 	must(t, e)
-	if now.legacy || !exists(filepath.Join(dir, "whale.yaml")) || now.Device != m.state.Device || now.Update != "off" || !now.AllowSleep || len(now.Services) != 1 || now.Services[0].Target != target || now.Services[0].ID != m.state.Services[0].ID {
+	if now.legacy || !platform.Exists(filepath.Join(dir, "whale.yaml")) || now.Device != m.state.Device || now.Update != "off" || !now.AllowSleep || len(now.Services) != 1 || now.Services[0].Target != target || now.Services[0].ID != m.state.Services[0].ID {
 		t.Fatalf("后台服务应当把 0.3 的登记写成新的格式：%s", asText(now))
 	}
 	untouched("后台服务启动之后")
@@ -576,7 +578,7 @@ func TestStateOfALaterVersion(t *testing.T) {
 	refused("login", e)
 	_, e = logout(context.Background(), true)
 	refused("logout", e)
-	if !exists(filepath.Join(dir, "identity.key")) || len(r.seen(m).Device.Services) != 1 {
+	if !platform.Exists(filepath.Join(dir, "identity.key")) || len(r.seen(m).Device.Services) != 1 {
 		t.Fatal("登记应当原样还在")
 	}
 }

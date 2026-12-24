@@ -10,6 +10,8 @@ import (
 	"whalebridge/internal/version"
 
 	"whalebridge/internal/exit"
+
+	"whalebridge/internal/platform"
 )
 
 // printed runs f and returns what it wrote to standard output.
@@ -132,7 +134,7 @@ func TestJoinSaysWhatTookItsPlace(t *testing.T) {
 	if code != exit.Usage || out != "" || !strings.Contains(said, "whale login") || !strings.Contains(said, "whale service add") || !strings.Contains(said, "whale connect") {
 		t.Fatalf("whale join 应当说明现在怎么做：%d %q %q", code, out, said)
 	}
-	if dir, _ := stateDir(); exists(dir) || len(d.seen) != 0 || len(d.calls) != 0 {
+	if dir, _ := platform.StateDir(); platform.Exists(dir) || len(d.seen) != 0 || len(d.calls) != 0 {
 		t.Fatal("whale join 不应做任何事")
 	}
 }
@@ -183,7 +185,7 @@ func TestExitStatuses(t *testing.T) {
 			t.Fatalf("没有登录时 whale %s 应当以 %d 结束，得到 %d", strings.Join(c.args, " "), c.want, code)
 		}
 	}
-	if dir, _ := stateDir(); exists(dir) {
+	if dir, _ := platform.StateDir(); platform.Exists(dir) {
 		t.Fatal("这些命令都不应留下任何东西")
 	}
 

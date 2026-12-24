@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"whalebridge/internal/platform"
 )
 
 // fetch requests a path of the hub without following redirects.
@@ -186,7 +188,7 @@ func TestInstallScript(t *testing.T) {
 	cmd = exec.Command("sh", "-s", "--", "pair")
 	cmd.Stdin = strings.NewReader(script)
 	cmd.Env = append(os.Environ(), "WHALE_BIN="+fresh, "HOME="+t.TempDir())
-	if raw, e := cmd.CombinedOutput(); e == nil || !strings.Contains(string(raw), "不认识的参数 pair") || exists(fresh) {
+	if raw, e := cmd.CombinedOutput(); e == nil || !strings.Contains(string(raw), "不认识的参数 pair") || platform.Exists(fresh) {
 		t.Fatalf("不认识的参数应当直接报告：%v\n%s", e, raw)
 	}
 
@@ -203,7 +205,7 @@ func TestInstallScript(t *testing.T) {
 		cmd := exec.Command("sh", "-s", "--", "up")
 		cmd.Stdin = strings.NewReader(strings.Join(lines[:cut], ""))
 		cmd.Env = append(os.Environ(), "WHALE_BIN="+fresh, "HOME="+t.TempDir())
-		if raw, _ := cmd.CombinedOutput(); exists(fresh) || strings.Contains(string(raw), "WhaleBridge") {
+		if raw, _ := cmd.CombinedOutput(); platform.Exists(fresh) || strings.Contains(string(raw), "WhaleBridge") {
 			t.Fatalf("只下载到前 %d 行的脚本不应做任何事：\n%s", cut, raw)
 		}
 	}
@@ -211,7 +213,7 @@ func TestInstallScript(t *testing.T) {
 	cmd = exec.Command("sh", "-s", "--", "up")
 	cmd.Stdin = strings.NewReader(strings.TrimSuffix(script, "main \"$@\"\n") + "mai")
 	cmd.Env = append(os.Environ(), "WHALE_BIN="+fresh, "HOME="+t.TempDir())
-	if raw, _ := cmd.CombinedOutput(); exists(fresh) {
+	if raw, _ := cmd.CombinedOutput(); platform.Exists(fresh) {
 		t.Fatalf("最后一行不完整的脚本不应做任何事：\n%s", raw)
 	}
 
@@ -263,7 +265,7 @@ func TestInstallScript(t *testing.T) {
 			}
 		}
 		cmd.Env = append(cmd.Env, "HOME="+lone, "PATH=/usr/bin:/bin", "WHALE_BIN=", "ZDOTDIR=")
-		if raw, e := cmd.CombinedOutput(); e != nil || !strings.Contains(string(raw), "还不在 PATH 里") || !exists(filepath.Join(lone, ".local", "bin", "whale")) {
+		if raw, e := cmd.CombinedOutput(); e != nil || !strings.Contains(string(raw), "还不在 PATH 里") || !platform.Exists(filepath.Join(lone, ".local", "bin", "whale")) {
 			t.Fatalf("没有 SHELL 变量时也应当装得上：%v\n%s", e, raw)
 		}
 		if got := leftovers(lone); len(got) != 1 || got[0] != ".local" {

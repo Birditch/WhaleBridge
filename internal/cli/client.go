@@ -27,6 +27,8 @@ import (
 	"whalebridge/internal/hubapi"
 
 	"whalebridge/internal/tunnel"
+
+	"whalebridge/internal/platform"
 )
 
 // What a person types on a computer that offers something:
@@ -82,7 +84,7 @@ func clearDir(dir string, list []string, inner map[string][]string) (gone bool, 
 		switch {
 		case f.IsDir() && inner[name] != nil:
 			g, l := clearDir(path, inner[name], nil)
-			if gone = gone || g; len(l) > 0 || exists(path) {
+			if gone = gone || g; len(l) > 0 || platform.Exists(path) {
 				left = append(left, name)
 			}
 		case !f.IsDir() && name == ".DS_Store":
@@ -138,7 +140,7 @@ func roomFor(dir string) error {
 		if len(foreign) > 3 {
 			foreign = append(foreign[:3], "…")
 		}
-		return fmt.Errorf("目录 %s 里有不属于本程序的文件（%s），不会覆盖。请先移走，或用 WHALE_HOME 指定别的目录", dir, plain(strings.Join(foreign, "、")))
+		return fmt.Errorf("目录 %s 里有不属于本程序的文件（%s），不会覆盖。请先移走，或用 WHALE_HOME 指定别的目录", dir, platform.Plain(strings.Join(foreign, "、")))
 	}
 	parent := filepath.Dir(dir)
 	if os.MkdirAll(parent, 0700) != nil {
@@ -181,7 +183,7 @@ func park(dir, how string) {
 		return
 	}
 	if parked(dir) != how {
-		_ = writeFile(path, []byte(how+"\n"), 0600)
+		_ = platform.WriteFile(path, []byte(how+"\n"), 0600)
 	}
 }
 
@@ -213,10 +215,10 @@ func sweep(dir, exe string, brewed bool, age time.Duration) (gone []string) {
 	}
 	beside(dir, stateFiles)
 	beside(filepath.Join(dir, "logs"), logFiles)
-	beside(filepath.Dir(logPathFor(dir)), logFiles)
-	if b, e := newBackground(); e == nil {
-		beside(filepath.Dir(b.plist()), []string{serviceLabel + ".plist"})
-		beside(filepath.Dir(b.unit()), []string{serviceUnit})
+	beside(filepath.Dir(platform.LogPathFor(dir)), logFiles)
+	if b, e := platform.NewBackground(); e == nil {
+		beside(filepath.Dir(b.Plist()), []string{platform.ServiceLabel + ".plist"})
+		beside(filepath.Dir(b.Unit()), []string{platform.ServiceUnit})
 	}
 	// Half an enrolment is a directory beside the state directory.
 	parent, base := filepath.Dir(dir), filepath.Base(dir)
@@ -295,7 +297,7 @@ func (p *portal) do(ctx context.Context, method, path string, head map[string]st
 			Error struct{ Code, Message string } `json:"error"`
 		}
 		if json.Unmarshal(raw, &fail) == nil && fail.Error.Message != "" {
-			return &apiError{res.StatusCode, fail.Error.Code, plain(fail.Error.Message)}
+			return &apiError{res.StatusCode, fail.Error.Code, platform.Plain(fail.Error.Message)}
 		}
 		return fmt.Errorf("门户返回 HTTP %d，请确认 %s 是鲸桥门户", res.StatusCode, p.base)
 	}
@@ -371,7 +373,7 @@ func certified(ctx context.Context, m *machine, say func(string, ...any)) error 
 var browse = func(address string) bool {
 	// The machine's service is signed in by an administrator, whose browser
 	// is somewhere else as a rule and is not this command's to open.
-	if os.Getenv("WHALE_NO_BROWSER") != "" || systemScope() {
+	if os.Getenv("WHALE_NO_BROWSER") != "" || platform.SystemScope() {
 		return false
 	}
 	switch runtime.GOOS {
@@ -467,7 +469,7 @@ func signIn(ctx context.Context, p *portal, name, resume string, replace, named 
 			if !hubapi.ValidTicket.MatchString(got.Ticket) {
 				return "", errors.New("门户的回答格式不对，请确认两边版本一致")
 			}
-			say("已确认，账号 %s。", plain(got.Login))
+			say("已确认，账号 %s。", platform.Plain(got.Login))
 			return got.Ticket, nil
 		case "refused":
 			return "", errors.New("你在浏览器里拒绝了这次登录")
@@ -522,7 +524,7 @@ func login(ctx context.Context, o loginOptions) (*standing, error) {
 	if say == nil {
 		say = func(string, ...any) {}
 	}
-	dir, e := stateDir()
+	dir, e := platform.StateDir()
 	if e != nil {
 		return nil, e
 	}
@@ -564,8 +566,8 @@ func login(ctx context.Context, o loginOptions) (*standing, error) {
 		switch {
 		case forgotten(e) && again(ctx, m):
 			say("这台电脑的登记已经失效（在控制台里被移除），重新登录。它原来接出的服务随设备一起移除了，需要的话登录后重新添加。")
-			if b, e := newBackground(); e == nil {
-				_, _ = b.remove(false)
+			if b, e := platform.NewBackground(); e == nil {
+				_, _ = b.Remove(false)
 			}
 			o.hub = m.state.Hub
 			clearState(dir)
@@ -587,7 +589,7 @@ func login(ctx context.Context, o loginOptions) (*standing, error) {
 		// changed, and what was only meant for signing in is said to be unused:
 		// an option is never dropped without a word.
 		if asked, ok := hubapi.CleanName(o.name, 48); o.name != "" && (!ok || asked != name) {
-			say("这台电脑已经登录为“%s”。改名请用 whale device rename，--name 这次没有用到。", plain(name))
+			say("这台电脑已经登录为“%s”。改名请用 whale device rename，--name 这次没有用到。", platform.Plain(name))
 		}
 		if o.replace {
 			say("--replace 只在登录时用来接替账号里同名的设备。这台电脑已经登录，这次没有用到。")
@@ -615,18 +617,18 @@ func login(ctx context.Context, o loginOptions) (*standing, error) {
 		park(dir, "")
 	}
 	if !o.foreground && !o.stopped {
-		b, e := newBackground()
+		b, e := platform.NewBackground()
 		if e == nil {
-			e = b.ensure()
+			e = b.Ensure()
 		}
 		switch {
-		case errors.Is(e, errNoService):
-			say("%v。\n请让下面这条命令一直运行（例如放进你自己的服务管理器）：\n  %s daemon", e, quoted(b.exe))
+		case errors.Is(e, platform.ErrNoService):
+			say("%v。\n请让下面这条命令一直运行（例如放进你自己的服务管理器）：\n  %s daemon", e, platform.Quoted(b.Exe))
 			return survey(ctx, dir), nil
 		case e != nil:
 			return nil, e
 		}
-		if runtime.GOOS == "linux" && !b.machine() && !lingering() {
+		if runtime.GOOS == "linux" && !b.Machine() && !platform.Lingering() {
 			say("提示：要让它在你退出登录后继续运行，请执行一次 sudo loginctl enable-linger %s", os.Getenv("USER"))
 		}
 	}
@@ -728,7 +730,7 @@ func enlist(ctx context.Context, dir string, o loginOptions, prior *localState, 
 	default:
 		// Whatever an earlier, removed enrolment left behind makes way.
 		clearState(dir)
-		if exists(dir) {
+		if platform.Exists(dir) {
 			e = fmt.Errorf("目录 %s 里有不属于本程序的文件，请先移走", dir)
 		} else {
 			e = settle(dir, s, key, out)
@@ -741,18 +743,18 @@ func enlist(ctx context.Context, dir string, o loginOptions, prior *localState, 
 		if withdraw(ctx, p, key, out, back) == nil {
 			return nil, fmt.Errorf("%w\n登录没能保存在这台电脑上，门户上的登记已经撤销", e)
 		}
-		return nil, fmt.Errorf("%w\n登录没能保存在这台电脑上。门户上留下了一台没有用的设备“%s”，请到 %s/app 移除", e, plain(out.Device.Name), p.base)
+		return nil, fmt.Errorf("%w\n登录没能保存在这台电脑上。门户上留下了一台没有用的设备“%s”，请到 %s/app 移除", e, platform.Plain(out.Device.Name), p.base)
 	}
 	switch {
 	case back && len(s.Services) > 0:
-		say("已重新登录：%s，原来的 %d 个服务接着用。", plain(out.Device.Name), len(s.Services))
+		say("已重新登录：%s，原来的 %d 个服务接着用。", platform.Plain(out.Device.Name), len(s.Services))
 	case prior != nil && !back:
 		// Whether the old one is still in the account is not known here: it
 		// may have been removed, or its place may have gone to another computer.
 		say("已登录：%s。这是账号里的一台新设备，还没有服务。原来的设备“%s”如果还在账号里，它的服务不会搬过来；不再需要的话请到 %s/app 移除。",
-			plain(out.Device.Name), plain(prior.Device.Name), p.base)
+			platform.Plain(out.Device.Name), platform.Plain(prior.Device.Name), p.base)
 	default:
-		say("已登录：%s", plain(out.Device.Name))
+		say("已登录：%s", platform.Plain(out.Device.Name))
 	}
 	return openMachine(dir)
 }
@@ -783,7 +785,7 @@ func withdraw(ctx context.Context, p *portal, key ed25519.PrivateKey, out *enrol
 // what it offers, and this computer keeps where each of those leads: signing
 // in again takes everything up where it was. It reports what it did.
 func logout(ctx context.Context, force bool) (done []string, err error) {
-	dir, e := stateDir()
+	dir, e := platform.StateDir()
 	if e != nil {
 		return nil, e
 	}
@@ -798,14 +800,14 @@ func logout(ctx context.Context, force bool) (done []string, err error) {
 	told := m.call(ctx, "/api/v1/device/logout", nil, nil)
 	switch {
 	case told == nil || forgotten(told) || revoked(told):
-		done = append(done, "门户已经吊销这台电脑的密钥。设备“"+plain(m.state.Device.Name)+"”和它的服务留在账号里，等这台电脑（或接替它的电脑）再次登录。")
+		done = append(done, "门户已经吊销这台电脑的密钥。设备“"+platform.Plain(m.state.Device.Name)+"”和它的服务留在账号里，等这台电脑（或接替它的电脑）再次登录。")
 	case !force:
 		return nil, fmt.Errorf("没能通知门户（%w），什么都没有改动。\n网络恢复后再试；确实只想在这台电脑上退出，请加 --force：密钥会从本机删除，下次登录需要加 --replace", told)
 	default:
 		done = append(done, "没能通知门户（"+told.Error()+"）。本机的密钥照样删除；门户那边还记着它，下次登录请加 --replace。")
 	}
-	if b, e := newBackground(); e == nil {
-		if gone, e := b.remove(false); e != nil {
+	if b, e := platform.NewBackground(); e == nil {
+		if gone, e := b.Remove(false); e != nil {
 			done = append(done, "后台服务没有完全停止："+e.Error())
 		} else if len(gone) > 0 {
 			done = append(done, "已停止后台服务。")
@@ -912,15 +914,15 @@ func answers(v localService) string {
 // survey gathers what is known about this computer right now.
 func survey(ctx context.Context, dir string) *standing {
 	o := &standing{Version: version.Current, Services: []offered{}}
-	_, brewed, _ := program()
-	o.Managed = packaging()
-	if b, e := newBackground(); e == nil {
-		o.Agent.Installed, o.Agent.Running, o.Agent.PID = b.state()
-		if o.Agent.Scope = "user"; b.machine() {
+	_, brewed, _ := platform.Program()
+	o.Managed = platform.Packaging()
+	if b, e := platform.NewBackground(); e == nil {
+		o.Agent.Installed, o.Agent.Running, o.Agent.PID = b.State()
+		if o.Agent.Scope = "user"; b.Machine() {
 			o.Agent.Scope = "system"
 		}
-		o.Agent.Disabled = o.Agent.Installed && b.disabled()
-		o.log = b.logs()
+		o.Agent.Disabled = o.Agent.Installed && b.Disabled()
+		o.log = b.Logs()
 	}
 	m, e := openMachine(dir)
 	var s *localState
@@ -986,7 +988,7 @@ func survey(ctx context.Context, dir string) *standing {
 		item.Mode, item.State, item.Paused, item.Address, item.Allow = r.Mode, r.State, r.Paused, r.Address, r.Allow
 		item.Up, item.Down, item.Streams = r.Traffic.Up, r.Traffic.Down, r.Traffic.Streams
 		if r.LastError != nil && r.State != "ready" {
-			item.Trouble = plain(r.LastError.Text)
+			item.Trouble = platform.Plain(r.LastError.Text)
 		}
 		o.Services = append(o.Services, item)
 	}
@@ -1058,7 +1060,7 @@ func (o *standing) print(w io.Writer) {
 		line("状态    ", "这台电脑还没有登录。运行 whale login 开始")
 		// Somebody without administrator rights looks at their own service by
 		// default, and may not know the machine has one of its own.
-		if o.Agent.Scope == "user" && systemHome() != "" && exists(systemHome()) {
+		if o.Agent.Scope == "user" && platform.SystemHome() != "" && platform.Exists(platform.SystemHome()) {
 			line("提示    ", "这台机器上有系统级的鲸桥服务，它由管理员管理：用 sudo whale status 查看")
 		}
 		return
@@ -1149,7 +1151,7 @@ func (o *standing) print(w io.Writer) {
 			line("        ", "目标  "+to)
 		}
 		if v.Address != "" {
-			line("        ", "地址  "+plain(v.Address))
+			line("        ", "地址  "+platform.Plain(v.Address))
 		}
 		if v.Trouble != "" {
 			line("        ", "最近  "+v.Trouble)
@@ -1179,7 +1181,7 @@ func (o *standing) print(w io.Writer) {
 	}
 	switch {
 	case o.Offered != "" && version.Newer(o.Offered, o.Version) && o.Managed != "":
-		line("更新    ", "有新版本 "+o.Offered+"。"+upgradeWith(o.Managed))
+		line("更新    ", "有新版本 "+o.Offered+"。"+platform.UpgradeWith(o.Managed))
 	case o.Offered != "" && version.Newer(o.Offered, o.Version) && o.Skipped == o.Offered:
 		line("更新    ", "有新版本 "+o.Offered+"，但它在这台电脑上没有通过检查，已跳过，不再自动安装。可以运行 whale update 再试一次")
 	case o.Offered != "" && version.Newer(o.Offered, o.Version) && o.AutoUpdate:
@@ -1237,7 +1239,7 @@ func unprofile(path string) bool {
 		return false
 	}
 	rest := []byte(text[:i] + text[j:])
-	if writeFile(path, rest, st.Mode().Perm()) == nil {
+	if platform.WriteFile(path, rest, st.Mode().Perm()) == nil {
 		return true
 	}
 	// The directory takes no new file. The file itself may still be written.
@@ -1260,7 +1262,7 @@ func unprofile(path string) bool {
 // only a way that ends at exe.
 func links(exe string) (found []string) {
 	var starts []string
-	if raw, e := executable(); e == nil {
+	if raw, e := platform.Executable(); e == nil {
 		starts = append(starts, raw)
 	}
 	if named, e := exec.LookPath("whale"); e == nil {
@@ -1299,7 +1301,7 @@ func links(exe string) (found []string) {
 // self set the caller is the background service cleaning up after its
 // program was uninstalled.
 func purge(ctx context.Context, self bool) (done, trouble, next []string) {
-	dir, e := stateDir()
+	dir, e := platform.StateDir()
 	if e != nil {
 		return nil, []string{e.Error()}, nil
 	}
@@ -1307,7 +1309,7 @@ func purge(ctx context.Context, self bool) (done, trouble, next []string) {
 	switch {
 	case errors.Is(opened, errLoggedOut):
 		if s, e := readState(dir); e == nil {
-			trouble = append(trouble, "这台电脑已经退出登录，没有密钥可以向门户证明自己。账号里的设备“"+plain(s.Device.Name)+"”和它的服务还在，不再需要的话请到 "+s.Hub+"/app 移除")
+			trouble = append(trouble, "这台电脑已经退出登录，没有密钥可以向门户证明自己。账号里的设备“"+platform.Plain(s.Device.Name)+"”和它的服务还在，不再需要的话请到 "+s.Hub+"/app 移除")
 		}
 	case opened != nil && !errors.Is(opened, errNotEnrolled):
 		// What cannot be read cannot sign a request either. The files go all
@@ -1327,16 +1329,16 @@ func purge(ctx context.Context, self bool) (done, trouble, next []string) {
 			}
 		}
 		if last == nil || forgotten(last) {
-			done = append(done, "已从账号里注销这台设备“"+plain(m.state.Device.Name)+"”，它提供的服务和地址随之失效")
+			done = append(done, "已从账号里注销这台设备“"+platform.Plain(m.state.Device.Name)+"”，它提供的服务和地址随之失效")
 		} else {
 			trouble = append(trouble, "没能通知门户（"+last.Error()+"）。这台设备还留在你的账号里，请到 "+m.state.Hub+"/app 手动移除")
 		}
 		m.hub.client.CloseIdleConnections()
 	}
-	exe, brewed, _ := program()
-	b, e := newBackground()
+	exe, brewed, _ := platform.Program()
+	b, e := platform.NewBackground()
 	if e == nil && !self {
-		gone, e := b.remove(false)
+		gone, e := b.Remove(false)
 		for _, f := range gone {
 			if e != nil {
 				done = append(done, "已删除 "+f)
@@ -1348,7 +1350,7 @@ func purge(ctx context.Context, self bool) (done, trouble, next []string) {
 			trouble = append(trouble, e.Error())
 		}
 	}
-	logs := filepath.Dir(logPathFor(dir))
+	logs := filepath.Dir(platform.LogPathFor(dir))
 	// What an interrupted run left lying about goes as well, however new.
 	sweep(dir, exe, brewed, 0)
 	gone, left := clearState(dir)
@@ -1356,15 +1358,15 @@ func purge(ctx context.Context, self bool) (done, trouble, next []string) {
 		done = append(done, "已删除登记和密钥 "+dir)
 	}
 	if len(left) > 0 {
-		trouble = append(trouble, "目录 "+dir+" 里还有不属于本程序的文件（"+plain(strings.Join(left, "、"))+"），没有删除")
-	} else if exists(dir) {
+		trouble = append(trouble, "目录 "+dir+" 里还有不属于本程序的文件（"+platform.Plain(strings.Join(left, "、"))+"），没有删除")
+	} else if platform.Exists(dir) {
 		trouble = append(trouble, "目录 "+dir+" 没能删除，请手动删除")
 	}
 	if gone, left = clearDir(logs, logFiles, nil); gone {
 		done = append(done, "已删除日志 "+logs)
 	}
 	if len(left) > 0 {
-		trouble = append(trouble, "目录 "+logs+" 里还有不属于本程序的文件（"+plain(strings.Join(left, "、"))+"），没有删除")
+		trouble = append(trouble, "目录 "+logs+" 里还有不属于本程序的文件（"+platform.Plain(strings.Join(left, "、"))+"），没有删除")
 	}
 	if home, e := os.UserHomeDir(); e == nil {
 		for _, f := range profiles(home) {
@@ -1376,7 +1378,7 @@ func purge(ctx context.Context, self bool) (done, trouble, next []string) {
 	switch {
 	case self:
 	case brewed:
-		next = append(next, "程序本身由包管理器安装，请再用它卸载："+removeWith(packaging()))
+		next = append(next, "程序本身由包管理器安装，请再用它卸载："+platform.RemoveWith(platform.Packaging()))
 	case exe != "":
 		// A link the program is started through would be left pointing at
 		// nothing. It is looked for while there is still something it leads to.
@@ -1397,7 +1399,7 @@ func purge(ctx context.Context, self bool) (done, trouble, next []string) {
 	}
 	if b != nil && self {
 		// Last, because launchd ends this process when the service goes.
-		_, _ = b.remove(true)
+		_, _ = b.Remove(true)
 	}
 	return done, trouble, next
 }
@@ -1407,7 +1409,7 @@ func purge(ctx context.Context, self bool) (done, trouble, next []string) {
 // invocation is how to call this program from the person's shell: by name
 // when the shell finds it, by its path otherwise.
 func invocation() string {
-	exe, _, e := program()
+	exe, _, e := platform.Program()
 	if e != nil {
 		return "whale"
 	}
@@ -1419,10 +1421,10 @@ func invocation() string {
 		}
 	}
 	if home, e := os.UserHomeDir(); e == nil && strings.HasPrefix(exe, home+string(filepath.Separator)) {
-		return "~" + quoted(strings.TrimPrefix(exe, home))
+		return "~" + platform.Quoted(strings.TrimPrefix(exe, home))
 	}
-	return quoted(exe)
+	return platform.Quoted(exe)
 }
 
 // interactive reports whether a question on the screen would reach anybody.
-func interactive() bool { return terminal(os.Stdin) }
+func interactive() bool { return platform.Terminal(os.Stdin) }

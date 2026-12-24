@@ -1,6 +1,6 @@
 //go:build windows
 
-package cli
+package platform
 
 import (
 	"errors"
@@ -11,10 +11,10 @@ import (
 // way that excludes this opener.
 const sharingViolation = syscall.Errno(32)
 
-// hold opens the lock file without sharing it: a second opener is refused
+// Hold opens the lock file without sharing it: a second opener is refused
 // for as long as this handle lives, and the system closes it with the
 // process, however that ends.
-func hold(path string) (release func(), ok bool, err error) {
+func Hold(path string) (release func(), ok bool, err error) {
 	name, e := syscall.UTF16PtrFromString(path)
 	if e != nil {
 		return nil, false, e

@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"whalebridge/internal/exit"
+
+	"whalebridge/internal/platform"
 )
 
 // orcaStub puts a pretend Orca command line on the desk. It writes down what
@@ -20,7 +22,7 @@ import (
 func (d *desk) orcaStub() (called func() string) {
 	d.t.Helper()
 	bin, seen := filepath.Join(d.home, "orca"), filepath.Join(d.home, "orca.args")
-	must(d.t, os.WriteFile(bin, []byte("#!/bin/sh\nprintf '%s\\n' \"$@\" > "+quoted(seen)+"\n"), 0755))
+	must(d.t, os.WriteFile(bin, []byte("#!/bin/sh\nprintf '%s\\n' \"$@\" > "+platform.Quoted(seen)+"\n"), 0755))
 	d.t.Setenv("WHALE_ORCA", bin)
 	return func() string {
 		raw, _ := os.ReadFile(seen)
@@ -43,7 +45,7 @@ func TestPairLeavesTheServiceAsItIs(t *testing.T) {
 	reachWait = 200 * time.Millisecond
 	called := d.orcaStub()
 	t.Setenv("WHALE_HUB", r.base)
-	dir, _ := stateDir()
+	dir, _ := platform.StateDir()
 	orca := r.echo.Addr().String()
 	address := func() string {
 		t.Helper()
@@ -58,7 +60,7 @@ func TestPairLeavesTheServiceAsItIs(t *testing.T) {
 	// started: no sign-in, no service, no link.
 	d.agree = r.approve(alice, true, nil)
 	code, out, said := typed(t, "pair")
-	if code != exit.SignedOut || !strings.Contains(said, "whale login") || !strings.Contains(said, "whale up orca") || len(d.seen) != 0 || d.live || d.ran("launchctl bootstrap") != 0 || called() != "" || exists(dir) {
+	if code != exit.SignedOut || !strings.Contains(said, "whale login") || !strings.Contains(said, "whale up orca") || len(d.seen) != 0 || d.live || d.ran("launchctl bootstrap") != 0 || called() != "" || platform.Exists(dir) {
 		t.Fatalf("没有登录时 whale pair 应当说明怎么做，什么都不动：%d %q %q %v", code, out, said, d.calls)
 	}
 	// Signed in, and Orca is not offered yet: the same.
@@ -126,12 +128,12 @@ func TestPairLeavesTheServiceAsItIs(t *testing.T) {
 	// The service is gone without this program having been asked: switched off
 	// in the system, or taken out by hand. Pairing reads what there is and
 	// installs nothing, also where nothing was decided.
-	b, e := newBackground()
+	b, e := platform.NewBackground()
 	must(t, e)
 	d.live = false
-	must(t, os.Remove(b.plist()))
+	must(t, os.Remove(b.Plist()))
 	code, out, said = typed(t, "pair")
-	if code != 0 || said != "" || d.live || exists(b.plist()) || d.ran("launchctl bootstrap") != 3 || !strings.Contains(out, "后台服务没有在运行") || called() != "pair\n--address\n"+first+"\n" {
+	if code != 0 || said != "" || d.live || platform.Exists(b.Plist()) || d.ran("launchctl bootstrap") != 3 || !strings.Contains(out, "后台服务没有在运行") || called() != "pair\n--address\n"+first+"\n" {
 		t.Fatalf("已登录的电脑，whale pair 只应读取状态：%d %q %q", code, out, said)
 	}
 

@@ -1,13 +1,13 @@
-package cli
+package platform
 
 import (
 	"strings"
 	"unicode"
 )
 
-// plain makes text from the network safe to print: no control characters,
+// Plain makes text from the network safe to print: no control characters,
 // and no more than a few lines' worth.
-func plain(s string) string {
+func Plain(s string) string {
 	s = strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {
 			return -1
@@ -20,8 +20,8 @@ func plain(s string) string {
 	return s
 }
 
-// quoted wraps a path for a POSIX shell when it needs it.
-func quoted(s string) string {
+// Quoted wraps a path for a POSIX shell when it needs it.
+func Quoted(s string) string {
 	if !strings.ContainsAny(s, " \t'\"$`\\!*?&|;<>()[]{}~#") {
 		return s
 	}

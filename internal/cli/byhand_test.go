@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"whalebridge/internal/platform"
 )
 
 // A whale daemon somebody runs by hand is not the background service. stop
@@ -14,7 +16,7 @@ func TestDaemonRunByHand(t *testing.T) {
 	d, dir, _ := enrolDesk(t, r, "mini")
 	ctx := context.Background()
 	online := func() bool { return survey(ctx, dir).Online }
-	if working(dir) || exists(filepath.Join(dir, "daemon.lock")) {
+	if working(dir) || platform.Exists(filepath.Join(dir, "daemon.lock")) {
 		t.Fatal("还没有人运行过后台服务，询问也不应留下锁文件")
 	}
 	d.tune()

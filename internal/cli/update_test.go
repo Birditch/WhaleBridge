@@ -32,6 +32,8 @@ import (
 	"whalebridge/internal/hubapi"
 
 	"whalebridge/internal/tunnel"
+
+	"whalebridge/internal/platform"
 )
 
 // press publishes versions on a test hub, signed with a key this test's
@@ -75,7 +77,7 @@ func enrolDesk(t *testing.T, r *hubRig, name string) (d *desk, dir string, m *ma
 	_, e := login(context.Background(), loginOptions{hub: r.base, foreground: true, say: d.say})
 	must(t, e)
 	t.Setenv("WHALE_KEY", "")
-	dir, _ = stateDir()
+	dir, _ = platform.StateDir()
 	_, e = addService(context.Background(), mustOpen(t, dir), addOptions{template: "orca", target: r.echo.Addr().String()})
 	must(t, e)
 	return d, dir, mustOpen(t, dir)
@@ -307,7 +309,7 @@ func TestNewVersionHasToProveItself(t *testing.T) {
 	// The next start finds the count used up, and puts the old program back.
 	proving, reverted, note := settleUpdate(dir, d.exe, "9.9.9")
 	st := readUpdate(dir)
-	if proving || !reverted || !strings.Contains(note, "已换回 "+version.Current) || content(d.exe) != old || exists(previousOf(d.exe)) || st.Pending != nil || st.Skip != "9.9.9" {
+	if proving || !reverted || !strings.Contains(note, "已换回 "+version.Current) || content(d.exe) != old || platform.Exists(previousOf(d.exe)) || st.Pending != nil || st.Skip != "9.9.9" {
 		t.Fatalf("三次都没连上应当换回上一版并跳过这个版本：%q %+v", note, st)
 	}
 	if info, e := os.Stat(d.exe); e != nil || info.Mode() != mode || info.Mode().Perm()&0100 == 0 {
@@ -342,7 +344,7 @@ func TestNewVersionHasToProveItself(t *testing.T) {
 	}
 	// A program put there by other means has nothing to prove: the note goes,
 	// and the kept program with it.
-	if proving, reverted, _ = settleUpdate(dir, d.exe, "1.2.3"); proving || reverted || exists(previousOf(d.exe)) || readUpdate(dir).Pending != nil {
+	if proving, reverted, _ = settleUpdate(dir, d.exe, "1.2.3"); proving || reverted || platform.Exists(previousOf(d.exe)) || readUpdate(dir).Pending != nil {
 		t.Fatal("程序被别的途径换掉后，不应留着上一版和记录")
 	}
 	// Nothing to go back to: the service goes on with what it has.
@@ -379,14 +381,14 @@ func TestNewVersionHasToProveItself(t *testing.T) {
 	if e := <-ended; e != nil {
 		t.Fatalf("后台服务应当正常停下：%v", e)
 	}
-	if st = readUpdate(dir); st.Pending == nil || st.Pending.Starts != 0 || !exists(previousOf(d.exe)) {
+	if st = readUpdate(dir); st.Pending == nil || st.Pending.Starts != 0 || !platform.Exists(previousOf(d.exe)) {
 		t.Fatalf("被停掉的那次启动不应算数：%+v", st)
 	}
 	// Left running, it reaches the relay: the update is confirmed, and the
 	// program kept for going back is deleted.
 	d.serve(r)
 	for until := time.Now().Add(20 * time.Second); ; time.Sleep(50 * time.Millisecond) {
-		if st = readUpdate(dir); st.Pending == nil && !exists(previousOf(d.exe)) {
+		if st = readUpdate(dir); st.Pending == nil && !platform.Exists(previousOf(d.exe)) {
 			break
 		}
 		if time.Now().After(until) {
@@ -530,7 +532,7 @@ func TestNewVersionGivesUpAStartThatLeadsNowhere(t *testing.T) {
 	d.serve(r)
 	eventually(t, func() bool { st := readUpdate(dir); return st.Pending != nil && st.Pending.Starts == 1 })
 	time.Sleep(time.Second)
-	if st := readUpdate(dir); st.Pending == nil || st.Pending.Starts != 1 || st.Skip != "" || !exists(previousOf(d.exe)) || content(d.exe) != program {
+	if st := readUpdate(dir); st.Pending == nil || st.Pending.Starts != 1 || st.Skip != "" || !platform.Exists(previousOf(d.exe)) || content(d.exe) != program {
 		t.Fatalf("账号被停用期间，新版本应当一直等着：%+v", st)
 	}
 	if now := survey(ctx, dir); now.Online || now.Reason != "account_disabled" {
@@ -538,7 +540,7 @@ func TestNewVersionGivesUpAStartThatLeadsNowhere(t *testing.T) {
 	}
 	account(false)
 	for until := time.Now().Add(20 * time.Second); ; time.Sleep(50 * time.Millisecond) {
-		if st := readUpdate(dir); st.Pending == nil && !exists(previousOf(d.exe)) {
+		if st := readUpdate(dir); st.Pending == nil && !platform.Exists(previousOf(d.exe)) {
 			break
 		}
 		if time.Now().After(until) {
@@ -565,7 +567,7 @@ func TestNewVersionProvesItselfWhileServicesArePaused(t *testing.T) {
 	must(t, updateState{Pending: &updatePending{From: "0.2.9", To: version.Current}}.save(dir))
 	program := content(d.exe)
 	d.serve(r)
-	eventually(t, func() bool { return readUpdate(dir).Pending == nil && !exists(previousOf(d.exe)) })
+	eventually(t, func() bool { return readUpdate(dir).Pending == nil && !platform.Exists(previousOf(d.exe)) })
 	if st := readUpdate(dir); st.Skip != "" || content(d.exe) != program {
 		t.Fatalf("服务被暂停不应让新版本被放弃：%+v", st)
 	}
@@ -684,15 +686,15 @@ func TestReplacingInTwoSteps(t *testing.T) {
 	}
 	fill()
 	must(t, os.WriteFile(previous, []byte("older"), 0755))
-	if e := swap(staged, exe, previous, true, true, os.Rename); e != nil || content(exe) != "new" || content(previous) != "old" || exists(staged) {
+	if e := swap(staged, exe, previous, true, true, os.Rename); e != nil || content(exe) != "new" || content(previous) != "old" || platform.Exists(staged) {
 		t.Fatalf("两步替换：%v", e)
 	}
 	fill()
-	if e := swap(staged, exe, previous, true, true, failing(2)); e == nil || !strings.Contains(e.Error(), "原来的程序已经放回") || content(exe) != "old" || exists(previous) || content(staged) != "new" {
+	if e := swap(staged, exe, previous, true, true, failing(2)); e == nil || !strings.Contains(e.Error(), "原来的程序已经放回") || content(exe) != "old" || platform.Exists(previous) || content(staged) != "new" {
 		t.Fatalf("第二步失败时应当把原来的程序放回去：%v", e)
 	}
 	fill()
-	if e := swap(staged, exe, previous, true, true, failing(1)); e == nil || content(exe) != "old" || exists(previous) {
+	if e := swap(staged, exe, previous, true, true, failing(1)); e == nil || content(exe) != "old" || platform.Exists(previous) {
 		t.Fatalf("第一步失败时什么都不应改动：%v", e)
 	}
 	fill()
@@ -708,11 +710,11 @@ func TestReplacingInTwoSteps(t *testing.T) {
 	}
 	fill()
 	os.Remove(other)
-	if e := swap(staged, exe, other, false, false, os.Rename); e != nil || content(exe) != "new" || exists(other) {
+	if e := swap(staged, exe, other, false, false, os.Rename); e != nil || content(exe) != "new" || platform.Exists(other) {
 		t.Fatalf("一步替换、不保留：%v", e)
 	}
 	fill()
-	if e := swap(staged, exe, other, true, false, failing(1)); e == nil || content(exe) != "old" || exists(other) {
+	if e := swap(staged, exe, other, true, false, failing(1)); e == nil || content(exe) != "old" || platform.Exists(other) {
 		t.Fatalf("没换成时不应留下备用的那一份：%v", e)
 	}
 }

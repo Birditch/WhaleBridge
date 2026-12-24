@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"whalebridge/internal/version"
+
+	"whalebridge/internal/platform"
 )
 
 // typed is one command typed at the current desk: its exit status, what it
@@ -49,28 +51,28 @@ func TestServiceIsLoadedWhereItBelongs(t *testing.T) {
 	// Nobody at the screen: the user's own domain, and no attempt at the other.
 	d := sit(t, "只用 SSH 的")
 	d.blind = true
-	b, e := newBackground()
+	b, e := platform.NewBackground()
 	must(t, e)
-	must(t, b.ensure())
+	must(t, b.Ensure())
 	if !d.back || d.live || d.ran("launchctl bootstrap gui/") != 0 || d.ran("launchctl bootstrap user/"+uid) != 1 || d.ran("launchctl enable") != 0 {
 		t.Fatalf("没有人在屏幕前登录时，服务应当装进用户自己的域：%v", d.calls)
 	}
-	if installed, running, pid := b.state(); !installed || !running || pid != 4343 {
+	if installed, running, pid := b.State(); !installed || !running || pid != 4343 {
 		t.Fatal("装在用户域里的服务也应当显示为运行中")
 	}
 	// Somebody signs in at the screen, and the system starts the service there
 	// as well. Nothing is loaded a second time, and both go when it is removed.
 	d.blind, d.live = false, true
-	must(t, b.ensure())
-	if _, running, pid := b.state(); !running || pid != 4242 || d.ran("launchctl bootstrap") != 1 {
+	must(t, b.Ensure())
+	if _, running, pid := b.State(); !running || pid != 4242 || d.ran("launchctl bootstrap") != 1 {
 		t.Fatalf("两个域里都有时不应再加载一次：%v", d.calls)
 	}
-	gone, e := b.remove(false)
+	gone, e := b.Remove(false)
 	must(t, e)
-	if d.live || d.back || len(gone) != 1 || exists(b.plist()) || d.ran("launchctl bootout gui/") != 1 || d.ran("launchctl bootout user/") != 1 {
+	if d.live || d.back || len(gone) != 1 || platform.Exists(b.Plist()) || d.ran("launchctl bootout gui/") != 1 || d.ran("launchctl bootout user/") != 1 {
 		t.Fatalf("两个域里的服务都应当停掉：%v", d.calls)
 	}
-	if installed, running, _ := b.state(); installed || running {
+	if installed, running, _ := b.State(); installed || running {
 		t.Fatal("移除后应当显示为未安装")
 	}
 
@@ -78,9 +80,9 @@ func TestServiceIsLoadedWhereItBelongs(t *testing.T) {
 	// tried in its place, and nothing is switched on there.
 	d = sit(t, "被系统拒绝的")
 	d.deny = "Bootstrap failed: 5: Input/output error"
-	b, e = newBackground()
+	b, e = platform.NewBackground()
 	must(t, e)
-	e = b.ensure()
+	e = b.Ensure()
 	if e == nil || !strings.Contains(e.Error(), "gui/"+uid) || !strings.Contains(e.Error(), "Bootstrap failed: 5") || !strings.Contains(e.Error(), "登录项与扩展") {
 		t.Fatalf("屏幕前的域拒绝时应当原样报告：%v", e)
 	}
@@ -91,10 +93,10 @@ func TestServiceIsLoadedWhereItBelongs(t *testing.T) {
 	// Switched off in System Settings while it runs: status says so, in words
 	// and in a field, and start switches it on again without a restart.
 	d = sit(t, "被关掉过的")
-	b, e = newBackground()
+	b, e = platform.NewBackground()
 	must(t, e)
-	must(t, b.ensure())
-	dir, _ := stateDir()
+	must(t, b.Ensure())
+	dir, _ := platform.StateDir()
 	if now := survey(ctx, dir); now.Agent.Disabled || strings.Contains(asText(now), "disabled") {
 		t.Fatalf("没有被关闭时不应这样报告：%s", asText(now))
 	}
@@ -106,7 +108,7 @@ func TestServiceIsLoadedWhereItBelongs(t *testing.T) {
 		!strings.Contains(told.String(), "登录项与扩展") || !strings.Contains(told.String(), "下次登录不会自动启动") || !strings.Contains(told.String(), "whale start") {
 		t.Fatalf("被系统设置关闭时状态里应当说明：%s\n%s", asText(now), told)
 	}
-	must(t, b.ensure())
+	must(t, b.Ensure())
 	if d.off || d.ran("launchctl enable gui/") != 1 || d.ran("launchctl enable user/") != 0 || d.ran("launchctl bootstrap") != 1 {
 		t.Fatalf("whale start 应当只在所用的域里重新打开，不必重启：%v", d.calls)
 	}
@@ -118,7 +120,7 @@ func TestServiceIsLoadedWhereItBelongs(t *testing.T) {
 	if now.print(told); !now.Agent.Disabled || now.Agent.Running || !strings.Contains(told.String(), "所以没有运行") {
 		t.Fatalf("被关闭而没有运行时应当说明原因：%s\n%s", asText(now), told)
 	}
-	must(t, b.ensure())
+	must(t, b.Ensure())
 	if now = survey(ctx, dir); d.off || !d.live || now.Agent.Disabled || !now.Agent.Running || d.ran("launchctl enable gui/") != 2 || d.ran("launchctl enable user/") != 0 {
 		t.Fatalf("whale start 应当把被关闭的服务重新打开并启动：%v", d.calls)
 	}
@@ -126,9 +128,9 @@ func TestServiceIsLoadedWhereItBelongs(t *testing.T) {
 	// A service that ends as soon as it starts is not reported as started.
 	d = sit(t, "一启动就退出的")
 	d.flap = true
-	b, e = newBackground()
+	b, e = platform.NewBackground()
 	must(t, e)
-	if e = b.ensure(); e == nil || !strings.Contains(e.Error(), "退出") || !strings.Contains(e.Error(), "whale.log") {
+	if e = b.Ensure(); e == nil || !strings.Contains(e.Error(), "退出") || !strings.Contains(e.Error(), "whale.log") {
 		t.Fatalf("启动后立刻退出的服务不应算作已启动：%v", e)
 	}
 
@@ -137,12 +139,12 @@ func TestServiceIsLoadedWhereItBelongs(t *testing.T) {
 	for own, want := range map[string][]string{"gui": {"user", "gui"}, "user": {"gui", "user"}} {
 		d = sit(t, "自己退场的")
 		d.live, d.back, d.own = true, true, own
-		b, e = newBackground()
+		b, e = platform.NewBackground()
 		must(t, e)
-		must(t, os.MkdirAll(filepath.Dir(b.plist()), 0755))
-		must(t, os.WriteFile(b.plist(), []byte(b.launchAgent()), 0644))
-		gone, e = b.remove(true)
-		if e != nil || len(gone) != 1 || exists(b.plist()) || !slices.Equal(d.bootouts(), want) {
+		must(t, os.MkdirAll(filepath.Dir(b.Plist()), 0755))
+		must(t, os.WriteFile(b.Plist(), []byte(b.LaunchAgent()), 0644))
+		gone, e = b.Remove(true)
+		if e != nil || len(gone) != 1 || platform.Exists(b.Plist()) || !slices.Equal(d.bootouts(), want) {
 			t.Fatalf("自己所在的域（%s）应当最后退出：%v %v", own, d.bootouts(), e)
 		}
 	}
@@ -153,7 +155,7 @@ func TestServiceIsLoadedWhereItBelongs(t *testing.T) {
 func TestDownIsTruthful(t *testing.T) {
 	uid := strconv.Itoa(os.Getuid())
 	d := sit(t, "mini")
-	b, e := newBackground()
+	b, e := platform.NewBackground()
 	must(t, e)
 
 	// Nothing there.
@@ -161,36 +163,36 @@ func TestDownIsTruthful(t *testing.T) {
 		t.Fatalf("没有后台服务时应当照实说：%d %q %q", code, out, said)
 	}
 	// It stops, and the system is asked again before that is said.
-	must(t, b.ensure())
-	if code, out, said := typed(t, "stop"); code != 0 || said != "" || !strings.Contains(out, "已停止后台服务") || d.live || exists(b.plist()) {
+	must(t, b.Ensure())
+	if code, out, said := typed(t, "stop"); code != 0 || said != "" || !strings.Contains(out, "已停止后台服务") || d.live || platform.Exists(b.Plist()) {
 		t.Fatalf("停止后台服务：%d %q %q", code, out, said)
 	}
 	// It does not stop. The wait is longer than the service is given to end.
-	if unloadWait = 20 * time.Second; unloadWait <= 15*time.Second || !strings.Contains(b.launchAgent(), "<key>ExitTimeOut</key><integer>15</integer>") {
+	if platform.UnloadWait = 20 * time.Second; platform.UnloadWait <= 15*time.Second || !strings.Contains(b.LaunchAgent(), "<key>ExitTimeOut</key><integer>15</integer>") {
 		t.Fatal("等待服务退出的时间应当比系统给它的时间长")
 	}
-	unloadWait = 300 * time.Millisecond
-	must(t, b.ensure())
+	platform.UnloadWait = 300 * time.Millisecond
+	must(t, b.Ensure())
 	d.stuck = true
 	began := time.Now()
-	gone, e := b.remove(false)
-	if e == nil || !strings.Contains(e.Error(), "没有停下来") || !strings.Contains(e.Error(), "gui/"+uid) || time.Since(began) < unloadWait {
+	gone, e := b.Remove(false)
+	if e == nil || !strings.Contains(e.Error(), "没有停下来") || !strings.Contains(e.Error(), "gui/"+uid) || time.Since(began) < platform.UnloadWait {
 		t.Fatalf("停不下来的服务应当等够时间后报告：%v", e)
 	}
-	if len(gone) != 1 || exists(b.plist()) {
+	if len(gone) != 1 || platform.Exists(b.Plist()) {
 		t.Fatalf("登录时自动启动仍应取消：%v", gone)
 	}
 	d.stuck = false
-	must(t, b.ensure())
+	must(t, b.Ensure())
 	d.stuck = true
 	code, out, said := typed(t, "stop")
-	if code != 1 || !strings.Contains(said, "没有完全停止") || !strings.Contains(said, "没有停下来") || strings.Contains(out, "已停止") || !strings.Contains(out, "已删除 "+b.plist()) {
+	if code != 1 || !strings.Contains(said, "没有完全停止") || !strings.Contains(said, "没有停下来") || strings.Contains(out, "已停止") || !strings.Contains(out, "已删除 "+b.Plist()) {
 		t.Fatalf("没停下来时命令应当失败并说明：%d %q %q", code, out, said)
 	}
 	// Uninstalling with a service that does not stop fails as well, after
 	// doing everything else.
 	code, out, said = typed(t, "uninstall", "--yes")
-	if code != 1 || said != "" || !strings.Contains(out, "没有完成：") || !strings.Contains(out, "没有停下来") || !strings.Contains(out, "已删除程序 "+d.exe) || exists(d.exe) {
+	if code != 1 || said != "" || !strings.Contains(out, "没有完成：") || !strings.Contains(out, "没有停下来") || !strings.Contains(out, "已删除程序 "+d.exe) || platform.Exists(d.exe) {
 		t.Fatalf("卸载没有全部完成时应当失败并说明：%d %q %q", code, out, said)
 	}
 	d.stuck = false
@@ -201,7 +203,7 @@ func TestDownIsTruthful(t *testing.T) {
 	must(t, os.MkdirAll(filepath.Dir(brew.exe), 0755))
 	must(t, os.WriteFile(brew.exe, []byte("#!/bin/sh\n"), 0755))
 	code, out, said = typed(t, "uninstall", "--yes")
-	if code != 0 || said != "" || !strings.Contains(out, "下一步：") || !strings.Contains(out, "brew uninstall whalebridge") || strings.Contains(out, "没有完成") || !exists(brew.exe) {
+	if code != 0 || said != "" || !strings.Contains(out, "下一步：") || !strings.Contains(out, "brew uninstall whalebridge") || strings.Contains(out, "没有完成") || !platform.Exists(brew.exe) {
 		t.Fatalf("交给 Homebrew 的那一步不算失败：%d %q %q", code, out, said)
 	}
 }
@@ -232,7 +234,7 @@ func (s *userd) tool(name string, args ...string) (string, error) {
 	if s.absent {
 		return "Failed to connect to bus: No medium found", errors.New("exit status 1")
 	}
-	unit := filepath.Join(s.dir, serviceUnit)
+	unit := filepath.Join(s.dir, platform.ServiceUnit)
 	switch args[1] {
 	case "daemon-reload":
 		if s.reloads++; s.reloads == s.breaks {
@@ -240,7 +242,7 @@ func (s *userd) tool(name string, args ...string) (string, error) {
 		}
 	case "show":
 		switch {
-		case slices.Contains(args, "--property=FragmentPath") && exists(unit):
+		case slices.Contains(args, "--property=FragmentPath") && platform.Exists(unit):
 			return "FragmentPath=" + unit, nil
 		case slices.Contains(args, "--property=FragmentPath"):
 			return "FragmentPath=", nil
@@ -251,13 +253,13 @@ func (s *userd) tool(name string, args ...string) (string, error) {
 		}
 		return "MainPID=" + strconv.Itoa(s.pid) + "\nActiveState=active", nil
 	case "enable":
-		if !exists(unit) {
-			return "Failed to enable unit: Unit file " + serviceUnit + " does not exist.", errors.New("exit status 1")
+		if !platform.Exists(unit) {
+			return "Failed to enable unit: Unit file " + platform.ServiceUnit + " does not exist.", errors.New("exit status 1")
 		}
 		s.enabled = true
 	case "restart":
-		if !exists(unit) {
-			return "Failed to restart " + serviceUnit + ": Unit " + serviceUnit + " not found.", errors.New("exit status 5")
+		if !platform.Exists(unit) {
+			return "Failed to restart " + platform.ServiceUnit + ": Unit " + platform.ServiceUnit + " not found.", errors.New("exit status 5")
 		}
 		s.active = true
 		s.pid++
@@ -295,11 +297,11 @@ func TestSystemdService(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", "")
 	usual := filepath.Join(home, ".config", "systemd", "user")
 	s := &userd{dir: usual, pid: 100}
-	old := tool
-	t.Cleanup(func() { tool = old })
-	tool = s.tool
+	old := platform.Tool
+	t.Cleanup(func() { platform.Tool = old })
+	platform.Tool = s.tool
 	state := filepath.Join(home, "state")
-	b := &background{exe: filepath.Join(home, "bin", "whale"), home: home, dir: state, env: map[string]string{"WHALE_HOME": state}, system: "linux"}
+	b := &platform.Background{Exe: filepath.Join(home, "bin", "whale"), Home: home, Dir: state, Env: map[string]string{"WHALE_HOME": state}, System: "linux"}
 	read := func(path string) string {
 		raw, _ := os.ReadFile(path)
 		return string(raw)
@@ -307,33 +309,33 @@ func TestSystemdService(t *testing.T) {
 
 	// No session of this user's systemd: nothing is written at all.
 	s.absent = true
-	if e := b.ensure(); !errors.Is(e, errNoService) || exists(filepath.Join(home, ".config")) {
+	if e := b.Ensure(); !errors.Is(e, platform.ErrNoService) || platform.Exists(filepath.Join(home, ".config")) {
 		t.Fatalf("没有用户会话时不应写下任何东西：%v", e)
 	}
 	// The session goes away halfway: what was written is taken back, and a
 	// unit from before is as it was.
 	s.absent, s.breaks = false, 2
-	if e := b.ensure(); !errors.Is(e, errNoService) || exists(filepath.Join(home, ".config")) {
+	if e := b.Ensure(); !errors.Is(e, platform.ErrNoService) || platform.Exists(filepath.Join(home, ".config")) {
 		t.Fatalf("写到一半会话没了，不应留下单元文件：%v", e)
 	}
 	must(t, os.MkdirAll(usual, 0755))
-	must(t, os.WriteFile(b.unit(), []byte("earlier"), 0644))
+	must(t, os.WriteFile(b.Unit(), []byte("earlier"), 0644))
 	s.reloads = 0
-	if e := b.ensure(); !errors.Is(e, errNoService) || read(b.unit()) != "earlier" {
-		t.Fatalf("没装成时原来的单元文件应当原样留着：%v %q", e, read(b.unit()))
+	if e := b.Ensure(); !errors.Is(e, platform.ErrNoService) || read(b.Unit()) != "earlier" {
+		t.Fatalf("没装成时原来的单元文件应当原样留着：%v %q", e, read(b.Unit()))
 	}
-	must(t, os.Remove(b.unit()))
+	must(t, os.Remove(b.Unit()))
 	s.breaks = 0
 
 	// Installed, started, and seen to stay up. A second run changes nothing.
-	must(t, b.ensure())
-	if read(b.unit()) != b.systemdUnit() || !s.enabled || !s.active || s.ran("systemctl --user restart") != 1 {
+	must(t, b.Ensure())
+	if read(b.Unit()) != b.SystemdUnit() || !s.enabled || !s.active || s.ran("systemctl --user restart") != 1 {
 		t.Fatalf("单元没有按预期安装：%v", s.calls)
 	}
-	if installed, running, pid := b.state(); !installed || !running || pid != s.pid {
+	if installed, running, pid := b.State(); !installed || !running || pid != s.pid {
 		t.Fatal("安装后应当显示为运行中")
 	}
-	must(t, b.ensure())
+	must(t, b.Ensure())
 	if s.ran("systemctl --user restart") != 1 {
 		t.Fatal("已经在运行的服务不应被重新启动")
 	}
@@ -343,57 +345,57 @@ func TestSystemdService(t *testing.T) {
 	// other place.
 	xdg := filepath.Join(home, "xdg")
 	t.Setenv("XDG_CONFIG_HOME", xdg)
-	b.exe = filepath.Join(home, "elsewhere", "whale")
-	must(t, b.ensure())
-	if exists(xdg) || read(filepath.Join(usual, serviceUnit)) != b.systemdUnit() || s.ran("systemctl --user restart") != 2 {
+	b.Exe = filepath.Join(home, "elsewhere", "whale")
+	must(t, b.Ensure())
+	if platform.Exists(xdg) || read(filepath.Join(usual, platform.ServiceUnit)) != b.SystemdUnit() || s.ran("systemctl --user restart") != 2 {
 		t.Fatalf("单元应当写到 systemd 读取的位置：%v", s.calls)
 	}
 	// A systemd that does read the place XDG_CONFIG_HOME names gets it there,
 	// and the unit an earlier run left in the usual place goes.
 	s.dir, s.active, s.enabled = filepath.Join(xdg, "systemd", "user"), false, false
-	must(t, b.ensure())
-	if read(filepath.Join(xdg, "systemd", "user", serviceUnit)) != b.systemdUnit() || exists(filepath.Join(usual, serviceUnit)) || !s.enabled || !s.active {
+	must(t, b.Ensure())
+	if read(filepath.Join(xdg, "systemd", "user", platform.ServiceUnit)) != b.SystemdUnit() || platform.Exists(filepath.Join(usual, platform.ServiceUnit)) || !s.enabled || !s.active {
 		t.Fatalf("单元应当写到 XDG_CONFIG_HOME 指的位置：%v", s.calls)
 	}
 
 	// A service that ends as soon as it starts is not reported as started.
-	s.dies, b.exe = true, filepath.Join(home, "broken", "whale")
-	if e := b.ensure(); e == nil || !strings.Contains(e.Error(), "没有保持运行") || !strings.Contains(e.Error(), "journalctl --user -u "+serviceUnit) {
+	s.dies, b.Exe = true, filepath.Join(home, "broken", "whale")
+	if e := b.Ensure(); e == nil || !strings.Contains(e.Error(), "没有保持运行") || !strings.Contains(e.Error(), "journalctl --user -u "+platform.ServiceUnit) {
 		t.Fatalf("启动后立刻退出的服务不应算作已启动：%v", e)
 	}
 	s.dies = false
 
 	// Removing takes the unit from every place it may be in, and makes sure
 	// the service has stopped.
-	must(t, os.WriteFile(filepath.Join(usual, serviceUnit), []byte("earlier"), 0644))
-	gone, e := b.remove(false)
+	must(t, os.WriteFile(filepath.Join(usual, platform.ServiceUnit), []byte("earlier"), 0644))
+	gone, e := b.Remove(false)
 	must(t, e)
-	if len(gone) != 2 || s.active || s.enabled || exists(b.unit()) || exists(filepath.Join(usual, serviceUnit)) || s.ran("systemctl --user disable --now") != 1 {
+	if len(gone) != 2 || s.active || s.enabled || platform.Exists(b.Unit()) || platform.Exists(filepath.Join(usual, platform.ServiceUnit)) || s.ran("systemctl --user disable --now") != 1 {
 		t.Fatalf("两处的单元文件都应当删除：%v %v", gone, s.calls)
 	}
-	if installed, running, _ := b.state(); installed || running {
+	if installed, running, _ := b.State(); installed || running {
 		t.Fatal("移除后应当显示为未安装")
 	}
-	if gone, e = b.remove(false); e != nil || len(gone) != 0 {
+	if gone, e = b.Remove(false); e != nil || len(gone) != 0 {
 		t.Fatalf("再移除一次应当无事可做：%v %v", gone, e)
 	}
 	// A service that would not stop is reported.
-	must(t, b.ensure())
+	must(t, b.Ensure())
 	s.stuck = true
-	if gone, e = b.remove(false); e == nil || !strings.Contains(e.Error(), "没有停下来") || len(gone) != 1 {
+	if gone, e = b.Remove(false); e == nil || !strings.Contains(e.Error(), "没有停下来") || len(gone) != 1 {
 		t.Fatalf("停不下来的服务应当报告：%v %v", gone, e)
 	}
 	s.stuck = false
 
 	// The service removing itself tells systemd to stop it at the very end,
 	// and does not wait for that.
-	must(t, b.ensure())
+	must(t, b.Ensure())
 	s.mu.Lock()
 	s.calls = nil
 	s.mu.Unlock()
-	gone, e = b.remove(true)
-	if e != nil || len(gone) != 1 || exists(b.unit()) || s.ran("systemctl --user disable --now") != 0 || s.ran("systemctl --user disable "+serviceUnit) != 1 ||
-		s.calls[len(s.calls)-1] != "systemctl --user stop --no-block "+serviceUnit {
+	gone, e = b.Remove(true)
+	if e != nil || len(gone) != 1 || platform.Exists(b.Unit()) || s.ran("systemctl --user disable --now") != 0 || s.ran("systemctl --user disable "+platform.ServiceUnit) != 1 ||
+		s.calls[len(s.calls)-1] != "systemctl --user stop --no-block "+platform.ServiceUnit {
 		t.Fatalf("自行移除时应当最后才让 systemd 停掉自己：%v %v", s.calls, e)
 	}
 }

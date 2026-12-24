@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"whalebridge/internal/platform"
 )
 
 // Two sessions of one user may each start the service. One of them runs it;
@@ -19,7 +21,7 @@ func TestOnlyOneServicePerComputer(t *testing.T) {
 	ctx := context.Background()
 	first, e := alone(ctx, dir)
 	must(t, e)
-	if _, ok, e := hold(filepath.Join(dir, "daemon.lock")); ok || e != nil {
+	if _, ok, e := platform.Hold(filepath.Join(dir, "daemon.lock")); ok || e != nil {
 		t.Fatalf("已经有服务在运行时，锁不应再给出去：%v %v", ok, e)
 	}
 	turn := make(chan error, 1)
@@ -57,7 +59,7 @@ func TestOnlyOneServicePerComputer(t *testing.T) {
 	}
 	first()
 	// The lock is one of this program's own files and goes with the rest.
-	if gone, left := clearState(dir); !gone || len(left) != 0 || exists(dir) {
+	if gone, left := clearState(dir); !gone || len(left) != 0 || platform.Exists(dir) {
 		t.Fatalf("锁文件应当随状态目录一起清掉：%v %v", gone, left)
 	}
 	if _, e := alone(ctx, filepath.Join(dir, "missing")); e == nil {
@@ -83,7 +85,7 @@ func TestServiceHoldsTheLock(t *testing.T) {
 	go func() { daemonIn(one, dir, d.exe, false); ended <- 1 }()
 	online := func() bool { return survey(context.Background(), dir).Online }
 	eventually(t, online)
-	if _, ok, _ := hold(filepath.Join(dir, "daemon.lock")); ok {
+	if _, ok, _ := platform.Hold(filepath.Join(dir, "daemon.lock")); ok {
 		t.Fatal("服务运行期间应当一直持有锁")
 	}
 	go func() { daemonIn(two, dir, d.exe, false); ended <- 2 }()

@@ -10,48 +10,50 @@ import (
 	"time"
 
 	"whalebridge/internal/exit"
+
+	"whalebridge/internal/platform"
 )
 
 // scoped sets what --system or --user would have said, for one test.
 func scoped(t *testing.T, scope string) {
 	t.Helper()
-	was := scopeAsked
-	scopeAsked = scope
-	t.Cleanup(func() { scopeAsked = was })
+	was := platform.ScopeAsked
+	platform.ScopeAsked = scope
+	t.Cleanup(func() { platform.ScopeAsked = was })
 }
 
 // Whose service a command is about is said in front of the command or by the
 // environment, and what is said on the command line counts first.
 func TestScopeIsSaidInFront(t *testing.T) {
 	scoped(t, "")
-	if rest := takeScope([]string{"--system", "status", "--json"}); scopeAsked != "system" || len(rest) != 2 || rest[0] != "status" {
-		t.Fatalf("--system 没有被读出来：%q %v", scopeAsked, rest)
+	if rest := platform.TakeScope([]string{"--system", "status", "--json"}); platform.ScopeAsked != "system" || len(rest) != 2 || rest[0] != "status" {
+		t.Fatalf("--system 没有被读出来：%q %v", platform.ScopeAsked, rest)
 	}
-	if !systemScope() {
+	if !platform.SystemScope() {
 		t.Fatal("写了 --system 应当是系统级")
 	}
 	t.Setenv("WHALE_SCOPE", "system")
-	if rest := takeScope([]string{"--user", "status"}); scopeAsked != "user" || len(rest) != 1 || systemScope() {
-		t.Fatalf("命令行写的 --user 应当盖过环境变量：%q %v", scopeAsked, rest)
+	if rest := platform.TakeScope([]string{"--user", "status"}); platform.ScopeAsked != "user" || len(rest) != 1 || platform.SystemScope() {
+		t.Fatalf("命令行写的 --user 应当盖过环境变量：%q %v", platform.ScopeAsked, rest)
 	}
-	scopeAsked = ""
-	if !systemScope() {
+	platform.ScopeAsked = ""
+	if !platform.SystemScope() {
 		t.Fatal("WHALE_SCOPE=system 应当是系统级")
 	}
 	// Behind the command it belongs to the command, which does not know it.
-	if rest := takeScope([]string{"status", "--system"}); scopeAsked != "" || len(rest) != 2 {
-		t.Fatalf("命令后面的 --system 不应当被拿走：%q %v", scopeAsked, rest)
+	if rest := platform.TakeScope([]string{"status", "--system"}); platform.ScopeAsked != "" || len(rest) != 2 {
+		t.Fatalf("命令后面的 --system 不应当被拿走：%q %v", platform.ScopeAsked, rest)
 	}
 	t.Setenv("WHALE_SCOPE", "everywhere")
 	var use *exit.UsageError
-	if e := enterScope(false); !errors.As(e, &use) {
+	if e := platform.EnterScope(false); !errors.As(e, &use) {
 		t.Fatalf("WHALE_SCOPE 写错应当是用法错误：%v", e)
 	}
 	t.Setenv("WHALE_SCOPE", "user")
-	if e := enterScope(false); e != nil || systemScope() {
+	if e := platform.EnterScope(false); e != nil || platform.SystemScope() {
 		t.Fatalf("WHALE_SCOPE=user 应当就是当前用户的：%v", e)
 	}
-	if got := exitStatus(&deniedError{"不行"}); got != exit.Denied {
+	if got := exitStatus(&platform.DeniedError{Text: "不行"}); got != exit.Denied {
 		t.Fatalf("没有权限应当以 %d 结束：%d", exit.Denied, got)
 	}
 }
@@ -61,7 +63,7 @@ func TestScopeIsSaidInFront(t *testing.T) {
 func TestStateOfTheMachine(t *testing.T) {
 	scoped(t, "system")
 	t.Setenv("WHALE_HOME", "")
-	dir, e := stateDir()
+	dir, e := platform.StateDir()
 	must(t, e)
 	switch runtime.GOOS {
 	case "linux":
@@ -75,12 +77,12 @@ func TestStateOfTheMachine(t *testing.T) {
 	default:
 		// No such service here, and saying so is a mistake in the command.
 		var use *exit.UsageError
-		if e := enterScope(false); !errors.As(e, &use) {
+		if e := platform.EnterScope(false); !errors.As(e, &use) {
 			t.Fatalf("这个系统没有系统级的服务，应当是用法错误：%v", e)
 		}
 	}
 	t.Setenv("WHALE_HOME", t.TempDir())
-	if dir, _ = stateDir(); dir != os.Getenv("WHALE_HOME") {
+	if dir, _ = platform.StateDir(); dir != os.Getenv("WHALE_HOME") {
 		t.Fatalf("WHALE_HOME 应当优先：%s", dir)
 	}
 }
@@ -97,31 +99,31 @@ func TestPackagedProgramIsKnown(t *testing.T) {
 	must(t, os.MkdirAll(filepath.Dir(exe), 0755))
 	must(t, os.MkdirAll(filepath.Dir(mark), 0755))
 	must(t, os.WriteFile(exe, []byte("x"), 0755))
-	if got := packagerOf(exe); got != "" {
+	if got := platform.PackagerOf(exe); got != "" {
 		t.Fatalf("没有标记不应当算是包管理器安装的：%q", got)
 	}
 	for text, want := range map[string]string{"deb\n": "deb", "rpm": "rpm", " msi \n": "msi", "": "", "DEB": "", "deb rpm": "", "../../etc": "", "a-very-long-word-that-is-no-name": ""} {
 		must(t, os.WriteFile(mark, []byte(text), 0644))
-		if got := packagerOf(exe); got != want {
+		if got := platform.PackagerOf(exe); got != want {
 			t.Fatalf("标记 %q 读成了 %q，应当是 %q", text, got, want)
 		}
 	}
 	for _, kind := range []string{"homebrew", "deb", "rpm", "msi", "other"} {
-		if upgradeWith(kind) == "" {
+		if platform.UpgradeWith(kind) == "" {
 			t.Fatalf("%s 没有更新的说法", kind)
 		}
 	}
 	// What its package owns it leaves alone.
-	was := executable
-	executable = func() (string, error) { return exe, nil }
-	t.Cleanup(func() { executable = was })
+	was := platform.Executable
+	platform.Executable = func() (string, error) { return exe, nil }
+	t.Cleanup(func() { platform.Executable = was })
 	must(t, os.WriteFile(mark, []byte("deb\n"), 0644))
 	real, _ := filepath.EvalSymlinks(exe)
-	if path, packaged, e := program(); e != nil || !packaged || path != real {
+	if path, packaged, e := platform.Program(); e != nil || !packaged || path != real {
 		t.Fatalf("deb 包装的程序应当算是包管理器的：%s %v %v", path, packaged, e)
 	}
-	if packaging() != "deb" {
-		t.Fatalf("应当认出 deb：%q", packaging())
+	if platform.Packaging() != "deb" {
+		t.Fatalf("应当认出 deb：%q", platform.Packaging())
 	}
 }
 
@@ -133,13 +135,13 @@ func TestServiceOfTheMachineStopsWithNothingToRun(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "state")
 	must(t, os.Mkdir(dir, 0700))
 	t.Setenv("WHALE_HOME", dir)
-	was := tool
+	was := platform.Tool
 	var asked []string
-	tool = func(name string, args ...string) (string, error) {
+	platform.Tool = func(name string, args ...string) (string, error) {
 		asked = append(asked, name)
 		return "", errors.New("不应当被调用")
 	}
-	t.Cleanup(func() { tool = was })
+	t.Cleanup(func() { platform.Tool = was })
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	e := daemonIn(ctx, dir, filepath.Join(dir, "whale"), true)

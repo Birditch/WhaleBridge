@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"whalebridge/internal/platform"
 )
 
 // A shell file that is a link stays one. What it points to is edited, in
@@ -101,19 +103,19 @@ func TestUninstallTakesTheLinksAlong(t *testing.T) {
 	must(t, os.MkdirAll(filepath.Dir(other), 0755))
 	must(t, os.Symlink("/bin/sh", other))
 	t.Setenv("PATH", filepath.Dir(other)+string(os.PathListSeparator)+os.Getenv("PATH"))
-	exe, _, e := program()
+	exe, _, e := platform.Program()
 	if e != nil || exe != real {
 		t.Fatalf("程序的位置应当是链接指向的文件：%s %v", exe, e)
 	}
 	done, trouble, _ := purge(ctx, false)
 	said := strings.Join(done, "\n")
-	if len(trouble) != 0 || exists(real) || exists(between) || exists(d.exe) {
+	if len(trouble) != 0 || platform.Exists(real) || platform.Exists(between) || platform.Exists(d.exe) {
 		t.Fatalf("程序和通向它的链接都应当删除：%v / %v", done, trouble)
 	}
 	if !strings.Contains(said, "已删除指向程序的链接 "+d.exe) || !strings.Contains(said, "已删除指向程序的链接 "+between) || !strings.Contains(said, "已删除程序 "+real) {
 		t.Fatalf("删了什么应当说清楚：%v", done)
 	}
-	if !exists(other) {
+	if !platform.Exists(other) {
 		t.Fatal("不是通向本程序的链接不应删除")
 	}
 
@@ -127,7 +129,7 @@ func TestUninstallTakesTheLinksAlong(t *testing.T) {
 	named := d.exe
 	d.exe = real
 	t.Setenv("PATH", filepath.Dir(named)+string(os.PathListSeparator)+os.Getenv("PATH"))
-	if done, trouble, _ = purge(ctx, false); len(trouble) != 0 || exists(real) || exists(named) {
+	if done, trouble, _ = purge(ctx, false); len(trouble) != 0 || platform.Exists(real) || platform.Exists(named) {
 		t.Fatalf("按名字找得到的链接也应当删除：%v / %v", done, trouble)
 	}
 }

@@ -22,6 +22,8 @@ import (
 	"whalebridge/internal/hubapi"
 
 	"whalebridge/internal/tunnel"
+
+	"whalebridge/internal/platform"
 )
 
 // view03 is what whale 0.3 reads the hub's answer into, copied from there.
@@ -104,7 +106,7 @@ func (r *hubRig) expiring(m *machine, at time.Time) {
 	must(r.t, e)
 	m.leaf, e = x509.ParseCertificate(der)
 	must(r.t, e)
-	must(r.t, writeFile(filepath.Join(m.dir, "identity.crt"), tunnel.Encode("CERTIFICATE", der), 0600))
+	must(r.t, platform.WriteFile(filepath.Join(m.dir, "identity.crt"), tunnel.Encode("CERTIFICATE", der), 0600))
 }
 
 // TestMachineOf03KeepsWorking: whale 0.3 on a machine that came through the

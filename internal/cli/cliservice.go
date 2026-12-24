@@ -18,6 +18,8 @@ import (
 	"whalebridge/internal/tunnel"
 
 	"whalebridge/internal/templates"
+
+	"whalebridge/internal/platform"
 )
 
 // The commands about services and devices. Each change is made at the hub
@@ -67,7 +69,7 @@ func addService(ctx context.Context, m *machine, o addOptions) (*addition, error
 		return nil, exit.Misuse("%s", why)
 	}
 	if !templates.Known(o.template) {
-		return nil, exit.Misuse("没有 %s 这个模板。可用的模板见 whale service templates", plain(o.template))
+		return nil, exit.Misuse("没有 %s 这个模板。可用的模板见 whale service templates", platform.Plain(o.template))
 	}
 	t := templates.Of(o.template)
 	target, e := templates.TargetFrom(o.target, t)
@@ -129,7 +131,7 @@ func addService(ctx context.Context, m *machine, o addOptions) (*addition, error
 // changed it.
 func reaching(w io.Writer, s serviceSeen, t templates.Template, device string) {
 	if s.Address != "" {
-		_, _ = fmt.Fprintf(w, "  地址  %s\n", plain(s.Address))
+		_, _ = fmt.Fprintf(w, "  地址  %s\n", platform.Plain(s.Address))
 	}
 	switch s.Mode {
 	case "private":
@@ -203,8 +205,8 @@ func cmdServiceAdd(ctx context.Context, args []string) error {
 
 // agentState asks the service manager about the background service.
 func agentState() (installed, running bool, pid int) {
-	if b, e := newBackground(); e == nil {
-		return b.state()
+	if b, e := platform.NewBackground(); e == nil {
+		return b.State()
 	}
 	return false, false, 0
 }
@@ -253,7 +255,7 @@ func lookup(list []deviceSeen, ref string) (*serviceSeen, *deviceSeen, error) {
 	}
 	switch len(found) {
 	case 0:
-		return nil, nil, &apiError{404, "not_found", "找不到服务“" + plain(ref) + "”。whale service list --all 列出账号里的全部服务"}
+		return nil, nil, &apiError{404, "not_found", "找不到服务“" + platform.Plain(ref) + "”。whale service list --all 列出账号里的全部服务"}
 	case 1:
 		return found[0].s, found[0].d, nil
 	}
@@ -262,7 +264,7 @@ func lookup(list []deviceSeen, ref string) (*serviceSeen, *deviceSeen, error) {
 		where = append(where, f.d.Name+"/"+f.s.Name)
 	}
 	slices.Sort(where)
-	return nil, nil, &apiError{409, "ambiguous", "有不止一台设备提供叫 " + plain(ref) + " 的服务，请写明是哪一台：" + strings.Join(where, "、")}
+	return nil, nil, &apiError{409, "ambiguous", "有不止一台设备提供叫 " + platform.Plain(ref) + " 的服务，请写明是哪一台：" + strings.Join(where, "、")}
 }
 
 func cmdServiceList(ctx context.Context, args []string) error {
@@ -316,7 +318,7 @@ func cmdServiceList(ctx context.Context, args []string) error {
 		for _, s := range d.Services {
 			line := fmt.Sprintf("    %-14s %-5s %s，%s", s.Name, s.Proto, modeWord(s.Mode), stateWord(s.State))
 			if s.Address != "" {
-				line += "\n      " + plain(s.Address)
+				line += "\n      " + platform.Plain(s.Address)
 			}
 			fmt.Println(line)
 		}
@@ -383,10 +385,10 @@ func printOffered(w io.Writer, v offered) {
 		_, _ = fmt.Fprintf(w, "  目标  %s\n", to)
 	}
 	if v.Address != "" {
-		_, _ = fmt.Fprintf(w, "  地址  %s\n", plain(v.Address))
+		_, _ = fmt.Fprintf(w, "  地址  %s\n", platform.Plain(v.Address))
 	}
 	if len(v.Allow) > 0 {
-		_, _ = fmt.Fprintf(w, "  允许  %s\n", plain(strings.Join(v.Allow, "、")))
+		_, _ = fmt.Fprintf(w, "  允许  %s\n", platform.Plain(strings.Join(v.Allow, "、")))
 	}
 	if v.Trouble != "" {
 		_, _ = fmt.Fprintf(w, "  最近  %s\n", v.Trouble)
@@ -604,7 +606,7 @@ func cmdServiceUpdate(ctx context.Context, args []string) error {
 		if len(seen.Allow) == 0 {
 			fmt.Println("  允许  账号里的全部设备")
 		} else {
-			fmt.Println("  允许  " + plain(strings.Join(seen.Allow, "、")))
+			fmt.Println("  允许  " + platform.Plain(strings.Join(seen.Allow, "、")))
 		}
 	}
 	if given["mode"] || given["name"] {
@@ -733,7 +735,7 @@ func cmdServiceAddress(ctx context.Context, args []string) error {
 		fmt.Printf("服务 %s 是私有的，没有地址。同账号的设备这样访问：\n  whale connect %s/%s\n", seen.Name, m.state.Device.Name, seen.Name)
 		return nil
 	}
-	fmt.Println(plain(seen.Address))
+	fmt.Println(platform.Plain(seen.Address))
 	return nil
 }
 
@@ -769,10 +771,10 @@ func deviceLine(d deviceSeen) string {
 	}
 	line += "  " + state
 	if d.Version != "" {
-		line += "  whale " + plain(d.Version)
+		line += "  whale " + platform.Plain(d.Version)
 	}
 	if d.Platform != "" {
-		line += " " + plain(d.Platform)
+		line += " " + platform.Plain(d.Platform)
 	}
 	return line
 }
@@ -813,7 +815,7 @@ func deviceBy(list []deviceSeen, ref string) (*deviceSeen, error) {
 			return d, nil
 		}
 	}
-	return nil, &apiError{404, "not_found", "账号里没有叫“" + plain(ref) + "”的设备。whale device list 列出全部"}
+	return nil, &apiError{404, "not_found", "账号里没有叫“" + platform.Plain(ref) + "”的设备。whale device list 列出全部"}
 }
 
 func cmdDeviceInfo(ctx context.Context, args []string) error {
@@ -887,7 +889,7 @@ func cmdDeviceRename(ctx context.Context, args []string) error {
 	}); e != nil {
 		return e
 	}
-	fmt.Printf("这台设备现在叫 %s。\n", plain(seen.Name))
+	fmt.Printf("这台设备现在叫 %s。\n", platform.Plain(seen.Name))
 	return nil
 }
 
@@ -938,7 +940,7 @@ func cmdDeviceRevoke(ctx context.Context, args []string) error {
 	if e = m.hub.do(ctx, "DELETE", "/api/v1/devices/"+d.ID+"/key", map[string]string{"Authorization": "Bearer " + key}, nil, nil); e != nil {
 		return e
 	}
-	fmt.Printf("已吊销设备 %s 的密钥。它和它的服务留在账号里，在那台电脑上运行 whale login 即可重新接上。\n", plain(d.Name))
+	fmt.Printf("已吊销设备 %s 的密钥。它和它的服务留在账号里，在那台电脑上运行 whale login 即可重新接上。\n", platform.Plain(d.Name))
 	return nil
 }
 
@@ -980,13 +982,13 @@ func cmdRelayList(ctx context.Context, args []string) error {
 	for _, r := range out.Relays {
 		region := "未标注地区"
 		if r.Region != nil && *r.Region != "" {
-			region = plain(*r.Region)
+			region = platform.Plain(*r.Region)
 		}
 		mark := ""
 		if r.Address == m.state.Relay {
 			mark = "  ← 这台设备在用"
 		}
-		fmt.Printf("%s  %s  %s  whale %s%s\n", r.ID, r.Address, region, plain(r.Version), mark)
+		fmt.Printf("%s  %s  %s  whale %s%s\n", r.ID, r.Address, region, platform.Plain(r.Version), mark)
 	}
 	return nil
 }

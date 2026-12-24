@@ -17,6 +17,8 @@ import (
 	"whalebridge/internal/exit"
 
 	"whalebridge/internal/tunnel"
+
+	"whalebridge/internal/platform"
 )
 
 func Main() {
@@ -71,7 +73,7 @@ func parse(f *flag.FlagSet, args []string) error {
 }
 
 func execute(args []string) error {
-	if args = takeScope(args); len(args) == 0 {
+	if args = platform.TakeScope(args); len(args) == 0 {
 		return exit.Misuse("%s", usageText())
 	}
 	switch cmd := args[0]; {
@@ -99,7 +101,7 @@ func execute(args []string) error {
 	case cmd == "doctor" || managed(cmd):
 		// Asking for help changes nothing and is allowed to everybody.
 		if !slices.ContainsFunc(args[1:], func(a string) bool { return a == "-h" || a == "--help" || a == "-help" }) {
-			if e := enterScope(cmd == "daemon" && !slices.Contains(args[1:], "--check")); e != nil {
+			if e := platform.EnterScope(cmd == "daemon" && !slices.Contains(args[1:], "--check")); e != nil {
 				return e
 			}
 		}
@@ -160,7 +162,7 @@ func byHand(args []string) error {
 		return e
 	}
 	if !slices.Contains([]string{"doctor", "probe", "check", "health", "diagnose", "run"}, cmd) {
-		return exit.Misuse("没有 %s 这个命令。\n\n%s", plain(cmd), usageText())
+		return exit.Misuse("没有 %s 这个命令。\n\n%s", platform.Plain(cmd), usageText())
 	}
 	path := f.String("config", "bridge.yaml", "配置文件")
 	container := f.Bool("container", false, "仅限专用 Docker bridge 网络的中继")

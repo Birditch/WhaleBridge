@@ -36,6 +36,8 @@ import (
 	"whalebridge/internal/hubapi"
 
 	"whalebridge/internal/tunnel"
+
+	"whalebridge/internal/platform"
 )
 
 // desk is one computer as the command line sees it: its own home directory,
@@ -82,18 +84,18 @@ func (d *desk) use(name string) {
 	d.t.Helper()
 	d.t.Setenv("HOME", d.home)
 	d.t.Setenv("WHALE_HOME", filepath.Join(d.home, "state"))
-	oldTool, oldBrowse, oldName, oldExe, oldRecheck, oldManager, oldCaffeine := tool, browse, computerName, executable, recheck, manager, caffeine
+	oldTool, oldBrowse, oldName, oldExe, oldRecheck, oldManager, oldCaffeine := platform.Tool, browse, computerName, platform.Executable, recheck, platform.Manager, caffeine
 	d.t.Cleanup(func() {
-		tool, browse, computerName, executable, recheck, manager, caffeine = oldTool, oldBrowse, oldName, oldExe, oldRecheck, oldManager, oldCaffeine
+		platform.Tool, browse, computerName, platform.Executable, recheck, platform.Manager, caffeine = oldTool, oldBrowse, oldName, oldExe, oldRecheck, oldManager, oldCaffeine
 	})
 	recheck = 10 * time.Millisecond
 	// Nothing a test runs keeps the real computer awake.
 	caffeine = func(string) (func(), bool) { return func() {}, true }
 	// The pretend service manager of every desk is that of a Mac.
-	manager = "darwin"
+	platform.Manager = "darwin"
 	quick(d.t)
 	computerName = func() string { return name }
-	executable = func() (string, error) { return d.exe, nil }
+	platform.Executable = func() (string, error) { return d.exe, nil }
 	browse = func(link string) bool {
 		d.mu.Lock()
 		d.seen = append(d.seen, link)
@@ -104,15 +106,15 @@ func (d *desk) use(name string) {
 		}
 		return true
 	}
-	tool = d.launchd
+	platform.Tool = d.launchd
 }
 
 // quick keeps a test from waiting as long for a service manager as a person
 // would.
 func quick(t *testing.T) {
-	a, b, c, e := unloadWait, startWait, startProof, loadRetry
-	t.Cleanup(func() { unloadWait, startWait, startProof, loadRetry = a, b, c, e })
-	unloadWait, startWait, startProof, loadRetry = 300*time.Millisecond, 300*time.Millisecond, 10*time.Millisecond, 10*time.Millisecond
+	a, b, c, e := platform.UnloadWait, platform.StartWait, platform.StartProof, platform.LoadRetry
+	t.Cleanup(func() { platform.UnloadWait, platform.StartWait, platform.StartProof, platform.LoadRetry = a, b, c, e })
+	platform.UnloadWait, platform.StartWait, platform.StartProof, platform.LoadRetry = 300*time.Millisecond, 300*time.Millisecond, 10*time.Millisecond, 10*time.Millisecond
 }
 
 // launchd is the pretend service manager of a Mac: the session at the screen
@@ -125,7 +127,7 @@ func (d *desk) launchd(name string, args ...string) (string, error) {
 		return "", errors.New("not available in tests")
 	}
 	kind, _, _ := strings.Cut(args[1], "/")
-	service := strings.HasSuffix(args[1], "/"+serviceLabel)
+	service := strings.HasSuffix(args[1], "/"+platform.ServiceLabel)
 	here, pid := &d.live, 4242
 	if kind == "user" {
 		here, pid = &d.back, 4343
@@ -152,7 +154,7 @@ func (d *desk) launchd(name string, args ...string) (string, error) {
 		if d.off {
 			state = "disabled"
 		}
-		return "disabled services = {\n\t\"com.example.other\" => disabled\n\t\"" + serviceLabel + "\" => " + state + "\n}", nil
+		return "disabled services = {\n\t\"com.example.other\" => disabled\n\t\"" + platform.ServiceLabel + "\" => " + state + "\n}", nil
 	case "enable":
 		d.off = false
 	case "bootstrap":
@@ -225,7 +227,7 @@ func (d *desk) serve(r *hubRig) {
 // are short already: hubStage sees to that.
 func (d *desk) tune() {
 	d.t.Helper()
-	dir, e := stateDir()
+	dir, e := platform.StateDir()
 	must(d.t, e)
 	_, e = resleep(dir, true)
 	must(d.t, e)
@@ -411,7 +413,7 @@ func TestWhaleUp(t *testing.T) {
 	if code != 0 || complaint != "" || len(mini.seen) != 1 || !strings.Contains(out, "已接出服务 orca") {
 		t.Fatalf("whale up orca 应当接出 Orca 而不再登录：%d %q %q", code, out, complaint)
 	}
-	dir, _ := stateDir()
+	dir, _ := platform.StateDir()
 	now = survey(ctx, dir)
 	if len(now.Services) != 1 {
 		t.Fatalf("应当恰好有一个服务：%+v", now.Services)
@@ -462,7 +464,7 @@ func TestWhaleUp(t *testing.T) {
 	twin.agree = r.approve(alice, true, nil)
 	second, e := login(ctx, loginOptions{hub: r.base, foreground: true, say: twin.say})
 	must(t, e)
-	place, _ := stateDir()
+	place, _ := platform.StateDir()
 	added, e := addService(ctx, mustOpen(t, place), addOptions{template: "orca", target: orca})
 	must(t, e)
 	if second.Name != "书房的 Mac mini-2" || second.ID == now.ID || added.seen.Address == first.Address || added.seen.Address == "" {
@@ -533,7 +535,7 @@ func TestWhaleUp(t *testing.T) {
 		t.Fatalf("接管后应当能重新说明服务接到哪里：%d %q %q", code, out, complaint)
 	}
 	third.serve(r)
-	taker, _ := stateDir()
+	taker, _ := platform.StateDir()
 	eventually(t, func() bool {
 		s := survey(ctx, taker)
 		return s.Online && len(s.Services) == 1 && s.Services[0].State == "ready"
@@ -595,7 +597,7 @@ func TestMachineSpeaksForItself(t *testing.T) {
 		t.Fatalf("有 API 密钥时不应打开浏览器：%v %+v", d.seen, now)
 	}
 	t.Setenv("WHALE_KEY", "")
-	dir, _ := stateDir()
+	dir, _ := platform.StateDir()
 	added, e := addService(context.Background(), mustOpen(t, dir), addOptions{template: "orca", target: r.echo.Addr().String()})
 	must(t, e)
 	m := mustOpen(t, dir)
@@ -756,18 +758,18 @@ func TestMachineSpeaksForItself(t *testing.T) {
 	}
 
 	// Uninstalling takes the computer off the account and leaves nothing.
-	must(t, os.MkdirAll(filepath.Dir(logPath()), 0700))
-	must(t, os.WriteFile(logPath(), []byte("log\n"), 0600))
+	must(t, os.MkdirAll(filepath.Dir(platform.LogPath()), 0700))
+	must(t, os.WriteFile(platform.LogPath(), []byte("log\n"), 0600))
 	profile := filepath.Join(d.home, ".zshrc")
 	must(t, os.WriteFile(profile, []byte("alias ll='ls -l'\n\n"+profileBegin+"\nexport PATH=\"$HOME/.local/bin:$PATH\"\n"+profileEnd+"\nexport EDITOR=vi\n"), 0644))
-	must(t, os.MkdirAll(filepath.Dir((&background{home: d.home}).plist()), 0755))
-	must(t, os.WriteFile((&background{home: d.home}).plist(), []byte("x"), 0644))
+	must(t, os.MkdirAll(filepath.Dir((&platform.Background{Home: d.home}).Plist()), 0755))
+	must(t, os.WriteFile((&platform.Background{Home: d.home}).Plist(), []byte("x"), 0644))
 	d.live = true
 	done, trouble, next := purge(context.Background(), false)
 	if len(trouble) != 0 || len(next) != 0 || len(done) < 5 {
 		t.Fatalf("卸载应当全部完成：%v / %v / %v", done, trouble, next)
 	}
-	for _, gone := range []string{dir, filepath.Dir(logPath()), d.exe, (&background{home: d.home}).plist()} {
+	for _, gone := range []string{dir, filepath.Dir(platform.LogPath()), d.exe, (&platform.Background{Home: d.home}).Plist()} {
 		if _, e := os.Lstat(gone); !errors.Is(e, os.ErrNotExist) {
 			t.Fatalf("%s 应当已经删除", gone)
 		}
@@ -819,24 +821,24 @@ func selfSigned(t *testing.T, key ed25519.PrivateKey, name string) *x509.Certifi
 // own directories.
 func TestBackgroundService(t *testing.T) {
 	d := sit(t, "mini")
-	b, e := newBackground()
+	b, e := platform.NewBackground()
 	must(t, e)
-	if b.exe != d.exe || b.env["WHALE_HOME"] != filepath.Join(d.home, "state") {
+	if b.Exe != d.exe || b.Env["WHALE_HOME"] != filepath.Join(d.home, "state") {
 		t.Fatalf("服务应当启动本程序并沿用状态目录：%+v", b)
 	}
-	text := b.launchAgent()
-	for _, want := range []string{"<string>" + serviceLabel + "</string>", "<string>" + d.exe + "</string>\n    <string>daemon</string>", "<key>RunAtLoad</key><true/>", "<key>KeepAlive</key><true/>",
+	text := b.LaunchAgent()
+	for _, want := range []string{"<string>" + platform.ServiceLabel + "</string>", "<string>" + d.exe + "</string>\n    <string>daemon</string>", "<key>RunAtLoad</key><true/>", "<key>KeepAlive</key><true/>",
 		"<key>ProcessType</key><string>Interactive</string>", "<key>WHALE_HOME</key>", filepath.Join(d.home, "state", "logs", "whale.log"),
 		"<key>ExitTimeOut</key><integer>15</integer>", "<key>LimitLoadToSessionType</key>\n  <array>\n    <string>Aqua</string>\n    <string>Background</string>\n  </array>"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("LaunchAgent 里缺少 %s：\n%s", want, text)
 		}
 	}
-	odd := &background{exe: `/Users/a&b/"x"/whale`, home: d.home, dir: "/tmp/<x>", env: map[string]string{"WHALE_HOME": "/tmp/<x>"}}
-	if s := odd.launchAgent(); !strings.Contains(s, "/Users/a&amp;b/&#34;x&#34;/whale") || !strings.Contains(s, "/tmp/&lt;x&gt;") {
+	odd := &platform.Background{Exe: `/Users/a&b/"x"/whale`, Home: d.home, Dir: "/tmp/<x>", Env: map[string]string{"WHALE_HOME": "/tmp/<x>"}}
+	if s := odd.LaunchAgent(); !strings.Contains(s, "/Users/a&amp;b/&#34;x&#34;/whale") || !strings.Contains(s, "/tmp/&lt;x&gt;") {
 		t.Fatalf("路径里的特殊字符应当转义：\n%s", s)
 	}
-	if s := odd.systemdUnit(); !strings.Contains(s, `ExecStart="/Users/a&b/\"x\"/whale" daemon`) || !strings.Contains(s, "Restart=always") || !strings.Contains(s, "WantedBy=default.target") {
+	if s := odd.SystemdUnit(); !strings.Contains(s, `ExecStart="/Users/a&b/\"x\"/whale" daemon`) || !strings.Contains(s, "Restart=always") || !strings.Contains(s, "WantedBy=default.target") {
 		t.Fatalf("systemd 单元不对：\n%s", s)
 	}
 	if runtime.GOOS != "darwin" {
@@ -844,7 +846,7 @@ func TestBackgroundService(t *testing.T) {
 	}
 	if lint, e := exec.LookPath("plutil"); e == nil {
 		file := filepath.Join(d.home, "check.plist")
-		for _, s := range []string{text, odd.launchAgent()} {
+		for _, s := range []string{text, odd.LaunchAgent()} {
 			must(t, os.WriteFile(file, []byte(s), 0644))
 			if out, e := exec.Command(lint, "-lint", file).CombinedOutput(); e != nil {
 				t.Fatalf("系统不认这份属性列表：%s", out)
@@ -853,31 +855,31 @@ func TestBackgroundService(t *testing.T) {
 	}
 	// Installing loads it in the session with a screen; a second run leaves a
 	// running service alone; removing it leaves no file.
-	must(t, b.ensure())
-	if raw, e := os.ReadFile(b.plist()); e != nil || string(raw) != text || d.ran("launchctl bootstrap gui/") != 1 || d.ran("launchctl bootstrap user/") != 0 {
+	must(t, b.Ensure())
+	if raw, e := os.ReadFile(b.Plist()); e != nil || string(raw) != text || d.ran("launchctl bootstrap gui/") != 1 || d.ran("launchctl bootstrap user/") != 0 {
 		t.Fatalf("服务没有按预期安装：%v %v", e, d.calls)
 	}
 	if d.ran("launchctl enable") != 0 {
 		t.Fatalf("没有被关闭的服务不需要重新打开：%v", d.calls)
 	}
-	if installed, running, pid := b.state(); !installed || !running || pid != 4242 {
+	if installed, running, pid := b.State(); !installed || !running || pid != 4242 {
 		t.Fatal("安装后应当显示为运行中")
 	}
-	must(t, b.ensure())
+	must(t, b.Ensure())
 	if d.ran("launchctl bootstrap") != 1 {
 		t.Fatal("已经在运行的服务不应被重新加载")
 	}
-	b.exe = filepath.Join(d.home, "elsewhere", "whale")
-	must(t, b.ensure())
+	b.Exe = filepath.Join(d.home, "elsewhere", "whale")
+	must(t, b.Ensure())
 	if d.ran("launchctl bootstrap") != 2 || d.ran("launchctl bootout") != 1 {
 		t.Fatalf("程序换了位置，服务应当重新登记：%v", d.calls)
 	}
-	gone, e := b.remove(false)
+	gone, e := b.Remove(false)
 	must(t, e)
-	if _, e := os.Stat(b.plist()); !errors.Is(e, os.ErrNotExist) || len(gone) != 1 || d.live {
+	if _, e := os.Stat(b.Plist()); !errors.Is(e, os.ErrNotExist) || len(gone) != 1 || d.live {
 		t.Fatal("移除后不应留下服务文件")
 	}
-	if installed, running, _ := b.state(); installed || running {
+	if installed, running, _ := b.State(); installed || running {
 		t.Fatal("移除后应当显示为未安装")
 	}
 }
@@ -911,10 +913,10 @@ func TestSelfUpdate(t *testing.T) {
 	}
 	// This computer is not enrolled: there is nothing a new program could be
 	// checked against, and nothing is kept to go back to.
-	dir, _ := stateDir()
+	dir, _ := platform.StateDir()
 	_, e = upgrade(ctx, p, m, d.exe, dir, false)
 	must(t, e)
-	if exists(previousOf(d.exe)) || exists(dir) {
+	if platform.Exists(previousOf(d.exe)) || platform.Exists(dir) {
 		t.Fatal("没有登记的电脑更新时不应留下上一版程序或任何记录")
 	}
 	if now, _ := os.ReadFile(d.exe); string(now) != script("9.9.9") {
@@ -969,7 +971,7 @@ func TestKeeper(t *testing.T) {
 	t.Setenv("WHALE_KEY", r.newKey(alice))
 	_, e := login(context.Background(), loginOptions{hub: r.base, foreground: true, say: d.say})
 	must(t, e)
-	dir, _ := stateDir()
+	dir, _ := platform.StateDir()
 	_, e = addService(context.Background(), mustOpen(t, dir), addOptions{template: "orca", target: r.echo.Addr().String()})
 	must(t, e)
 	m := mustOpen(t, dir)
@@ -992,26 +994,26 @@ func TestKeeper(t *testing.T) {
 	// system and ends. The enrolment stays. Installing the program again and
 	// signing in brings the computer back as it was.
 	k = keeps(t, m, d.exe, false)
-	b, e := newBackground()
+	b, e := platform.NewBackground()
 	must(t, e)
-	must(t, os.MkdirAll(filepath.Dir(b.plist()), 0755))
-	must(t, os.WriteFile(b.plist(), []byte(b.launchAgent()), 0644))
+	must(t, os.MkdirAll(filepath.Dir(b.Plist()), 0755))
+	must(t, os.WriteFile(b.Plist(), []byte(b.LaunchAgent()), 0644))
 	d.live = true
 	must(t, os.Remove(d.exe))
 	if k.tick(ctx, start) || k.tick(ctx, start.Add(2*time.Minute)) {
 		t.Fatal("程序刚消失时不应有动作：可能只是在升级")
 	}
-	if !d.live || !exists(b.plist()) {
+	if !d.live || !platform.Exists(b.Plist()) {
 		t.Fatal("后台服务不应被过早移除")
 	}
 	if !k.tick(ctx, start.Add(4*time.Minute)) {
 		t.Fatal("程序消失几分钟后，后台服务应当自行移除并退出")
 	}
-	if d.live || exists(b.plist()) {
+	if d.live || platform.Exists(b.Plist()) {
 		t.Fatal("程序没有了，后台服务的登记不应留着")
 	}
 	for _, name := range []string{"whale.yaml", "identity.key", "identity.crt"} {
-		if !exists(filepath.Join(dir, name)) {
+		if !platform.Exists(filepath.Join(dir, name)) {
 			t.Fatalf("手动删除程序不算卸载，%s 应当留着", name)
 		}
 	}
@@ -1038,7 +1040,7 @@ func TestKeeper(t *testing.T) {
 	must(t, os.MkdirAll(filepath.Dir(link), 0755))
 	must(t, os.WriteFile(brew.exe, []byte("#!/bin/sh\n"), 0755))
 	must(t, os.Symlink(keg, link))
-	path, brewed, e := program()
+	path, brewed, e := platform.Program()
 	if e != nil || !brewed || path != filepath.Join(link, "bin", "whale") {
 		t.Fatalf("Homebrew 安装的程序应当经由 opt 链接启动：%s %v", path, brewed)
 	}
@@ -1049,12 +1051,12 @@ func TestKeeper(t *testing.T) {
 		"/home/linuxbrew/.linuxbrew/Cellar/whale/1.0/bin/whale":    {"/home/linuxbrew/.linuxbrew", "whale"},
 		"/Volumes/opt/Cellar/x/opt/homebrew/opt/whalebridge/bin/w": {"/Volumes/opt/Cellar/x/opt/homebrew", "whalebridge"},
 	} {
-		if at, formula, ok := brewPlace(where); !ok || at != want[0] || formula != want[1] {
+		if at, formula, ok := platform.BrewPlace(where); !ok || at != want[0] || formula != want[1] {
 			t.Fatalf("%s 应当拆成 %v，得到 %s %s", where, want, at, formula)
 		}
 	}
 	for _, where := range []string{"/opt/whale", "/usr/local/bin/whale", "/opt/", "whale"} {
-		if at, formula, ok := brewPlace(where); ok {
+		if at, formula, ok := platform.BrewPlace(where); ok {
 			t.Fatalf("%s 不是 Homebrew 的位置：%s %s", where, at, formula)
 		}
 	}
@@ -1062,7 +1064,7 @@ func TestKeeper(t *testing.T) {
 	_, e = login(ctx, loginOptions{hub: r.base, foreground: true, say: brew.say})
 	must(t, e)
 	t.Setenv("WHALE_KEY", "")
-	mine, _ := stateDir()
+	mine, _ := platform.StateDir()
 	held, e := openMachine(mine)
 	must(t, e)
 	listed := func() (n int) {
@@ -1082,12 +1084,12 @@ func TestKeeper(t *testing.T) {
 			t.Fatalf("Homebrew 还留着这个程序时不算卸载（第 %d 分钟）", minute)
 		}
 	}
-	if !exists(filepath.Join(mine, "whale.yaml")) || listed() != 1 {
+	if !platform.Exists(filepath.Join(mine, "whale.yaml")) || listed() != 1 {
 		t.Fatal("升级途中不应清理登记")
 	}
 	// The whole prefix is out of sight: a disk that is not mounted.
 	must(t, os.Rename(prefix, prefix+".away"))
-	if k.tick(ctx, start.Add(40*time.Minute)) || !exists(filepath.Join(mine, "whale.yaml")) {
+	if k.tick(ctx, start.Add(40*time.Minute)) || !platform.Exists(filepath.Join(mine, "whale.yaml")) {
 		t.Fatal("Homebrew 的整个目录不见了不算卸载")
 	}
 	must(t, os.Rename(prefix+".away", prefix))
@@ -1095,18 +1097,18 @@ func TestKeeper(t *testing.T) {
 	// computer leaves its owner's account.
 	must(t, os.RemoveAll(filepath.Join(prefix, "Cellar", "whalebridge")))
 	brew.live = true
-	b, e = newBackground()
+	b, e = platform.NewBackground()
 	must(t, e)
-	must(t, os.MkdirAll(filepath.Dir(b.plist()), 0755))
-	must(t, os.WriteFile(b.plist(), []byte("x"), 0644))
+	must(t, os.MkdirAll(filepath.Dir(b.Plist()), 0755))
+	must(t, os.WriteFile(b.Plist(), []byte("x"), 0644))
 	k = keeps(t, held, path, true)
-	if k.tick(ctx, start) || k.tick(ctx, start.Add(2*time.Minute)) || !exists(filepath.Join(mine, "whale.yaml")) {
+	if k.tick(ctx, start) || k.tick(ctx, start.Add(2*time.Minute)) || !platform.Exists(filepath.Join(mine, "whale.yaml")) {
 		t.Fatal("刚卸载时不应清理：也许马上又装回来")
 	}
 	if !k.tick(ctx, start.Add(4*time.Minute)) {
 		t.Fatal("Homebrew 卸载几分钟后应当自行清理并退出")
 	}
-	if exists(mine) || exists(b.plist()) || brew.live || listed() != 0 {
+	if platform.Exists(mine) || platform.Exists(b.Plist()) || brew.live || listed() != 0 {
 		t.Fatal("Homebrew 卸载后应当注销这台电脑并清理全部文件")
 	}
 
@@ -1118,7 +1120,7 @@ func TestKeeper(t *testing.T) {
 	t.Setenv("WHALE_KEY", r.newKey(alice))
 	_, e = login(ctx, loginOptions{hub: r.base, foreground: true, say: gone.say})
 	must(t, e)
-	dir, _ = stateDir()
+	dir, _ = platform.StateDir()
 	m, e = openMachine(dir)
 	must(t, e)
 	k = keeps(t, m, gone.exe, false)
@@ -1195,7 +1197,7 @@ func TestKeeper(t *testing.T) {
 	t.Setenv("WHALE_KEY", r.newKey(alice))
 	_, e = login(ctx, loginOptions{hub: r.base, foreground: true, say: redo.say})
 	must(t, e)
-	dir, _ = stateDir()
+	dir, _ = platform.StateDir()
 	m, e = openMachine(dir)
 	must(t, e)
 	if code := r.do(alice, "DELETE", "/api/v1/devices/"+m.state.Device.ID, nil, nil); code != 204 {
@@ -1228,7 +1230,7 @@ func TestKeeper(t *testing.T) {
 	t.Setenv("WHALE_KEY", r.newKey(alice))
 	_, e = login(ctx, loginOptions{hub: r.base, foreground: true, say: other.say})
 	must(t, e)
-	dir, _ = stateDir()
+	dir, _ = platform.StateDir()
 	m, e = openMachine(dir)
 	must(t, e)
 	k = keeps(t, m, other.exe, false)
