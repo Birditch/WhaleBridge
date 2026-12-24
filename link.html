@@ -3,126 +3,117 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>批准电脑 · 鲸桥</title>
-<meta name="robots" content="noindex">
+<title>批准设备登录 · 鲸桥</title>
 <link rel="icon" href="data:,">
 <script>try{const t=localStorage.getItem('wb-theme');if(t)document.documentElement.dataset.theme=t}catch{}</script>
 <style>
+/* Shared by the hub's pages; each file carries its own copy. */
 :root{color-scheme:light dark;
---bg:light-dark(#f3f6f8,#0c1318);--card:light-dark(#fff,#141d24);--sunk:light-dark(#f6f8fa,#1a252d);
---ink:light-dark(#13242f,#e7eef2);--ink2:light-dark(#4a5d69,#a9b9c2);--ink3:light-dark(#5f717c,#8b9ca6);
---line:light-dark(#dde5ea,#26343d);--line2:light-dark(#b9c6ce,#40525d);
---link:light-dark(#0b6285,#6cc3e6);--linkw:light-dark(#e3f1f7,#12303d);
---ok:light-dark(#0f7a55,#4fc99b);--okw:light-dark(#e2f3eb,#12342a);
---warn:light-dark(#935400,#f0b454);--warnw:light-dark(#fcefd9,#38290f);
---err:light-dark(#bf2f28,#ff8d83);--errw:light-dark(#fce9e7,#421e1c);
---off:light-dark(#5f717c,#8b9ca6);--offw:light-dark(#ebeff2,#222e36);
---c1:light-dark(#257de0,#338ced);--c2:light-dark(#c2569b,#d05fa6)}
+--bg:light-dark(#f5f7f7,#0f1415);--card:light-dark(#fff,#161d1f);--sunk:light-dark(#eef2f2,#0c1112);
+--ink:light-dark(#152024,#e5ebec);--ink2:light-dark(#4d5b61,#a5b3b8);
+--line:light-dark(#d9e0e2,#2a3437);--line2:light-dark(#7d8b91,#6f7f85);
+--acc:light-dark(#0a5a6e,#7ccbdc);--accw:light-dark(#e2eff2,#14313a);--onacc:light-dark(#fff,#062028);
+--ok:light-dark(#14663c,#6fca97);--warn:light-dark(#855000,#e6b25f);--warnw:light-dark(#fbf0dc,#322710);
+--err:light-dark(#ad231c,#ff9b91);--errw:light-dark(#fbe9e7,#3b1b19)}
 :root[data-theme=light]{color-scheme:light}
 :root[data-theme=dark]{color-scheme:dark}
-[data-s]{--tone:var(--off);--wash:var(--offw)}
-[data-s=ok]{--tone:var(--ok);--wash:var(--okw)}
-[data-s=warn]{--tone:var(--warn);--wash:var(--warnw)}
-[data-s=err]{--tone:var(--err);--wash:var(--errw)}
-[data-s=info],[data-s=busy]{--tone:var(--link);--wash:var(--linkw)}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
-html{scroll-padding:72px 0 16px}
-body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.55 system-ui,-apple-system,"PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif;-webkit-text-size-adjust:100%;text-wrap:pretty}
-h1,h2,h3,h4,p,ol,ul,dl,dd,figure{margin:0;padding:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 system-ui,-apple-system,"PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif;-webkit-text-size-adjust:100%;min-height:100vh;display:flex;flex-direction:column}
+h1,h2,h3,p,ol,ul,dl,dd,table,pre{margin:0;padding:0}
 ol,ul{list-style:none}
-small{font-size:12.5px;color:var(--ink2)}
-code{font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
-h2{font-size:18px;font-weight:650}
-h3,h4{font-size:17px;font-weight:650;overflow-wrap:anywhere}
-a{color:var(--link)}
-button,.btn,select,input{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line2);border-radius:8px;padding:5px 12px;min-height:34px}
-button,.btn{font-size:13px;font-weight:550;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}
-select{max-width:240px}
-button:hover,.btn:hover{border-color:var(--link);color:var(--link)}
+h1{font-size:24px;line-height:1.3;font-weight:650;overflow-wrap:anywhere}
+h2{font-size:17px;line-height:1.4;font-weight:650;overflow-wrap:anywhere}
+h3{font-size:15px;font-weight:650;overflow-wrap:anywhere}
+small,.dim{color:var(--ink2);font-size:13px}
+a{color:var(--acc);text-underline-offset:3px}
+code,pre,.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px}
+code{overflow-wrap:anywhere}
+button,.btn,select,input:not([type=checkbox]){font:inherit;color:inherit;background:var(--card);border:1px solid var(--line2);border-radius:6px;padding:5px 12px;min-height:36px}
+button,.btn{font-size:14px;font-weight:550;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:8px}
+button:hover,.btn:hover{border-color:var(--acc);color:var(--acc)}
 button:disabled{opacity:.55;cursor:default;border-color:var(--line2);color:inherit}
-.primary,.primary:hover{background:light-dark(#0d4a66,#7ccbea);border-color:transparent;color:light-dark(#fff,#08202c)}
-.danger,.danger:hover{background:var(--err);border-color:transparent;color:light-dark(#fff,#2a0a08)}
-:focus-visible{outline:2px solid var(--link);outline-offset:2px}
-.ic{width:20px;height:20px;flex:none;color:var(--tone)}
+.primary,.primary:hover,.primary:disabled{background:var(--acc);border-color:var(--acc);color:var(--onacc)}
+.primary:hover{filter:brightness(1.12)}
+.danger,.danger:hover,.danger:disabled{background:var(--err);border-color:var(--err);color:light-dark(#fff,#2b0805)}
+.risky{color:var(--err)}
+.risky:hover{color:var(--err);border-color:var(--err)}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-.skip{position:absolute;left:12px;top:-60px;z-index:9;background:var(--card);padding:8px 14px;border-radius:8px}
+.skip{position:absolute;left:12px;top:-60px;z-index:9;background:var(--card);padding:8px 14px;border-radius:6px}
 .skip:focus{top:8px}
-
-header{position:sticky;top:0;z-index:5;background:#0d3041;color:#fff;color-scheme:dark}
-.bar{max-width:1200px;margin:auto;padding:0 24px;min-height:54px;display:flex;align-items:center;gap:8px 18px}
-.brand{display:flex;align-items:center;gap:10px;font-size:18px;font-weight:650;color:#fff;text-decoration:none}
-.brand small{color:#a7c6d4;font-weight:500}
-nav{display:flex;gap:2px;margin-right:auto}
-nav a{color:#c9dbe4;text-decoration:none;padding:6px 11px;border-radius:7px}
-nav a:hover{background:#ffffff1a;color:#fff}
-header button{background:none;border-color:#ffffff3d;color:#e5eff4;font-weight:500}
-header button:hover{border-color:#fff;color:#fff}
-header .ic{width:15px;height:15px}
-#theme .ic{color:inherit}
-main{max-width:1200px;margin:auto;padding:22px 24px 40px}
-main:focus{outline:0}
-.card{background:var(--card);border:1px solid var(--line);border-radius:12px}
-.head{display:flex;align-items:center;gap:6px 16px;flex-wrap:wrap;margin-bottom:12px}
-.head p{color:var(--ink2);font-size:13px;flex:1 1 320px}
-.banner{display:flex;align-items:center;gap:12px;padding:12px 16px;margin-bottom:16px;border-radius:10px;background:var(--wash);border:1px solid var(--tone)}
-.banner p{flex:1}
-.banner b{display:block}
-h1{font-size:25px;line-height:1.3;font-weight:680;letter-spacing:-.2px;overflow-wrap:anywhere}
-dt{color:var(--ink2);font-size:12.5px}
-dd b{font-weight:620;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;white-space:pre-line}
-dd small{display:block;overflow-wrap:anywhere}
-.badge{display:inline-flex;align-items:center;gap:5px;font-size:12.5px;font-weight:600;line-height:1.4;padding:3px 10px 3px 6px;border-radius:20px;background:var(--wash);color:var(--tone)}
-.badge[data-s=off],.badge[data-s=pause]{color:var(--ink2)}
-.badge .ic{width:15px;height:15px}
-.brand{margin-right:auto}
-main{max-width:560px;padding:44px 16px 40px}
+.wrap{width:100%;max-width:1120px;margin:0 auto;padding:0 24px}
+body>header{background:var(--card);border-bottom:1px solid var(--line)}
+.bar{display:flex;align-items:center;gap:6px 20px;min-height:56px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:10px;font-size:17px;font-weight:650;color:var(--ink);text-decoration:none;margin-right:auto}
+.brand small{font-weight:450}
+.brand svg{width:34px;height:27px;flex:none}
+body>footer{margin-top:auto;border-top:1px solid var(--line);color:var(--ink2);font-size:13px}
+body>footer .wrap{display:flex;flex-wrap:wrap;align-items:center;gap:8px 22px;padding-top:16px;padding-bottom:20px}
+body>footer a{color:inherit}
+body>footer label{margin-left:auto;display:flex;align-items:center;gap:8px}
+body>footer select{font-size:13px;min-height:32px;padding:2px 8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px}
+.note{padding:12px 16px;border-radius:6px;background:var(--accw);overflow-wrap:anywhere}
+.note.warn{background:var(--warnw)}
+.note.err{background:var(--errw)}
+.note b{display:block}
+.note.warn b{color:var(--warn)}
+.note.err b{color:var(--err)}
+.acts{display:flex;gap:8px;flex-wrap:wrap}
+.cmd{display:flex;align-items:stretch;border:1px solid var(--line);border-radius:6px;background:var(--sunk);margin-top:8px}
+.cmd pre{flex:1;min-width:0;padding:9px 12px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere;border-radius:6px}
+.cmd button{border:0;border-left:1px solid var(--line);border-radius:0 6px 6px 0;background:none;font-size:13px;flex:none}
+.wrong{color:var(--err)}
+.wrong:empty{display:none}
+@media(max-width:720px){
+.wrap{padding:0 16px}
+button,.btn,select,input:not([type=checkbox]){min-height:42px}
+input,select{font-size:16px}
+}
+main{width:100%;max-width:620px;margin:0 auto;padding:36px 16px 48px}
 .box{padding:28px 30px}
 .box h1{font-size:22px;outline:0}
-.box>p{color:var(--ink2);margin-top:8px}
-.big{width:44px;height:44px;margin-bottom:12px}
-.code{margin-top:20px;padding:16px;text-align:center;background:var(--sunk);border:1px solid var(--line);border-radius:10px}
-.code b{display:block;font:650 clamp(26px,9vw,38px)/1.3 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.06em;overflow-wrap:anywhere}
+.box>p{margin-top:8px}
+.box>.note{margin-top:16px}
+.code{margin-top:18px;padding:14px;text-align:center;background:var(--sunk);border:1px solid var(--line);border-radius:6px}
+.code b{display:block;font:650 clamp(26px,9vw,36px)/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.05em}
+.what{margin-top:18px;border:2px solid var(--acc);border-radius:8px;padding:16px 18px}
+.what[data-k=fill]{border-color:var(--warn)}
+.what[data-k=takeover]{border-color:var(--err)}
+.what h2{font-size:18px}
+.what p{margin-top:6px}
+.what ul{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.what li{border:1px solid var(--line2);border-radius:4px;padding:1px 8px;font:13px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 .info{margin-top:18px}
-.info div{display:grid;grid-template-columns:7em minmax(0,1fr);gap:12px;padding:9px 0;border-top:1px solid var(--line)}
-.info div:first-child{border-top:0}
-.info dt{padding-top:1px}
-.box .banner{margin:16px 0 0}
-.acts{display:flex;gap:10px;margin-top:22px}
-.acts>*{flex:1;min-height:44px;font-size:15px}
-label{display:block;font-weight:600;margin-top:18px}
-input{display:block;width:100%;margin-top:6px;min-height:48px;font:20px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.08em;text-transform:uppercase}
-input::placeholder{color:var(--ink3);opacity:1}
-.check{display:flex;align-items:flex-start;gap:10px;font-weight:550;line-height:1.45}
-.check input{flex:none;width:20px;height:20px;min-height:0;margin:1px 0 0;padding:0;accent-color:var(--link)}
-.box .wrong{color:var(--err)}
-.wrong:empty{display:none}
-@media(prefers-reduced-motion:no-preference){.spin{animation:spin 1.2s linear infinite}}
-@keyframes spin{to{rotate:1turn}}
-@media(max-width:760px){.bar{padding:0 14px}main{padding-top:20px}.box{padding:22px 18px}button,.btn{min-height:40px}}
+.info>div{display:grid;grid-template-columns:7em minmax(0,1fr);gap:12px;padding:8px 0;border-top:1px solid var(--line)}
+.info dt{color:var(--ink2)}
+.info dd{overflow-wrap:anywhere}
+.info dd small{display:block}
+.box .acts{margin-top:22px;gap:12px}
+.box .acts>*{flex:1 1 160px;min-height:46px;font-size:16px}
+.field{display:block;font-weight:600;margin-top:18px}
+.field input{display:block;width:100%;margin-top:6px;min-height:50px;font:20px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.08em;text-transform:uppercase}
+.field input::placeholder{color:var(--ink2);opacity:1}
+.check{display:flex;align-items:flex-start;gap:10px;font-weight:600;margin-top:18px}
+.check input{flex:none;width:22px;height:22px;margin:1px 0 0;accent-color:var(--acc)}
+.box .wrong{margin-top:12px}
+@media(max-width:720px){main{padding-top:16px}.box{padding:20px 16px}}
 </style>
 </head>
 <body>
-<svg style="display:none">
-<symbol id="i-warn" viewBox="0 0 20 20"><path d="M10 2.4 18.6 17H1.4z" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M10 7.4v4.2M10 14.2v.1" stroke="var(--card)" stroke-width="1.9" stroke-linecap="round"/></symbol>
-<symbol id="i-auto" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M10 2.5a7.5 7.5 0 0 1 0 15z" fill="currentColor"/></symbol>
-<symbol id="i-light" viewBox="0 0 20 20"><circle cx="10" cy="10" r="3.6" fill="currentColor"/><path d="M10 1.8v2.4m0 11.6v2.4M1.8 10h2.4m11.6 0h2.4M4.2 4.2l1.7 1.7m8.2 8.2 1.7 1.7m0-11.6-1.7 1.7m-8.2 8.2-1.7 1.7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
-<symbol id="i-dark" viewBox="0 0 20 20"><path d="M16.6 12.6A7.2 7.2 0 0 1 7.4 3.4a7.2 7.2 0 1 0 9.2 9.2z" fill="currentColor"/></symbol>
-<symbol id="i-ok" viewBox="0 0 20 20"><circle cx="10" cy="10" r="9" fill="currentColor"/><path d="m6.2 10.4 2.6 2.5 5-5.4" fill="none" stroke="var(--card)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></symbol>
-<symbol id="i-err" viewBox="0 0 20 20"><circle cx="10" cy="10" r="9" fill="currentColor"/><path d="m7 7 6 6m0-6-6 6" stroke="var(--card)" stroke-width="1.9" stroke-linecap="round"/></symbol>
-<symbol id="i-off" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-dasharray="3.4 2.88"/></symbol>
-<symbol id="i-busy" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8" fill="none" stroke="var(--line2)" stroke-width="2"/><path d="M10 2a8 8 0 0 1 8 8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
-</svg>
 <a class="skip" href="#main">跳到主要内容</a>
-<header><div class="bar">
-<a class="brand" href="/"><svg aria-hidden="true" width="36" height="29" viewBox="0 0 48 38"><path fill="#67decc" d="M3 23Q19 4 33 21Q35 15 31 10Q38 9 40 15Q43 10 48 11Q47 19 40 21Q36 34 18 33Q7 32 3 23"/><path d="M3 25Q12 33 26 27M21 9Q21 4 16 4M24 9Q24 3 29 2" fill="none" stroke="#f6ffff" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="21" r="1.8" fill="#102f42"/></svg>鲸桥 <small>WhaleBridge</small></a>
-<button id="theme"><svg class="ic" aria-hidden="true"><use href="#i-auto"/></svg></button>
+<header><div class="wrap bar">
+<a class="brand" href="/"><svg aria-hidden="true" viewBox="0 0 48 38"><path fill="var(--acc)" d="M3 23Q19 4 33 21Q35 15 31 10Q38 9 40 15Q43 10 48 11Q47 19 40 21Q36 34 18 33Q7 32 3 23"/><g fill="none" stroke-width="2.4" stroke-linecap="round"><path stroke="var(--card)" d="M4 25Q12 33 26 27"/><path stroke="var(--acc)" d="M21 9Q21 4 16 4M24 9Q24 3 29 2"/></g><circle cx="12" cy="21" r="1.8" fill="var(--card)"/></svg>鲸桥 <small>WhaleBridge</small></a>
 </div></header>
-<main id="main" tabindex="-1"><div class="card box" id="box"><p>正在读取…</p><noscript><p>批准电脑需要启用 JavaScript。</p></noscript></div></main>
+<main id="main" tabindex="-1"><div class="card box" id="box"><p role="status">正在读取…</p><noscript><p>批准设备需要启用 JavaScript。</p></noscript></div></main>
+<footer><div class="wrap"><span>只批准你自己刚刚发起的登录</span>
+<label>外观 <select id="theme"><option value="">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></label>
+</div></footer>
 <script>
 'use strict'
 const $=id=>document.getElementById(id),doc=document.documentElement
-// Strings become text nodes: values from the API can never turn into markup.
+// h('div.cls',{attr,onclick},...children). Strings become text nodes: what the API returns can never turn into markup.
 function h(spec,props,...kids){
  const [tag,...cls]=spec.split('.'),n=document.createElement(tag)
  if(cls[0])n.className=cls.join(' ')
@@ -130,102 +121,107 @@ function h(spec,props,...kids){
  n.append(...kids.flat(9).filter(x=>x!=null&&x!==false&&x!==''))
  return n
 }
-function icon(s,cls=''){
- const mk=(t,a)=>{const n=document.createElementNS('http://www.w3.org/2000/svg',t);for(const k in a)n.setAttribute(k,a[k]);return n}
- const n=mk('svg',{class:'ic '+cls,'aria-hidden':'true'})
- n.append(mk('use',{href:'#i-'+s}))
- return n
-}
-
+let skew=0,late // server clock minus local clock; the timer that ends the page with the code
 async function call(method,path,body){
  let r
- try{r=await fetch(location.origin+path,{method,cache:'no-store',headers:body?{'X-Whale-Hub':'1','Content-Type':'application/json'}:{},body:body&&JSON.stringify(body),signal:AbortSignal.timeout(12000)})}
+ try{r=await fetch(path,{method,cache:'no-store',headers:body?{'X-Whale-Hub':'1','Content-Type':'application/json'}:{},body:body&&JSON.stringify(body),signal:AbortSignal.timeout(12000)})}
  catch{throw Error('连不上门户，请检查网络后重试。')}
+ const d=Date.parse(r.headers.get('date')||'')
+ if(d)skew=d-Date.now()
  if(r.status===204)return null
  const j=await r.json().catch(()=>null)
- if(!r.ok)throw Object.assign(Error(j?.error?.message||`门户返回错误（HTTP ${r.status}）。`),{status:r.status})
+ if(!r.ok)throw Object.assign(Error(j?.error?.message||`门户返回错误（HTTP ${r.status}）。`),{status:r.status,code:j?.error?.code})
  if(!j)throw Error('门户返回的内容无法识别。')
  return j
 }
-function show(title,s,...body){
+function show(title,...body){
+ clearTimeout(late)
  const t=h('h1',{tabindex:-1},title)
- $('box').replaceChildren(...[s&&h('div',{'data-s':s},icon(s,s==='busy'?'big spin':'big')),t,...body.flat()].filter(Boolean))
+ $('box').replaceChildren(t,...body.flat().filter(Boolean))
  document.title=title+' · 鲸桥'
  t.focus() // read out by screen readers, and the next Tab starts from here
 }
 const tidy=v=>{const c=v.toUpperCase().replace(/[\s-]/g,'');return c.length===8?c.slice(0,4)+'-'+c.slice(4):c}
-const again=()=>h('div.acts',0,h('a.btn',{href:'/link'},'输入其他验证码'))
-const panel=()=>h('div.acts',0,h('a.btn',{href:'/app'},'打开面板'))
-const signin=code=>show('先用 GitHub 登录','',h('p',0,'登录后回到这里，批准这台电脑使用你的账号。'),h('div.acts',0,h('a.btn.primary',{href:'/auth/github?next='+encodeURIComponent('/link?code='+encodeURIComponent(code))},'使用 GitHub 登录')))
-const expired=()=>show('验证码无效或已过期','warn',h('p',0,'这个验证码无效或已过期，请回到终端重新运行 whale up。'),again())
+const note=(kind,title,text)=>h('div.note.'+kind,0,title&&h('b',0,title),text)
+const again=()=>h('div.acts',0,h('a.btn',{href:'/link'},'输入另一个验证码'))
+const signin=code=>show('先登录你的账号',h('p',0,'登录后会回到这里，你再决定是否批准这台设备。'),h('div.acts',0,h('a.btn.primary',{href:'/auth/github?next='+encodeURIComponent('/link'+(code?'?code='+encodeURIComponent(code):''))},'使用 GitHub 登录')))
+const expired=why=>show('这个验证码不能用了',h('p',{role:'alert'},why||'它已经过期。'),h('p.dim',0,'验证码 10 分钟内有效，只能处理一次。需要继续的话，在终端里重新运行 whale login。'),again())
 function ask(){
- const err=h('p.wrong',{role:'alert'})
- show('输入验证码','',h('p',0,'在装着 Orca 的电脑上运行 whale up，终端里会显示一个验证码。'),h('form',{onsubmit:e=>{
+ const err=h('p.wrong',{role:'alert',id:'err'})
+ show('输入验证码',h('p',0,'在要登录的设备上运行 ',h('code',0,'whale login'),'，终端里会显示一个验证码。'),h('form',{novalidate:true,onsubmit:e=>{
   e.preventDefault()
   const c=tidy(e.currentTarget.elements.code.value)
-  if(c.length!==9){err.textContent='验证码是 8 位字母或数字，形如 ABCD-EFGH。';return}
+  if(c.length!==9){err.textContent='验证码是 8 位字母和数字，形如 ABCD-EFGH。';e.currentTarget.elements.code.focus();return}
   location.assign('/link?code='+encodeURIComponent(c))
- }},h('label',0,'验证码',h('input',{name:'code',placeholder:'ABCD-EFGH',autocomplete:'off',autocapitalize:'characters',spellcheck:'false',maxlength:20})),err,h('div.acts',0,h('button.primary',0,'继续'))))
+ }},h('label.field',0,'验证码',h('input',{name:'code',placeholder:'ABCD-EFGH',autocomplete:'off',autocapitalize:'characters',spellcheck:'false',maxlength:20,'aria-describedby':'err'})),err,h('div.acts',0,h('button.primary',0,'继续'))))
  $('box').querySelector('input').focus()
 }
-async function decide(code,allow,name,confirm){
- const err=$('box').querySelector('.wrong'),bs=[...$('box').querySelectorAll('button')]
- err.textContent='';bs.forEach(b=>b.disabled=true)
+const same=(a,b)=>{const f=q=>JSON.stringify([q.blocked,q.place?.kind,q.place?.name,q.place?.services]);return f(a)===f(b)}
+const CHANGED='你查看期间，账号里的设备有了变化，批准的结果和刚才显示的不同了。请重新核对。'
+async function decide(q,allow,confirm){
+ const err=$('box').querySelector('.wrong'),all=[...$('box').querySelectorAll('button,input')],were=all.map(b=>b.disabled)
+ err.textContent='';all.forEach(b=>b.disabled=true)
  try{
-  await call('POST','/api/v1/cli/approve',{code,allow,confirm:!!confirm})
-  if(allow)show('已批准，可以回到终端了','ok',h('p',0,`“${name}”正在连接，稍后会出现在面板里。这个页面可以关闭。`),panel())
-  else show('已拒绝','off',h('p',0,'这台电脑没有获得你账号的任何权限。这个页面可以关闭。'))
+  if(allow){
+   // What was agreed to is what the page showed. If it would turn out differently by now, it is shown again first.
+   const now=await call('GET','/api/v1/cli/request?code='+encodeURIComponent(q.code))
+   if(!same(q,now))return paint(now,CHANGED)
+  }
+  await call('POST','/api/v1/cli/approve',{code:q.code,allow,confirm})
+  if(allow)show('已批准，请回到终端',h('p',0,`“${q.place.name}”正在完成登录，稍后会出现在控制台里。这个页面可以关闭。`),h('div.acts',0,h('a.btn',{href:'/app'},'打开控制台')))
+  else show('已拒绝',h('p',0,'这台设备没有获得你账号的任何权限。这个页面可以关闭。'))
  }catch(e){
-  if(e.status===401)return signin(code)
-  if(e.status===404||e.status===409)return show('没有完成','warn',h('p',{role:'alert'},e.message),again())
-  err.textContent=e.message;bs.forEach(b=>b.disabled=false)
+  if(e.status===401)return signin(q.code)
+  if(e.status===404)return expired(e.message)
+  if(e.status===409)return start(e.code==='confirm'?CHANGED:e.message)
+  err.textContent=e.message;all.forEach((b,i)=>b.disabled=were[i])
  }
 }
-async function start(){
+let me=null
+async function start(notice){
  const code=tidy(new URLSearchParams(location.search).get('code')||'')
  if(!code)return ask()
- show('正在读取…','busy')
- let q
- try{q=await call('GET','/api/v1/cli/request?code='+encodeURIComponent(code))}
- catch(e){
+ show('正在读取这次登录…')
+ try{
+  const q=await call('GET','/api/v1/cli/request?code='+encodeURIComponent(code))
+  me=await call('GET','/api/v1/me')
+  paint(q,typeof notice==='string'?notice:'')
+ }catch(e){
   if(e.status===401)return signin(code)
-  if(e.status===404)return expired()
-  return show('暂时读取不到','warn',h('p',{role:'alert'},e.message),h('div.acts',0,h('button.primary',{type:'button',onclick:start},'重试')))
+  if(e.status===404)return expired(typeof notice==='string'?notice:e.message)
+  show('暂时读取不到这次登录',h('p',{role:'alert'},e.message),h('div.acts',0,h('button.primary',{type:'button',onclick:()=>start()},'重试')))
  }
- const me=await call('GET','/api/v1/me').catch(()=>null),row=(k,v,note)=>h('div',0,h('dt',0,k),h('dd',0,h('b',0,v||'未知'),note&&h('small',0,note))),t=new Date(q.expires||'')
- // Where the computer ends up. Joining a place that exists hands over its
- // address, so that has to be agreed to on its own.
- const p=q.place||{kind:'new',name:q.name},keeps=p.kind!=='new'
- const lands=q.blocked?'现在还不能批准，原因见下方':{new:`新增一台电脑“${p.name}”，分配一个新地址`,fill:`填进你账号里现有的“${p.name}”，沿用它的地址`,takeover:`接管你账号里的“${p.name}”，沿用它的地址`}[p.kind]
- const paired='地址不变：以前用这个地址配对过的手机和电脑，之后会连到这台新电脑上。'
- const yes=q.blocked?h('button.primary',{type:'button',onclick:start},'重新检查'):h('button.primary',{type:'button',disabled:keeps,onclick:()=>decide(q.code,true,p.name,keeps)},'批准')
- show('要让这台电脑使用你的账号吗？','',
-  h('div.code',0,h('small',0,'验证码'),h('b',0,q.code),h('small',0,'请确认它和终端里显示的一致')),
-  h('dl.info',0,row('电脑名',q.name),row('系统',q.platform),
-   row('来源 IP',q.from,q.same_origin===false&&'和你现在上网的地址不同。如果你是远程登录到那台电脑上运行的 whale up，这是正常的；否则请拒绝。'),
-   q.version&&row('whale 版本',q.version),me?.login&&row('你的账号',me.login),row('批准后',lands),+t>0&&row('有效期至',t.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'}))),
-  q.blocked&&h('div.banner',{'data-s':'err'},icon('err'),h('p',0,q.blocked)),
-  p.kind==='takeover'&&h('div.banner',{'data-s':'warn'},icon('warn'),h('p',0,`“${p.name}”上原来那台电脑${p.online?'此刻还连着，它':''}的登记会立即失效。${paired}`)),
-  p.kind==='fill'&&h('div.banner',{'data-s':'warn'},icon('warn'),h('p',0,`“${p.name}”现在没有电脑。${paired}`)),
-  h('div.banner',{'data-s':'warn'},icon('warn'),h('p',0,'只有在你自己刚刚运行了 whale up 时才批准。如果是别人把这个链接发给你的，请拒绝。')),
-  keeps&&h('label.check',0,h('input',{type:'checkbox',onchange:e=>{yes.disabled=!e.target.checked}}),h('span',0,'这是我自己的电脑，让它沿用这个地址')),
+}
+function paint(q,notice){
+ const row=(k,v,more)=>h('div',0,h('dt',0,k),h('dd',0,v||'没有提供',more&&h('small',0,more)))
+ const p=q.place,takes=p&&p.kind!=='new',list=p?.services||[],until=Date.parse(q.expires||'')
+ const yes=h('button.'+(p?.kind==='takeover'?'danger':'primary'),{type:'button',disabled:!p||takes,onclick:()=>decide(q,true,takes)},!p?'不能批准':p.kind==='takeover'?'批准，替换原来的机器':p.kind==='fill'?'批准，接替这个位置':'批准，新增这台设备')
+ const goes=list.length?[h('p',0,`它会接手下面 ${list.length} 个服务，连同它们现有的地址：`),h('ul',{'aria-label':'会接手的服务'},list.map(s=>h('li',0,s))),h('p.dim',0,'持有这些地址的人以后连到的就是这台机器。')]:h('p',0,'这个位置上没有服务。')
+ const what=!p?h('div.what',{'data-k':'takeover'},h('h2',0,'现在不能批准'),h('p',{role:'alert'},q.blocked))
+  :h('div.what',{'data-k':p.kind},
+   p.kind==='new'?[h('h2',0,`批准后，账号里新增一台设备“${p.name}”`),p.name!==q.name&&h('p',0,`“${q.name}”这个名字已经被你的另一台设备使用，所以新设备叫“${p.name}”。如果它们是同一台，请拒绝，并在终端里运行 whale login --replace。`),h('p.dim',0,'现有的设备和服务不受影响。')]
+   :p.kind==='fill'?[h('h2',0,`批准后，这台机器成为你现有的设备“${p.name}”`),h('p',0,'这个位置现在没有机器登录：它原来的密钥已被吊销，或者已经退出登录。'),goes]
+   :[h('h2',0,`批准后，这台机器取代你现有的设备“${p.name}”`),h('p',0,p.online?'原来的那台机器此刻在线。它会立即断开，密钥失效。':'原来的那台机器的密钥立即失效。'),goes])
+ show('要让这台设备登录你的账号吗？',
+  notice&&h('div.note.warn',{role:'alert'},notice),
+  h('div.code',0,h('small',0,'验证码'),h('b',0,q.code),h('small',0,'必须和你终端里显示的完全一致')),
+  what,
+  h('dl.info',0,row('你的账号',me.login),row('设备自称',q.name),row('系统',q.platform),q.version&&row('whale 版本',q.version),
+   row('请求来自',q.from,q.same_origin?'和你现在的网络地址相同':'和你现在的网络地址不同。你在远程机器上运行 whale login 时这是正常的，否则请拒绝。'),
+   until>0&&row('有效期至',new Date(until).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'}))),
+  p&&h('p',0,'批准后，这台设备能看到你账号里的设备和服务，能连接允许它访问的私有服务，也能提供自己的服务并决定谁可以访问。'),
+  note('warn','不是你自己发起的，请拒绝','只有你刚刚亲手运行了 whale login 才应该批准。别人发来的链接或验证码，一律拒绝。'),
+  takes&&h('label.check',0,h('input',{type:'checkbox',onchange:e=>{yes.disabled=!e.target.checked}}),h('span',0,p.kind==='takeover'?`我确认用这台机器取代“${p.name}”`:`我确认这台机器接替“${p.name}”`)),
   h('p.wrong',{role:'alert'}),
-  h('div.acts',0,h('button',{type:'button',onclick:()=>decide(q.code,false)},'拒绝'),yes))
+  h('div.acts',0,h('button',{type:'button',onclick:()=>decide(q,false,false)},'拒绝'),p?yes:h('button',{type:'button',onclick:()=>start()},'处理好了，重新检查')))
+ if(until>0)late=setTimeout(()=>expired(),Math.max(0,until-Date.now()-skew))
 }
 window.onpageshow=e=>{if(e.persisted)location.reload()}
-// icons: i-auto i-light i-dark
-const THEME={auto:'跟随系统',light:'浅色',dark:'深色'}
-function theme(t){
- if(t==='auto')delete doc.dataset.theme;else doc.dataset.theme=t
- $('theme').querySelector('use').setAttribute('href','#i-'+t)
- $('theme').title=`外观：${THEME[t]}，点击切换`
- $('theme').setAttribute('aria-label',$('theme').title)
-}
-theme(THEME[doc.dataset.theme]?doc.dataset.theme:'auto')
-$('theme').onclick=()=>{
- const o=Object.keys(THEME),t=o[(o.indexOf(doc.dataset.theme||'auto')+1)%3]
- try{localStorage.setItem('wb-theme',t==='auto'?'':t)}catch{}
- theme(t)
+$('theme').value=doc.dataset.theme||''
+$('theme').onchange=e=>{
+ const t=e.target.value
+ if(t)doc.dataset.theme=t;else delete doc.dataset.theme
+ try{localStorage.setItem('wb-theme',t)}catch{}
 }
 start()
 </script>
