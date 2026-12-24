@@ -11,17 +11,12 @@ import (
 	"strings"
 	"time"
 
-	"whalebridge/internal/exit"
-
-	"whalebridge/internal/hubapi"
-
-	"whalebridge/internal/tunnel"
-
-	"whalebridge/internal/templates"
-
-	"whalebridge/internal/platform"
-
 	"whalebridge/internal/agent"
+	"whalebridge/internal/exit"
+	"whalebridge/internal/hubapi"
+	"whalebridge/internal/platform"
+	"whalebridge/internal/templates"
+	"whalebridge/internal/tunnel"
 )
 
 // The commands about services and devices. Each change is made at the hub

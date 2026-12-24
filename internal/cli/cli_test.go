@@ -7,13 +7,10 @@ import (
 	"strings"
 	"testing"
 
-	"whalebridge/internal/version"
-
-	"whalebridge/internal/exit"
-
-	"whalebridge/internal/platform"
-
 	"whalebridge/internal/agent"
+	"whalebridge/internal/exit"
+	"whalebridge/internal/platform"
+	"whalebridge/internal/version"
 )
 
 // printed runs f and returns what it wrote to standard output.

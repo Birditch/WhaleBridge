@@ -8,9 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"whalebridge/internal/platform"
-
 	"whalebridge/internal/agent"
+	"whalebridge/internal/platform"
 )
 
 // Two sessions of one user may each start the service. One of them runs it;

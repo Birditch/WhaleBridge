@@ -13,11 +13,9 @@ import (
 	"strings"
 	"testing"
 
-	"whalebridge/internal/tunnel"
-
-	"whalebridge/internal/hub"
-
 	"whalebridge/internal/agent"
+	"whalebridge/internal/hub"
+	"whalebridge/internal/tunnel"
 )
 
 // schema03 is the layout as the hub of 0.3 created it, copied from that

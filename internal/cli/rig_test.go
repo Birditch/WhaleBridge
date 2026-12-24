@@ -22,13 +22,10 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"whalebridge/internal/hubapi"
-
-	"whalebridge/internal/tunnel"
-
-	"whalebridge/internal/hub"
-
 	"whalebridge/internal/agent"
+	"whalebridge/internal/hub"
+	"whalebridge/internal/hubapi"
+	"whalebridge/internal/tunnel"
 )
 
 // hubRig is a relay with a hub, a stand-in for GitHub and helpers that act

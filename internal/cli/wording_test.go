@@ -5,11 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	"whalebridge/internal/version"
-
-	"whalebridge/internal/platform"
-
 	"whalebridge/internal/agent"
+	"whalebridge/internal/platform"
+	"whalebridge/internal/version"
 )
 
 // statusOf is what status prints for a computer in the given state.

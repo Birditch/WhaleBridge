@@ -10,9 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"whalebridge/internal/platform"
-
 	"whalebridge/internal/agent"
+	"whalebridge/internal/platform"
 )
 
 func names(t *testing.T, dir string) (list []string) {

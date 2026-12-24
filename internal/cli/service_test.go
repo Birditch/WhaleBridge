@@ -13,11 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"whalebridge/internal/version"
-
-	"whalebridge/internal/platform"
-
 	"whalebridge/internal/agent"
+	"whalebridge/internal/platform"
+	"whalebridge/internal/version"
 )
 
 // typed is one command typed at the current desk: its exit status, what it

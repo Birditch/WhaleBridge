@@ -6,9 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"whalebridge/internal/platform"
-
 	"whalebridge/internal/agent"
+	"whalebridge/internal/platform"
 )
 
 // A whale daemon somebody runs by hand is not the background service. stop

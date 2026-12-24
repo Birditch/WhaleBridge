@@ -17,15 +17,11 @@ import (
 	"syscall"
 	"time"
 
-	"whalebridge/internal/version"
-
-	"whalebridge/internal/exit"
-
-	"whalebridge/internal/templates"
-
-	"whalebridge/internal/platform"
-
 	"whalebridge/internal/agent"
+	"whalebridge/internal/exit"
+	"whalebridge/internal/platform"
+	"whalebridge/internal/templates"
+	"whalebridge/internal/version"
 )
 
 // The command line of a signed-in computer. Every command here does what its

@@ -19,15 +19,11 @@ import (
 	"testing"
 	"time"
 
-	"whalebridge/internal/hubapi"
-
-	"whalebridge/internal/tunnel"
-
-	"whalebridge/internal/platform"
-
-	"whalebridge/internal/hub"
-
 	"whalebridge/internal/agent"
+	"whalebridge/internal/hub"
+	"whalebridge/internal/hubapi"
+	"whalebridge/internal/platform"
+	"whalebridge/internal/tunnel"
 )
 
 // view03 is what whale 0.3 reads the hub's answer into, copied from there.

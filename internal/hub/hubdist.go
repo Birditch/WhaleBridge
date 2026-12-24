@@ -11,10 +11,8 @@ import (
 	"time"
 
 	"whalebridge"
-
-	"whalebridge/internal/version"
-
 	"whalebridge/internal/hubapi"
+	"whalebridge/internal/version"
 )
 
 // The hub hands out the client program itself, so a machine needs nothing but

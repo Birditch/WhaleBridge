@@ -12,13 +12,10 @@ import (
 	"testing"
 	"time"
 
-	"whalebridge/internal/exit"
-
-	"whalebridge/internal/platform"
-
-	"whalebridge/internal/hub"
-
 	"whalebridge/internal/agent"
+	"whalebridge/internal/exit"
+	"whalebridge/internal/hub"
+	"whalebridge/internal/platform"
 )
 
 // orcaStub puts a pretend Orca command line on the desk. It writes down what

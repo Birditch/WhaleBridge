@@ -17,15 +17,11 @@ import (
 	"testing"
 	"time"
 
-	"whalebridge/internal/version"
-
-	"whalebridge/internal/exit"
-
-	"whalebridge/internal/tunnel"
-
-	"whalebridge/internal/platform"
-
 	"whalebridge/internal/agent"
+	"whalebridge/internal/exit"
+	"whalebridge/internal/platform"
+	"whalebridge/internal/tunnel"
+	"whalebridge/internal/version"
 )
 
 const day = 24 * time.Hour

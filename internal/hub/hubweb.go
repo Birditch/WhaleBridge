@@ -21,11 +21,9 @@ import (
 	"sync"
 	"time"
 
-	"whalebridge/internal/version"
-
 	"whalebridge/internal/hubapi"
-
 	"whalebridge/internal/tunnel"
+	"whalebridge/internal/version"
 )
 
 //go:embed home.html

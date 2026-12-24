@@ -16,13 +16,10 @@ import (
 	"strings"
 	"time"
 
-	"whalebridge/internal/version"
-
 	"whalebridge/internal/exit"
-
-	"whalebridge/internal/tunnel"
-
 	"whalebridge/internal/platform"
+	"whalebridge/internal/tunnel"
+	"whalebridge/internal/version"
 )
 
 // The daemon is what the background service runs: this computer's end of

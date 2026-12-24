@@ -26,13 +26,10 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"whalebridge/internal/tunnel"
-
-	"whalebridge/internal/platform"
-
-	"whalebridge/internal/hub"
-
 	"whalebridge/internal/agent"
+	"whalebridge/internal/hub"
+	"whalebridge/internal/platform"
+	"whalebridge/internal/tunnel"
 )
 
 // ownedDevice is a device as the console and API keys see it.

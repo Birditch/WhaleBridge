@@ -16,15 +16,11 @@ import (
 	"testing"
 	"time"
 
-	"whalebridge/internal/version"
-
-	"whalebridge/internal/hubapi"
-
-	"whalebridge/internal/tunnel"
-
-	"whalebridge/internal/hub"
-
 	"whalebridge/internal/agent"
+	"whalebridge/internal/hub"
+	"whalebridge/internal/hubapi"
+	"whalebridge/internal/tunnel"
+	"whalebridge/internal/version"
 )
 
 type pendingSignIn struct{ Secret, Code, URL string }

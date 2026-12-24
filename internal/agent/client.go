@@ -20,15 +20,11 @@ import (
 	"strings"
 	"time"
 
-	"whalebridge/internal/version"
-
 	"whalebridge/internal/exit"
-
 	"whalebridge/internal/hubapi"
-
-	"whalebridge/internal/tunnel"
-
 	"whalebridge/internal/platform"
+	"whalebridge/internal/tunnel"
+	"whalebridge/internal/version"
 )
 
 // What a person types on a computer that offers something:

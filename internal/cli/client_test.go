@@ -31,17 +31,12 @@ import (
 	"testing"
 	"time"
 
-	"whalebridge/internal/version"
-
-	"whalebridge/internal/hubapi"
-
-	"whalebridge/internal/tunnel"
-
-	"whalebridge/internal/platform"
-
-	"whalebridge/internal/hub"
-
 	"whalebridge/internal/agent"
+	"whalebridge/internal/hub"
+	"whalebridge/internal/hubapi"
+	"whalebridge/internal/platform"
+	"whalebridge/internal/tunnel"
+	"whalebridge/internal/version"
 )
 
 // desk is one computer as the command line sees it: its own home directory,

@@ -15,13 +15,10 @@ import (
 	"testing"
 	"time"
 
-	"whalebridge/internal/version"
-
-	"whalebridge/internal/tunnel"
-
-	"whalebridge/internal/hub"
-
 	"whalebridge/internal/agent"
+	"whalebridge/internal/hub"
+	"whalebridge/internal/tunnel"
+	"whalebridge/internal/version"
 )
 
 // TestPreview serves the hub's pages with something in them, for a person or

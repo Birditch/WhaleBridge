@@ -19,9 +19,8 @@ import (
 	"testing"
 	"time"
 
-	"whalebridge/internal/hub"
-
 	"whalebridge/internal/agent"
+	"whalebridge/internal/hub"
 )
 
 // webRig is a hub that gives web services names of their own, with one device

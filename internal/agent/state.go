@@ -23,15 +23,11 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"whalebridge/internal/version"
-
 	"whalebridge/internal/hubapi"
-
-	"whalebridge/internal/tunnel"
-
-	"whalebridge/internal/templates"
-
 	"whalebridge/internal/platform"
+	"whalebridge/internal/templates"
+	"whalebridge/internal/tunnel"
+	"whalebridge/internal/version"
 )
 
 // What a computer that is signed in to a hub keeps on its own disk.

@@ -8,9 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"whalebridge/internal/platform"
-
 	"whalebridge/internal/agent"
+	"whalebridge/internal/platform"
 )
 
 // A shell file that is a link stays one. What it points to is edited, in

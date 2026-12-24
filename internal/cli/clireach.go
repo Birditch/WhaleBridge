@@ -14,15 +14,11 @@ import (
 	"strings"
 	"time"
 
-	"whalebridge/internal/version"
-
-	"whalebridge/internal/exit"
-
-	"whalebridge/internal/tunnel"
-
-	"whalebridge/internal/platform"
-
 	"whalebridge/internal/agent"
+	"whalebridge/internal/exit"
+	"whalebridge/internal/platform"
+	"whalebridge/internal/tunnel"
+	"whalebridge/internal/version"
 )
 
 // Reaching a service, and finding out why one cannot be reached.

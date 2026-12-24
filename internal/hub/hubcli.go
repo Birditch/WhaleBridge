@@ -15,11 +15,9 @@ import (
 	"strings"
 	"time"
 
-	"whalebridge/internal/version"
-
 	"whalebridge/internal/hubapi"
-
 	"whalebridge/internal/tunnel"
+	"whalebridge/internal/version"
 )
 
 // A machine signs in through the browser of whoever sits in front of it. The

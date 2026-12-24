@@ -9,11 +9,9 @@ import (
 	"runtime"
 	"strings"
 
-	"whalebridge/internal/hubapi"
-
-	"whalebridge/internal/platform"
-
 	"whalebridge/internal/agent"
+	"whalebridge/internal/hubapi"
+	"whalebridge/internal/platform"
 )
 
 // The Orca adapter. Everything this program knows about Orca is in this file

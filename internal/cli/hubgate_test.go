@@ -14,13 +14,10 @@ import (
 	"testing"
 	"time"
 
-	"whalebridge/internal/version"
-
-	"whalebridge/internal/tunnel"
-
-	"whalebridge/internal/hub"
-
 	"whalebridge/internal/agent"
+	"whalebridge/internal/hub"
+	"whalebridge/internal/tunnel"
+	"whalebridge/internal/version"
 )
 
 // as posts JSON the way a program with this User-Agent does.

@@ -15,7 +15,6 @@ import (
 	"golang.org/x/sys/windows/svc/mgr"
 
 	"whalebridge/internal/exit"
-
 	"whalebridge/internal/tunnel"
 )
 

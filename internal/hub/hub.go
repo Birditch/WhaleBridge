@@ -30,11 +30,9 @@ import (
 	_ "github.com/lib/pq"
 	"go.yaml.in/yaml/v3"
 
-	"whalebridge/internal/version"
-
 	"whalebridge/internal/hubapi"
-
 	"whalebridge/internal/tunnel"
+	"whalebridge/internal/version"
 )
 
 // The hub is the control plane of a relay: people sign in with GitHub, enrol

@@ -14,11 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"whalebridge/internal/platform"
-
-	"whalebridge/internal/hub"
-
 	"whalebridge/internal/agent"
+	"whalebridge/internal/hub"
+	"whalebridge/internal/platform"
 )
 
 // fetch requests a path of the hub without following redirects.

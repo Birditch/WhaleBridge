@@ -5,9 +5,8 @@ import (
 	"slices"
 	"sync"
 
-	"whalebridge/internal/tunnel"
-
 	"whalebridge/internal/platform"
+	"whalebridge/internal/tunnel"
 )
 
 // A fleet is everything a signed-in computer keeps connected to the relay:

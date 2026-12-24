@@ -12,15 +12,11 @@ import (
 	"slices"
 	"syscall"
 
-	"whalebridge/internal/version"
-
 	"whalebridge/internal/exit"
-
-	"whalebridge/internal/tunnel"
-
-	"whalebridge/internal/platform"
-
 	"whalebridge/internal/hub"
+	"whalebridge/internal/platform"
+	"whalebridge/internal/tunnel"
+	"whalebridge/internal/version"
 )
 
 func Main() {

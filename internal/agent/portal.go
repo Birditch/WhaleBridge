@@ -12,9 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"whalebridge/internal/version"
-
 	"whalebridge/internal/platform"
+	"whalebridge/internal/version"
 )
 
 // How the command line talks to a hub, and what it makes of the answers.

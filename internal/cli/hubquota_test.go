@@ -20,11 +20,9 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"whalebridge/internal/tunnel"
-
-	"whalebridge/internal/hub"
-
 	"whalebridge/internal/agent"
+	"whalebridge/internal/hub"
+	"whalebridge/internal/tunnel"
 )
 
 // knocked goes to the relay with a machine's certificate and asks for a route

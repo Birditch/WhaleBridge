@@ -9,11 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"whalebridge/internal/exit"
-
-	"whalebridge/internal/platform"
-
 	"whalebridge/internal/agent"
+	"whalebridge/internal/exit"
+	"whalebridge/internal/platform"
 )
 
 // scoped sets what --system or --user would have said, for one test.

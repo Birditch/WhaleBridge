@@ -13,13 +13,10 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"whalebridge/internal/exit"
-
-	"whalebridge/internal/tunnel"
-
-	"whalebridge/internal/platform"
-
 	"whalebridge/internal/agent"
+	"whalebridge/internal/exit"
+	"whalebridge/internal/platform"
+	"whalebridge/internal/tunnel"
 )
 
 // attentive has the service look around, and ask the hub, as often as a test
