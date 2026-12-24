@@ -481,6 +481,29 @@ def bill_of_materials(version):
     return f"whalebridge-{version}.cdx.json"
 
 
+def materials(modules, packages, version):
+    """One CycloneDX document for a released program: the Go modules it is compiled from, as
+    cyclonedx-gomod lists them, and the npm packages its pages are built from, as npm lists
+    them from the lockfile. Nothing in it depends on when or where it was made."""
+    bom, web = (json.loads(Path(name).read_text(encoding="utf-8")) for name in (modules, packages))
+    if bom.get("bomFormat") != "CycloneDX" or web.get("bomFormat") != "CycloneDX":
+        raise SystemExit("两份输入都必须是 CycloneDX 物料清单")
+    bom.pop("serialNumber", None)
+    bom["metadata"].pop("timestamp", None)
+    bom["metadata"]["component"]["version"] = version
+    app = web["metadata"]["component"]
+    listed = {part.get("bom-ref") for part in bom.get("components", [])}
+    added = [part for part in (app, *web.get("components", [])) if part.get("bom-ref") not in listed]
+    bom["components"] = bom.get("components", []) + sorted(added, key=lambda part: part["bom-ref"])
+    rows = {row["ref"]: row for row in bom.get("dependencies", [])}
+    for row in web.get("dependencies", []):
+        rows.setdefault(row["ref"], {"ref": row["ref"], "dependsOn": sorted(row.get("dependsOn", []))})
+    main = rows.setdefault(bom["metadata"]["component"]["bom-ref"], {"ref": bom["metadata"]["component"]["bom-ref"]})
+    main["dependsOn"] = sorted({*main.get("dependsOn", []), app["bom-ref"]})
+    bom["dependencies"] = [rows[ref] for ref in sorted(rows)]
+    return json.dumps(bom, ensure_ascii=False, indent=2) + "\n"
+
+
 def deb_files(data):
     """The regular files a deb installs."""
     if not data.startswith(b"!<arch>\n"):
@@ -532,9 +555,14 @@ def check_packages(version, read):
     for name in windows_packages(version):
         if not read(name).startswith(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"):
             problems.append(f"{name}: 不是 Windows Installer 包")
-    materials = json.loads(read(bill_of_materials(version)))
-    if materials.get("bomFormat") != "CycloneDX" or not materials.get("components"):
+    listed = json.loads(read(bill_of_materials(version)))
+    if listed.get("bomFormat") != "CycloneDX" or not listed.get("components"):
         problems.append(f"{bill_of_materials(version)}: 不是 CycloneDX 物料清单")
+    else:
+        kinds = {str(part.get("purl", "")).split("/")[0] for part in listed["components"]}
+        # The program is Go, and the pages inside it are built from npm packages: both are in it.
+        problems += [f"{bill_of_materials(version)}: 没有列出{what}" for kind, what in
+                     (("pkg:golang", " Go 模块"), ("pkg:npm", "网页的 npm 依赖")) if kind not in kinds]
     if problems:
         fail("安装包未通过核对", problems)
 
@@ -606,7 +634,10 @@ def main():
         "notes": "输出发布说明",
         "signers": "输出程序内置的发布签名公钥，每行一个",
         "formula": "按发布目录里的程序生成 Homebrew 公式",
+        "materials": "把 Go 模块和网页依赖的两份 CycloneDX 清单合成一份，输出到标准输出",
     }.items()}
+    for name in ("modules", "packages", "version"):
+        commands["materials"].add_argument(name)
     commands["audit"].add_argument("tag", nargs="?")
     for name in ("audit", "bundle"):
         commands[name].add_argument("--allow-dirty", action="store_true", help="仅供演练")
@@ -635,6 +666,8 @@ def main():
         print("\n".join(signers()))
     elif args.action == "formula":
         sys.stdout.write(formula(args.tag, {name: (args.directory / name).read_bytes() for name in BINARIES}))
+    elif args.action == "materials":
+        sys.stdout.write(materials(args.modules, args.packages, args.version))
     else:
         notes(args.tag)
 

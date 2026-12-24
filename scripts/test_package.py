@@ -115,7 +115,8 @@ def write_packages(directory, programs, marker=None):
         (directory / name).write_bytes(built)
     for name in package.windows_packages("1.2.3"):
         (directory / name).write_bytes(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + bytes(504))
-    (directory / package.bill_of_materials("1.2.3")).write_text('{"bomFormat": "CycloneDX", "components": [{}]}')
+    (directory / package.bill_of_materials("1.2.3")).write_text(json.dumps({"bomFormat": "CycloneDX", "components": [
+        {"purl": "pkg:golang/golang.org/x/sys@v0.1.0"}, {"purl": "pkg:npm/next@16.0.0"}]}))
 
 
 class PackageTests(unittest.TestCase):
@@ -292,6 +293,31 @@ class PackageTests(unittest.TestCase):
                 package.check_bundle(crafted)
             self.assertIn(expected, str(caught.exception))
 
+    def test_materials_list_the_modules_and_what_the_pages_are_built_from(self):
+        modules = {"bomFormat": "CycloneDX", "specVersion": "1.6", "serialNumber": "urn:uuid:1", "metadata": {
+            "timestamp": "2026-01-01T00:00:00Z", "component": {"bom-ref": "pkg:golang/whalebridge@v0.0.0", "name": "whalebridge", "version": "v0.0.0"}},
+            "components": [{"bom-ref": "pkg:golang/golang.org/x/sys@v0.1.0", "purl": "pkg:golang/golang.org/x/sys@v0.1.0"}],
+            "dependencies": [{"ref": "pkg:golang/whalebridge@v0.0.0", "dependsOn": ["pkg:golang/golang.org/x/sys@v0.1.0"]}]}
+        packages = {"bomFormat": "CycloneDX", "serialNumber": "urn:uuid:2", "metadata": {
+            "timestamp": "2026-01-02T00:00:00Z", "component": {"bom-ref": "whalebridge-web@1.2.3", "name": "web", "purl": "pkg:npm/whalebridge-web@1.2.3"}},
+            "components": [{"bom-ref": "react@19.0.0", "purl": "pkg:npm/react@19.0.0"}, {"bom-ref": "next@16.0.0", "purl": "pkg:npm/next@16.0.0"}],
+            "dependencies": [{"ref": "whalebridge-web@1.2.3", "dependsOn": ["react@19.0.0", "next@16.0.0"]}, {"ref": "next@16.0.0", "dependsOn": ["react@19.0.0"]}]}
+        self.write({"modules.json": json.dumps(modules), "packages.json": json.dumps(packages)})
+        text = self.run_script("materials", "modules.json", "packages.json", "1.2.3")
+        self.assertEqual(text, self.run_script("materials", "modules.json", "packages.json", "1.2.3"))
+        made = json.loads(text)
+        self.assertNotIn("serialNumber", made)
+        self.assertNotIn("timestamp", made["metadata"])
+        self.assertEqual(made["metadata"]["component"]["version"], "1.2.3")
+        self.assertEqual([part["bom-ref"] for part in made["components"]],
+                         ["pkg:golang/golang.org/x/sys@v0.1.0", "next@16.0.0", "react@19.0.0", "whalebridge-web@1.2.3"])
+        rows = {row["ref"]: row.get("dependsOn") for row in made["dependencies"]}
+        self.assertEqual(rows["pkg:golang/whalebridge@v0.0.0"], ["pkg:golang/golang.org/x/sys@v0.1.0", "whalebridge-web@1.2.3"])
+        self.assertEqual(rows["whalebridge-web@1.2.3"], ["next@16.0.0", "react@19.0.0"])
+        self.assertEqual(rows["next@16.0.0"], ["react@19.0.0"])
+        self.write({"packages.json": "{}"})
+        self.assertIn("CycloneDX", self.run_script("materials", "modules.json", "packages.json", "1.2.3", ok=False))
+
     def test_versions_must_agree(self):
         for tag in ("1.2.3", "v1.2", "v01.2.3", "v1.2.3-rc1", "v1.2.3-rc.0", "v1.2.3-rc.01", "v1.2.3-beta.1", "v1.2.3-rc.1\n",
                     "v1.2.3\n", "latest"):
@@ -403,6 +429,14 @@ class PackageTests(unittest.TestCase):
         write_packages(release, programs, marker="msi")
         self.sums(".release", assets, "./")
         self.assertIn("缺少包管理器标记", self.run_script("verify", TAG, ok=False))
+        # The bill of materials names both halves of what a program is made of.
+        listed = release / package.bill_of_materials("1.2.3")
+        for parts, expected in (([{"purl": "pkg:golang/golang.org/x/sys@v0.1.0"}], "没有列出网页的 npm 依赖"),
+                                ([{"purl": "pkg:npm/next@16.0.0"}], "没有列出 Go 模块")):
+            write_packages(release, programs)
+            listed.write_text(json.dumps({"bomFormat": "CycloneDX", "components": parts}))
+            self.sums(".release", assets, "./")
+            self.assertIn(expected, self.run_script("verify", TAG, ok=False))
         write_packages(release, programs)
         self.sums(".release", assets, "./")
         # A manifest for other programs, or another version, would be refused by every updater.

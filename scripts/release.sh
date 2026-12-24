@@ -46,21 +46,16 @@ mv "$tmp/whalebridge.rb" .release/
 ./scripts/packages.sh "$version" .release
 ./scripts/msi.sh "$version" .release
 
-# What the programs are built from. The generator reads the modules, the version is added here:
-# it would take it from the tags of the repository, which a checkout need not have.
+# What the programs are built from: the Go modules, and the npm packages of the pages that are
+# compiled into them. The first generator reads the modules, the second the lockfile of web/,
+# which is what build.sh installed from. The version is added when the two are put together:
+# a generator would take it from the tags of the repository, which a checkout need not have.
 GOBIN=$tmp/bin go install "github.com/CycloneDX/cyclonedx-gomod/cmd/cyclonedx-gomod@$CYCLONEDX"
 "$tmp/bin/cyclonedx-gomod" mod -type application -json -licenses -std -short-purls -noserial -notimestamp \
-    -output "$tmp/materials.json" .
-python3 -c '
-import json, sys
-source, version, target = sys.argv[1:]
-with open(source, encoding="utf-8") as file:
-    materials = json.load(file)
-materials["metadata"]["component"]["version"] = version
-with open(target, "w", encoding="utf-8") as file:
-    json.dump(materials, file, ensure_ascii=False, indent=2)
-    file.write("\n")
-' "$tmp/materials.json" "$version" ".release/whalebridge-$version.cdx.json"
+    -output "$tmp/modules.json" .
+npm --prefix web sbom --sbom-format cyclonedx --package-lock-only --omit dev --omit optional > "$tmp/packages.json"
+python3 scripts/package.py materials "$tmp/modules.json" "$tmp/packages.json" "$version" > "$tmp/materials.json"
+mv "$tmp/materials.json" ".release/whalebridge-$version.cdx.json"
 
 # 64 is the full length of a SHA-256 commit name, shorter ones are left as they are.
 revision=$(git describe --always --dirty --abbrev=64 --exclude='*')
