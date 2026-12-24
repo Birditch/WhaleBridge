@@ -34,15 +34,15 @@
 
 ## 准备程序
 
-0.4.0 还没有 Release，要自己构建。需要 Git 和 Go（版本见 [development.md](development.md#环境)）：
+0.4.0 还没有 Release，要自己构建。需要 Git 和 Go；带门户的话还需要 Node.js，用来构建门户的网页（版本见 [development.md](development.md#环境)）：
 
 ```sh
 git clone https://github.com/Birditch/WhaleBridge.git
 cd WhaleBridge
-./scripts/build.sh
+WHALE_WEB=build ./scripts/build.sh      # 只用手工模式、不要门户的：WHALE_WEB=skip
 ```
 
-`dist/` 里会有六个平台的程序和 `SHA256SUMS`。构建出来的 `whalebridge-<系统>-<架构>` 就是 `whale`，同一个程序担任所有角色。下文的 `whale` 指你自己电脑上的那一个。
+`dist/` 里会有六个平台的程序和 `SHA256SUMS`。运行门户的服务器上不需要 Node.js，网页已经编在程序里。构建出来的 `whalebridge-<系统>-<架构>` 就是 `whale`，同一个程序担任所有角色。下文的 `whale` 指你自己电脑上的那一个。
 
 <a id="带门户"></a>
 

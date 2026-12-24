@@ -34,7 +34,7 @@
 | 服务器 | Linux，`amd64` 或 `arm64`；Docker（含 Compose 插件和 BuildKit）、nginx、`sha256sum` |
 | PostgreSQL | 可选。不配就用自带的 SQLite 文件 |
 | GitHub OAuth App | 门户只支持 GitHub 登录 |
-| 一台你自己的电脑 | 生成配置和保管离线 CA。自己构建时还要 Go 和 Git，见 [development.md](development.md) |
+| 一台你自己的电脑 | 生成配置和保管离线 CA。自己构建时还要 Go、Git 和 Node.js（构建门户的网页），见 [development.md](development.md)。服务器上不需要它们 |
 
 ### 一、生成中继与门户的配置
 
@@ -212,7 +212,7 @@ sudo /opt/whalebridge/deploy-hub.sh /path/to/dist
 脚本依次做这些事，任何一步失败都会停下：
 
 1. 确认九个文件都在，并用 `SHA256SUMS` 核对在场的文件。
-2. 运行本机架构的 Linux 程序，读出版本和修订；确认清单写的是这个版本。它**不核对清单的签名**。
+2. 运行本机架构的 Linux 程序，读出版本和修订；确认清单写的是这个版本。它**不核对清单的签名**。再确认程序里带着这一版的网页：没有网页的程序也能启动并通过健康检查，但首页、控制台和批准登录的页面都打不开，所以这里直接拒绝。
 3. 用 `build/` 构建镜像 `whalebridge:<版本>-<修订>`。
 4. 把新的程序文件放进 `relay/downloads.new`，再整体换成 `relay/downloads`；原来的一套留作 `relay/downloads.previous`。
 5. 把 `.env` 的 `WB_IMAGE` 改成新镜像，`docker compose up -d`。

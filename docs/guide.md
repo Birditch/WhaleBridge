@@ -41,6 +41,8 @@ mkdir -p ~/.local/bin && mv whale ~/.local/bin/whale
 
 自己把 `~/.local/bin` 加进 `PATH`。
 
+这样构建的程序不带门户的网页，登录、接出服务、访问别的设备都不受影响。网页只有运行门户的那台机器用得上，构建它另外需要 Node.js，见 [development.md](development.md#构建)。
+
 ### 从门户安装
 
 ```sh

@@ -32,7 +32,7 @@
 | `whalebridge-<版本>-<x64\|arm64>.msi` | 2 | Windows 安装包，**没有代码签名** |
 | `whalebridge-docker-linux-<架构>.tar.gz` | 2 | 镜像归档，用 `docker load` 导入。没有推送到任何镜像仓库 |
 | `whalebridge-v<版本>.tar.gz` | 1 | 完整包：六个程序、源码、文档和部署模板 |
-| `whalebridge-<版本>.cdx.json` | 1 | CycloneDX 格式的依赖清单 |
+| `whalebridge-<版本>.cdx.json` | 1 | CycloneDX 格式的依赖清单：程序用到的 Go 模块，和构建网页用到的 npm 包（取自 `web/package-lock.json`，不含开发工具）。页面里的 React 是 Next.js 自己包里带的那一份，清单里它算在 `next` 名下，准确的版本写在 `NOTICE` 里 |
 | `whalebridge.rb` | 1 | Homebrew 公式 |
 | `SETUP.md` | 1 | 安装说明 |
 | `RELEASE.json` | 1 | 自动更新用的清单：版本号，六个程序的大小与 SHA-256 |
@@ -181,16 +181,18 @@ rev=$(git rev-parse --short=12 HEAD)
 src=$(mktemp -d)
 git archive HEAD | tar -xf - -C "$src"
 cd "$src"
-REVISION=$rev ./scripts/build.sh
+WHALE_WEB=build REVISION=$rev ./scripts/build.sh
 go run scripts/sign-release.go -key <发布签名私钥> -dir dist -version 0.4.0
 ```
 
+- 需要 Go 和 Node.js（版本见 [development.md](development.md#环境)），并且要联网：构建网页时 `npm ci` 按 `web/package-lock.json` 下载依赖。
+- `WHALE_WEB=build` 要求网页一定构建出来。不写它，在没有 Node.js 的电脑上也能编译成功，只是程序里没有网页；这样的程序 `deploy-hub.sh` 不接受。
 - 导出的目录里没有 Git 仓库，所以**必须**给 `REVISION`，否则部署脚本读不出正确的修订。
 - `dist/` 里得到六个程序、`SHA256SUMS`、`SHA256SUMS.sig`、`RELEASE.json`、`RELEASE.json.sig`，可以直接交给 `deploy-hub.sh`。
 - `-version` 必须等于程序的版本，部署脚本会核对。
 - 用自己的密钥时，先把公钥写进 `internal/agent/update.go` 的 `ReleaseKeys` 再构建，否则设备不认这份签名。
 
-完整演练一遍发布资产（需要 Docker 与 buildx，并联网下载固定版本的工具）：
+完整演练一遍发布资产（需要 Docker 与 buildx、Node.js，并联网下载固定版本的工具和网页的依赖）：
 
 ```sh
 ./scripts/release.sh v0.4.0 --allow-dirty
@@ -203,7 +205,7 @@ go run scripts/sign-release.go -key <发布签名私钥> -dir dist -version 0.4.
 ### 一、准备
 
 1. 改 `internal/version/version.go` 的 `Current`。
-2. 改引用它的文件：`compose.yaml`、`deploy/compose.device.yaml`、`deploy/compose.hub.yaml`、`scripts/compose_smoke.py`、`scripts/check-deploy.sh`、`SETUP.md`、`SECURITY.md`。漏了哪个，`python3 scripts/package.py audit` 会指出来。
+2. 改引用它的文件：`compose.yaml`、`deploy/compose.device.yaml`、`deploy/compose.hub.yaml`、`scripts/compose_smoke.py`、`scripts/check-deploy.sh`、`SETUP.md`、`SECURITY.md`，以及 `web/package.json` 和 `web/package-lock.json` 里网页自己的版本号（在 `web/` 里运行 `npm version X.Y.Z --no-git-tag-version` 会两处一起改）。漏了哪个，`python3 scripts/package.py audit` 会指出来。网页是按这个版本号命名的，发布时靠它确认每个程序都带着这一版的网页。
 3. 在 `CHANGELOG.md` 写 `## [X.Y.Z]` 小节，更新 `RELEASE.md`。Release 的正文就是 `RELEASE.md` 全文加上变更记录里这个版本的小节。候选版本按 `X.Y.Z-rc.N` 找小节，找不到就只用 `RELEASE.md`。
 4. 确认旧版本还能升上来：`whale version` 的格式和 `whale daemon --check` 的结论行不能变，新版本要读得懂旧版本的状态目录。
 5. 数据库的表结构变了的，写清楚迁移和回滚。

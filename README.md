@@ -117,6 +117,8 @@ flowchart LR
 go build -o whale ./cmd/whale && ./whale version
 ```
 
+这样得到的程序命令行齐全，日常使用足够。门户的网页是另外构建的（Next.js，需要 Node.js）：只有要自己运行门户时才用得上，那时改用 `./scripts/build.sh`，见[开发文档](docs/development.md#构建)。
+
 各种方式的细节见[使用指南](docs/guide.md#安装)。
 
 ## 平台支持
