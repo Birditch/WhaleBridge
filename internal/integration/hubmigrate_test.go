@@ -9,7 +9,9 @@ import (
 	"encoding/pem"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -42,17 +44,26 @@ INSERT INTO wb_meta VALUES ('schema', '1'), ('born', '1750000000');
 INSERT INTO wb_users VALUES (2001, 'alice', '', '', 1750000001, 1750000001, 0), (2002, 'bob', '', '', 1750000002, 1750000002, 0);
 `
 
-// records is a database file open beside the hub, which has to be stopped.
+// records is the hub's database open beside the hub, which has to be stopped:
+// its SQLite file, or the PostgreSQL database the tests were pointed at.
 type records struct {
 	t  *testing.T
 	db *sql.DB
+	pg bool
 }
 
 func (d records) exec(query string, args ...any) {
 	d.t.Helper()
+	if d.pg {
+		// PostgreSQL wants its placeholders numbered.
+		n := 0
+		query = placeholder.ReplaceAllStringFunc(query, func(string) string { n++; return "$" + strconv.Itoa(n) })
+	}
 	_, e := d.db.Exec(query, args...)
 	must(d.t, e)
 }
+
+var placeholder = regexp.MustCompile(`\?`)
 
 // dump reads what a query yields as one string a row.
 func (d records) dump(query string) (out []string) {
@@ -95,10 +106,15 @@ func (r *hubRig) file() string { return filepath.Join(r.root, "kit", "relay", "d
 
 func (r *hubRig) records() records {
 	r.t.Helper()
+	if os.Getenv("WHALEBRIDGE_TEST_POSTGRES") != "" {
+		db, e := sql.Open("postgres", hub.SettingsOf(loadTest(r.t, filepath.Join(r.root, "kit", "relay", "bridge.yaml"))).DSN)
+		must(r.t, e)
+		return records{r.t, db, true}
+	}
 	db, e := sql.Open("sqlite", r.file())
 	must(r.t, e)
 	db.SetMaxOpenConns(1)
-	return records{r.t, db}
+	return records{r.t, db, false}
 }
 
 // from03 stops the hub, puts a database of 0.3 in the place of its own and
@@ -116,15 +132,25 @@ func (r *hubRig) rewind(fill func(records)) {
 	}
 	d := r.records()
 	defer d.db.Close()
-	d.exec(schema03)
+	// In PostgreSQL the database stays and its tables go.
+	for _, table := range hubTables {
+		if d.pg {
+			d.exec("DROP TABLE IF EXISTS " + table)
+		}
+	}
+	for _, stmt := range strings.Split(schema03, ";\n") {
+		if strings.TrimSpace(stmt) != "" {
+			d.exec(stmt)
+		}
+	}
 	fill(d)
 }
 
+// stage03 is the rig for a test that puts a database of 0.3 under the hub.
+// Like every other it runs on SQLite, or on PostgreSQL when the tests were
+// pointed at one: the layout of 0.3 was made by the same statements on both.
 func stage03(t *testing.T, tune func(*hub.Config)) *hubRig {
 	t.Helper()
-	if os.Getenv("WHALEBRIDGE_TEST_POSTGRES") != "" {
-		t.Skip("旧库的样子在这里是一个 SQLite 文件")
-	}
 	return hubStage(t, tune)
 }
 
@@ -172,11 +198,13 @@ const (
 	linkD = "dddddddddddddddddddddddddd"
 )
 
-const newLayout = "SELECT 'd', id, uid, name, fingerprint, created, expires, '', '', '', '', '' FROM wb_devices UNION ALL " +
-	"SELECT 's', id, uid, name, device, proto, mode, paused, link, host, allow, created FROM wb_services ORDER BY 1, 2"
+// Numbers are read as text: the two halves of a union have to agree on the
+// type of every column in PostgreSQL, which SQLite does not ask.
+const newLayout = "SELECT 'd', id, CAST(uid AS TEXT), name, fingerprint, CAST(created AS TEXT), CAST(expires AS TEXT), '', '', '', '', '' FROM wb_devices UNION ALL " +
+	"SELECT 's', id, CAST(uid AS TEXT), name, device, proto, mode, CAST(paused AS TEXT), link, host, allow, CAST(created AS TEXT) FROM wb_services ORDER BY 1, 2"
 
-const oldLayout = "SELECT 'b', id, uid, name, created, paused, link FROM wb_bridges UNION ALL " +
-	"SELECT 'i', id, bridge, role, label, fingerprint, created || '/' || expires FROM wb_identities ORDER BY 1, 2"
+const oldLayout = "SELECT 'b', id, CAST(uid AS TEXT), name, CAST(created AS TEXT), CAST(paused AS TEXT), link FROM wb_bridges UNION ALL " +
+	"SELECT 'i', id, bridge, role, label, fingerprint, CAST(created AS TEXT) || '/' || CAST(expires AS TEXT) FROM wb_identities ORDER BY 1, 2"
 
 // TestMigrationKeepsMachinesConnected: a hub of 0.3 with machines in use is
 // started as 0.4. The machines notice nothing: same names in their
@@ -358,7 +386,8 @@ func TestMigrationIsOneChange(t *testing.T) {
 				d.exec(stmt)
 			}
 		}
-		d.exec("CREATE TRIGGER halfway BEFORE INSERT ON wb_services WHEN NEW.id = 'b-two' BEGIN SELECT RAISE(ABORT, 'halfway'); END")
+		// Both become services of one protocol, and here no two may be.
+		d.exec("CREATE UNIQUE INDEX halfway ON wb_services (proto)")
 	})
 	path := filepath.Join(r.root, "kit", "relay", "bridge.yaml")
 	for range 2 {
@@ -383,7 +412,7 @@ func TestMigrationIsOneChange(t *testing.T) {
 		d.db.Close()
 	}
 	d := r.records()
-	d.exec("DROP TRIGGER halfway")
+	d.exec("DROP INDEX halfway")
 	d.db.Close()
 	r.relay = launch(t, path)
 	r.hub = hub.Of(r.relay)

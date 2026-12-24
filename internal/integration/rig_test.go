@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"io"
@@ -50,9 +51,13 @@ type hubRig struct {
 
 const hubTestSecret = "0123456789abcdef0123456789abcdef01234567"
 
+// hubTables are the tables a hub ever made: those of this layout and those
+// of the one before.
+var hubTables = []string{"wb_meta", "wb_users", "wb_sessions", "wb_keys", "wb_devices", "wb_services", "wb_totals", "wb_usage", "wb_audit", "wb_bridges", "wb_identities"}
+
 // hubStage starts the rig. With WHALEBRIDGE_TEST_POSTGRES set to a database
-// address the hub keeps its records there instead of in SQLite; the tables
-// are emptied first, so point it at a database made for tests.
+// address the hub keeps its records there instead of in SQLite; the hub's
+// tables are dropped first, so point it at a database made for tests.
 func hubStage(t *testing.T, tune func(*hub.Config)) *hubRig {
 	t.Helper()
 	r := &hubRig{t: t, root: t.TempDir(), challenges: map[string]string{}, echo: listener(t)}
@@ -111,15 +116,16 @@ func hubStage(t *testing.T, tune func(*hub.Config)) *hubRig {
 	must(t, e)
 	must(t, os.WriteFile(filepath.Join(dir, "hub.yaml"), raw, 0600))
 	if c.Database != "" {
-		s := loadTest(t, filepath.Join(dir, "bridge.yaml"))
-		store, e := hub.OpenStore(hub.SettingsOf(s).DSN, "")
+		// A database nobody has opened before, which the SQLite file of every
+		// other run is. Not through the hub's own store: that would first
+		// bring up to date, or refuse, whatever the test before left there.
+		db, e := sql.Open("postgres", hub.SettingsOf(loadTest(t, filepath.Join(dir, "bridge.yaml"))).DSN)
 		must(t, e)
-		for _, table := range []string{"wb_meta", "wb_users", "wb_sessions", "wb_keys", "wb_devices", "wb_services", "wb_totals", "wb_usage", "wb_audit", "wb_bridges", "wb_identities"} {
-			if !store.Missing(table) {
-				must(t, store.Exec("DELETE FROM "+table+" WHERE 1 = 1"))
-			}
+		for _, table := range hubTables {
+			_, e = db.Exec("DROP TABLE IF EXISTS " + table)
+			must(t, e)
 		}
-		store.DB.Close()
+		must(t, db.Close())
 	}
 	relay.Close()
 	admin.Close()
