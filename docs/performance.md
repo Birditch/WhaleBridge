@@ -923,7 +923,7 @@ caffeinate -is python3 bench/soak.py --label v0.3.0 --bin $NEW --duration 24h --
 - **长时间运行。** 前面[长时间运行](#长时间运行)的 2 小时是 0.3.0 的，0.4.0 没有再跑。
 - **预备连接接近名额时的中继。** 只量到 330 条，16384 条时的内存和 CPU 是按比例推算的。
 - **macOS 和 Windows 上的资源占用。** 测的都是 Linux arm64 的程序。
-- **真实的应用。** 目标是回显服务，没有 SSH、数据库、远程桌面，也没有 Orca。
+- **真实的应用。** 测量的目标都是回显服务，没有 SSH、数据库、远程桌面，也没有 Orca。真实的应用能不能用是另一回事，OpenSSH、nginx 和 PostgreSQL 有一份[兼容测试的记录](results/v0.4.0/apps/README.md)，那里出现的数字不是性能测量。
 
 ## 没有测的
 
@@ -969,6 +969,7 @@ caffeinate -is python3 bench/soak.py --label v0.3.0 --bin $NEW --duration 24h --
 | `bulkrep-0.3`、`bulkrep-0.4`、`compare-bulkrep-0.3-bulkrep-0.4` | 大文件两格的重复，各 20 轮，每 4 轮换一次版本 |
 | `lsrep-0.3`、`lsrep-0.4`、`compare-lsrep-0.3-lsrep-0.4`、`latency-spike` | 恢复对照里一行候选差别的重复：`latency-spike` 各 10 轮。`latency-spike` 目录里是判读的过程 |
 | `portal-vs-manual` | 门户模式对手工模式：每一轮的原始结果、汇总、预备连接的开销，以及测法和复现用的脚本 |
+| `apps` | 不是性能测量：真实应用的兼容测试，OpenSSH、nginx、PostgreSQL 经私有访问，含脚本 |
 
 ## 复现
 

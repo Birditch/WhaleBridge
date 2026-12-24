@@ -174,7 +174,7 @@ Notes:
 - Use `tcp` for services such as databases and Redis, and keep their own passwords.
 - gRPC can be exposed with `tcp`; it has not been tested separately.
 - UDP is not implemented.
-- The automated tests use simulated TCP, HTTP and WebSocket services. These real applications have not been verified one by one.
+- The automated tests use simulated TCP, HTTP and WebSocket services. Of real applications, OpenSSH, nginx and PostgreSQL have been verified over private access ([record, in Chinese](../results/v0.4.0/apps/README.md)); the others have not been verified one by one.
 
 The [Orca template](../orca-integration.md) (in Chinese) has its own document.
 

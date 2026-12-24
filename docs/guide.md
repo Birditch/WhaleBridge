@@ -172,7 +172,7 @@ whale service add orca                      # Orca，见 Orca 模板
 - 数据库、Redis 一类的服务用 `tcp`，并且保留它们自己的密码。
 - gRPC 可以用 `tcp` 接出，没有单独测试过。
 - UDP 没有实现。
-- 自动化测试用的是模拟的 TCP、HTTP 和 WebSocket 服务，没有拿这些真实应用逐个验证过。
+- 自动化测试用的是模拟的 TCP、HTTP 和 WebSocket 服务。真实的应用里，OpenSSH、nginx 和 PostgreSQL 的私有访问验证过（[记录](results/v0.4.0/apps/README.md)），其余的没有逐个验证。
 
 [Orca 模板](orca-integration.md)有单独的说明。
 

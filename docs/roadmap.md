@@ -20,7 +20,7 @@
 | 协议：TCP、HTTP、WebSocket | 已完成 | gRPC 走 TCP（私有方式）可用，未单独测试 |
 | 访问方式：private / login / link / public | 已完成 | login、public 需要运营者配置 `tunnel.domain` |
 | 目标范围保护（回环 / 显式放开的私有网段） | 已完成 | |
-| 服务模板：ssh、web、api、ws、nas、rdp、vnc、tcp、orca | 已完成 | 模板只是一组默认值；除回显与 HTTP 测试站点外，**没有对接真实应用逐一验证** |
+| 服务模板：ssh、web、api、ws、nas、rdp、vnc、tcp、orca | 已完成 | 模板只是一组默认值。真实应用只验证了 `ssh`、`web`、`tcp` 三个模板的私有访问（OpenSSH、nginx、PostgreSQL，[记录](results/v0.4.0/apps/README.md)），**其余没有对接真实应用逐一验证** |
 | UDP 服务 | 计划中 | 见下文 |
 | 点对点直连 | 计划中 | 见下文 |
 | 一个门户下多个中继 | 计划中 | 接口里已有“设备该用哪个中继”的位置，只会返回一个 |
@@ -123,5 +123,5 @@ STUN 类探测、以及基于 UDP 的传输。它同时会改变安全模型—�
 1. 在真实的 Windows 上验证后台服务与 MSI，把“实验性”变成“已完成”或者修到能用。
 2. 完成一次真实的 0.4 发布：签名、各渠道按 [releasing.md](releasing.md) 逐个配置。
 3. 生产门户从 0.3 升级到 0.4，并决定是否提供网页域名（`tunnel.domain`）。
-4. 对真实应用逐个做兼容性验证并记录（SSH、常见 Web 应用、NAS 管理页、Orca），现在只有模拟服务的测试。
+4. 对真实应用逐个做兼容性验证并记录。现在只有 OpenSSH、nginx、PostgreSQL 经私有访问在容器里走过一遍（[记录](results/v0.4.0/apps/README.md)）；还差 `login`、`link`、`public` 三种方式，常见 Web 应用、NAS 管理页、远程桌面和 Orca，以及真实的网络。
 5. 本地 API，使系统级服务不必每条命令都提权。

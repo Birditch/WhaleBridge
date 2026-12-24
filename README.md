@@ -157,7 +157,7 @@ go build -o whale ./cmd/whale && ./whale version
 | 虚拟网卡 | 计划中 |
 | 图形界面客户端 | 计划中 |
 
-“已完成”指有代码、有自动化测试。测试用的是模拟的服务，没有对各种真实应用逐个验证。取舍的依据见[路线图](docs/roadmap.md)。
+“已完成”指有代码、有自动化测试。测试用的是模拟的服务；真实的应用只验证过 OpenSSH、nginx 和 PostgreSQL 的私有访问（[记录](docs/results/v0.4.0/apps/README.md)），其余没有逐个验证。取舍的依据见[路线图](docs/roadmap.md)。
 
 ## 文档
 

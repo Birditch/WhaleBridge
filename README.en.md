@@ -163,7 +163,7 @@ Whoever visits a `login`, `link` or `public` service does not need to install an
 | Virtual network interface | Planned |
 | Graphical client | Planned |
 
-“Done” means there is code and there are automated tests. The tests use simulated services; the various real applications have not been verified one by one. The reasoning behind the choices is in the [roadmap](docs/en/roadmap.md).
+“Done” means there is code and there are automated tests. The tests use simulated services; of real applications only OpenSSH, nginx and PostgreSQL have been verified, over private access ([record, in Chinese](docs/results/v0.4.0/apps/README.md)), and the others have not been verified one by one. The reasoning behind the choices is in the [roadmap](docs/en/roadmap.md).
 
 ## Documentation
 

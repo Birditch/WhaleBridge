@@ -99,7 +99,7 @@ ssh-keygen -Y verify -f allowed_signers -I whalebridge-release \
 
 - **不是端到端加密。** 中继转发字节，技术上能读到应用自己没有加密的内容。需要中继也看不到时，用 SSH、HTTPS 这类自己加密的协议。
 - **没有 UDP、点对点直连和多中继。** TCP 服务只能私有访问。
-- **真实应用没有逐个验证。** 测试用的是模拟的服务，没有对真实的 SSH、NAS、远程桌面等分别验证，也没有完整走通真实的 Orca 配对。
+- **真实应用只验证了一小部分。** 自动化测试用的是模拟的服务。OpenSSH（含 scp、sftp、rsync、端口转发）、nginx 和 PostgreSQL 经私有访问在一个容器里走通过，见 [docs/results/v0.4.0/apps/](docs/results/v0.4.0/apps/README.md)；NAS、远程桌面、VNC，以及 `login`、`link`、`public` 方式下的真实应用都没有验证，也没有完整走通真实的 Orca 配对。
 - **Windows。** 后台服务和 MSI 没有在 Windows 上运行过。
 - **macOS 登录项与 Linux systemd 用户服务在真机上的行为**：开机自启、休眠唤醒后的恢复，没有在真机上验证。
 - **用真实 GitHub 账号从登录到批准的完整过程**，以及门户的网页在 Chrome 以外的浏览器里的表现。

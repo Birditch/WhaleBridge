@@ -22,7 +22,7 @@ What the statuses mean:
 | Protocols: TCP, HTTP, WebSocket | Done | gRPC works over TCP (private access); not tested separately |
 | Ways of access: private / login / link / public | Done | login and public need the operator to configure `tunnel.domain` |
 | Target range protection (loopback / explicitly allowed private networks) | Done | |
-| Service templates: ssh, web, api, ws, nas, rdp, vnc, tcp, orca | Done | A template is only a set of defaults; apart from echo and HTTP test sites, **they have not been verified one by one against real applications** |
+| Service templates: ssh, web, api, ws, nas, rdp, vnc, tcp, orca | Done | A template is only a set of defaults. Against real applications only the private access of the `ssh`, `web` and `tcp` templates has been verified (OpenSSH, nginx, PostgreSQL; [record, in Chinese](../results/v0.4.0/apps/README.md)); **the others have not been verified one by one against real applications** |
 | UDP services | Planned | See below |
 | Direct peer-to-peer connections | Planned | See below |
 | Several relays under one hub | Planned | The API already has a place for “which relay the device should use”; it only ever returns one |
@@ -125,5 +125,5 @@ Ordered by “making what already exists really usable”, not by new features:
 1. Verify the background service and the MSI on real Windows, and turn “experimental” into “done” or fix it until it works.
 2. Complete one real release of 0.4: signing, and configuring each channel one by one according to [releasing.md](../releasing.md) (in Chinese).
 3. Upgrade the production hub from 0.3 to 0.4, and decide whether to provide a web domain (`tunnel.domain`).
-4. Verify compatibility with real applications one by one and record it (SSH, common web applications, NAS administration pages, Orca); at present there are only tests with simulated services.
+4. Verify compatibility with real applications one by one and record it. So far only OpenSSH, nginx and PostgreSQL have been walked through over private access, in a container ([record, in Chinese](../results/v0.4.0/apps/README.md)); still missing are the `login`, `link` and `public` modes, common web applications, NAS administration pages, remote desktop and Orca, and real networks.
 5. A local API, so that a system-level service does not need elevation for every command.
