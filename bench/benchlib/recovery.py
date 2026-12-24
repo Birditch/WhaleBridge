@@ -6,7 +6,7 @@ import dataclasses
 
 from . import core
 from .core import spread
-from .report import num, ranged, sides, table
+from .report import CHANCE, chance, num, ranged, sides, table
 
 # v0.2.0 only looks at idle connections on this rhythm. Faults start at a
 # random point of one period, otherwise every round would hit the same phase.
@@ -291,7 +291,7 @@ def compare(a, b):
         for i, (key, title) in enumerate(COMPARED):
             p, q = x["metrics"].get(key), y["metrics"].get(key)
             data[name][key] = {"before": p, "after": q}
-            rows.append([f"`{name}` {x['title']}" if i == 0 else "", title, seen(p, x["rounds"]), seen(q, y["rounds"]), num(q["median"] - p["median"]) if p and q else "—", f"{x['rounds']} / {y['rounds']}" if i == 0 else ""])
+            rows.append([f"`{name}` {x['title']}" if i == 0 else "", title, seen(p, x["rounds"]), seen(q, y["rounds"]), num(q["median"] - p["median"]) if p and q else "—", chance(p, q), f"{x['rounds']} / {y['rounds']}" if i == 0 else ""])
         counts.append([f"`{name}`", errors(x["during"]), errors(y["during"]), errors(x["after"]), errors(y["after"]), "不适用" if x["ready_but_failed"] is None else f"{x['ready_but_failed']} / {y['ready_but_failed']}", f"{x['ok_but_not_ready']} / {y['ok_but_not_ready']}", *(" / ".join(str(c["sessions"][state]) for state in ("survived", "lost", "hanging")) for c in (x, y)), f"{x['ledger']['replayed']} / {y['ledger']['replayed']}"])
         data[name]["counts"] = {side: {k: c[k] for k in ("during", "after", "ready_but_failed", "ok_but_not_ready", "never_recovered", "sessions", "ledger")} for side, c in (("before", x), ("after", y))}
     return rows, counts, data
@@ -303,7 +303,7 @@ def compare_markdown(a, b):
     if left := [k for k in {**a["scenarios"], **b["scenarios"]} if k not in data]:
         warnings.append("未比较只在一侧存在或步骤不同的场景：" + "、".join(left))
     return "\n".join([
-        f"# 恢复对照：{a['label']} → {b['label']}\n", sides(a, b), "单位秒，数值为各轮中位数，括号内为最小–最大。\n", *(f"**{w}**\n" for w in warnings),
-        table(["场景", "指标", a["label"], b["label"], "差值", "轮数 前/后"], rows),
+        f"# 恢复对照：{a['label']} → {b['label']}\n", sides(a, b), "单位秒，数值为各轮中位数，括号内为最小–最大。\n", CHANCE + "某一轮没有这个时刻（状态没有翻转、会话一直挂着），那一轮不进入检验。\n", *(f"**{w}**\n" for w in warnings),
+        table(["场景", "指标", a["label"], b["label"], "差值", "p", "轮数 前/后"], rows),
         "## 失败与状态一致性\n",
         table(["场景", f"故障期间失败 {a['label']}", f"故障期间失败 {b['label']}", f"解除后失败 {a['label']}", f"解除后失败 {b['label']}", "Ready=true 却失败 前/后", "Ready=false 却成功 前/后", f"长会话 存活/断开/挂起 {a['label']}", f"长会话 存活/断开/挂起 {b['label']}", "重复投递 前/后"], counts)]), data

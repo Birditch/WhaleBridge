@@ -50,6 +50,24 @@ python3 bench/compare.py before after --write
 
 `recover.py` 同样支持 `--rounds $n --resume`。对比表会列出两侧的程序、负载和配置差异，两组波动区间重叠的变化会单独标注，不能当作结论。
 
+### 区间不重叠也不等于有差别
+
+对比表的“p”一列是 Mann-Whitney 秩检验：假设两个版本没有差别，各轮的名次偶然差到这个程度的概率。各跑 3 轮时它最小只能到 0.10，也就是两个相同的程序有一成的机会区间完全不重叠；各跑 5 轮最小是 0.008。一张对比表有上百行，其中总会有几行碰巧不重叠。
+
+0.3.0 的最终对照里就有一例。`loss2/mixed` 的下载，3 轮对 3 轮是 0.32 对 0.24 MiB/s，区间不重叠。把这一格单独拿出来，两个版本交替各跑 20 轮，中位数是 0.268 对 0.258 MiB/s，p = 0.47。
+
+所以某一行的差别要写进结论，先单独重复这一格，判据在重复之前定下：
+
+```sh
+for n in 4 8 12 16 20; do
+  python3 bench/run.py --label repeat-old --bin $OLD --quick --only loss2/mixed --rounds $n --resume
+  python3 bench/run.py --label repeat-new --bin $NEW --quick --only loss2/mixed --rounds $n --resume
+done
+python3 bench/compare.py repeat-old repeat-new --write
+```
+
+幅度远大于各轮出入的差别（几秒对零点几秒），或者几次独立的对照里方向都一致的差别，不需要这一步。
+
 ## 命令一览
 
 | 命令 | 在哪里跑 | 时长 | 输出，位于 `docs/results/v0.3.0/<标签>/` |

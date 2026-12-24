@@ -199,6 +199,37 @@ def slope(points):
     return {"slope": k, "intercept": my - k * mx, "r2": 1.0 if syy == 0 else sxy * sxy / (sxx * syy), "n": n}
 
 
+def rank_test(a, b):
+    """Two-sided Mann-Whitney U over two groups of rounds: how likely two
+    samples of one distribution differ in rank at least this much. Exact where
+    no value occurs twice, otherwise the normal approximation with the tie and
+    continuity corrections. With three rounds a side it cannot go below 0.1."""
+    a, b = ([v for v in rows if v is not None] for rows in (a, b))
+    n, m = len(a), len(b)
+    if not n or not m:
+        return None
+    pooled, rank, ties, i = sorted(a + b), {}, 0, 0
+    while i < n + m:
+        j = i
+        while j < n + m and pooled[j] == pooled[i]:
+            j += 1
+        rank[pooled[i]] = (i + j + 1) / 2
+        ties += (j - i) ** 3 - (j - i)
+        i = j
+    u = sum(rank[v] for v in a) - n * (n + 1) / 2
+    if not ties:
+        # ways[i][j][k]: orderings of i and j values in which U comes out as k
+        ways = [[[1]] * (m + 1)] + [[[1]] + [None] * m for _ in range(n)]
+        for i in range(1, n + 1):
+            for j in range(1, m + 1):
+                ways[i][j] = [(ways[i - 1][j][k - j] if k >= j else 0) + (ways[i][j - 1][k] if k <= i * (j - 1) else 0) for k in range(i * j + 1)]
+        row, k = ways[n][m], round(u)
+        return {"u": u, "p": min(1.0, 2 * min(sum(row[:k + 1]), sum(row[k:])) / math.comb(n + m, n)), "exact": True}
+    sd = math.sqrt(n * m / 12 * (n + m + 1 - ties / ((n + m) * (n + m - 1))))
+    z = max(abs(u - n * m / 2) - .5, 0) / sd if sd else 0
+    return {"u": u, "p": math.erfc(z / math.sqrt(2)), "exact": False}
+
+
 # Delivery ledger
 
 def expand(ranges):

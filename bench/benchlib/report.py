@@ -5,7 +5,7 @@ import collections
 import re
 
 from . import matrix
-from .core import nearest_rank, spread
+from .core import nearest_rank, rank_test, spread
 
 STATS = ("p50", "p95", "p99", "max")
 ROLE_NAMES = {"access": "接入端", "relay": "中继", "device": "设备端"}
@@ -250,6 +250,19 @@ def change(before, after):
     return f"{v:+.1f}%" + ("（波动区间重叠）" if overlap else "")
 
 
+def chance(before, after):
+    """The rank test over the rounds of both sides, as a table cell."""
+    t = rank_test(before["rounds"], after["rounds"]) if before and after else None
+    if not t:
+        return "—"
+    if t["p"] < .001:
+        return "<0.001"
+    return ("" if t["exact"] else "≈") + (f"{t['p']:.3f}" if t["p"] < .1 else f"{t['p']:.2f}")
+
+
+CHANCE = "“p”是假设两边没有差别时，各轮的名次偶然差到这个程度的概率（Mann-Whitney 秩检验，双侧；有并列值时是近似值，记作 ≈）。轮数少时它小不下去：各 3 轮最小是 0.10，也就是两个相同的程序有一成的机会区间完全不重叠；各 5 轮最小是 0.008。一页有上百行，其中一行的 p 小，要另做一次重复才算数。"
+
+
 def sides(a, b):
     """What a reader has to know before trusting a difference: which builds were
     measured under which load, and what else was not the same."""
@@ -290,27 +303,27 @@ def compare(a, b):
                 p, q = x["metrics"].get(f"{key}.{stat}"), y["metrics"].get(f"{key}.{stat}")
                 entry[f"{key}.{stat}"] = {"before": p, "after": q}
                 n = lambda c: c["pooled"].get(key, {}).get("n", 0)
-                latency.append([f"`{name}`" if stat == "p50" else "", net_title(x) if stat == "p50" else "", stat.upper(), ranged(p), ranged(q), change(p, q), f"{n(x)} / {n(y)}" if stat == "p50" else "", f"{x['failed']} / {y['failed']}" if stat == "p50" else ""])
+                latency.append([f"`{name}`" if stat == "p50" else "", net_title(x) if stat == "p50" else "", stat.upper(), ranged(p), ranged(q), change(p, q), chance(p, q), f"{n(x)} / {n(y)}" if stat == "p50" else "", f"{x['failed']} / {y['failed']}" if stat == "p50" else ""])
         for part in matrix.THROUGHPUT.get(x["scenario"], ()):
             p, q = x["metrics"].get(f"{part}.mib_s.p50"), y["metrics"].get(f"{part}.mib_s.p50")
             entry[f"{part}.mib_s"] = {"before": p, "after": q}
-            throughput.append([f"`{name}`", net_title(x), {"down": "下行", "up": "上行"}[part], ranged(p), ranged(q), change(p, q)])
+            throughput.append([f"`{name}`", net_title(x), {"down": "下行", "up": "上行"}[part], ranged(p), ranged(q), change(p, q), chance(p, q)])
         for role in ("access", "relay", "device"):
             for key, title in (("cpu_ms_per_op", "CPU ms/次"), ("cpu_s_per_gib", "CPU 秒/GiB"), ("rss_kb_peak", "RSS 峰值 KiB")):
                 p, q = x["metrics"].get(f"{role}.{key}"), y["metrics"].get(f"{role}.{key}")
                 entry[f"{role}.{key}"] = {"before": p, "after": q}
                 if role == "relay" and p and q:
-                    resources.append([f"`{name}`", title, ranged(p), ranged(q), change(p, q)])
+                    resources.append([f"`{name}`", title, ranged(p), ranged(q), change(p, q), chance(p, q)])
     return {"latency": latency, "throughput": throughput, "resources": resources, "skipped": skipped, "data": data}
 
 
 def compare_markdown(a, b, result):
-    out = [f"# 前后对照：{a['label']} → {b['label']}\n", sides(a, b), "数值为各轮的中位数，括号内为各轮最小–最大值。变化按中位数计算。两组区间重叠时单独标注，这类变化不能当作结论。\n",
-           "## 延迟\n", table(["格子", "网络", "分位", a["label"], b["label"], "变化", "样本数 前/后", "失败 前/后"], result["latency"])]
+    out = [f"# 前后对照：{a['label']} → {b['label']}\n", sides(a, b), "数值为各轮的中位数，括号内为各轮最小–最大值。变化按中位数计算。两组区间重叠时单独标注，这类变化不能当作结论。\n", CHANCE + "\n",
+           "## 延迟\n", table(["格子", "网络", "分位", a["label"], b["label"], "变化", "p", "样本数 前/后", "失败 前/后"], result["latency"])]
     if result["throughput"]:
-        out += ["## 吞吐 MiB/s\n", table(["格子", "网络", "方向", a["label"], b["label"], "变化"], result["throughput"])]
+        out += ["## 吞吐 MiB/s\n", table(["格子", "网络", "方向", a["label"], b["label"], "变化", "p"], result["throughput"])]
     if result["resources"]:
-        out += ["## 中继资源\n", table(["格子", "指标", a["label"], b["label"], "变化"], result["resources"])]
+        out += ["## 中继资源\n", table(["格子", "指标", a["label"], b["label"], "变化", "p"], result["resources"])]
     if result["skipped"]:
         out.append("未比较：" + "、".join(result["skipped"]) + "\n")
     return "\n".join(out)

@@ -57,6 +57,24 @@ class Statistics(unittest.TestCase):
         self.assertAlmostEqual(fit["slope"], 2)
         self.assertAlmostEqual(fit["r2"], 1)
 
+    def test_rank_test(self):
+        # Three rounds a side that do not overlap: 2 of the 20 orderings.
+        self.assertEqual(core.rank_test([1, 2, 3], [4, 5, 6]), {"u": 0, "p": .1, "exact": True})
+        self.assertAlmostEqual(core.rank_test([6, 7, 8, 9, 10], [1, 2, 3, 4, 5])["p"], 2 / 252)
+        # U is 4 here; 12 of the 126 orderings give 4 or less.
+        t = core.rank_test([3, 1, 7, 5], [2, 9, 8, 6, 10])
+        self.assertEqual(t["u"], 4)
+        self.assertAlmostEqual(t["p"], 24 / 126)
+        # With ties the normal approximation, values as scipy 1.18 gives them.
+        t = core.rank_test([1, 2, 2, 3], [2, 3, 4, 5])
+        self.assertEqual((t["u"], t["exact"]), (2.5, False))
+        self.assertAlmostEqual(t["p"], .13665824773814744)
+        self.assertAlmostEqual(core.rank_test([.2, .3, .3, .4, .5], [.3, .6, .7, .8, .9, 1.0])["p"], .034094293192590455)
+        self.assertEqual(core.rank_test([1, 1], [1, 1])["p"], 1)
+        # Rounds without a value are left out, a side without any has no test.
+        self.assertEqual(core.rank_test([1, None, 2, 3], [4, 5, None, 6])["p"], .1)
+        self.assertIsNone(core.rank_test([None], [1, 2]))
+
 
 class Ledger(unittest.TestCase):
     def test_reconcile(self):
@@ -206,6 +224,8 @@ class Matrix(unittest.TestCase):
         self.assertIn("不足 3 轮", text)
         self.assertIn("-49.5%", text)
         self.assertNotIn("重叠", text.split("## 延迟")[1])
+        # Two rounds a side cannot show more than one chance in three.
+        self.assertIn("| -49.5% | 0.33 |", text)
         b["nets"]["rtt050"] = {"rtt": 60}
         self.assertEqual(report.compare(a, b)["skipped"], ["rtt050/short（参数不同）"])
 
