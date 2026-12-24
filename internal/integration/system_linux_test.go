@@ -16,6 +16,52 @@ import (
 	"whalebridge/internal/platform"
 )
 
+// Whose service a command is about, where nobody said, is read from the
+// rights it came with: an administrator's is about the machine's. That is
+// settled before those rights are given up. Asked again afterwards the answer
+// would be the other one, and "sudo whale status" would report on a service of
+// the account it had just become, which has none.
+func TestUnsaidScopeOutlastsTheStepDown(t *testing.T) {
+	if _, e := user.Lookup(platform.ServiceAccount); os.Geteuid() != 0 || e != nil {
+		t.Skip("需要以 root 运行，并且系统里有 " + platform.ServiceAccount + " 账户（在容器里跑）")
+	}
+	root := t.TempDir()
+	must(t, os.Chmod(root, 0755))
+	must(t, os.Chmod(filepath.Dir(root), 0755))
+	unit := filepath.Join(root, "whalebridge.service")
+	must(t, os.WriteFile(unit, []byte("[Unit]\n"), 0644))
+	places := platform.UnitPlaces
+	platform.UnitPlaces = []string{unit}
+	scoped(t, "")
+	t.Setenv("WHALE_SCOPE", "")
+	t.Setenv("WHALE_HOME", filepath.Join(root, "state"))
+	t.Cleanup(func() {
+		platform.UnitPlaces, platform.Elevate = places, nil
+		_ = syscall.Seteuid(0)
+		_ = syscall.Setegid(0)
+	})
+	if !platform.SystemScope() || platform.MachineNote() != "" {
+		t.Fatal("管理员在装了系统级服务的机器上，没有写明时说的应当是系统级的")
+	}
+	must(t, platform.EnterScope(false))
+	if os.Geteuid() == 0 {
+		t.Fatal("命令应当已经换成服务账户")
+	}
+	b, e := platform.NewBackground()
+	must(t, e)
+	if !platform.SystemScope() || !b.Machine() || platform.MachineNote() != "" {
+		t.Fatalf("换成服务账户之后，这条命令说的仍然应当是系统级的服务：%v %q", b.Machine(), platform.MachineNote())
+	}
+	if got := platform.Administrator("whale status"); got != "sudo whale status" {
+		t.Fatalf("系统级的命令应当写成带 sudo 的：%q", got)
+	}
+	// Somebody without those rights means their own, and is told of the other.
+	platform.ScopeAsked = ""
+	if platform.SystemScope() || !strings.Contains(platform.MachineNote(), "sudo") {
+		t.Fatalf("没有管理员权限时说的是自己的那一份，并且应当得到提示：%q", platform.MachineNote())
+	}
+}
+
 // An administrator's command for the machine's service acts as the service's
 // account: what it writes is the service's, and it gets its rights back only
 // for the tool that tells systemd.

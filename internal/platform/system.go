@@ -27,7 +27,8 @@ import (
 // administrator runs the command on a machine that has that service, and the
 // person's everywhere else.
 
-// ScopeAsked is what --system or --user said, "system" or "user".
+// ScopeAsked is what --system or --user said, "system" or "user". Where
+// neither was said, EnterScope writes down what it settled on.
 var ScopeAsked string
 
 // SystemScope reports whether this run is about the machine's service.
@@ -56,9 +57,16 @@ func EnterScope(daemon bool) error {
 	if v := os.Getenv("WHALE_SCOPE"); ScopeAsked == "" && v != "" && v != "system" && v != "user" {
 		return exit.Misuse("环境变量 WHALE_SCOPE 请填 system 或 user")
 	}
+	// Settled here, once. Left unsaid it is read from the rights the command
+	// came with, and for the machine's service those are given up in a moment:
+	// asked again after that, the answer would be the other one, and a command
+	// that had acted as the service's account would go on to look for the
+	// service of the person it no longer is.
 	if !SystemScope() {
+		ScopeAsked = "user"
 		return nil
 	}
+	ScopeAsked = "system"
 	return enterSystem(daemon)
 }
 

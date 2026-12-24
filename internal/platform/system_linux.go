@@ -26,10 +26,11 @@ const (
 	systemState    = "/var/lib/whalebridge"
 )
 
-// unitPlaces are where a package, or an administrator, puts the unit.
-var unitPlaces = []string{"/usr/lib/systemd/system/" + ServiceUnit, "/lib/systemd/system/" + ServiceUnit, "/etc/systemd/system/" + ServiceUnit}
+// UnitPlaces are where a package, or an administrator, puts the unit. Tests
+// replace them.
+var UnitPlaces = []string{"/usr/lib/systemd/system/" + ServiceUnit, "/lib/systemd/system/" + ServiceUnit, "/etc/systemd/system/" + ServiceUnit}
 
-func packagedUnit() bool { return slices.ContainsFunc(unitPlaces, Exists) }
+func packagedUnit() bool { return slices.ContainsFunc(UnitPlaces, Exists) }
 
 func machineWide() bool { return os.Geteuid() == 0 && packagedUnit() }
 

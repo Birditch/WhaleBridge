@@ -115,7 +115,7 @@ go test ./internal/tunnel -run TestConfig -count=1  # 只跑一个
 | PostgreSQL 后端 | 见下 |
 | `TestPreview` | `WHALE_PREVIEW=1`，见[页面预览](#页面预览) |
 | `internal/tunnel/strand_linux_test.go` 里需要改内核网络的 | 在有 `NET_ADMIN` 权限的独立容器里，`WB_KERNEL_TEST=1` |
-| `internal/integration/system_linux_test.go` 的 `TestAdministratorActsAsTheService` | 以 root 运行，并且系统里有 `whalebridge` 账户，也就是在容器里跑 |
+| `internal/integration/system_linux_test.go` 的 `TestAdministratorActsAsTheService` 和 `TestUnsaidScopeOutlastsTheStepDown` | 以 root 运行，并且系统里有 `whalebridge` 账户，也就是在容器里跑 |
 | `internal/tunnel/netopt_darwin_test.go` 里要一台会失去应答的对端的 | `WB_SILENT_PEER`、`WB_SILENT_CUT`、`WB_SILENT_HEAL` 指定对端和让它断开、恢复的命令 |
 
 门户的测试默认用 SQLite。要在 PostgreSQL 上再跑一遍，用仓库附带的一次性实例：数据在 tmpfs 里，停止即销毁，端口只在回环上，口令是测试专用的固定值。
@@ -136,7 +136,7 @@ CGO_ENABLED=0 GOOS=linux go test -c -o /tmp/whale.test ./internal/integration
 docker run -d --name whale-test debian:stable-slim sleep 1800
 docker exec whale-test useradd --system whalebridge
 docker cp /tmp/whale.test whale-test:/whale.test
-docker exec whale-test /whale.test -test.run TestAdministratorActsAsTheService -test.v
+docker exec whale-test /whale.test -test.run 'TestAdministratorActsAsTheService|TestUnsaidScopeOutlastsTheStepDown' -test.v
 docker rm -f whale-test
 ```
 
