@@ -121,20 +121,52 @@ func (g *engine) probeTarget(t *tunnel) byte {
 // the path may have failed right after it. A slot that was never pinged is
 // included: replacing a healthy slot costs a handshake, keeping a dead one
 // costs a place in the pool for a whole heartbeat.
+//
+// The "late" interval leaves one slot's ping the time to be retransmitted.
+// It is not needed to tell that all of them are gone. The pings left the
+// relay together with its answer to the registration, and that answer is
+// here. If a moment later not one slot in doubt has heard its ping, no lost
+// packet explains it: the paths they were on carry nothing, as after an
+// address mapping that expired, a relay that lost its state or a night of
+// sleep. They are given up then, together, and the pool is back a connection
+// setup later instead of a second later.
 func (t *tunnel) distrust() {
 	g := t.g
 	if !g.relayV2.Load() {
 		return
 	}
 	now := time.Now()
-	limit := now.Add(time.Duration(t.late.Load()))
+	late, hailed := time.Duration(t.late.Load()), t.hailed
+	limit := now.Add(late)
+	var doubted []net.Conn
 	t.mu.Lock()
 	for c, pinged := range t.holding {
-		if pinged.Before(t.hailed) { // also true when never pinged
+		if pinged.Before(hailed) { // also true when never pinged
 			c.SetReadDeadline(limit)
+			doubted = append(doubted, c)
 		}
 	}
 	t.mu.Unlock()
+	if len(doubted) == 0 {
+		return
+	}
+	// Half the round trip the registration took allows for a path whose
+	// packets arrive unevenly, an eighth of the interval for one that is
+	// merely quick.
+	time.AfterFunc(min(late, max(late/8, now.Sub(hailed)/2)), func() {
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		for _, c := range doubted {
+			if pinged, held := t.holding[c]; held && !pinged.Before(hailed) {
+				return // the old paths carry packets: the silent ones keep their interval
+			}
+		}
+		for _, c := range doubted {
+			if _, held := t.holding[c]; held {
+				c.SetReadDeadline(now) // already past: the slot's read ends at once
+			}
+		}
+	})
 }
 
 // pool keeps n idle slots registered. A claimed slot is replaced at once; a
