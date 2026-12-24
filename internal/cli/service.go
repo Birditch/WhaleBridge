@@ -92,27 +92,39 @@ func consent(yes bool) error {
 	return nil
 }
 
+// read takes what was written apart: the template, and what this computer
+// would keep of the service. It asks nothing of the computer or of the hub,
+// so a mistake in the command can be said before anything else is.
+func (o AddOptions) read() (t templates.Template, v agent.LocalService, e error) {
+	if why, ok := templates.Planned[o.Template]; ok {
+		return t, v, exit.Misuse("%s", why)
+	}
+	if !templates.Known(o.Template) {
+		return t, v, exit.Misuse("没有 %s 这个模板。可用的模板见 whale service templates", platform.Plain(o.Template))
+	}
+	t = templates.Of(o.Template)
+	target, e := templates.TargetFrom(o.Target, t)
+	if e != nil {
+		return t, v, e
+	}
+	v = agent.LocalService{Target: target, Template: t.Name, Pool: o.pool, LAN: o.LAN, Proto: t.Proto}
+	if e = tunnel.Permitted(target, v.Scope()); e != nil {
+		return t, v, exit.Misuse("%s", e.Error())
+	}
+	if o.pool < 0 || o.pool > 64 {
+		return t, v, exit.Misuse("pool 请填 1 到 64，或不填")
+	}
+	return t, v, nil
+}
+
 // AddService offers one more service of this computer. The hub is asked
 // first; what it made is taken back when it cannot be written down here.
 func AddService(ctx context.Context, m *agent.Machine, o AddOptions) (*Addition, error) {
-	if why, ok := templates.Planned[o.Template]; ok {
-		return nil, exit.Misuse("%s", why)
-	}
-	if !templates.Known(o.Template) {
-		return nil, exit.Misuse("没有 %s 这个模板。可用的模板见 whale service templates", platform.Plain(o.Template))
-	}
-	t := templates.Of(o.Template)
-	target, e := templates.TargetFrom(o.Target, t)
+	t, v, e := o.read()
 	if e != nil {
 		return nil, e
 	}
-	v := agent.LocalService{Target: target, Template: t.Name, Pool: o.pool, LAN: o.LAN, Proto: t.Proto}
-	if e = tunnel.Permitted(target, v.Scope()); e != nil {
-		return nil, exit.Misuse("%s", e.Error())
-	}
-	if o.pool < 0 || o.pool > 64 {
-		return nil, exit.Misuse("pool 请填 1 到 64，或不填")
-	}
+	target := v.Target
 	name, mode := o.Name, o.Mode
 	if name == "" {
 		name = t.Name
@@ -218,6 +230,11 @@ func cmdServiceAdd(ctx context.Context, args []string) error {
 	}
 	if o.Template = rest[0]; len(rest) == 2 {
 		o.Target = rest[1]
+	}
+	// What was written is read before this computer is asked whether it is
+	// signed in: a mistake in the command is the same mistake either way.
+	if _, _, e = o.read(); e != nil {
+		return e
 	}
 	m, e := signedIn()
 	if e != nil {
