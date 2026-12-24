@@ -3,7 +3,7 @@
 #
 #   docker compose -p wbtest-pg -f scripts/compose.test-postgres.yaml up -d --wait
 #   WHALEBRIDGE_TEST_POSTGRES='postgres://wbtest@127.0.0.1:55439/wbtest?sslmode=disable' \
-#   WHALEBRIDGE_TEST_POSTGRES_PASSWORD=wbtest-only go test -run TestHub .
+#   WHALEBRIDGE_TEST_POSTGRES_PASSWORD=wbtest-only go test -run TestHub ./internal/integration
 #   docker compose -p wbtest-pg -f scripts/compose.test-postgres.yaml down
 name: wbtest-pg
 services:

@@ -19,7 +19,7 @@ whale pair --mobile   # 生成二维码，给手机
 - `whale pair` 是唯一为 Orca 写的命令。它取出这个服务的地址，交给 Orca 自己的 `orca pair --address`。前提是已经登录、`orca` 服务没有暂停、访问方式是 `link`，并且 Orca 正在运行。它不改动鲸桥的后台服务，也不读取 Orca 的配置、链接和密钥。
 - **`whale pair` 会改变 Orca 的状态**：在 Orca 里留下一条配对记录，还可能扩大 Orca 的监听范围。不要拿它做试验，也不要放进脚本。
 
-程序里与 Orca 有关的代码只有 `orca.go` 和 `templates.go` 里的一项。
+程序里与 Orca 有关的代码只有 `internal/orca` 这个包（只有命令行引用它）和 `internal/templates` 里的一项。
 
 ## 先看结论
 

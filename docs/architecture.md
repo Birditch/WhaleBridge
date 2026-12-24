@@ -40,13 +40,13 @@ flowchart LR
 
 | 组件 | 是什么 | 主要源码 |
 |---|---|---|
-| **Agent**（设备端） | 后台服务 `whale daemon`。每个服务一个引擎，另有一个报到引擎说明“这台设备在线”。只出站，不监听端口。目标地址只记在本机 | `daemon.go`、`fleet.go`、`device.go`、`gate.go`、`state.go` |
-| **中继**（数据面） | 接受设备与访问端的 mTLS 连接，把两边的字节接起来。不知道目标是什么 | `relay.go`、`session.go`、`strand.go`、`burst.go`、`wire.go` |
-| **门户**（控制平面，代码里叫 hub） | GitHub 登录的账号、设备、服务、授权、设备证书的签发与吊销、额度、操作记录、网页控制台、程序下载。也负责把浏览器和 WebSocket 的请求交给中继 | `hub*.go` |
-| **命令行** | 同一个程序的其余命令。改动先问门户，再写本机 | `cli.go`、`client.go`、`cliservice.go`、`clireach.go` |
-| **访问端** | 可选。`whale connect` 用本机的设备证书接上另一台设备的私有服务。浏览器访问网页域名、WebSocket 客户端使用凭地址访问的服务，都不需要安装鲸桥 | `access.go`、`clireach.go` |
+| **Agent**（设备端） | 后台服务 `whale daemon`。每个服务一个引擎，另有一个报到引擎说明“这台设备在线”。只出站，不监听端口。目标地址只记在本机 | `internal/agent`（`daemon.go`、`fleet.go`、`state.go`），引擎在 `internal/tunnel`（`device.go`、`gate.go`） |
+| **中继**（数据面） | 接受设备与访问端的 mTLS 连接，把两边的字节接起来。不知道目标是什么 | `internal/tunnel`（`relay.go`、`session.go`、`strand.go`、`burst.go`），线协议在 `internal/wire` |
+| **门户**（控制平面，代码里叫 hub） | GitHub 登录的账号、设备、服务、授权、设备证书的签发与吊销、额度、操作记录、网页控制台、程序下载。也负责把浏览器和 WebSocket 的请求交给中继 | `internal/hub`；页面的源码在 `web/`（Next.js），构建结果由 `internal/webui` 编进程序 |
+| **命令行** | 同一个程序的其余命令。改动先问门户，再写本机 | `internal/cli`，入口 `cmd/whale` |
+| **访问端** | 可选。`whale connect` 用本机的设备证书接上另一台设备的私有服务。浏览器访问网页域名、WebSocket 客户端使用凭地址访问的服务，都不需要安装鲸桥 | `internal/tunnel/access.go`、`internal/cli/connect.go` |
 
-门户与中继今天在**同一个进程**里，由中继配置旁边的 `hub.yaml` 启用。两者之间的边界见[接口边界](#接口边界)。
+门户与中继今天在**同一个进程**里，由中继配置旁边的 `hub.yaml` 启用。两者之间的边界见[接口边界](#接口边界)，各个包怎样分工见 [development.md](development.md#代码在哪里)。
 
 ### 两种运行方式
 
@@ -71,7 +71,7 @@ flowchart LR
 
 ### 协议与访问方式
 
-规则写在 `hubsvc.go` 的 `offers`，是固定的：
+规则写在 `internal/hub/services.go` 的 `offers`，是固定的：
 
 | 协议 | `private` | `login` | `link` | `public` |
 |---|---|---|---|---|
@@ -149,7 +149,7 @@ sequenceDiagram
     W->>S: 记下编号与目标
     A->>S: 每 3 秒看一次，发现新服务
     A->>R: 为它起一个引擎：一条监测连接加若干空闲通道
-    R->>H: directory.admits
+    R->>H: directory.Admits
 ```
 
 请求里没有目标地址。写本机失败时，命令会把门户上刚登记的那个撤回。模板默认要网页域名而门户没有配置时，自动改为 `private` 并说明。
@@ -284,17 +284,17 @@ sequenceDiagram
 
 ### 中继问门户：`directory`
 
-数据面不认识账号、服务名或访问方式。它只持有一个接口（`engine.go`），没有门户时为空：
+数据面不认识账号、服务名或访问方式。它只持有一个接口（`internal/tunnel/engine.go` 里的 `directory`），没有门户时为空。引擎所在的包不引用门户的包：门户在启动时把自己登记进 `tunnel.Controls`，没有编进门户的程序仍然是一个完整的中继。
 
 | 方法 | 问的是 | 回答 |
 |---|---|---|
-| `admits(route, identity, fingerprint, key, device)` | 这张证书（身份名、证书摘要、公钥摘要）此刻能否以设备或访问者的身份使用这条路由 | 设备：身份就是路由的提供者，且公钥是登记的那一把。访问者：与服务同一账号，服务的名单允许它，且公钥对得上。账号被停用或被名单挡住时一律否 |
-| `presence(route)` | 这条路由是不是设备的报到路由（`d-…`） | 是的话，中继只接受监测连接，不承载数据 |
-| `refusal(route)` | 这条路由眼下为什么不转发 | `p` 暂停或账号停用，`q` 额度用完，0 表示照常 |
-| `streams(route)` | 同时进行的流的上限 | `limits.streams`，0 表示不限 |
-| `rate(route)` | 单条流的字节每秒 | `limits.rate`，0 表示用中继自己的 `rate` |
+| `Admits(route, identity, fingerprint, key, device)` | 这张证书（身份名、证书摘要、公钥摘要）此刻能否以设备或访问者的身份使用这条路由 | 设备：身份就是路由的提供者，且公钥是登记的那一把。访问者：与服务同一账号，服务的名单允许它，且公钥对得上。账号被停用或被名单挡住时一律否 |
+| `Presence(route)` | 这条路由是不是设备的报到路由（`d-…`） | 是的话，中继只接受监测连接，不承载数据 |
+| `Refusal(route)` | 这条路由眼下为什么不转发 | `p` 暂停或账号停用，`q` 额度用完，0 表示照常 |
+| `Streams(route)` | 同时进行的流的上限 | `limits.streams`，0 表示不限 |
+| `Rate(route)` | 单条流的字节每秒 | `limits.rate`，0 表示用中继自己的 `rate` |
 
-- `admits` 与 `refusal` 在登记一条访客流之前和之后各问一次，这样吊销、暂停与正在进门的连接之间没有空隙。
+- `Admits` 与 `Refusal` 在登记一条访客流之前和之后各问一次，这样吊销、暂停与正在进门的连接之间没有空隙。
 - 全部在内存里回答，不查数据库，所以数据库故障不影响隧道。
 - **没有一个方法涉及目标地址。** 门户无从指定设备去连哪里。
 
@@ -304,14 +304,14 @@ sequenceDiagram
 
 | 用途 | 现在怎么做 |
 |---|---|
-| 吊销、暂停、额度用完、名单变化时断开连接 | `hub.cut` → 引擎的 `kick` |
-| 把 WebSocket 与网页请求交给一条流 | `peek`、`adopt`、`carry` |
-| 端到端探测 | `selfTest` |
-| 控制台里的在线、延迟、流量 | `snapshot`、`tunnels` 与各路由的计数 |
+| 吊销、暂停、额度用完、名单变化时断开连接 | `hub.cut` → 管理端的 `Kick` |
+| 把 WebSocket 与网页请求交给一条流 | `Peek`、`Adopt`、`Carry` |
+| 端到端探测 | `RunSelfTest` |
+| 控制台里的在线、延迟、流量 | `Snapshot`、`Tunnels` 与各路由的计数 |
 | 每 30 秒结算流量 | 读计数，算差值，写 `wb_totals`、`wb_usage` |
-| 接受门户签发的证书 | 引擎的 `ClientCAs` 里加上登记 CA |
-| 移除服务 | `forget` |
-| 容量与连接数 | 直接读 `limit`、`pool` |
+| 接受门户签发的证书 | 中继向门户要登记 CA（`Control.Authority`），加进引擎的 `ClientCAs` |
+| 移除服务 | `Forget` |
+| 容量与连接数 | 直接读 `Limit`、`Pool` |
 
 ### 把控制平面拆成独立进程要改什么
 
@@ -360,7 +360,7 @@ sequenceDiagram
 
 ### 失联的流怎样发现
 
-放行之后的流只是原样转发字节，协议的心跳不在它上面跑。对端悄悄消失时（路由器忘了映射，笔记本换了网络），没有任何东西会来报信：写出去的数据一直得不到确认，人对着不再回应的终端干等。操作系统知道这件事，`strand.go` 用两种方式去问它。
+放行之后的流只是原样转发字节，协议的心跳不在它上面跑。对端悄悄消失时（路由器忘了映射，笔记本换了网络），没有任何东西会来报信：写出去的数据一直得不到确认，人对着不再回应的终端干等。操作系统知道这件事，`internal/tunnel/strand.go` 用两种方式去问它。
 
 **巡查（sweep）。** 每隔 `max(keepalive ÷ 6, 1 秒)`（默认 5 秒）看一遍全部流的两端。同时满足下面三条就断开这条流，记 `stream_stranded`：
 
@@ -626,7 +626,7 @@ PostgreSQL，或自带的 SQLite（`data/hub.db`）。表都带 `wb_` 前缀，�
 
 **目标只在设备上，而且是固定的。** 线路上传来的任何内容都不能改变设备连哪里，鲸桥不是通用代理。范围在实际拨号时按 IP 再查一次，默认只有回环，见 [configuration.md](configuration.md#目标范围)。
 
-**核心里没有任何应用的名字。** 中继、线协议和门户不认识 SSH、Orca 或别的程序，也不处理它们的登录。应用的知识只出现在模板（`templates.go`）和适配命令（`orca.go`）里。
+**核心里没有任何应用的名字。** 中继、线协议和门户不认识 SSH、Orca 或别的程序，也不处理它们的登录。应用的知识只出现在模板（`internal/templates`）和适配命令（`internal/orca`）里，引擎、线协议和门户的包都不引用这两个包。
 
 **一条通道只承载一条流。** 流与流互不阻塞，确认之前失败可以无损地换一条。代价是每条流用掉一次握手，预先握好手的空闲池把这笔开销挪到了请求到来之前。为什么不多路复用、不用 QUIC，见 [roadmap.md](roadmap.md)。
 

@@ -24,6 +24,7 @@
 | 工具 | 用途 |
 |---|---|
 | Go，最低版本见 `go.mod`（目前为 1.26.0） | 构建与测试。CI 使用的确切版本见 `.github/workflows/ci.yml` 中的 `GO_VERSION` |
+| Node.js 22.18 或更高版本，带 npm | 构建门户的网页（`web/`）和 `web` 检查阶段。只改 Go 时可以没有 |
 | Python 3.11 或更高版本 | 安装、演示与打包脚本 |
 | Docker 与 Compose 插件 | `deploy`、`docker` 检查阶段 |
 | shellcheck | `scripts` 检查阶段 |
@@ -35,7 +36,7 @@
 
 ```sh
 go build -o whale ./cmd/whale      # 只构建当前平台，产物已被 .gitignore 忽略
-./scripts/build.sh             # 交叉编译六个平台到 dist/
+./scripts/build.sh             # 交叉编译六个平台到 dist/；有 npm 时先构建门户的网页
 python3 scripts/demo.py        # 用 dist/ 中的程序在本机启动临时三端，Ctrl+C 后销毁
 ```
 
@@ -50,11 +51,12 @@ python3 scripts/demo.py        # 用 dist/ 中的程序在本机启动临时三�
 | 阶段 | 说明 |
 |---|---|
 | `fmt` `mod` `vet` `lint` `vuln` | 格式、依赖、静态检查与已知漏洞。后三项对 macOS、Linux、Windows 各跑一遍 |
-| `scripts` `deploy` `package` `bench` | 脚本与工作流、部署清单、发布文件白名单、`bench/` 子模块 |
+| `scripts` `deploy` `package` `bench` | 脚本与工作流、部署清单、发布文件白名单与 `NOTICE` 的版本、`bench/` 子模块 |
+| `web` | 门户的网页：lint、类型检查、测试、构建、依赖漏洞，以及程序能否带上构建结果。需要 Node.js |
 | `test` `race` | 单元与集成测试、竞态测试。含真实等待的断线和黑洞场景，各需约 1 分钟 |
 | `build` `integration` `docker` | 六平台编译、从源码隔离安装演示、镜像内容核对。首次运行较慢 |
 
-只跑一个测试时用 `go test -run TestConfig -count=1 ./...`。恢复类测试对时间敏感，机器负载高时可能波动，请在空闲时复测，不要靠放宽断言解决。
+只跑一个测试时用 `go test -run TestConfig -count=1 ./internal/tunnel`。代码按职责分在 `internal/` 下的各个包里，哪个包管什么、测试写在哪里，见 [docs/development.md](docs/development.md#代码在哪里)。恢复类测试对时间敏感，机器负载高时可能波动，请在空闲时复测，不要靠放宽断言解决。
 
 新增文件须通过 `package` 阶段。确实需要随源码包分发的新路径，在 `scripts/package.py` 的 `ALLOW` 中登记，并在 PR 中说明。
 
@@ -62,7 +64,7 @@ python3 scripts/demo.py        # 用 dist/ 中的程序在本机启动临时三�
 
 - 新行为必须带测试，缺陷修复应包含修复前会失败的测试。涉及授权、撤销和断线的改动，要同时覆盖被拒绝和失败的路径。
 - 沿用现有代码的风格和错误信息写法，用户可见的文字使用简体中文，不超出改动目的做重构。
-- 新增依赖需要充分理由，并说明许可证。依赖的增删和版本变化要同步更新 `NOTICE`。
+- 新增依赖需要充分理由，并说明许可证。依赖的增删和版本变化要同步更新 `NOTICE`，`package` 阶段会核对两边的版本。网页的依赖（`web/package.json`）同样如此：其中的代码会随页面编进程序。
 - 保持与上一个发布版本的线协议和配置文件兼容，允许三端分别升级和回滚。做不到时先开 Issue 讨论。
 
 ### 性能改动

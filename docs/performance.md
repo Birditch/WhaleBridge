@@ -746,7 +746,7 @@ caffeinate -is python3 bench/soak.py --label v0.3.0 --bin $NEW --duration 24h --
 ```sh
 OLD=dist/github-v0.2.0/whalebridge-linux-arm64          # 从 GitHub Release 下载
 NEW=bench/bin/whalebridge-linux-arm64
-CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o $NEW .
+CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o $NEW ./cmd/whale   # 0.3 的源码里是 “.”
 
 for n in 1 2 3 4 5; do
   python3 bench/recover.py --label release-0.2.0 --bin $OLD --rounds $n --resume
