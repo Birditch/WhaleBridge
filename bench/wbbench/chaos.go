@@ -149,7 +149,26 @@ func runNet(args []string) error {
 
 // darken drops packets silently. The local stack believes they were sent,
 // which is what a dead middlebox or an unplugged uplink behind a router does.
+//
+// Every direction except "ip" swallows ARP as well. The neighbour entry of the
+// peer then expires during a long blackhole, and afterwards the first packets
+// wait for the kernel's next ARP request, which it repeats once per second.
+// A fault behind the first router never does that: the router keeps answering.
+// "ip" drops IP packets only, in both directions, and stands for that case.
 func (s shape) darken(direction string) error {
+	if direction == "ip" {
+		for _, args := range [][]string{
+			{"qdisc", "add", "dev", s.Dev, "clsact"},
+			{"filter", "add", "dev", s.Dev, "ingress", "protocol", "ip", "matchall", "action", "drop"},
+			// "trap" and not "drop", see withoutOldFlows.
+			{"filter", "add", "dev", s.Dev, "egress", "protocol", "ip", "matchall", "action", "trap"},
+		} {
+			if _, err := tool("tc", args...); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
 	if direction == "" || direction == "both" || direction == "egress" {
 		verb := "change"
 		if s.Base == "" {
@@ -316,7 +335,9 @@ func runChaos(args []string) error {
   wait:DURATION
   start|term|kill:NAME NAME may be a pattern such as device*
   stop:NAME            SIGTERM and wait for the exit
-  dark:TAG[:egress|ingress|both]   drop packets silently
+  dark:TAG[:egress|ingress|both]   drop packets silently, ARP included
+  dark:TAG:ip          drop IP packets silently in both directions, ARP passes:
+                       a blackhole behind the first router
   down:TAG, up:TAG     take the interface down, local calls fail at once
   heal:TAG             restore the prepared netem shape
   shape:TAG:ARGUMENTS  temporary netem arguments
