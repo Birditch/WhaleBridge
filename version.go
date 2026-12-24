@@ -2,6 +2,7 @@ package main
 
 import (
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 )
@@ -33,4 +34,13 @@ func newer(a, b string) bool {
 		}
 	}
 	return false
+}
+
+// banner is the line "version" prints. Scripts read the first two words.
+func banner() string {
+	s := "WhaleBridge " + version
+	if revision != "" {
+		s += " (" + revision + ")"
+	}
+	return s + " " + runtime.GOOS + " " + runtime.GOARCH + " " + runtime.Version()
 }

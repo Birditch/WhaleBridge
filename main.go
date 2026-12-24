@@ -9,7 +9,6 @@ import (
 	"net"
 	"os"
 	"os/signal"
-	"runtime"
 	"slices"
 	"syscall"
 )
@@ -66,15 +65,6 @@ func parse(f *flag.FlagSet, args []string) error {
 		return misuse("选项不对：%v\n查看可用的选项：whale %s -h", e, f.Name())
 	}
 	return nil
-}
-
-// banner is the line "version" prints. Scripts read the first two words.
-func banner() string {
-	s := "WhaleBridge " + version
-	if revision != "" {
-		s += " (" + revision + ")"
-	}
-	return s + " " + runtime.GOOS + " " + runtime.GOARCH + " " + runtime.Version()
 }
 
 func execute(args []string) error {
