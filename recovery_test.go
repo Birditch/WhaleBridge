@@ -485,66 +485,74 @@ func TestReconnectSortsLiveSlotsFromDead(t *testing.T) {
 }
 
 // After a new registration, slots that have not heard the relay since are in
-// doubt. One that hears its ping shows that the old paths still carry packets,
-// and then a silent one keeps the whole "late" interval, which is what a lost
-// packet needs. If none hears anything, they are all given up after a fraction
-// of that interval.
-func TestSilentPoolIsGivenUpTogether(t *testing.T) {
+// doubt. When most of them are still silent a moment later, lost packets do
+// not explain it, and the silent ones are given up after a fraction of the
+// "late" interval. A slot that heard its ping does not speak for them: as a
+// rule it was dialled anew shortly before. It used to, and then every dead
+// slot stayed for the whole interval. When the silent ones are the fewer, or
+// as many, each keeps the interval, which is what a lost packet needs.
+func TestSilentSlotsAreGivenUpTogether(t *testing.T) {
 	const late = 800 * time.Millisecond
 	l := setup(t, 8)
-	for _, heard := range []bool{false, true} {
+	for _, tc := range []struct {
+		silent, heard int
+		early         bool
+	}{
+		{3, 0, true}, {5, 3, true}, {1, 1, false}, {3, 5, false},
+	} {
 		g := newEngine(loadTest(t, l.path("device")))
 		g.relaySpeaks(true)
 		rt := g.routes["orca"]
 		rt.late.Store(int64(late))
 		rt.hailed = time.Now()
-		ended := make(chan time.Duration, 3)
+		type end struct {
+			heard bool
+			took  time.Duration
+		}
+		ended := make(chan end, tc.silent+tc.heard)
 		var slots []net.Conn
 		begin := time.Now()
-		for range 3 {
+		for i := range tc.silent + tc.heard {
 			near, far := net.Pipe()
 			defer near.Close()
 			defer far.Close()
 			slots = append(slots, near)
 			rt.mu.Lock()
-			rt.holding[near] = time.Time{}
+			rt.holding[near] = begin.Add(-time.Second) // welcomed before the registration
 			rt.mu.Unlock()
 			go func() {
 				_, _ = near.Read(make([]byte, 1))
-				ended <- time.Since(begin)
+				ended <- end{i >= tc.silent, time.Since(begin)}
 			}()
 		}
 		rt.distrust()
-		if heard {
-			// What hold does when a ping arrives.
+		// What hold does when a ping arrives.
+		for _, c := range slots[tc.silent:] {
 			rt.mu.Lock()
-			rt.holding[slots[0]] = time.Now()
-			slots[0].SetReadDeadline(time.Now().Add(time.Minute))
+			rt.holding[c] = time.Now()
+			c.SetReadDeadline(time.Now().Add(time.Minute))
 			rt.mu.Unlock()
 		}
-		want := 3
-		if heard {
-			want = 2
-		}
-		for range want {
+		for range tc.silent {
 			select {
-			case took := <-ended:
-				if !heard && took > late/2 {
-					t.Errorf("没有一条通道等到复核，却过了 %v 才放弃，迟到界线是 %v", took.Round(time.Millisecond), late)
-				}
-				if heard && took < late*9/10 {
-					t.Errorf("有一条通道等到了复核，其余的只等了 %v 就被放弃，迟到界线是 %v", took.Round(time.Millisecond), late)
+			case e := <-ended:
+				took := e.took.Round(time.Millisecond)
+				switch {
+				case e.heard:
+					t.Errorf("%d 条没有回音、%d 条等到了复核：等到了的通道在 %v 后被放弃", tc.silent, tc.heard, took)
+				case tc.early && e.took > late/2:
+					t.Errorf("%d 条没有回音、%d 条等到了复核：没有回音的占多数，却过了 %v 才放弃，迟到界线是 %v", tc.silent, tc.heard, took, late)
+				case !tc.early && e.took < late*9/10:
+					t.Errorf("%d 条没有回音、%d 条等到了复核：没有回音的不占多数，却只等了 %v 就被放弃，迟到界线是 %v", tc.silent, tc.heard, took, late)
 				}
 			case <-time.After(5 * late):
-				t.Fatalf("heard=%v：存疑的通道一直没有被放弃", heard)
+				t.Fatalf("%d 条没有回音、%d 条等到了复核：没有回音的通道一直没有被放弃", tc.silent, tc.heard)
 			}
 		}
-		if heard {
-			select {
-			case took := <-ended:
-				t.Errorf("等到了复核的通道在 %v 后被放弃", took.Round(time.Millisecond))
-			case <-time.After(late / 2):
-			}
+		select {
+		case e := <-ended:
+			t.Errorf("%d 条没有回音、%d 条等到了复核：等到了的通道在 %v 后被放弃", tc.silent, tc.heard, e.took.Round(time.Millisecond))
+		case <-time.After(late / 2):
 		}
 		g.stop(false)
 	}

@@ -125,13 +125,16 @@ func (g *engine) probeTarget(t *tunnel) byte {
 // recent: the path may have failed right after it.
 //
 // The "late" interval leaves one slot's ping the time to be retransmitted.
-// It is not needed to tell that all of them are gone. The pings left the
+// It is not needed to tell that most of them are gone. The pings left the
 // relay together with its answer to the registration, and that answer is
-// here. If a moment later not one slot in doubt has heard its ping, no lost
-// packet explains it: the paths they were on carry nothing, as after an
-// address mapping that expired, a relay that lost its state or a night of
-// sleep. They are given up then, together, and the pool is back a connection
-// setup later instead of a second later.
+// here. If a moment later most of the slots in doubt have not heard theirs,
+// lost packets do not explain it: the paths they were on carry nothing, as
+// after an address mapping that expired, a relay that lost its state or a
+// night of sleep. The silent ones are given up then, together, and the pool
+// is back a connection setup later instead of a second later. A slot that
+// did hear does not speak for them: as a rule it is one that noticed first
+// and was dialled anew. While the silent ones are the fewer, or as many,
+// each keeps its interval.
 func (t *tunnel) distrust() {
 	g := t.g
 	if !g.relayV2.Load() {
@@ -158,15 +161,23 @@ func (t *tunnel) distrust() {
 	time.AfterFunc(min(late, max(late/8, now.Sub(hailed)/2)), func() {
 		t.mu.Lock()
 		defer t.mu.Unlock()
+		var silent []net.Conn
+		spoke := 0
 		for _, c := range doubted {
-			if heard, held := t.holding[c]; held && !heard.Before(hailed) {
-				return // the old paths carry packets: the silent ones keep their interval
+			// One that was claimed or lost meanwhile counts for neither side.
+			if heard, held := t.holding[c]; !held {
+				continue
+			} else if heard.Before(hailed) {
+				silent = append(silent, c)
+			} else {
+				spoke++
 			}
 		}
-		for _, c := range doubted {
-			if _, held := t.holding[c]; held {
-				c.SetReadDeadline(now) // already past: the slot's read ends at once
-			}
+		if len(silent) <= spoke {
+			return // a lost packet or two look like this
+		}
+		for _, c := range silent {
+			c.SetReadDeadline(now) // already past: the slot's read ends at once
 		}
 	})
 }
