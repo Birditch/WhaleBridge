@@ -709,7 +709,7 @@ func updateCommand(ctx context.Context, f *flag.FlagSet, args []string) error {
 		case *auto == "off":
 			fmt.Println("已关闭自动更新。需要时运行 whale update。")
 		case brewed:
-			fmt.Println("这份程序由 Homebrew 管理，更新请用 brew upgrade whalebridge。")
+			fmt.Println(upgradeWith(packaging()))
 		default:
 			fmt.Println("已打开自动更新：有新版本时，后台服务在空闲时自动换用。")
 		}
@@ -740,7 +740,7 @@ func updateCommand(ctx context.Context, f *flag.FlagSet, args []string) error {
 	case !newer(r.Version, version):
 		fmt.Printf("已是最新版本 %s。\n", version)
 	case brewed:
-		fmt.Printf("有新版本 %s。这份程序由 Homebrew 管理，请运行：brew upgrade whalebridge\n", r.Version)
+		fmt.Printf("有新版本 %s。%s\n", r.Version, upgradeWith(packaging()))
 	case *only:
 		fmt.Printf("有新版本 %s（现在是 %s）。运行 whale update 安装。\n", r.Version, version)
 	default:

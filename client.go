@@ -44,6 +44,11 @@ func stateDir() (string, error) {
 	if d := os.Getenv("WHALE_HOME"); d != "" {
 		return filepath.Abs(d)
 	}
+	if systemScope() {
+		if d := systemHome(); d != "" {
+			return d, nil
+		}
+	}
 	home, e := os.UserHomeDir()
 	if e != nil {
 		return "", errors.New("找不到用户主目录")
@@ -411,7 +416,9 @@ func certified(ctx context.Context, m *machine, say func(string, ...any)) error 
 // one to ask: over SSH, or on a machine without a screen, there is none. Tests
 // replace it.
 var browse = func(address string) bool {
-	if os.Getenv("WHALE_NO_BROWSER") != "" {
+	// The machine's service is signed in by an administrator, whose browser
+	// is somewhere else as a rule and is not this command's to open.
+	if os.Getenv("WHALE_NO_BROWSER") != "" || systemScope() {
 		return false
 	}
 	switch runtime.GOOS {
@@ -952,9 +959,7 @@ func answers(v localService) string {
 func survey(ctx context.Context, dir string) *standing {
 	o := &standing{Version: version, Services: []offered{}}
 	_, brewed, _ := program()
-	if brewed {
-		o.Managed = "homebrew"
-	}
+	o.Managed = packaging()
 	if b, e := newBackground(); e == nil {
 		o.Agent.Installed, o.Agent.Running, o.Agent.PID = b.state()
 		o.Agent.Disabled = o.Agent.Installed && b.disabled()
@@ -1209,8 +1214,8 @@ func (o *standing) print(w io.Writer) {
 		}
 	}
 	switch {
-	case o.Offered != "" && newer(o.Offered, o.Version) && o.Managed == "homebrew":
-		line("更新    ", "有新版本 "+o.Offered+"：brew upgrade whalebridge")
+	case o.Offered != "" && newer(o.Offered, o.Version) && o.Managed != "":
+		line("更新    ", "有新版本 "+o.Offered+"。"+upgradeWith(o.Managed))
 	case o.Offered != "" && newer(o.Offered, o.Version) && o.Skipped == o.Offered:
 		line("更新    ", "有新版本 "+o.Offered+"，但它在这台电脑上没有通过检查，已跳过，不再自动安装。可以运行 whale update 再试一次")
 	case o.Offered != "" && newer(o.Offered, o.Version) && o.AutoUpdate:
@@ -1407,7 +1412,7 @@ func purge(ctx context.Context, self bool) (done, trouble, next []string) {
 	switch {
 	case self:
 	case brewed:
-		next = append(next, "程序本身由 Homebrew 管理，请再运行：brew uninstall whalebridge")
+		next = append(next, "程序本身由包管理器安装，请再用它卸载："+removeWith(packaging()))
 	case exe != "":
 		// A link the program is started through would be left pointing at
 		// nothing. It is looked for while there is still something it leads to.

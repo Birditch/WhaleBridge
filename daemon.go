@@ -637,7 +637,7 @@ func daemon(ctx context.Context) error {
 	if e != nil {
 		return e
 	}
-	return daemonIn(ctx, dir, exe, brewed)
+	return underManager(ctx, func(ctx context.Context) error { return daemonIn(ctx, dir, exe, brewed) })
 }
 
 // stateDigest names what whale.yaml says right now, so that a change is
@@ -693,6 +693,13 @@ func daemonIn(ctx context.Context, dir, exe string, brewed bool) error {
 	if errors.Is(e, errNotEnrolled) || errors.Is(e, errLoggedOut) {
 		// Started by the system with nothing to run. The registration goes, so
 		// that it is not started over and over.
+		if systemScope() {
+			// The machine's service is not this process's to remove. It ends
+			// with the status its service manager does not answer by starting
+			// it again.
+			log.Print("这台机器还没有登录，后台服务没有可以运行的，先停下。管理员运行 whale login 之后它会自己启动")
+			return errSaidAs(exitIdle)
+		}
 		if errors.Is(e, errLoggedOut) {
 			log.Print("这台电脑已经退出登录，后台服务自行移除。运行 whale login 重新登录")
 		} else {

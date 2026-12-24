@@ -83,7 +83,7 @@ func banner() string {
 }
 
 func execute(args []string) error {
-	if len(args) == 0 {
+	if args = takeScope(args); len(args) == 0 {
 		return misuse("%s", usageText())
 	}
 	switch cmd := args[0]; {
@@ -109,6 +109,12 @@ func execute(args []string) error {
 		fmt.Println(usageText())
 		return nil
 	case cmd == "doctor" || managed(cmd):
+		// Asking for help changes nothing and is allowed to everybody.
+		if !slices.ContainsFunc(args[1:], func(a string) bool { return a == "-h" || a == "--help" || a == "-help" }) {
+			if e := enterScope(cmd == "daemon" && !slices.Contains(args[1:], "--check")); e != nil {
+				return e
+			}
+		}
 		return command(args)
 	case cmd == "join":
 		return misuse("whale join 在 0.4 里没有了：它只存在于没有发布过的 0.3 开发版。\n现在两台电脑都用 whale login 登录；提供服务的一台运行 whale service add，访问的一台运行 whale connect")

@@ -29,9 +29,18 @@ const (
 
 // tool runs a system command and returns what it printed. Tests replace it.
 var tool = func(name string, args ...string) (string, error) {
-	out, e := exec.Command(name, args...).CombinedOutput() //nolint:gosec // G204: the service manager of the system, by its fixed name, with arguments this program composes; no shell reads them
+	cmd := exec.Command(name, args...) //nolint:gosec // G204: the service manager of the system, by its fixed name, with arguments this program composes; no shell reads them
+	if elevate != nil {
+		elevate(cmd)
+	}
+	out, e := cmd.CombinedOutput()
 	return strings.TrimSpace(string(out)), e
 }
+
+// elevate, where set, gives a tool of the system the rights this command was
+// started with, after the command itself gave them up. Only the machine's
+// service on Linux sets it, see stepDown.
+var elevate func(*exec.Cmd)
 
 // executable is the path of the running program. Tests replace it.
 var executable = os.Executable
@@ -47,13 +56,17 @@ type background struct {
 	home   string
 	dir    string            // the state directory of the computer it runs
 	env    map[string]string // passed on to the service
-	system string            // whose service manager keeps it: darwin for launchd, linux for systemd
+	system string            // whose service manager keeps it: darwin for launchd, linux for the user's systemd, and with -system behind the name of the system the machine's own service
 }
 
-// program is the path a service should start, and whether Homebrew manages
-// it. A Homebrew installation is referred to through its opt link, which
-// survives an upgrade and disappears only when the formula is uninstalled.
-func program() (path string, brewed bool, err error) {
+// machine reports whether this is the machine's service and not a person's.
+func (b *background) machine() bool { return strings.HasSuffix(b.system, "-system") }
+
+// program is the path a service should start, and whether a package manager
+// owns it: Homebrew, or the one whose package left its name beside it. A
+// Homebrew installation is referred to through its opt link, which survives
+// an upgrade and disappears only when the formula is uninstalled.
+func program() (path string, packaged bool, err error) {
 	exe, e := executable()
 	if e != nil {
 		return "", false, errors.New("找不到本程序的路径")
@@ -68,7 +81,7 @@ func program() (path string, brewed bool, err error) {
 		}
 		return exe, true, nil
 	}
-	return exe, false, nil
+	return exe, packagerOf(exe) != "", nil
 }
 
 // brewCut splits a path at the last place it has mark in it, into what is in
@@ -100,13 +113,18 @@ func newBackground() (*background, error) {
 	if e != nil {
 		return nil, e
 	}
-	home, e := os.UserHomeDir()
-	if e != nil {
-		return nil, errors.New("找不到用户主目录")
-	}
 	dir, e := stateDir()
 	if e != nil {
 		return nil, e
+	}
+	if systemScope() {
+		// The machine's service has no home directory to look into, and is
+		// told where its state is by whoever installed it.
+		return &background{exe: exe, dir: dir, system: runtime.GOOS + "-system"}, nil
+	}
+	home, e := os.UserHomeDir()
+	if e != nil {
+		return nil, errors.New("找不到用户主目录")
 	}
 	// The service is always told where its state is. Left to work it out, it
 	// might arrive somewhere else than the command that installed it: a
@@ -278,6 +296,9 @@ func field(report, key string) string {
 
 // state reports whether the service is installed and running, and its pid.
 func (b *background) state() (installed, running bool, pid int) {
+	if b.machine() {
+		return b.systemState()
+	}
 	switch b.system {
 	case "darwin":
 		installed = exists(b.plist())
@@ -305,6 +326,9 @@ func (b *background) state() (installed, running bool, pid int) {
 // logs says where what the service writes can be read: a file, or on Linux
 // the command that shows it, as the journal keeps it there.
 func (b *background) logs() string {
+	if b.machine() {
+		return b.systemLogs()
+	}
 	if b.system == "linux" {
 		return "journalctl --user -u " + serviceUnit
 	}
@@ -416,6 +440,9 @@ func (b *background) started() bool {
 // ensure installs the service and starts it. A service that is already
 // running the same program is left alone.
 func (b *background) ensure() error {
+	if b.machine() {
+		return b.systemEnsure()
+	}
 	switch b.system {
 	case "darwin":
 		const reopen = "\n如果你在“系统设置 → 通用 → 登录项与扩展”里关掉过 whale，请在那里重新打开，再运行 whale start"
@@ -569,6 +596,9 @@ func (b *background) install(path, want string) error {
 // With last set the caller is the service itself: the service manager is told
 // at the very end, because that ends this process.
 func (b *background) remove(last bool) (gone []string, err error) {
+	if b.machine() {
+		return b.systemRemove(last)
+	}
 	switch b.system {
 	case "darwin":
 		if !last {

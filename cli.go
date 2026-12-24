@@ -48,11 +48,14 @@ func exitStatus(e error) int {
 	var use *usageError
 	var fail *apiError
 	var off *offlineError
+	var denied *deniedError
 	switch {
 	case e == nil, errors.Is(e, flag.ErrHelp):
 		return 0
 	case errors.As(e, &use):
 		return exitUsage
+	case errors.As(e, &denied):
+		return exitDenied
 	case errors.Is(e, errNotEnrolled), errors.Is(e, errLoggedOut):
 		return exitSignedOut
 	case errors.As(e, &off):
@@ -706,6 +709,13 @@ func noArgs(name string, args []string) error {
 // restart has the service manager end the service and start it again.
 func (b *background) restart() error {
 	switch b.system {
+	case "linux-system", "windows-system":
+		if installed, _, _ := b.state(); !installed {
+			return b.ensure()
+		}
+		if e := b.systemRestart(); e != nil {
+			return e
+		}
 	case "darwin":
 		found := b.loaded()
 		if len(found) == 0 {
@@ -747,16 +757,22 @@ func cmdLogs(ctx context.Context, args []string) error {
 	if e != nil {
 		return e
 	}
-	if b.system == "linux" {
+	if b.system == "linux" || b.system == "linux-system" {
 		// The journal keeps the log there, and its own tool reads it best.
 		argv := []string{"--user", "-u", serviceUnit, "-n", fmt.Sprint(*n), "--no-pager"}
+		if b.machine() {
+			argv = argv[1:]
+		}
 		if *follow {
 			argv = append(argv, "-f")
 		}
 		cmd := exec.CommandContext(ctx, "journalctl", argv...) //nolint:gosec // G204: the system's journal reader, by name, with arguments this program composes
+		if elevate != nil {
+			elevate(cmd)
+		}
 		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 		if e = cmd.Run(); e != nil && ctx.Err() == nil {
-			return errors.New("没能读取日志。可以直接运行：journalctl --user -u " + serviceUnit)
+			return errors.New("没能读取日志。可以直接运行：" + b.logs())
 		}
 		return nil
 	}

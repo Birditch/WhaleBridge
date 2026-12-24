@@ -1,0 +1,269 @@
+//go:build windows
+
+package main
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/svc"
+	"golang.org/x/sys/windows/svc/mgr"
+)
+
+// The machine's service on Windows is a service of the system's own kind,
+// named WhaleBridge. It runs as LocalService, the built-in account for
+// services that need the network and nothing of the machine, and keeps its
+// state in %ProgramData%\WhaleBridge, which only that account and
+// administrators can open. This program registers the service when an
+// administrator signs the machine in, and removes it when asked to.
+
+const winService = "WhaleBridge"
+
+// stateACL gives the system and administrators everything in the state
+// directory, the service's account what reading and writing take, and nobody
+// else anything. What is made inside inherits it.
+const stateACL = "D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1301bf;;;LS)"
+
+func asService() bool {
+	in, e := svc.IsWindowsService()
+	return e == nil && in
+}
+
+func machineWide() bool { return asService() || windows.GetCurrentProcessToken().IsElevated() }
+
+func systemHome() string {
+	base := os.Getenv("ProgramData")
+	if base == "" {
+		base = `C:\ProgramData`
+	}
+	return filepath.Join(base, "WhaleBridge")
+}
+
+func enterSystem(bool) error {
+	if asService() {
+		return nil
+	}
+	if !windows.GetCurrentProcessToken().IsElevated() {
+		return &deniedError{"系统级的后台服务由管理员管理：请在“以管理员身份运行”的终端里执行这个命令。\n不安装服务也可以使用：whale --user login，然后自己运行 whale --user daemon"}
+	}
+	dir, e := stateDir()
+	if e != nil {
+		return e
+	}
+	if os.MkdirAll(dir, 0700) != nil {
+		return errors.New("不能创建状态目录 " + dir)
+	}
+	sd, e := windows.SecurityDescriptorFromString(stateACL)
+	if e == nil {
+		var list *windows.ACL
+		if list, _, e = sd.DACL(); e == nil {
+			e = windows.SetNamedSecurityInfo(dir, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, list, nil)
+		}
+	}
+	if e != nil {
+		return errors.New("不能设置状态目录 " + dir + " 的访问权限：" + e.Error())
+	}
+	return nil
+}
+
+// withService opens the service manager and the service, nil when it is not
+// registered.
+func withService(use func(*mgr.Mgr, *mgr.Service) error) error {
+	m, e := mgr.Connect()
+	if e != nil {
+		return errors.New("不能连接 Windows 的服务管理器（需要管理员权限）：" + e.Error())
+	}
+	defer func() { _ = m.Disconnect() }()
+	s, e := m.OpenService(winService)
+	if e != nil {
+		return use(m, nil)
+	}
+	defer s.Close()
+	return use(m, s)
+}
+
+func (b *background) systemState() (installed, running bool, pid int) {
+	_ = withService(func(_ *mgr.Mgr, s *mgr.Service) error {
+		if s == nil {
+			return nil
+		}
+		installed = true
+		if st, e := s.Query(); e == nil {
+			running, pid = st.State == svc.Running, int(st.ProcessId)
+		}
+		return nil
+	})
+	return installed, running, pid
+}
+
+// halt stops the service and waits for it to be stopped.
+func halt(s *mgr.Service) error {
+	st, e := s.Query()
+	if e != nil || st.State == svc.Stopped {
+		return nil
+	}
+	if _, e = s.Control(svc.Stop); e != nil {
+		return errors.New("Windows 服务没有停下来：" + e.Error())
+	}
+	for end := time.Now().Add(unloadWait); time.Now().Before(end); time.Sleep(200 * time.Millisecond) {
+		if st, e = s.Query(); e != nil || st.State == svc.Stopped {
+			return nil
+		}
+	}
+	return errors.New("Windows 服务没有停下来。可以手动执行：sc stop " + winService)
+}
+
+func (b *background) systemEnsure() error {
+	if home := os.Getenv("USERPROFILE"); home != "" && strings.HasPrefix(strings.ToLower(b.exe), strings.ToLower(home)+`\`) {
+		return errors.New("Windows 服务用 LocalService 账户运行，读不到用户目录里的程序（" + b.exe + "）。\n请用 MSI 安装包把 whale 装到 Program Files，再在管理员终端里运行 whale login")
+	}
+	line := windows.ComposeCommandLine([]string{b.exe, "--system", "daemon"})
+	e := withService(func(m *mgr.Mgr, s *mgr.Service) error {
+		if s == nil {
+			made, e := m.CreateService(winService, b.exe, mgr.Config{
+				DisplayName: "WhaleBridge", Description: "鲸桥的后台服务：保持这台电脑与中继的连接，转发它接出的服务。",
+				StartType: mgr.StartAutomatic, DelayedAutoStart: true, ServiceStartName: `NT AUTHORITY\LocalService`,
+			}, "--system", "daemon")
+			if e != nil {
+				return errors.New("没能登记 Windows 服务：" + e.Error())
+			}
+			defer made.Close()
+			s = made
+			// Ended by anything but being stopped, it is started again.
+			_ = s.SetRecoveryActions([]mgr.RecoveryAction{{Type: mgr.ServiceRestart, Delay: 5 * time.Second}, {Type: mgr.ServiceRestart, Delay: 15 * time.Second}, {Type: mgr.ServiceRestart, Delay: time.Minute}}, 86400)
+			_ = s.SetRecoveryActionsOnNonCrashFailures(true)
+		} else if c, e := s.Config(); e == nil && c.BinaryPathName != line {
+			// The program moved. The service is pointed at where it is now.
+			if e = halt(s); e != nil {
+				return e
+			}
+			c.BinaryPathName = line
+			if e = s.UpdateConfig(c); e != nil {
+				return errors.New("没能更新 Windows 服务的登记：" + e.Error())
+			}
+		}
+		if st, e := s.Query(); e == nil && st.State == svc.Running {
+			return nil
+		}
+		if e := s.Start(); e != nil {
+			return errors.New("Windows 服务没有启动起来：" + e.Error())
+		}
+		return nil
+	})
+	if e != nil {
+		return e
+	}
+	if !b.started() {
+		return errors.New("后台服务启动后没有保持运行。请查看日志 " + logPathFor(b.dir))
+	}
+	return nil
+}
+
+// systemRemove stops the service and takes its registration away. Asked by
+// the service itself there is nothing to do: it stops, and a service that
+// stopped by itself is not started again.
+func (b *background) systemRemove(last bool) ([]string, error) {
+	if last {
+		return nil, nil
+	}
+	return nil, withService(func(_ *mgr.Mgr, s *mgr.Service) error {
+		if s == nil {
+			return nil
+		}
+		if e := halt(s); e != nil {
+			return e
+		}
+		if e := s.Delete(); e != nil {
+			return errors.New("没能移除 Windows 服务：" + e.Error())
+		}
+		return nil
+	})
+}
+
+func (b *background) systemRestart() error {
+	return withService(func(_ *mgr.Mgr, s *mgr.Service) error {
+		if s == nil {
+			return errNoSystemService
+		}
+		if e := halt(s); e != nil {
+			return e
+		}
+		if e := s.Start(); e != nil {
+			return errors.New("Windows 服务没有重新启动：" + e.Error())
+		}
+		return nil
+	})
+}
+
+func (b *background) systemLogs() string { return logPathFor(b.dir) }
+
+// serviceRun is the service as the service manager sees it.
+type serviceRun struct {
+	run func(context.Context) error
+	err error
+}
+
+func (h *serviceRun) Execute(_ []string, asked <-chan svc.ChangeRequest, state chan<- svc.Status) (bool, uint32) {
+	state <- svc.Status{State: svc.StartPending}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- h.run(ctx) }()
+	state <- svc.Status{State: svc.Running, Accepts: svc.AcceptStop | svc.AcceptShutdown}
+	for {
+		select {
+		case h.err = <-done:
+			state <- svc.Status{State: svc.StopPending}
+			var told *said
+			if h.err == nil || errors.As(h.err, &told) && told.status == exitIdle {
+				// Nothing to run, or nothing more: stopped, and not started again.
+				h.err = nil
+				return false, 0
+			}
+			// A failure of its own, which the recovery settings answer by
+			// starting it again.
+			return true, 1
+		case r := <-asked:
+			switch r.Cmd {
+			case svc.Interrogate:
+				state <- r.CurrentStatus
+			case svc.Stop, svc.Shutdown:
+				state <- svc.Status{State: svc.StopPending, WaitHint: 20000}
+				cancel()
+				select {
+				case <-done:
+				case <-time.After(18 * time.Second):
+				}
+				return false, 0
+			}
+		}
+	}
+}
+
+// underManager runs the service the way this system's service manager wants
+// it run: started by Windows as a service, it answers the service manager,
+// and what it would print goes to its log file, since nothing reads the
+// output of a service.
+func underManager(ctx context.Context, run func(context.Context) error) error {
+	if !asService() {
+		return run(ctx)
+	}
+	if dir, e := stateDir(); e == nil {
+		path := logPathFor(dir)
+		_ = os.MkdirAll(filepath.Dir(path), 0700)
+		if f, e := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600); e == nil { //nolint:gosec // G304: the log file of this program, in its own state directory
+			logTo(f)
+			os.Stdout, os.Stderr = f, f
+		}
+	}
+	h := &serviceRun{run: run}
+	if e := svc.Run(winService, h); e != nil {
+		return e
+	}
+	return h.err
+}
