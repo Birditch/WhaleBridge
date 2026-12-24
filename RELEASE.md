@@ -107,7 +107,7 @@ ssh-keygen -Y verify -f allowed_signers -I whalebridge-release \
 - **数据库的转换没有在 PostgreSQL 上跑过**，只用构造的数据在 SQLite 上验证。
 - **24 小时以上的长时间运行。**
 
-性能数据和测量方法见 [docs/performance.md](docs/performance.md)，其中的数字是 0.3.0 的，没有为这一版重测。不要把私钥、口令、`link` 地址或配对链接贴进 Issue。
+性能数据和测量方法见 [docs/performance.md](docs/performance.md)。其中大部分是 0.3.0 的记录；这一版另外测了引擎和 0.3 末尾的逐轮对照、门户模式和手工模式的并排对照，都在模拟的网络上，没有在真实的公网上测过。不要把私钥、口令、`link` 地址或配对链接贴进 Issue。
 
 <details>
 <summary>维护者</summary>

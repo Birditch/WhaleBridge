@@ -569,7 +569,8 @@ pg_dump -h 127.0.0.1 -U whalebridge -Fc whalebridge > whalebridge-$(date +%F).du
 - 中继启动时核对进程能打开的文件数，低于 `2 × limit + queue + 256` 就记 `file_limit` 警告。Compose 模板给的 65536 够默认值用（需要 35072）；`limit` 调到 32768 时不够，要同时调高 `nofile`。
 - 握手名额被占满时记 `handshake_limit`，同一来源超过 256 时记 `source_limit`。中继前面如果有按公网地址转发的四层代理，所有设备会来自同一个地址，共用这 256 个名额。
 - 设备掉线超过 30 秒后，找它的请求不再排队，立即得到「不在线」。所以关机的设备不占 `queue`。
-- Compose 模板给容器 4 核、1 GB 内存、512 个进程、65536 个描述符。实际占用见 [performance.md](performance.md)，那是 0.3.0 的数据；调大 `limit` 前请先按那里的方法测一遍内存。
+- Compose 模板给容器 4 核、1 GB 内存、512 个进程、65536 个描述符。实际占用见 [performance.md](performance.md)：各种负载下的数字是 0.3.0 的，0.4.0 的复测里各端多占不到 1 MiB。调大 `limit` 前请先按那里的方法测一遍内存。
+- **空着的预备连接也占内存。** 实测每条约 30 kB 常驻内存，每分钟约 0.7 毫秒 CPU 用于心跳（只量过一次，到 330 条为止，见 [performance.md](performance.md#预备连接的代价)）。按比例推算，16384 条全满约 0.5 GiB，是模板给容器的一半；`whalebridge_connections{kind="standby"}` 是当前的条数。
 
 ### 限流
 
