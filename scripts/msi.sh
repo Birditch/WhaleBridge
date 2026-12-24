@@ -30,7 +30,7 @@ cp packaging/windows/whalebridge.wxs "$work/"
 echo msi > "$work/managed"
 for arch in amd64 arm64; do
     program=$dist/whalebridge-windows-$arch.exe
-    [ -f "$program" ] || { echo "缺少 $program，请先运行 scripts/build.sh" >&2; exit 1; }
+    [ -f "$program" ] || { echo "缺少 ${program}，请先运行 scripts/build.sh" >&2; exit 1; }
     mkdir "$work/$arch"
     cp "$program" "$work/$arch/whale.exe"
 done

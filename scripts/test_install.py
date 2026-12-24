@@ -18,6 +18,11 @@ SHELLS = [shell for shell in ("sh", "dash", "bash") if shutil.which(shell)]
 OS = {"Darwin": "darwin", "Linux": "linux"}.get(platform.system())
 ARCH = {"x86_64": "amd64", "amd64": "amd64", "arm64": "arm64", "aarch64": "arm64"}.get(platform.machine())
 BEGIN, END = "# >>> whale (WhaleBridge) >>>", "# <<< whale (WhaleBridge) <<<"
+# The locale people have. It matters: with it, the /bin/sh of macOS (bash 3.2) takes the first
+# byte of a character that is not ASCII into the name of a variable written right in front of it
+# without braces, and what the script says comes out with the variable missing and the text
+# broken. In the C locale it does not, so a test without a locale never sees it.
+UTF8 = "en_US.UTF-8" if platform.system() == "Darwin" else "C.UTF-8"
 
 
 def program(version, extra=""):
@@ -83,7 +88,7 @@ class InstallTests(unittest.TestCase):
     def run_script(self, *args, ok=True, shell="sh", path="/usr/bin:/bin:/usr/sbin:/sbin", script=None, **env):
         done = subprocess.run([shell, "-s", "--", *args], input=script or self.script, encoding="utf-8", check=False,
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, cwd=self.root,
-                              env={"HOME": str(self.home), "PATH": path, "SHELL": "/bin/zsh", "TMPDIR": str(self.root),
+                              env={"HOME": str(self.home), "PATH": path, "SHELL": "/bin/zsh", "TMPDIR": str(self.root), "LC_ALL": UTF8,
                                    "WHALE_RELEASES": f"http://127.0.0.1:{self.server.server_port}"} | env)
         self.assertEqual(done.returncode == 0, ok, done.stdout)
         for directory in {self.default.parent, self.root}:  # nothing is left behind
@@ -110,6 +115,26 @@ class InstallTests(unittest.TestCase):
                 self.assertEqual((self.home / ".zshrc").read_text(), f'\n{BEGIN}\nexport PATH="$HOME/.local/bin:$PATH"\n{END}\n')
                 shutil.rmtree(self.home / ".local")
                 (self.home / ".zshrc").unlink()
+
+    def test_what_it_says_is_whole_in_every_locale(self):
+        name = f"whalebridge-{OS}-{ARCH}"
+        self.release("0.4.0")
+        self.release("0.4.1")
+        for shell in SHELLS:
+            for locale in (UTF8, "C"):
+                with self.subTest(shell=shell, locale=locale):
+                    self.server.latest = "v0.4.0"
+                    out = self.run_script(shell=shell, LC_ALL=locale)
+                    self.assertIn(f"正在下载鲸桥 0.4.0（{name}）…", out)
+                    self.assertIn("已经是最新的稳定版本 0.4.0，没有重新下载。", self.run_script(shell=shell, LC_ALL=locale))
+                    self.assertIn(f"已有的安装：{self.default}，版本 0.4.0", self.run_script("--version", "0.4.0", shell=shell, LC_ALL=locale))
+                    self.server.latest = "v0.4.1"
+                    self.run_script(shell=shell, LC_ALL=locale)
+                    self.server.latest = "v0.4.0"
+                    self.assertIn("已安装的 0.4.1 比最新的稳定版本 0.4.0 还新，没有改动。确实要换成旧版本，请加 --version v0.4.0。",
+                                  self.run_script(shell=shell, LC_ALL=locale))
+                    shutil.rmtree(self.home / ".local")
+                    (self.home / ".zshrc").unlink()
 
     def test_versions(self):
         for version in ("0.4.0", "0.4.1", "0.5.0-rc.2"):

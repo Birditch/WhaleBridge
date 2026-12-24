@@ -92,6 +92,12 @@ TRACES = tuple((re.compile(rule), reason) for rule, reason in (
     (r"-----BEGIN ", "未脱敏，含有 PEM 内容"),
     (r"[\w.+-]+@[\w-]+\.[a-z]{2,}", "未脱敏，含有邮箱"),
 ))
+# A named variable written without braces right in front of a character that is not ASCII. In
+# a UTF-8 locale, which is what people have, the /bin/sh of macOS (bash 3.2) takes the first
+# byte of that character into the name: the variable comes out empty and the text after it
+# broken. PowerShell does the same with a letter, which may be part of a name there.
+BARE = re.compile(r"\$[A-Za-z_][A-Za-z0-9_]*(?=[^\x00-\x7f])")
+SHELL = re.compile(r"#!.*\b(?:sh|bash|dash|ksh|zsh)\b")
 # Every match has to name the version being released.
 REFERENCES = {name: re.compile(rule) for name, rule in {
     "compose.yaml": rf"whalebridge:({SEMVER})", "deploy/compose.device.yaml": rf"whalebridge:({SEMVER})",
@@ -146,6 +152,10 @@ def content_problem(name, data):
     for rule, reason in SECRETS:
         if rule.search(text):
             return reason
+    shell = name.endswith(".sh") or name.startswith(".github/workflows/") or SHELL.match(text)
+    for found in BARE.finditer(text) if shell or name.endswith(".ps1") else ():
+        if shell or text[found.end()].isalpha():
+            return f"{found.group()} 后面紧跟非 ASCII 字符，要写成 ${{{found.group()[1:]}}}：否则变量会连同那个字符一起读错"
     if name.startswith("docs/results/"):
         for rule, reason in TRACES:
             if rule.search(text):

@@ -29,7 +29,7 @@ GOBIN=$stage/bin go install "github.com/goreleaser/nfpm/v2/cmd/nfpm@$NFPM"
 
 for arch in amd64 arm64; do
     program=$dist/whalebridge-linux-$arch
-    [ -f "$program" ] || { echo "缺少 $program，请先运行 scripts/build.sh" >&2; exit 1; }
+    [ -f "$program" ] || { echo "缺少 ${program}，请先运行 scripts/build.sh" >&2; exit 1; }
     case $arch in amd64) rpmarch=x86_64 ;; arm64) rpmarch=aarch64 ;; esac
     for format in deb rpm; do
         root=$stage/$format-$arch

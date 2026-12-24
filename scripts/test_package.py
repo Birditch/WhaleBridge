@@ -242,6 +242,24 @@ class PackageTests(unittest.TestCase):
         self.write({"README.md": KEY})
         self.assertIn("README.md: 含有私钥", self.run_script("audit", ok=False))
 
+    def test_variables_are_not_read_together_with_what_follows(self):
+        # What the /bin/sh of macOS makes of these in a UTF-8 locale is tested with the real
+        # shells in test_install.py. Here: every script is held to the rule.
+        for name, text in {
+            "install.sh": 'say "正在下载 $version（$file）"\n', "scripts/x.sh": 'echo "缺少 $program，请先构建"\n',
+            "packaging/scripts/postinstall.sh": '#!/bin/sh\necho "已安装到 $dir。"\n',
+            ".github/workflows/ci.yml": 'run: echo "版本 $VERSION。"\n', "install.ps1": 'Write-Host "$file的版本"\n',
+        }.items():
+            with self.subTest(name=name):
+                self.assertIn("后面紧跟非 ASCII 字符", package.content_problem(name, text.encode()))
+        for name, text in {
+            "install.sh": 'say "正在下载 ${version}（${file}）；参数 $1。共 $# 个，$version 是版本，$HOME/bin"\n',
+            "install.ps1": 'Write-Host "已安装 $target，版本 $number（$file）"\n',  # punctuation is no part of a name there
+            "docs/guide.md": 'echo "版本 $version。"\n', "scripts/x.py": 'print("$version。")\n',
+        }.items():
+            with self.subTest(name=name):
+                self.assertIsNone(package.content_problem(name, text.encode()))
+
     def test_bundle_requires_a_clean_tree(self):
         self.write({"extra.go": "package main\n"})
         self.run_script("audit")

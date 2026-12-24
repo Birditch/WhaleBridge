@@ -347,14 +347,14 @@ from_github() {
         by=$(keeper "$(follow "$target")")
         [ -z "$by" ] || die "$target 由包管理器安装，不会覆盖它。请这样更新：$by"
         if [ -n "$found" ] && [ "$found" != "$(follow "$target")" ]; then
-            say "注意：已经有一份装在 $found，装完以后运行的是 PATH 里靠前的那一份。"
+            say "注意：已经有一份装在 ${found}，装完以后运行的是 PATH 里靠前的那一份。"
         fi
     elif [ -n "$found" ]; then
         by=$(keeper "$found")
-        [ -z "$by" ] || die "鲸桥已由包管理器安装在 $found，不会覆盖它。请这样更新：$by"
+        [ -z "$by" ] || die "鲸桥已由包管理器安装在 ${found}，不会覆盖它。请这样更新：$by"
         target=$found
         dir=${target%/*}
-        [ -w "$dir" ] || die "已经装在 $target，但你不能写这个目录。要更新它，请明确指定目录，需要时会用 sudo：curl -fsSL $raw | WHALE_BIN=$dir sh"
+        [ -w "$dir" ] || die "已经装在 ${target}，但你不能写这个目录。要更新它，请明确指定目录，需要时会用 sudo：curl -fsSL $raw | WHALE_BIN=$dir sh"
     else
         dir=$HOME/.local/bin
         target=$dir/whale
@@ -363,7 +363,7 @@ from_github() {
     if [ -f "$target" ]; then
         if grep -q WhaleBridge "$target" 2>/dev/null; then
             have=$("$target" version 2>/dev/null | awk '$1 == "WhaleBridge" { print $2; exit }' || true)
-            say "已有的安装：$target，版本 ${have:-不明}"
+            say "已有的安装：${target}，版本 ${have:-不明}"
         else
             die "$target 是另一个同名的程序，不会覆盖它。请用 WHALE_BIN 指定别的目录"
         fi
@@ -405,15 +405,15 @@ from_github() {
     skip=''
     if [ -z "$asked" ] && [ -n "$have" ]; then
         if [ "$have" = "$version" ]; then
-            say "已经是最新的稳定版本 $version，没有重新下载。"
+            say "已经是最新的稳定版本 ${version}，没有重新下载。"
             skip=yes
         elif older "$version" "$have"; then
-            say "已安装的 $have 比最新的稳定版本 $version 还新，没有改动。确实要换成旧版本，请加 --version $tag。"
+            say "已安装的 $have 比最新的稳定版本 $version 还新，没有改动。确实要换成旧版本，请加 --version ${tag}。"
             skip=yes
         fi
     fi
     if [ -z "$skip" ]; then
-        say "正在下载鲸桥 $version（$file）…"
+        say "正在下载鲸桥 ${version}（${file}）…"
         fetch -sS -o "$tmp/SHA256SUMS" "$releases/download/$tag/SHA256SUMS" || die "没有下载到 $tag 的校验文件。请确认有这个版本，并检查网络后重试"
         signature
         fetch -sS -o "$tmp/whale" "$releases/download/$tag/$file" || die "下载中断，请检查网络后重试"
@@ -427,7 +427,7 @@ from_github() {
         $as chmod 755 "$fresh"
         says=$("$fresh" version 2>/dev/null) || die "下载的程序不能在这台电脑上运行，没有改动已有的安装"
         [ "$(printf '%s\n' "$says" | awk '{ print $1, $2; exit }')" = "WhaleBridge $version" ] ||
-            die "下载的程序说自己是「$says」，不是 $version，没有安装"
+            die "下载的程序说自己是「${says}」，不是 ${version}，没有安装"
         if [ -f "$target" ]; then $as cp -p "$target" "$kept" || die "不能备份已有的程序，没有改动它"; fi
         $as mv -f "$fresh" "$target" || die "不能写入 $target"
         if ! "$target" version >/dev/null 2>&1; then

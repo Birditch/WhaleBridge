@@ -146,4 +146,4 @@ gpgcheck=1
 repo_gpgcheck=1
 gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-whalebridge
 END
-echo "仓库已生成在 $out，签名密钥 $key，对应网址 $base"
+echo "仓库已生成在 ${out}，签名密钥 ${key}，对应网址 $base"
