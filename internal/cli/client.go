@@ -23,6 +23,8 @@ import (
 	"whalebridge/internal/version"
 
 	"whalebridge/internal/exit"
+
+	"whalebridge/internal/hubapi"
 )
 
 // What a person types on a computer that offers something:
@@ -404,7 +406,7 @@ var computerName = func() string {
 	if r := []rune(name); len(r) > 48 {
 		name = string(r[:48])
 	}
-	if clean, ok := cleanName(name, 48); ok {
+	if clean, ok := hubapi.CleanName(name, 48); ok {
 		return clean
 	}
 	return "我的电脑"
@@ -422,7 +424,7 @@ func signIn(ctx context.Context, p *portal, name, resume string, replace, named 
 	if e := p.ask(ctx, "/api/v1/cli/start", nil, body, &start); e != nil {
 		return "", e
 	}
-	if !validPoll.MatchString(start.Secret) || !strings.HasPrefix(start.URL, p.base+"/") || start.Code == "" {
+	if !hubapi.ValidPoll.MatchString(start.Secret) || !strings.HasPrefix(start.URL, p.base+"/") || start.Code == "" {
 		return "", errors.New("门户的回答格式不对，请确认两边版本一致")
 	}
 	how := "请在浏览器里打开下面的地址（用哪台设备都行），用 GitHub 登录并确认这台电脑："
@@ -460,7 +462,7 @@ func signIn(ctx context.Context, p *portal, name, resume string, replace, named 
 		failures = 0
 		switch got.State {
 		case "approved":
-			if !validTicket.MatchString(got.Ticket) {
+			if !hubapi.ValidTicket.MatchString(got.Ticket) {
 				return "", errors.New("门户的回答格式不对，请确认两边版本一致")
 			}
 			say("已确认，账号 %s。", plain(got.Login))
@@ -582,7 +584,7 @@ func login(ctx context.Context, o loginOptions) (*standing, error) {
 		// The computer is signed in and stays so. What can be changed here is
 		// changed, and what was only meant for signing in is said to be unused:
 		// an option is never dropped without a word.
-		if asked, ok := cleanName(o.name, 48); o.name != "" && (!ok || asked != name) {
+		if asked, ok := hubapi.CleanName(o.name, 48); o.name != "" && (!ok || asked != name) {
 			say("这台电脑已经登录为“%s”。改名请用 whale device rename，--name 这次没有用到。", plain(name))
 		}
 		if o.replace {
@@ -677,12 +679,12 @@ func enlist(ctx context.Context, dir string, o loginOptions, prior *localState, 
 	}
 	if named {
 		var ok bool
-		if name, ok = cleanName(o.name, 48); !ok {
+		if name, ok = hubapi.CleanName(o.name, 48); !ok {
 			return nil, exit.Misuse("name 需要 1–48 个字符")
 		}
 	}
 	bearer := strings.TrimSpace(os.Getenv("WHALE_KEY"))
-	if bearer != "" && !validKey.MatchString(bearer) {
+	if bearer != "" && !hubapi.ValidKey.MatchString(bearer) {
 		return nil, errors.New("环境变量 WHALE_KEY 不是有效的 API 密钥（形如 wbk_…）")
 	}
 	if bearer == "" {

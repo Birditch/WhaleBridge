@@ -8,6 +8,8 @@ import (
 	"os/exec"
 	"runtime"
 	"strings"
+
+	"whalebridge/internal/hubapi"
 )
 
 // The Orca adapter. Everything this program knows about Orca is in this file
@@ -56,7 +58,7 @@ func ownAddress(hub, address string) bool {
 		return false
 	}
 	link, ok := strings.CutPrefix(address, front)
-	return ok && validLink.MatchString(link)
+	return ok && hubapi.ValidLink.MatchString(link)
 }
 
 // pair has Orca make an access link that carries the address of this

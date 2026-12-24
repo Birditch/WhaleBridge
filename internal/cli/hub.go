@@ -31,6 +31,8 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"whalebridge/internal/version"
+
+	"whalebridge/internal/hubapi"
 )
 
 // The hub is the control plane of a relay: people sign in with GitHub, enrol
@@ -1149,7 +1151,7 @@ const badDeviceName = "设备的名字需要 1–48 个字符，不能包含 /�
 // deviceName validates what a device is called. A slash is kept out because
 // the command line writes a service of another device as device/service.
 func deviceName(s string) (string, bool) {
-	s, ok := cleanName(s, 48)
+	s, ok := hubapi.CleanName(s, 48)
 	return s, ok && !strings.Contains(s, "/")
 }
 

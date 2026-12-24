@@ -18,6 +18,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"whalebridge/internal/hubapi"
 )
 
 // view03 is what whale 0.3 reads the hub's answer into, copied from there.
@@ -35,7 +37,7 @@ type view03 struct {
 // head03 signs a request the way whale 0.3 does. What is signed is written
 // out here rather than taken from the program, which may change its own.
 func head03(m *machine, path string, at time.Time, body []byte) map[string]string {
-	sec, nonce, sum := strconv.FormatInt(at.Unix(), 10), token(16), sha256.Sum256(body)
+	sec, nonce, sum := strconv.FormatInt(at.Unix(), 10), hubapi.Token(16), sha256.Sum256(body)
 	sig := ed25519.Sign(m.key, []byte("whale-machine-v1\n"+m.hub.base+"\nPOST\n"+path+"\n"+sec+"\n"+nonce+"\n"+hex.EncodeToString(sum[:])))
 	return map[string]string{"User-Agent": "whale/0.3.0", "X-Whale-Machine": m.state.Device.ID, "X-Whale-Time": sec, "X-Whale-Nonce": nonce,
 		"X-Whale-Certificate": base64.StdEncoding.EncodeToString(m.leaf.Raw), "X-Whale-Signature": base64.StdEncoding.EncodeToString(sig)}

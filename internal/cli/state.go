@@ -24,6 +24,8 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"whalebridge/internal/version"
+
+	"whalebridge/internal/hubapi"
 )
 
 // What a computer that is signed in to a hub keeps on its own disk.
@@ -322,8 +324,8 @@ func (m *machine) call(ctx context.Context, path string, in, out any) error {
 	if in != nil {
 		body, _ = json.Marshal(in)
 	}
-	at, nonce := strconv.FormatInt(time.Now().Unix(), 10), token(16)
-	sig := ed25519.Sign(m.key, machineMessage(m.hub.base, "POST", path, at, nonce, body))
+	at, nonce := strconv.FormatInt(time.Now().Unix(), 10), hubapi.Token(16)
+	sig := ed25519.Sign(m.key, hubapi.MachineMessage(m.hub.base, "POST", path, at, nonce, body))
 	return m.hub.ask(ctx, path, map[string]string{"X-Whale-Machine": m.state.Device.ID, "X-Whale-Time": at, "X-Whale-Nonce": nonce,
 		"X-Whale-Certificate": base64.StdEncoding.EncodeToString(m.leaf.Raw), "X-Whale-Signature": base64.StdEncoding.EncodeToString(sig)}, body, out)
 }

@@ -23,6 +23,8 @@ import (
 	"whalebridge/internal/version"
 
 	"whalebridge/internal/exit"
+
+	"whalebridge/internal/hubapi"
 )
 
 // A new version is taken only when its manifest carries a signature from one
@@ -82,7 +84,7 @@ func (b *buffer) Write(p []byte) (int, error) { b.b = append(b.b, p...); return 
 
 // latest reads the manifest of the newest published version and checks who
 // signed it.
-func latest(ctx context.Context, p *portal) (*manifest, error) {
+func latest(ctx context.Context, p *portal) (*hubapi.Manifest, error) {
 	var text, sig buffer
 	if e := p.fetch(ctx, "/dl/RELEASE.json", 1<<20, &text); e != nil {
 		return nil, e
@@ -99,7 +101,7 @@ func latest(ctx context.Context, p *portal) (*manifest, error) {
 	if !signed {
 		return nil, errors.New("版本清单没有有效的签名，不予采用")
 	}
-	r := &manifest{}
+	r := &hubapi.Manifest{}
 	if json.Unmarshal(text.b, r) != nil || !version.Valid.MatchString(r.Version) {
 		return nil, errors.New("版本清单无法解析")
 	}
@@ -448,7 +450,7 @@ func uncountStart(dir string) {
 // with a note in dir, until the new one has reached the relay. With auto set
 // the caller is the service updating itself. note is something the person
 // who asked should be told when the update went ahead.
-func upgrade(ctx context.Context, p *portal, r *manifest, exe, dir string, auto bool) (note string, err error) {
+func upgrade(ctx context.Context, p *portal, r *hubapi.Manifest, exe, dir string, auto bool) (note string, err error) {
 	f, ok := r.Files[assetName()]
 	want, e := hex.DecodeString(f.SHA256)
 	if !ok || e != nil || len(want) != sha256.Size || f.Size < 1 || f.Size > 256<<20 {

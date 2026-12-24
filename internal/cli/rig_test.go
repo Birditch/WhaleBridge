@@ -21,6 +21,8 @@ import (
 	"time"
 
 	"go.yaml.in/yaml/v3"
+
+	"whalebridge/internal/hubapi"
 )
 
 // hubRig is a relay with a hub, a stand-in for GitHub and helpers that act
@@ -252,7 +254,7 @@ func (r *hubRig) newKey(b *http.Client, scopes ...string) string {
 		Secret string
 		Key    struct{ ID, Prefix string }
 	}
-	if code := r.do(b, "POST", "/api/v1/keys", map[string]any{"name": "测试", "ttl": 3600, "scopes": scopes}, &out); code != 201 || !validKey.MatchString(out.Secret) || out.Key.Prefix != out.Secret[:12] {
+	if code := r.do(b, "POST", "/api/v1/keys", map[string]any{"name": "测试", "ttl": 3600, "scopes": scopes}, &out); code != 201 || !hubapi.ValidKey.MatchString(out.Secret) || out.Key.Prefix != out.Secret[:12] {
 		r.t.Fatalf("创建密钥失败：%d %+v", code, out)
 	}
 	return out.Secret

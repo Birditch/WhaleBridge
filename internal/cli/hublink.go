@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"whalebridge/internal/hubapi"
 )
 
 // A WebSocket service that is reached by link has one address, and the
@@ -294,7 +296,7 @@ func (h *hub) enter(w http.ResponseWriter, r *http.Request) {
 // left to the relay, which knows nothing of a device that has not connected
 // since it started and would call it offline.
 func (h *hub) behind(link string) (route string, why byte) {
-	if !validLink.MatchString(link) {
+	if !hubapi.ValidLink.MatchString(link) {
 		return "", 0
 	}
 	h.mu.RLock()

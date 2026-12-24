@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"whalebridge/internal/version"
+
+	"whalebridge/internal/hubapi"
 )
 
 // A machine signs in through the browser of whoever sits in front of it. The
@@ -179,7 +181,7 @@ func (c *hubCall) cliStart() {
 	if !version.Valid.MatchString(in.Version) {
 		in.Version = ""
 	}
-	secret := "wbd_" + token(32)
+	secret := "wbd_" + hubapi.Token(32)
 	g := &hubGrant{poll: digest(secret), name: name, platform: in.Platform, version: in.Version, from: c.from,
 		resume: in.Resume, replace: in.Replace, named: in.Named, expires: time.Now().Add(grantLife)}
 	h.fmu.Lock()
@@ -222,7 +224,7 @@ func (c *hubCall) cliPoll() {
 	}
 	h := c.h
 	gone := refusal(404, "not_found", "这次登录已经过期，请重新运行 whale login。")
-	if !validPoll.MatchString(in.Secret) {
+	if !hubapi.ValidPoll.MatchString(in.Secret) {
 		c.fail(gone)
 		return
 	}
@@ -246,7 +248,7 @@ func (c *hubCall) cliPoll() {
 		delete(h.polls, g.poll)
 	}
 	if state == 'y' {
-		ticket = "wbt_" + token(32)
+		ticket = "wbt_" + hubapi.Token(32)
 		h.tickets[digest(ticket)] = &hubTicket{user: g.user, name: g.name, named: g.named, place: g.place, replace: g.takeover, expires: now.Add(ticketLife)}
 	}
 	h.fmu.Unlock()
@@ -442,7 +444,7 @@ func (h *hub) fits(u *hubUser, g *hubGrant) *hubError {
 // ticketOwner authenticates an enrolment by the ticket a person approved.
 func (h *hub) ticketOwner(secret string) (*hubUser, *hubTicket, *hubError) {
 	bad := refusal(401, "unauthenticated", "登录凭据无效或已经过期，请重新运行 whale login。")
-	if !validTicket.MatchString(secret) {
+	if !hubapi.ValidTicket.MatchString(secret) {
 		return nil, nil, bad
 	}
 	// A ticket enrols one machine. While one request holds it, no other does.
@@ -601,7 +603,7 @@ func (h *hub) signed(f func(*deviceCall)) http.HandlerFunc {
 			return
 		}
 		pub, ok := cert.PublicKey.(ed25519.PublicKey)
-		if !ok || !ed25519.Verify(pub, machineMessage(cfg.origin, r.Method, r.URL.Path, at, nonce, body), sig) {
+		if !ok || !ed25519.Verify(pub, hubapi.MachineMessage(cfg.origin, r.Method, r.URL.Path, at, nonce, body), sig) {
 			c.fail(errUnproven)
 			return
 		}

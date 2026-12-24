@@ -13,6 +13,8 @@ import (
 	"whalebridge"
 
 	"whalebridge/internal/version"
+
+	"whalebridge/internal/hubapi"
 )
 
 // The hub hands out the client program itself, so a machine needs nothing but
@@ -54,7 +56,7 @@ func (s *shelf) offered() string {
 		return s.version
 	}
 	s.version, s.stamp = "", st.ModTime()
-	var r manifest
+	var r hubapi.Manifest
 	if b, e := os.ReadFile(file); e == nil && json.Unmarshal(b, &r) == nil && version.Valid.MatchString(r.Version) {
 		s.version = r.Version
 	}

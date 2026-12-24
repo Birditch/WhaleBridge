@@ -32,6 +32,8 @@ import (
 	"time"
 
 	"whalebridge/internal/version"
+
+	"whalebridge/internal/hubapi"
 )
 
 // desk is one computer as the command line sees it: its own home directory,
@@ -599,10 +601,10 @@ func TestMachineSpeaksForItself(t *testing.T) {
 	// A request counts once, and only with the right key and certificate.
 	send := func(change func(head map[string]string)) int {
 		body := []byte("{}")
-		at, nonce := time.Now().Unix(), token(16)
+		at, nonce := time.Now().Unix(), hubapi.Token(16)
 		head := map[string]string{"X-Whale-Machine": m.state.Device.ID, "X-Whale-Time": itoa(at), "X-Whale-Nonce": nonce,
 			"X-Whale-Certificate": base64.StdEncoding.EncodeToString(m.leaf.Raw)}
-		head["X-Whale-Signature"] = base64.StdEncoding.EncodeToString(ed25519.Sign(m.key, machineMessage(r.base, "POST", "/api/v1/device/status", head["X-Whale-Time"], nonce, body)))
+		head["X-Whale-Signature"] = base64.StdEncoding.EncodeToString(ed25519.Sign(m.key, hubapi.MachineMessage(r.base, "POST", "/api/v1/device/status", head["X-Whale-Time"], nonce, body)))
 		if change != nil {
 			change(head)
 		}
@@ -648,17 +650,17 @@ func TestMachineSpeaksForItself(t *testing.T) {
 	_, stranger, _ := ed25519.GenerateKey(rand.Reader)
 	for name, change := range map[string]func(map[string]string){
 		"别人的签名": func(h map[string]string) {
-			h["X-Whale-Signature"] = base64.StdEncoding.EncodeToString(ed25519.Sign(stranger, machineMessage(r.base, "POST", "/api/v1/device/status", h["X-Whale-Time"], h["X-Whale-Nonce"], []byte("{}"))))
+			h["X-Whale-Signature"] = base64.StdEncoding.EncodeToString(ed25519.Sign(stranger, hubapi.MachineMessage(r.base, "POST", "/api/v1/device/status", h["X-Whale-Time"], h["X-Whale-Nonce"], []byte("{}"))))
 		},
 		"签的是别的接口": func(h map[string]string) {
-			h["X-Whale-Signature"] = base64.StdEncoding.EncodeToString(ed25519.Sign(m.key, machineMessage(r.base, "POST", "/api/v1/device/leave", h["X-Whale-Time"], h["X-Whale-Nonce"], []byte("{}"))))
+			h["X-Whale-Signature"] = base64.StdEncoding.EncodeToString(ed25519.Sign(m.key, hubapi.MachineMessage(r.base, "POST", "/api/v1/device/leave", h["X-Whale-Time"], h["X-Whale-Nonce"], []byte("{}"))))
 		},
 		"签的是别的门户": func(h map[string]string) {
-			h["X-Whale-Signature"] = base64.StdEncoding.EncodeToString(ed25519.Sign(m.key, machineMessage("https://other.example", "POST", "/api/v1/device/status", h["X-Whale-Time"], h["X-Whale-Nonce"], []byte("{}"))))
+			h["X-Whale-Signature"] = base64.StdEncoding.EncodeToString(ed25519.Sign(m.key, hubapi.MachineMessage("https://other.example", "POST", "/api/v1/device/status", h["X-Whale-Time"], h["X-Whale-Nonce"], []byte("{}"))))
 		},
 		"过时的时间": func(h map[string]string) {
 			h["X-Whale-Time"] = itoa(time.Now().Add(-time.Hour).Unix())
-			h["X-Whale-Signature"] = base64.StdEncoding.EncodeToString(ed25519.Sign(m.key, machineMessage(r.base, "POST", "/api/v1/device/status", h["X-Whale-Time"], h["X-Whale-Nonce"], []byte("{}"))))
+			h["X-Whale-Signature"] = base64.StdEncoding.EncodeToString(ed25519.Sign(m.key, hubapi.MachineMessage(r.base, "POST", "/api/v1/device/status", h["X-Whale-Time"], h["X-Whale-Nonce"], []byte("{}"))))
 		},
 		"没登记过的身份": func(h map[string]string) { h["X-Whale-Machine"] = "h-nosuchmachine" },
 		"缺少证书":    func(h map[string]string) { delete(h, "X-Whale-Certificate") },
@@ -892,7 +894,7 @@ func TestSelfUpdate(t *testing.T) {
 	ctx := context.Background()
 	publish := func(v, program string, signer ed25519.PrivateKey) {
 		sum := sha256.Sum256([]byte(program))
-		text, _ := json.Marshal(manifest{Version: v, Files: map[string]manifestFile{assetName(): {hex.EncodeToString(sum[:]), int64(len(program))}}})
+		text, _ := json.Marshal(hubapi.Manifest{Version: v, Files: map[string]hubapi.ManifestFile{assetName(): {SHA256: hex.EncodeToString(sum[:]), Size: int64(len(program))}}})
 		r.stock(map[string]string{assetName(): program, "RELEASE.json": string(text), "RELEASE.json.sig": base64.StdEncoding.EncodeToString(ed25519.Sign(signer, text)) + "\n"})
 		r.hub.shelf.checked = time.Time{}
 	}

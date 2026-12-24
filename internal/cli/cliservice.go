@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"whalebridge/internal/exit"
+
+	"whalebridge/internal/hubapi"
 )
 
 // The commands about services and devices. Each change is made at the hub
@@ -926,7 +928,7 @@ func cmdDeviceRevoke(ctx context.Context, args []string) error {
 	// Another device. A device's key says who that device is, not what the
 	// owner of the account wants: this takes the account's own credential.
 	key := strings.TrimSpace(os.Getenv("WHALE_KEY"))
-	if !validKey.MatchString(key) {
+	if !hubapi.ValidKey.MatchString(key) {
 		return &apiError{403, "forbidden", "吊销另一台设备需要账号的凭据。请把带 manage 权限的 API 密钥放进环境变量 WHALE_KEY 再运行，或到 " + m.state.Hub + "/app 操作"}
 	}
 	if e = m.hub.do(ctx, "DELETE", "/api/v1/devices/"+d.ID+"/key", map[string]string{"Authorization": "Bearer " + key}, nil, nil); e != nil {

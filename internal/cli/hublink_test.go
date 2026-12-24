@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"go.yaml.in/yaml/v3"
+
+	"whalebridge/internal/hubapi"
 )
 
 // webTarget stands in for the service a device offers: an HTTP server that
@@ -172,7 +174,7 @@ func TestHubLink(t *testing.T) {
 	if got, code := r.serviceOf(owner, b.ID); code != 200 || got.Address != address {
 		t.Fatalf("主人应当看得到地址：%d %+v", code, got)
 	}
-	if !strings.HasPrefix(address, "ws://"+strings.TrimPrefix(r.base, "http://")+"/t/") || !validLink.MatchString(address[strings.LastIndex(address, "/")+1:]) {
+	if !strings.HasPrefix(address, "ws://"+strings.TrimPrefix(r.base, "http://")+"/t/") || !hubapi.ValidLink.MatchString(address[strings.LastIndex(address, "/")+1:]) {
 		t.Fatalf("地址格式不对：%q", address)
 	}
 	link := address[strings.LastIndex(address, "/")+1:]

@@ -22,6 +22,8 @@ import (
 	"time"
 
 	"whalebridge/internal/version"
+
+	"whalebridge/internal/hubapi"
 )
 
 //go:embed home.html
@@ -358,7 +360,7 @@ const keyColumns = "id, uid, name, hash, scopes, created, expires, used, used_co
 
 func (h *hub) keyOwner(secret string) (*hubUser, *hubKey, *hubError) {
 	bad := refusal(401, "unauthenticated", "API 密钥无效、已过期或已被吊销。")
-	m := validKey.FindStringSubmatch(secret)
+	m := hubapi.ValidKey.FindStringSubmatch(secret)
 	if m == nil {
 		return nil, nil, bad
 	}
@@ -428,7 +430,7 @@ func (c *hubCall) createKey() {
 	if !c.body(&in) {
 		return
 	}
-	name, ok := cleanName(in.Name, 48)
+	name, ok := hubapi.CleanName(in.Name, 48)
 	if !ok {
 		c.fail(refusal(422, "invalid", "密钥名称需要 1–48 个字符。"))
 		return
@@ -467,7 +469,7 @@ func (c *hubCall) createKey() {
 		k.Expires = now.Add(time.Duration(in.TTL) * time.Second)
 		expires = k.Expires.Unix()
 	}
-	secret := "wbk_" + k.ID + "_" + token(32)
+	secret := "wbk_" + k.ID + "_" + hubapi.Token(32)
 	if h.store.exec("INSERT INTO wb_keys ("+keyColumns+") VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0)", k.ID, k.User, k.Name, digest(secret), strings.Join(k.Scopes, ","), now.Unix(), expires) != nil {
 		c.fail(errUnavailable)
 		return
@@ -518,7 +520,7 @@ func (h *hub) login(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "请求过于频繁，请稍后再试。", http.StatusTooManyRequests)
 		return
 	}
-	state, verifier := token(32), token(32)
+	state, verifier := hubapi.Token(32), hubapi.Token(32)
 	h.fmu.Lock()
 	// As with the sign-ins of the command line: one address has a few under
 	// way, a newer one takes the place of its oldest, and nobody fills the
@@ -603,7 +605,7 @@ func (h *hub) callback(w http.ResponseWriter, r *http.Request) {
 	if known != nil {
 		created = known.Created
 	}
-	secret := token(32)
+	secret := hubapi.Token(32)
 	e = h.store.tx(func(run func(string, ...any) error) error {
 		if e := run(`INSERT INTO wb_users (id, login, name, avatar, created, seen, disabled) VALUES (?, ?, ?, ?, ?, ?, 0)
  ON CONFLICT (id) DO UPDATE SET login = excluded.login, name = excluded.name, avatar = excluded.avatar, seen = excluded.seen`,
@@ -676,7 +678,7 @@ func (h *hub) identify(cfg *hubSettings, code, verifier string) (*hubUser, error
 	if who.ID <= 0 || !validLogin.MatchString(who.Login) {
 		return nil, errors.New("GitHub 返回的账号信息不完整")
 	}
-	name, ok := cleanName(who.Name, 64)
+	name, ok := hubapi.CleanName(who.Name, 64)
 	if !ok {
 		name = who.Login
 	}

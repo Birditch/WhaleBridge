@@ -12,6 +12,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"whalebridge/internal/hubapi"
 )
 
 // A service that speaks HTTP is given a host name of its own:
@@ -285,7 +287,7 @@ func (h *hub) pass(w http.ResponseWriter, r *http.Request) {
 	if ck, e := r.Cookie(cfg.cookie("wb_session")); e == nil {
 		session = digest(ck.Value)
 	}
-	code := token(32)
+	code := hubapi.Token(32)
 	now := time.Now()
 	h.fmu.Lock()
 	full := len(h.passes) >= passLimit
@@ -306,7 +308,7 @@ func (h *hub) pass(w http.ResponseWriter, r *http.Request) {
 func (h *hub) admit(w http.ResponseWriter, r *http.Request, cfg *hubSettings, label string) {
 	code, next := r.URL.Query().Get("code"), local(r.URL.Query().Get("next"))
 	now := time.Now()
-	secret := token(32)
+	secret := hubapi.Token(32)
 	h.fmu.Lock()
 	p := h.passes[digest(code)]
 	ok := p != nil && p.code && p.label == label && now.Before(p.expires)

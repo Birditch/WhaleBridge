@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"whalebridge/internal/version"
+
+	"whalebridge/internal/hubapi"
 )
 
 type pendingSignIn struct{ Secret, Code, URL string }
@@ -24,7 +26,7 @@ type pendingSignIn struct{ Secret, Code, URL string }
 // begin is the command line asking to be let in.
 func (r *hubRig) begin(name string) (s pendingSignIn) {
 	r.t.Helper()
-	if code := r.do(nil, "POST", "/api/v1/cli/start", map[string]any{"name": name, "platform": "darwin/arm64", "version": version.Current}, &s); code != 201 || !validPoll.MatchString(s.Secret) {
+	if code := r.do(nil, "POST", "/api/v1/cli/start", map[string]any{"name": name, "platform": "darwin/arm64", "version": version.Current}, &s); code != 201 || !hubapi.ValidPoll.MatchString(s.Secret) {
 		r.t.Fatalf("发起登录返回 %d：%+v", code, s)
 	}
 	return s
@@ -183,7 +185,7 @@ func TestHubTicketEnrolsOnce(t *testing.T) {
 	r.agree(alice, one)
 	// The ticket: asked for once, good for one computer.
 	code, state, ticket := r.ask(one)
-	if code != 200 || state != "approved" || !validTicket.MatchString(ticket) {
+	if code != 200 || state != "approved" || !hubapi.ValidTicket.MatchString(ticket) {
 		t.Fatalf("批准后应当拿到登记凭据：%d %s", code, state)
 	}
 	if code, _, _ := r.ask(one); code != 404 {

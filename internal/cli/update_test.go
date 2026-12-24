@@ -28,6 +28,8 @@ import (
 	"whalebridge/internal/version"
 
 	"whalebridge/internal/exit"
+
+	"whalebridge/internal/hubapi"
 )
 
 // press publishes versions on a test hub, signed with a key this test's
@@ -50,7 +52,7 @@ func newPress(t *testing.T, r *hubRig) *press {
 func (p *press) publish(v, program string) {
 	p.t.Helper()
 	sum := sha256.Sum256([]byte(program))
-	text, _ := json.Marshal(manifest{Version: v, Files: map[string]manifestFile{assetName(): {hex.EncodeToString(sum[:]), int64(len(program))}}})
+	text, _ := json.Marshal(hubapi.Manifest{Version: v, Files: map[string]hubapi.ManifestFile{assetName(): {SHA256: hex.EncodeToString(sum[:]), Size: int64(len(program))}}})
 	p.r.stock(map[string]string{assetName(): program, "RELEASE.json": string(text), "RELEASE.json.sig": base64.StdEncoding.EncodeToString(ed25519.Sign(p.key, text)) + "\n"})
 }
 
