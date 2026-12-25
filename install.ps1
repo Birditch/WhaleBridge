@@ -180,7 +180,9 @@ function Install-WhaleBridge([string]$Wanted) {
     $releases = 'https://github.com/Birditch/WhaleBridge/releases'
     # The release key, as in packaging/allowed_signers.
     $signers = 'whalebridge-release namespaces="whalebridge-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFtKTZ6+7f3Tzv2TEbaQZ/a3rzz5sEzNe2ZdOd7u7841'
-    $signedSince = '0.4.0'
+    # The first version whose SHA256SUMS is signed, which is also the first with the commands
+    # of 0.4. It is a candidate: those are held to their signature like the version they lead up to.
+    $signedSince = '0.4.0-rc.1'
 
     if (-not $env:LOCALAPPDATA) { throw '这个脚本只用于 Windows。macOS 和 Linux 请用 install.sh' }
     if ($env:WHALE_RELEASES) { $releases = $env:WHALE_RELEASES.TrimEnd('/') }

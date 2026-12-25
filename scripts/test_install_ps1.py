@@ -130,6 +130,14 @@ class PowerShellTests(unittest.TestCase):
                 self.assertIn("不对，应当像", self.run_script(shell, "-Version '1.2'", ok=False))
                 self.release("0.2.0", signed=False)
                 self.assertIn("发布时还没有签名", self.run_script(shell, WHALE_VERSION="v0.2.0"))
+                # A candidate of the first signed version is held to its signature as well.
+                self.release("0.4.0-rc.1", self.program("0.4.0-rc.1"))
+                out = self.run_script(shell, WHALE_VERSION="v0.4.0-rc.1")
+                for text in ("签名：有效", "版本0.4.0-rc.1", "whale--userlogin"):
+                    self.assertIn(text, out)
+                self.assertNotIn("发布时还没有签名", out)
+                self.release("0.4.0-rc.1", self.program("0.4.0-rc.1"), signed=False)
+                self.assertIn("没有下载到", self.run_script(shell, ok=False, WHALE_VERSION="v0.4.0-rc.1"))
                 self.assertIn("必须是https", self.run_script(shell, ok=False, WHALE_RELEASES="http://example.invalid"))
                 (self.default.parent / "managed").write_text("scoop\n")
                 self.assertIn("scoopupdatewhalebridge", self.run_script(shell, ok=False))
