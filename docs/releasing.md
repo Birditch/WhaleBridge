@@ -120,9 +120,9 @@ go run scripts/sign-release.go -new release.key
 |---|---|---|---|
 | GitHub Release | `release.yml` 的 `publish` | 不缺 | 已上线 |
 | 门户下载目录 | `scripts/deploy-hub.sh` | 不缺 | 官方门户在 2026-12-25 升级到 0.4 |
-| Homebrew | 公式由 `package.py formula` 生成 | 不缺 | 从 0.4.0 起随正式版更新 |
-| APT、YUM/DNF 仓库 | `scripts/packages.sh`、`scripts/repo.sh` | 不缺 | 从 0.4.0 起随正式版更新 |
-| Scoop | `packaging/scoop/`，`scripts/channels.py scoop` | 不缺 | 从 0.4.0 起随正式版更新 |
+| Homebrew | 公式由 `package.py formula` 生成 | 不缺 | 已上线，从 0.4.0 起随正式版更新 |
+| APT、YUM/DNF 仓库 | `scripts/packages.sh`、`scripts/repo.sh` | 不缺 | 已上线，从 0.4.0 起随正式版更新 |
+| Scoop | `packaging/scoop/`，`scripts/channels.py scoop` | 不缺 | 已上线，从 0.4.0 起随正式版更新 |
 | 镜像仓库 | 没有。只有 Release 里的归档 | — | 没有计划写进工作流 |
 
 安装包本身在哪些系统上验证过：CI 在 Debian 12、Ubuntu 24.04、Fedora、Rocky 9、AlmaLinux 9 容器里安装、卸载 deb 和 rpm，在 GitHub 的 Windows 机器上安装、卸载 MSI。MSI 那一项核对的是程序装得上、`PATH` 加上了、卸载后程序和服务都不在；登录并让后台服务真正工作，由 `native` 作业里的 `TestTheServiceOfThisWindows` 另外核对。本地验证过什么、没有验证什么，记录在 [packaging/README.md](../packaging/README.md#what-was-verified-2026-12-24)，其中包括系统级服务从安装到卸载的一次完整流程。
