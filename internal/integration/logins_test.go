@@ -209,9 +209,11 @@ func TestLoginThatFailsLeavesNoLock(t *testing.T) {
 	if m := mustOpen(t, dir); len(r.roster(alice)) != 1 || m.State.Device.ID != r.roster(alice)[0].ID {
 		t.Fatalf("等待的那条应当把这台电脑登记上：%s", asText(r.roster(alice)))
 	}
-	if _, ok, _ := platform.Take(lock); !ok {
+	give, ok, _ = platform.Take(lock)
+	if !ok {
 		t.Fatal("登录结束后锁应当已经放开")
 	}
+	give(false)
 }
 
 // A lock that goes away with its file. Whoever asks for it while it is being
