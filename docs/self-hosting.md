@@ -1,6 +1,6 @@
 # 自建中继
 
-本文是把中继搭在自己服务器上的最短步骤，对应 0.4.0（尚未发布）。长期给别人用的门户，请看完整的 [operations.md](operations.md)。
+本文是把中继搭在自己服务器上的最短步骤，对应 0.4.0。长期给别人用的门户，请看完整的 [operations.md](operations.md)。
 
 命令按代码和模板整理，**没有在一台全新的服务器上逐条走过**。示例里的 `bridge.example.com`、`relay.example.com` 换成你自己的。
 
@@ -34,7 +34,7 @@
 
 ## 准备程序
 
-0.4.0 还没有 Release，要自己构建。需要 Git 和 Go；带门户的话还需要 Node.js，用来构建门户的网页（版本见 [development.md](development.md#环境)）：
+直接用 [Release](https://github.com/Birditch/WhaleBridge/releases) 里的 `whalebridge-<系统>-<架构>`，门户的网页已经编在里面，核对的办法见[发布说明](../RELEASE.md#资产)。也可以自己构建，需要 Git 和 Go；带门户的话还需要 Node.js，用来构建门户的网页（版本见 [development.md](development.md#环境)）：
 
 ```sh
 git clone https://github.com/Birditch/WhaleBridge.git

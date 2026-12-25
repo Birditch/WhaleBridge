@@ -1,6 +1,6 @@
 # 高级配置
 
-本文列出鲸桥 0.4.0 读取的每一个配置键、文件和环境变量。默认值与范围取自 `internal/tunnel/config.go`、`internal/hub/config.go`、`internal/agent/state.go`，以源码为准。0.4.0 还没有发布。
+本文列出鲸桥 0.4.0 读取的每一个配置键、文件和环境变量。默认值与范围取自 `internal/tunnel/config.go`、`internal/hub/config.go`、`internal/agent/state.go`，以源码为准。
 
 日常使用不需要读它：`whale login` 和 `whale service …` 会写好一切，见 [guide.md](guide.md) 与 [cli.md](cli.md)。
 结构见 [architecture.md](architecture.md)，运行公共中继见 [operations.md](operations.md)，自建见 [self-hosting.md](self-hosting.md)。

@@ -8,7 +8,7 @@ This document has three parts, depending on the version you use now:
 - You use a private 0.2.0 deployment, or an even older line: read [Migrating from 0.2 or an old line](#migrating-from-02-or-an-old-line).
 - You are using it for the first time: you do not need this document; read the [guide](guide.md).
 
-> 0.3.0 was never formally released, and 0.4 has not been released yet either. The steps below come from the code and the automated tests; they have not been rehearsed on a real 0.3 deployment. Back up first, then start.
+> 0.3.0 was never formally released. The steps below come from the code and the automated tests; they have not been rehearsed on a real 0.3 deployment. Back up first, then start.
 
 ## Upgrading from 0.3 to 0.4
 
@@ -57,7 +57,7 @@ whale service update orca --allow all
 
 When names conflict, the computer providing the service keeps its name and the access-side computer gets a suffix such as `-2`; a `/` in a name becomes `-`. The old tables are left as they are and are not deleted. `limits.bridges` in `hub.yaml` is read as `devices` and `limits.access` no longer has any effect; neither causes startup to fail.
 
-The conversion was tested with constructed 0.3 databases on SQLite and on PostgreSQL 18. Converting the structure and going back was rehearsed once on a copy of the official hub's database (2026-12-25); **converting rows of data has not been verified on real data.**
+The conversion was tested with constructed 0.3 databases on SQLite and on PostgreSQL 18. The official hub was converted on 2026-12-25, after the upgrade and the way back had been rehearsed on a copy of it. Accounts and records were kept as they were, but it had no computers yet, so **converting computers and access ends has not been verified on real data.**
 
 ### How the state on the computers is converted
 

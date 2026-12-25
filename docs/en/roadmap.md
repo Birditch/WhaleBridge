@@ -34,7 +34,7 @@ What the statuses mean:
 | GitHub OAuth login, command line login, API keys | Done | |
 | Issuing, renewing, revoking and replacing device certificates | Done | |
 | Quotas, rate limits, limits on simultaneous connections, disabling accounts, audit log | Done | Quotas are settled about every 30 seconds |
-| Migration from the 0.3 database, compatibility API for 0.3 clients | Done | Verified with a hand-built 0.3 database, on SQLite and on PostgreSQL; converting the structure and going back was rehearsed on a copy of the official hub's database, converting rows of data has not been verified on real data |
+| Migration from the 0.3 database, compatibility API for 0.3 clients | Done | Verified with a hand-built 0.3 database, on SQLite and on PostgreSQL; the official hub has been converted, but it had no computers yet, so converting computers and access ends has not been verified on real data |
 | User console and operator interface | Done | See the pages themselves; they only show real data returned by the API |
 | Control plane as a separate process | Planned | `directory` is the only interface between the engine and the control plane, see [architecture.md](../architecture.md) (in Chinese) |
 | Adjusting quotas per account, relay node registration and health-based scheduling | Planned | |
@@ -57,7 +57,7 @@ What the statuses mean:
 
 ### Distribution
 
-The status of the distribution channels is recorded separately in [releasing.md](../releasing.md) (in Chinese). In one sentence: **0.4 has not been released, and no channel is live.**
+The status of the distribution channels is recorded separately in [releasing.md](../releasing.md) (in Chinese). In one sentence: 0.4.0 has been released, and all channels are available, with those for Windows being experimental; the programs carry no platform code signature.
 
 ## 2. Directions not yet implemented: assessment
 
@@ -126,7 +126,7 @@ and needs to be designed and verified platform by platform.
 Ordered by “making what already exists really usable”, not by new features:
 
 1. Verify the background service, the install script and the MSI on a personal Windows computer (including sleep and wake, a change of network, and the warnings of the system about an unknown publisher), and turn “experimental” into “done” or fix it until it works.
-2. Complete the final release of 0.4. The candidate `v0.4.0-rc.1` has been through the release pipeline with its signatures; what is left is the final version, and the first real publication on each channel. The channels are set up as described in [releasing.md](../releasing.md) (in Chinese).
-3. Upgrade the production hub from 0.3 to 0.4, and decide whether to provide a web domain (`tunnel.domain`). After the upgrade, go through the [checklist for real machines](../acceptance-0.4.md) (in Chinese) on two Macs: signing in with a real GitHub account, the login item, restarting and uninstalling have not been looked at on a real machine so far.
+2. Decide whether the official hub provides a web domain (`tunnel.domain`).
+3. Go through the [checklist for real machines](../acceptance-0.4.md) (in Chinese) on two Macs: signing in with a real GitHub account, the login item, restarting and uninstalling have not been looked at on a real machine so far.
 4. Verify compatibility with real applications one by one and record it. So far only OpenSSH, nginx and PostgreSQL have been walked through over private access, in a container ([record, in Chinese](../results/v0.4.0/apps/README.md)); still missing are the `login`, `link` and `public` modes, common web applications, NAS administration pages, remote desktop and Orca, and real networks.
 5. A local API, so that a system-level service does not need elevation for every command.

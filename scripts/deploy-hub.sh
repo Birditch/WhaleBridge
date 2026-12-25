@@ -93,8 +93,10 @@ done
 # Every file the list names and that is here has to match it. A directory of
 # release assets may lack the archives nothing here needs.
 (cd "$stage" && sha256sum -c --ignore-missing SHA256SUMS >/dev/null) || { echo "$stage 里的文件和 SHA256SUMS 不一致" >&2; exit 1; }
+# scripts/build.sh lists the bare names, a release lists them as ./name.
+listed=$(sed -E 's|^[0-9a-f]{64} [ *](\./)?||' "$stage/SHA256SUMS")
 for file in $programs; do
-    grep -q " [ *]$file\$" "$stage/SHA256SUMS" || { echo "SHA256SUMS 里没有 $file" >&2; exit 1; }
+    echo "$listed" | grep -q -x -F "$file" || { echo "SHA256SUMS 里没有 $file" >&2; exit 1; }
 done
 
 case $(uname -m) in

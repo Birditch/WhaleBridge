@@ -61,13 +61,14 @@ class DeployTests(unittest.TestCase):
             (tools / name).chmod(0o755)
         self.env = os.environ | {"WB_HOME": str(self.home), "FAKE": str(self.fake), "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}"}
 
-    def stage(self, version, pages=True, signed=True):
+    def stage(self, version, pages=True, signed=True, prefix=""):
+        """What a build leaves behind. The assets of a release list the names as ./name."""
         folder = self.root / f"stage-{version}"
         folder.mkdir()
         lines = []
         for name in PROGRAMS:
             (folder / name).write_text(program(version, pages), encoding="utf-8")
-            lines.append(f"{hashlib.sha256((folder / name).read_bytes()).hexdigest()}  {name}\n")
+            lines.append(f"{hashlib.sha256((folder / name).read_bytes()).hexdigest()}  {prefix}{name}\n")
         (folder / "SHA256SUMS").write_text("".join(lines), encoding="utf-8")
         (folder / "RELEASE.json").write_text(f'{{\n  "version": "{version}"\n}}\n', encoding="utf-8")
         (folder / "RELEASE.json.sig").write_text("signature\n", encoding="utf-8")
@@ -119,24 +120,37 @@ class DeployTests(unittest.TestCase):
         code, said = self.deploy("--rollback")
         self.assertEqual((code, self.image(), self.offered(), self.checkable()), (0, two, "1.1.0", "signature of 1.1.0"), said)
 
+    def test_the_assets_of_a_release_go_into_service(self):
+        image = "whalebridge:1.0.0-abcdef123456"
+        self.healthy(image)
+        code, said = self.deploy(self.stage("1.0.0", prefix="./"))
+        self.assertEqual((code, self.image(), self.offered()), (0, image, "1.0.0"), said)
+
     def test_what_is_not_a_whole_build_is_turned_down_before_anything_changes(self):
         self.healthy("whalebridge:1.0.0-abcdef123456")
         self.assertEqual(self.deploy(self.stage("1.0.0"))[0], 0)
         before = (self.image(), self.offered())
-        cases = {}
+        cases = []
         bare = self.stage("1.1.0", pages=False)
-        cases["没有 1.1.0 的网页"] = bare
+        cases.append(("没有 1.1.0 的网页", bare))
         other = self.stage("1.2.0")
         (other / "RELEASE.json").write_text('{\n  "version": "9.9.9"\n}\n', encoding="utf-8")
-        cases["签名清单不是 1.2.0 的"] = other
+        cases.append(("签名清单不是 1.2.0 的", other))
         changed = self.stage("1.3.0")
         with (changed / PROGRAMS[0]).open("a", encoding="utf-8") as file:
             file.write("# changed after the list was made\n")
-        cases["和 SHA256SUMS 不一致"] = changed
+        cases.append(("和 SHA256SUMS 不一致", changed))
         short = self.stage("1.4.0")
         (short / PROGRAMS[-1]).unlink()
-        cases[f"缺少 {PROGRAMS[-1]}"] = short
-        for why, folder in cases.items():
+        cases.append((f"缺少 {PROGRAMS[-1]}", short))
+        # A program that is there and not in the list has not been checked by anybody.
+        for version, prefix in (("1.5.0", ""), ("1.6.0", "./")):
+            unlisted = self.stage(version, prefix=prefix)
+            sums = unlisted / "SHA256SUMS"
+            lines = sums.read_text(encoding="utf-8").splitlines(keepends=True)
+            sums.write_text("".join(lines[1:]), encoding="utf-8")
+            cases.append((f"SHA256SUMS 里没有 {PROGRAMS[0]}", unlisted))
+        for why, folder in cases:
             (self.fake / "asked").unlink(missing_ok=True)
             code, said = self.deploy(folder)
             self.assertEqual(code, 1, said)

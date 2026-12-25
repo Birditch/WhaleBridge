@@ -32,7 +32,9 @@ whale login
 
 脚本把程序装到 `~/.local/bin/whale`，不需要管理员权限。它核对 SHA-256，并用 `ssh-keygen` 核对发布签名；本机没有合适的 `ssh-keygen` 时会明确说明只核对了 SHA-256。要用自己搭的门户，从那个门户的 `/install.sh` 安装。
 
-Linux 服务器，装成整台机器的服务：
+也可以用 Homebrew：`brew install birditch/tap/whalebridge`。
+
+Linux 服务器，装成整台机器的服务，用下面的安装包，或者[添加 APT、YUM 软件源](docs/guide.md#aptyum-软件源)：
 
 ```sh
 sudo apt-get install ./whalebridge_0.4.0_amd64.deb        # Debian、Ubuntu
@@ -50,7 +52,7 @@ irm https://raw.githubusercontent.com/Birditch/WhaleBridge/main/install.ps1 | ie
 
 它为当前用户安装，不带后台服务。要后台服务，用管理员身份装 MSI，再在管理员终端里运行 `whale login`。程序、后台服务、安装脚本和 MSI 都在 GitHub 的 Windows Server 机器上真实地跑过，没有在个人的 Windows 电脑上用过，也没有代码签名。
 
-Homebrew、APT 与 YUM 软件源、Scoop 随正式版更新。它们各自上线之后，会写在 [README](README.md#安装) 的安装表里。
+Scoop：`scoop bucket add birditch https://github.com/Birditch/scoop-bucket`，再 `scoop install birditch/whalebridge`。全部安装方式见 [README](README.md#安装)。
 
 ### 资产
 
@@ -110,7 +112,7 @@ ssh-keygen -Y verify -f allowed_signers -I whalebridge-release \
 - **macOS 登录项与 Linux systemd 用户服务在真机上的行为**：开机自启、休眠唤醒后的恢复，没有在真机上验证。
 - **用真实 GitHub 账号从登录到批准的完整过程**，以及门户的网页在 Chrome 以外的浏览器里的表现。
 - **对正式发布版本的自动更新**，包括预检和自动换回。要等下一个版本才走得到。
-- **数据库里行数据的转换没有在真实数据上验证过。** 测试用的是构造的 0.3 数据库，在 SQLite 和 PostgreSQL 18 上各跑过；结构的转换和退回在官方门户数据库的副本上演练过一次。升级自己的门户之前，先在数据库的副本上演练。
+- **从 0.3 转换数据库时，电脑和接入端的转换没有在真实数据上验证过。** 测试用的是构造的 0.3 数据库，在 SQLite 和 PostgreSQL 18 上各跑过。官方门户已经转换，账号和记录原样保留，但那里还没有电脑。升级自己的门户之前，先在数据库的副本上演练。
 - **24 小时以上的长时间运行。**
 
 性能数据和测量方法见 [docs/performance.md](docs/performance.md)。其中大部分是 0.3.0 的记录；这一版另外测了引擎和 0.3 末尾的逐轮对照、门户模式和手工模式的并排对照，都在模拟的网络上，没有在真实的公网上测过。不要把私钥、口令、`link` 地址或配对链接贴进 Issue。
@@ -120,7 +122,7 @@ ssh-keygen -Y verify -f allowed_signers -I whalebridge-release \
 
 本文件的全文会被 `scripts/package.py notes` 用作 GitHub Release 的正文，后面再接上 `CHANGELOG.md` 里对应版本的小节。所以它写给下载的人看，每个版本都要改，不留上一个版本的内容。
 
-发布当天再核对一遍上面与外部状态有关的几句：各个渠道有没有上线，资产的个数与名字，哪些仍然没有验证。写的时候（2026-12-25）只发布过候选版本 `v0.4.0-rc.1`，0.4.0 没有标签，没有向任何渠道提交过。
+发布当天再核对一遍上面与外部状态有关的几句：各个渠道有没有上线，资产的个数与名字，哪些仍然没有验证。写的时候（2026-12-25），正式门户已经用候选版本 `v0.4.0-rc.2` 升级到 0.4；Homebrew、APT、YUM 和 Scoop 由发布流程在发布正式版时更新，这是它们的第一次。
 
 怎样切一个版本、签名密钥怎样保管、各个渠道需要什么、出了问题怎样退回，都在 [docs/releasing.md](docs/releasing.md)。推送、打标签、创建 Release、部署官方门户、向任何渠道提交，每一次都要所有者当次明确授权。
 
