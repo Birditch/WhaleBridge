@@ -658,7 +658,10 @@ func TestJoiningDuringReverifyIsPinged(t *testing.T) {
 	at.Mu.Unlock()
 	sb := &standby{g: a, t: at, c: c, result: make(chan byte, 1)}
 	a.wg.Go(func() { sb.serve() })
-	within(t, 5*time.Second, "预热连接入池时被复核", func() bool { return at.Snapshot().RTTms > 0 })
+	// An answer shows as a heartbeat taken. How long the round trip was says
+	// nothing here, and over a path this short a clock that moves in steps
+	// reads it as no time at all.
+	within(t, 5*time.Second, "预热连接入池时被复核", func() bool { return !at.Snapshot().Beat.IsZero() })
 }
 
 // While the relay is unreachable a device makes one attempt per backoff
