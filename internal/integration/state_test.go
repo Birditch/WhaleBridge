@@ -209,7 +209,10 @@ func TestEnrolmentGoesIntoTheDirectoryAsItStands(t *testing.T) {
 	if e == nil || !strings.Contains(e.Error(), "已经撤销") || !strings.Contains(e.Error(), dir) {
 		t.Fatalf("写不进去的登记应当撤销并说明：%v", e)
 	}
-	if got := names(t, dir); len(got) != 0 || len(r.roster(alice)) != 0 {
+	// The directory was closed under a login that was at work in it. The lock
+	// that login had made there is the one file it could not take away again;
+	// of the enrolment there is nothing.
+	if got := names(t, dir); !slices.Equal(got, []string{"login.lock"}) || len(r.roster(alice)) != 0 {
 		t.Fatalf("不应留下半份登记，门户上也不应留下设备：%v %+v", got, r.roster(alice))
 	}
 	if st, e := os.Stat(dir); e != nil || !os.SameFile(before, st) {

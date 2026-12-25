@@ -64,6 +64,8 @@ whale login [选项]
 
 Logs this computer in to the hub, and installs and starts the background service. Running it again when already logged in has no side effects: it checks the background service, renews the certificate if needed, and then shows the status.
 
+Only one command logs this computer in at a time. While another `whale login` or `whale up` has not finished, a later one says that it is waiting, and then carries on from what it finds: a computer that is logged in by then is not enrolled a second time.
+
 | Option | Effect |
 |---|---|
 | `--name 名字` (name) | What this device is called in the account; the default is the computer's name. 1–48 characters, no `/` |

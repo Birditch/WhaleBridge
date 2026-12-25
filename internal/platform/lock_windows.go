@@ -4,6 +4,7 @@ package platform
 
 import (
 	"errors"
+	"os"
 	"syscall"
 )
 
@@ -27,4 +28,21 @@ func Hold(path string) (release func(), ok bool, err error) {
 		return nil, false, e
 	}
 	return func() { _ = syscall.CloseHandle(h) }, true, nil
+}
+
+// Take is Hold for a lock whose file its holder may take away again. A file
+// that is open cannot be deleted here, so with remove the lock is given up
+// first: whoever opens the file in that instant has the lock, and keeps the
+// file.
+func Take(path string) (release func(remove bool), ok bool, err error) {
+	give, ok, e := Hold(path)
+	if !ok {
+		return nil, false, e
+	}
+	return func(remove bool) {
+		give()
+		if remove {
+			_ = os.Remove(path)
+		}
+	}, true, nil
 }

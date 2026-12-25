@@ -15,7 +15,7 @@ import (
 // stateFiles are the names this program writes into its state directory.
 // Only these, and what it leaves beside them while writing, are ever deleted
 // from it.
-var stateFiles = []string{"whale.yaml", "state.lock", "bridge.yaml", "identity.key", "identity.crt", "ca.crt", "issuer.crt", "join.json", "update.json", "no-service", "daemon.lock"}
+var stateFiles = []string{"whale.yaml", "state.lock", "bridge.yaml", "identity.key", "identity.crt", "ca.crt", "issuer.crt", "join.json", "update.json", "no-service", "daemon.lock", loginLock}
 
 // logFiles are the service's log and the cut-off end kept beside it.
 var logFiles = []string{"whale.log", "whale.log.1"}
@@ -42,11 +42,18 @@ func clearDir(dir string, list []string, inner map[string][]string, keep bool) (
 	if e != nil {
 		return false, nil
 	}
-	finder := false
+	finder, held := false, atLogin.Load()
 	for _, f := range entries {
 		name := f.Name()
 		path := filepath.Join(dir, name)
 		switch {
+		case held != nil && path == held.path:
+			// The login at work in this very process keeps its lock. The
+			// directory stays with it, and goes when that login comes to
+			// nothing, if it was to go here.
+			if !keep {
+				held.emptied.Store(true)
+			}
 		case f.IsDir() && inner[name] != nil:
 			g, l := clearDir(path, inner[name], nil, false)
 			if gone = gone || g; len(l) > 0 || platform.Exists(path) {

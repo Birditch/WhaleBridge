@@ -8,6 +8,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,6 +16,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"whalebridge/internal/exit"
@@ -230,6 +233,82 @@ func Resleep(dir string, allow bool) (changed bool, err error) {
 	return changed, err
 }
 
+// loginLock is the file a login holds for as long as it finds out whether
+// this computer is to be enrolled, and enrols it.
+const loginLock = "login.lock"
+
+// atLogin is what this process holds while it signs the computer in.
+// Clearing the state directory leaves the lock where it is: without it a
+// second login would get in beside this one.
+var atLogin atomic.Pointer[loginHold]
+
+type loginHold struct {
+	path    string      // the lock file
+	emptied atomic.Bool // the directory was cleared to be removed, which the lock kept from happening
+}
+
+// LoginRetry is how often a login that found another one at work looks
+// whether it is its turn. Tests shorten it.
+var LoginRetry = 200 * time.Millisecond
+
+// soleLogin waits until this process is the only one that signs the computer
+// in dir in. Two that ran side by side would each register with the hub and
+// write their keys over each other's. The one that comes second waits, and
+// then finds what the first one did.
+//
+// The lock is a file in the state directory, which is made for it where
+// there is none yet. A login that leaves no enrolment behind takes the file
+// away again, and the directory as well if it made it: what came to nothing
+// leaves nothing. Where the file cannot be made, an enrolment cannot be
+// written either, and what comes after says so in its own words.
+func soleLogin(ctx context.Context, dir string, say func(string, ...any)) (release func(), err error) {
+	hold, made := &loginHold{path: filepath.Join(dir, loginLock)}, false
+	for tries := 1; ; tries++ {
+		e := os.MkdirAll(filepath.Dir(dir), 0700)
+		if e == nil {
+			if e = os.Mkdir(dir, 0700); e == nil {
+				made = true
+			} else if errors.Is(e, fs.ErrExist) {
+				e = nil
+			}
+		}
+		if e != nil {
+			return func() {}, nil
+		}
+		give, ok, e := platform.Take(hold.path)
+		switch {
+		case ok:
+			atLogin.Store(hold)
+			return sync.OnceFunc(func() {
+				atLogin.Store(nil)
+				over := !platform.Exists(filepath.Join(dir, StateName))
+				give(over)
+				if over && (made || hold.emptied.Load()) {
+					_ = os.Remove(dir)
+				}
+			}), nil
+		case e != nil && platform.Exists(dir):
+			if made {
+				_ = os.Remove(dir)
+			}
+			return func() {}, nil
+		}
+		// Another login has the lock, or one that came to nothing has just
+		// taken the directory away with it.
+		if tries == 5 {
+			say("这台电脑上另一条 whale 命令正在登录，等它结束…（Ctrl-C 取消）")
+		}
+		select {
+		case <-ctx.Done():
+			if made {
+				_ = os.Remove(dir)
+			}
+			return nil, ErrStopped
+		case <-time.After(LoginRetry):
+		}
+	}
+}
+
 // Login signs this computer in and sees to it that its service runs. A
 // computer that is signed in already stays what it is.
 func Login(ctx context.Context, o LoginOptions) (*Standing, error) {
@@ -241,6 +320,13 @@ func Login(ctx context.Context, o LoginOptions) (*Standing, error) {
 	if e != nil {
 		return nil, e
 	}
+	// Whether this computer is signed in is found out, and changed, by one
+	// login at a time.
+	release, e := soleLogin(ctx, dir, say)
+	if e != nil {
+		return nil, e
+	}
+	defer release()
 	var prior *LocalState // what a computer that signed out kept
 	m, e := OpenMachine(dir)
 	switch {
@@ -308,6 +394,9 @@ func Login(ctx context.Context, o LoginOptions) (*Standing, error) {
 			say("--replace 只在登录时用来接替账号里同名的设备。这台电脑已经登录，这次没有用到。")
 		}
 	}
+	// What follows is the same for every login that runs, and changes the
+	// state under its own lock.
+	release()
 	if o.SleepGiven && runtime.GOOS == "darwin" {
 		changed, e := Resleep(dir, o.Sleep)
 		switch {

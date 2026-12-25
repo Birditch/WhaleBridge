@@ -32,7 +32,7 @@ The environment variable `WHALE_HOME` takes precedence over all of the above.
 | `ca.crt`, `issuer.crt` | The CA used to verify the relay; the hub's enrolment CA certificate |
 | `update.json` | The record of automatic updates: the version on trial, the versions skipped |
 | `no-service` | The background service is deliberately not running: `manual` (`--no-service` was used) or `stopped` (`whale stop`) |
-| `daemon.lock`, `state.lock` | Only one background service works at a time; the lock for changing the state file |
+| `daemon.lock`, `state.lock`, `login.lock` | Only one background service works at a time; the lock for changing the state file; only one command signs this computer in at a time |
 | `bridge.yaml`, `join.json` | Left over from 0.3. The background service writes `whale.yaml` from them on its first run; the old files are kept for rollback |
 
 **Whoever can read this directory is this device.** Do not copy it to another computer: the two would keep displacing each other.
