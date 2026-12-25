@@ -75,3 +75,12 @@ func unlock(f *os.File) {
 	_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
 	_ = f.Close()
 }
+
+// ReadFile is os.ReadFile. Here a file can be replaced and deleted while
+// somebody reads it, and whoever reads it has all of the old one or of the new.
+func ReadFile(path string) ([]byte, error) { return os.ReadFile(path) }
+
+// Remove is os.Remove.
+func Remove(path string) error { return os.Remove(path) }
+
+func replace(from, to string) error { return os.Rename(from, to) }

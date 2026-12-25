@@ -154,7 +154,7 @@ func (s *LocalState) Find(ref string) *LocalService {
 // written: a program that is being tried out before an update, or that will
 // be put back afterwards, must leave them as they are.
 func ReadState(dir string) (*LocalState, error) {
-	raw, e := os.ReadFile(filepath.Join(dir, StateName))
+	raw, e := platform.ReadFile(filepath.Join(dir, StateName))
 	if errors.Is(e, os.ErrNotExist) {
 		return fromV1(dir)
 	}
@@ -178,7 +178,7 @@ func ReadState(dir string) (*LocalState, error) {
 // fromV1 reads the two files whale 0.3 kept: join.json, which said who the
 // computer was, and bridge.yaml, which carried its one tunnel.
 func fromV1(dir string) (*LocalState, error) {
-	raw, e := os.ReadFile(filepath.Join(dir, "join.json"))
+	raw, e := platform.ReadFile(filepath.Join(dir, "join.json"))
 	if errors.Is(e, os.ErrNotExist) {
 		return nil, ErrNotEnrolled
 	}
@@ -187,7 +187,7 @@ func fromV1(dir string) (*LocalState, error) {
 		return nil, errBrokenState
 	}
 	c := tunnel.Defaults()
-	if raw, e = os.ReadFile(filepath.Join(dir, "bridge.yaml")); e != nil || yaml.Unmarshal(raw, &c) != nil || len(c.Routes) != 1 {
+	if raw, e = platform.ReadFile(filepath.Join(dir, "bridge.yaml")); e != nil || yaml.Unmarshal(raw, &c) != nil || len(c.Routes) != 1 {
 		return nil, errBrokenState
 	}
 	s := &LocalState{Schema: StateSchema, Hub: note.Hub, Relay: c.Server, Device: LocalDevice{ID: note.Identity, Name: note.Name},

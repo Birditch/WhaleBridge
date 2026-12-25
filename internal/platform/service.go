@@ -356,7 +356,7 @@ func WriteFile(path string, data []byte, mode os.FileMode) error {
 		e = os.Chmod(tmp, mode)
 	}
 	if e == nil {
-		e = os.Rename(tmp, path)
+		e = replace(tmp, path)
 	}
 	if e != nil {
 		_ = os.Remove(tmp)

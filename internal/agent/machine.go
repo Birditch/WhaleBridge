@@ -12,7 +12,6 @@ import (
 	"encoding/pem"
 	"errors"
 	"net"
-	"os"
 	"path/filepath"
 	"strconv"
 	"time"
@@ -35,7 +34,7 @@ type Machine struct {
 }
 
 func pemBlock(dir, name string) []byte {
-	b, _ := os.ReadFile(filepath.Join(dir, name))
+	b, _ := platform.ReadFile(filepath.Join(dir, name))
 	p, _ := pem.Decode(b)
 	if p == nil {
 		return nil
@@ -277,13 +276,13 @@ func (m *Machine) reread() bool {
 // certificate is checked against what issued it, as far as that can be done
 // without the clock: one that has run out is a matter for usable.
 func (m *Machine) Secure() (*tls.Config, error) {
-	ca, e := os.ReadFile(filepath.Join(m.Dir, "ca.crt"))
+	ca, e := platform.ReadFile(filepath.Join(m.Dir, "ca.crt"))
 	roots := x509.NewCertPool()
 	if e != nil || !roots.AppendCertsFromPEM(ca) {
 		return nil, errBrokenState
 	}
 	issuers := roots
-	if raw, e := os.ReadFile(filepath.Join(m.Dir, "issuer.crt")); e == nil {
+	if raw, e := platform.ReadFile(filepath.Join(m.Dir, "issuer.crt")); e == nil {
 		if issuers = x509.NewCertPool(); !issuers.AppendCertsFromPEM(raw) {
 			return nil, errBrokenState
 		}

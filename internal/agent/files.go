@@ -61,7 +61,7 @@ func clearDir(dir string, list []string, inner map[string][]string, keep bool) (
 			}
 		case !f.IsDir() && name == ".DS_Store":
 			finder = true
-		case !f.IsDir() && own(name, list) && os.Remove(path) == nil:
+		case !f.IsDir() && own(name, list) && platform.Remove(path) == nil:
 			gone = true
 		default:
 			left = append(left, name)
@@ -157,7 +157,7 @@ const (
 
 // Parked reads that decision: empty when the service is to be kept running.
 func Parked(dir string) string {
-	raw, e := os.ReadFile(filepath.Join(dir, "no-service"))
+	raw, e := platform.ReadFile(filepath.Join(dir, "no-service"))
 	switch {
 	case e != nil:
 		return ""

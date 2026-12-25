@@ -109,6 +109,7 @@ func Execute(args []string) error {
 			if e := platform.EnterScope(cmd == "daemon" && !slices.Contains(args[1:], "--check")); e != nil {
 				return e
 			}
+			defer platform.LeaveScope()
 		}
 		return command(args)
 	case cmd == "join":

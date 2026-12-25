@@ -704,7 +704,7 @@ func DaemonWaiting(ctx context.Context, dir, exe string, brewed bool) error {
 // stateDigest names what whale.yaml says right now, so that a change is
 // noticed without reading into it.
 func stateDigest(dir string) (sum [32]byte) {
-	raw, e := os.ReadFile(filepath.Join(dir, StateName))
+	raw, e := platform.ReadFile(filepath.Join(dir, StateName))
 	if e != nil {
 		return sum
 	}
@@ -749,7 +749,9 @@ func DaemonIn(ctx context.Context, dir, exe string, brewed bool) error {
 		}
 	}
 	// While this process waited its turn, the enrolment may have been replaced
-	// or removed.
+	// or removed. What the file says is noted before it is read: a change in
+	// between is then one the first look finds.
+	seen := stateDigest(dir)
 	m, e := OpenMachine(dir)
 	if errors.Is(e, ErrNotEnrolled) || errors.Is(e, ErrLoggedOut) {
 		// Started by the system with nothing to run. The registration goes, so
@@ -785,6 +787,7 @@ func DaemonIn(ctx context.Context, dir, exe string, brewed bool) error {
 		if m.State.Remark != "" {
 			log.Print(m.State.Remark)
 		}
+		seen = stateDigest(dir)
 		if m, e = OpenMachine(dir); e != nil {
 			return e
 		}
@@ -810,7 +813,6 @@ func DaemonIn(ctx context.Context, dir, exe string, brewed bool) error {
 			UncountStart(dir)
 		}
 	}()
-	seen := stateDigest(dir)
 	// begin connects the device with what is on disk. What it offers follows
 	// as soon as the hub has been asked what it has of it.
 	begin := func() error {
@@ -852,9 +854,58 @@ func DaemonIn(ctx context.Context, dir, exe string, brewed bool) error {
 	default:
 		log.Printf("%s：这台电脑的证书已于 %s 过期，中继不会接纳它。向门户续期成功后自动接上，登记没有改动", version.Banner(), m.Leaf.NotAfter.UTC().Format("2006-01-02"))
 	}
+	failed := false // whale.yaml could not be read at the last look
+	// follow takes up what was changed in whale.yaml since the last look, all of
+	// it: whoever marks the file as seen has to act on everything it says.
+	follow := func(now time.Time) error {
+		sum := stateDigest(dir)
+		if sum == seen {
+			return nil
+		}
+		s, e := ReadState(dir)
+		switch {
+		case errors.Is(e, ErrNotEnrolled):
+			// Gone: the next look at the enrolment ends this process.
+			k.Look = now
+		case e != nil && !failed:
+			log.Print("状态文件没有通过校验，保留上一份：", e)
+		case e == nil && (s.Device.ID != m.State.Device.ID || s.Hub != m.State.Hub):
+			k.Look = now
+		case e == nil:
+			if failed {
+				log.Print("状态文件校验已恢复")
+			}
+			seen, m.State = sum, s
+			if k.Fleet != nil && k.Fleet.Relay != s.Relay {
+				k.Fleet.Close()
+				k.Fleet = nil
+				if m.Usable(now) {
+					if e := begin(); e != nil {
+						return e
+					}
+				}
+			}
+			if k.Fleet != nil {
+				for _, note := range k.Fleet.Apply(s.Services, k.Halted) {
+					log.Print(note)
+				}
+			}
+			if s.AllowSleep != k.Sleep {
+				if k.Power(s.AllowSleep); s.AllowSleep {
+					log.Print("已改为允许闲置睡眠，不再让这台电脑保持唤醒")
+				} else {
+					log.Print("已改为不闲置睡眠：接着电源时让这台电脑保持唤醒")
+				}
+			}
+			// The hub is asked now: what was changed here was changed
+			// there first.
+			k.sync = now
+		}
+		failed = e != nil && !errors.Is(e, ErrNotEnrolled)
+		return nil
+	}
 	tick := time.NewTicker(LoopEvery)
 	defer tick.Stop()
-	failed := false
 	started := m.Leaf
 	for {
 		select {
@@ -874,48 +925,8 @@ func DaemonIn(ctx context.Context, dir, exe string, brewed bool) error {
 				}
 				started = m.Leaf
 			}
-			// What was changed on this computer since the last look.
-			if sum := stateDigest(dir); sum != seen {
-				s, e := ReadState(dir)
-				switch {
-				case errors.Is(e, ErrNotEnrolled):
-					// Gone: the next look at the enrolment ends this process.
-					k.Look = now
-				case e != nil && !failed:
-					log.Print("状态文件没有通过校验，保留上一份：", e)
-				case e == nil && (s.Device.ID != m.State.Device.ID || s.Hub != m.State.Hub):
-					k.Look = now
-				case e == nil:
-					if failed {
-						log.Print("状态文件校验已恢复")
-					}
-					seen, m.State = sum, s
-					if k.Fleet != nil && k.Fleet.Relay != s.Relay {
-						k.Fleet.Close()
-						k.Fleet = nil
-						if m.Usable(now) {
-							if e := begin(); e != nil {
-								return e
-							}
-						}
-					}
-					if k.Fleet != nil {
-						for _, note := range k.Fleet.Apply(s.Services, k.Halted) {
-							log.Print(note)
-						}
-					}
-					if s.AllowSleep != k.Sleep {
-						if k.Power(s.AllowSleep); s.AllowSleep {
-							log.Print("已改为允许闲置睡眠，不再让这台电脑保持唤醒")
-						} else {
-							log.Print("已改为不闲置睡眠：接着电源时让这台电脑保持唤醒")
-						}
-					}
-					// The hub is asked now: what was changed here was changed
-					// there first.
-					k.sync = now
-				}
-				failed = e != nil && !errors.Is(e, ErrNotEnrolled)
+			if e := follow(now); e != nil {
+				return e
 			}
 			if k.Tick(work, now) {
 				if k.Failed != "" {
@@ -924,11 +935,10 @@ func DaemonIn(ctx context.Context, dir, exe string, brewed bool) error {
 				return nil
 			}
 			// What the hub has just said may have changed what is to be served,
-			// and whale.yaml with it.
-			if sum := stateDigest(dir); sum != seen {
-				if s, e := ReadState(dir); e == nil && s.Device.ID == m.State.Device.ID && s.Hub == m.State.Hub {
-					seen, m.State = sum, s
-				}
+			// and whale.yaml with it. So may somebody on this computer, in the
+			// time the hub took to answer.
+			if e := follow(now); e != nil {
+				return e
 			}
 			if k.Fleet != nil && k.dirty {
 				for _, note := range k.Fleet.Apply(m.State.Services, k.Halted) {

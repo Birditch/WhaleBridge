@@ -1,14 +1,19 @@
 package integration
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"io"
+	"net"
+	"net/http"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
-
 	"whalebridge/internal/agent"
 )
 
@@ -217,5 +222,114 @@ func TestEnrolOptionsAreNotDroppedSilently(t *testing.T) {
 	}
 	if now := mustOpen(t, dir); now.State.Device.Name != "客厅的电脑" || now.State.Device.ID == m.State.Device.ID || !sleepOf(t, dir) {
 		t.Fatalf("重新登记应当用上给出的名字和睡眠设置：%+v", now.State)
+	}
+}
+
+// What somebody changes on this computer while the service is asking the hub
+// about it is taken up like any other change. The service looks at whale.yaml
+// again after the hub has answered, since the answer may have changed it, and
+// must not take the file for seen without following all of what it says.
+func TestSettingsChangedWhileTheHubIsAsked(t *testing.T) {
+	r := hubStage(t, nil)
+	d, dir, _ := enrolDesk(t, r, "mini")
+	held := newDoses(t)
+	brisk(t)
+	d.tune()
+	// The first thing the service asks is what the hub has of this computer.
+	// The setting changes when that has been answered and before the service
+	// has the answer.
+	line := &interlude{inner: http.DefaultTransport, path: "/api/v1/device/status"}
+	var changed atomic.Bool
+	line.do = func() {
+		_, e := agent.Resleep(dir, false)
+		changed.Store(e == nil)
+	}
+	http.DefaultTransport = line
+	t.Cleanup(func() { http.DefaultTransport = line.inner })
+	s := d.start()
+	eventually(t, changed.Load)
+	eventually(t, func() bool { return held.of("-s") == 1 })
+	if s.exited() {
+		t.Fatal("改一个设置不应让后台服务重新开始")
+	}
+}
+
+// detour answers for the hub that the relay is somewhere else.
+type detour struct {
+	inner http.RoundTripper
+	to    atomic.Pointer[string]
+}
+
+func (o *detour) RoundTrip(q *http.Request) (*http.Response, error) {
+	res, e := o.inner.RoundTrip(q)
+	to := o.to.Load()
+	if e != nil || to == nil || q.URL.Path != "/api/v1/device/status" || res.StatusCode != 200 {
+		return res, e
+	}
+	defer res.Body.Close()
+	var v map[string]any
+	if e = json.NewDecoder(res.Body).Decode(&v); e != nil {
+		return nil, e
+	}
+	v["relay"] = *to
+	raw, e := json.Marshal(v)
+	if e != nil {
+		return nil, e
+	}
+	res.Body, res.ContentLength = io.NopCloser(bytes.NewReader(raw)), int64(len(raw))
+	res.Header.Del("Content-Length")
+	return res, nil
+}
+
+// A computer the hub hands to another relay goes there by itself, once: the
+// service that is running connects to the new one and leaves the old.
+func TestHubMovesAComputerToAnotherRelay(t *testing.T) {
+	way := &detour{inner: http.DefaultTransport}
+	http.DefaultTransport = way
+	t.Cleanup(func() { http.DefaultTransport = way.inner })
+	r := hubStage(t, nil)
+	d, dir, m := enrolDesk(t, r, "mini")
+	brisk(t)
+	was := m.State.Relay
+
+	// The other relay is the same one behind another address.
+	other := listener(t)
+	var came atomic.Int64
+	go func() {
+		for {
+			c, e := other.Accept()
+			if e != nil {
+				return
+			}
+			came.Add(1)
+			go func() {
+				defer c.Close()
+				up, e := net.Dial("tcp", was)
+				if e != nil {
+					return
+				}
+				defer up.Close()
+				go func() {
+					io.Copy(up, c)
+					up.Close()
+				}()
+				io.Copy(c, up)
+			}()
+		}
+	}()
+	to := other.Addr().String()
+	way.to.Store(&to)
+
+	said := overhear(t)
+	s := d.start()
+	eventually(t, func() bool { return came.Load() > 0 })
+	eventually(t, func() bool { return agent.Survey(context.Background(), dir).Online })
+	time.Sleep(10 * agent.LoopEvery)
+	if now := mustOpen(t, dir).State.Relay; now != to {
+		t.Fatalf("新的中继应当记在本机：%s", now)
+	}
+	// It started twice, for the old relay and for the new one, and stays.
+	if n := said.count("已启动"); n != 2 || s.exited() {
+		t.Fatalf("应当只换一次：启动了 %d 次", n)
 	}
 }

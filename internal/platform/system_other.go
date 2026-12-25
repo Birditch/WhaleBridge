@@ -5,6 +5,7 @@ package platform
 import (
 	"context"
 	"errors"
+	"os"
 
 	"whalebridge/internal/exit"
 )
@@ -21,6 +22,9 @@ func machineService() bool { return false }
 func DropState() {}
 
 const asAdministrator, sudoPrefix = "", ""
+
+// mkState makes the state directory itself, its parent being there.
+func mkState(dir string) error { return os.Mkdir(dir, 0700) }
 
 func SystemHome() string { return "" }
 

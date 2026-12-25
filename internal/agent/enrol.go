@@ -84,8 +84,8 @@ func settle(dir string, s *LocalState, key ed25519.PrivateKey, out *enrolled) (e
 	if e = s.check(); e != nil {
 		return fmt.Errorf("门户的回答不能用作本机的状态：%w", e)
 	}
-	made := !platform.Exists(dir)
-	if e = os.MkdirAll(dir, 0700); e != nil {
+	made, e := platform.MakeStateDir(dir)
+	if e != nil {
 		return errors.New("不能创建状态目录 " + dir + "，请检查权限")
 	}
 	var put []string
