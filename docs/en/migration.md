@@ -99,7 +99,7 @@ Take the computers back first and the hub afterwards, because a 0.4 client canno
 
 | Item | Status |
 |---|---|
-| Whether 0.3.0 has been released | **No.** It has never been pushed, tagged or released; its changes are all in 0.4, and whether it is released separately is the owner's decision |
+| Whether 0.3.0 has been released | **No.** It has never been tagged or released. Its commits went to GitHub on 2026-12-25 as part of the `whalebridge-0.4` branch; its changes are all in 0.4, and whether it is released separately is the owner's decision |
 | The official hub `https://bridge.birditch.net` | Deployed (status as of the 0.3 period) |
 | Real Orca pairing, and actual Orca connections through the public address | **Not verified** |
 | Automatic updates to a formally released version, and switching back automatically after a failed update | **Not verified**; 0.3.0 is the first version with these features |
