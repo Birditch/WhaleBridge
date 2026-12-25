@@ -176,6 +176,7 @@ go build -o whale ./cmd/whale && ./whale version
 | [路线图](docs/roadmap.md) | 已完成与未实现的方向 |
 | [开发](docs/development.md) · [发布](docs/releasing.md) | 构建、测试、打包和各分发渠道 |
 | [0.4 改造说明](docs/productization.md) | 写给审查者：这一轮改了什么、没做什么、哪些决定等所有者确认 |
+| [0.4 的真机验收清单](docs/acceptance-0.4.md) | 在两台 Mac 上从安装到卸载逐步核对。是清单，还没有人照着做过 |
 | [变更记录](CHANGELOG.md) | 各版本的变化 |
 | [离线安装包](SETUP.md) | 完整包的校验、演练和不带门户的部署 |
 

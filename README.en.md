@@ -182,6 +182,7 @@ Whoever visits a `login`, `link` or `public` service does not need to install an
 | [Roadmap](docs/en/roadmap.md) | What is done and the directions not yet implemented |
 | [Development](docs/development.md) (in Chinese) · [Releasing](docs/releasing.md) (in Chinese) | Building, testing, packaging and the distribution channels |
 | [Notes on the 0.4 rework](docs/productization.md) (in Chinese) | For reviewers: what this round changed, what it left out, and the decisions that await the owner |
+| [Checklist for 0.4 on real Macs](docs/acceptance-0.4.md) (in Chinese) | Step by step on two Macs, from installing to uninstalling. A checklist: nobody has gone through it yet |
 | [Changelog](CHANGELOG.md) (in Chinese) | Changes in each version |
 | [Offline package](SETUP.md) (in Chinese) | Verifying and rehearsing the full package, and deploying without a hub |
 

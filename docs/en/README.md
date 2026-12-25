@@ -26,6 +26,7 @@ The Chinese documentation in [`docs/`](../) is the reference, and the documents 
 | [Performance](../performance.md) | Measurements of 0.3.0, compared with 0.2.0 and the older revtcp, and what was measured again for 0.4.0: the engine against the last 0.3 build, and portal mode against manual mode. 0.4.0 has not been measured on the real internet |
 | [Optimization report](../optimization-report.md) | What the review between 0.2.0 and 0.3.0 found, what was changed, how it was verified and what was not done |
 | [Acceptance record](../acceptance.md) | The acceptance checks of the 0.3.0 candidate version and what was not verified |
+| [Checklist for 0.4 on real Macs](../acceptance-0.4.md) | What to do on two real Macs, from installing to uninstalling, and what should be seen at each step. A checklist: nobody has gone through it yet |
 | [Orca template](../orca-integration.md) | Connecting Orca through WhaleBridge: how to set it up, what Orca itself supports, and what recovers after a disconnection |
 | [SECURITY.md](../../SECURITY.md) | Supported versions, how to report a vulnerability, threat model, security boundaries and known limitations |
 | [CHANGELOG.md](../../CHANGELOG.md) | The changes in each version that users can see |
