@@ -8,7 +8,7 @@ WhaleBridge is a general-purpose, lightweight, cross-platform secure tunnel. You
 
 You decide who can connect. By default it is only the other devices in your own account. You can open that up: a web page can be opened by you, in any browser, after logging in, and a WebSocket application by whoever has the address. It is open to everyone only if you explicitly say so.
 
-> **Status: 0.4 has not been released.** It can be used now by building from source. The only version on GitHub Releases, v0.2.0, works the old way and this document does not apply to it.
+> **Status: the final 0.4 has not been released.** To try it now, install the release candidate [v0.4.0-rc.1](https://github.com/Birditch/WhaleBridge/releases/tag/v0.4.0-rc.1) or build from source. The official hub has not been upgraded to 0.4, so logging in needs a 0.4 hub of your own for now. The version marked Latest on GitHub Releases, v0.2.0, works the old way and this document does not apply to it.
 
 ## A 60-second example: SSH to your home computer from elsewhere
 
