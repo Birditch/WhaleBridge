@@ -1,0 +1,29 @@
+/* The approval page (/link). */
+main{width:100%;max-width:620px;margin:0 auto;padding:36px 16px 48px}
+.box{padding:28px 30px}
+.box h1{font-size:22px;outline:0}
+.box>p{margin-top:8px}
+.box>.note{margin-top:16px}
+.code{margin-top:18px;padding:14px;text-align:center;background:var(--sunk);border:1px solid var(--line);border-radius:6px}
+.code b{display:block;font:650 clamp(26px,9vw,36px)/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.05em}
+.what{margin-top:18px;border:2px solid var(--acc);border-radius:8px;padding:16px 18px}
+.what[data-k=fill]{border-color:var(--warn)}
+.what[data-k=takeover]{border-color:var(--err)}
+.what h2{font-size:18px}
+.what p{margin-top:6px}
+.what ul{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.what li{border:1px solid var(--line2);border-radius:4px;padding:1px 8px;font:13px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.info{margin-top:18px}
+.info>div{display:grid;grid-template-columns:7em minmax(0,1fr);gap:12px;padding:8px 0;border-top:1px solid var(--line)}
+.info dt{color:var(--ink2)}
+.info dd{overflow-wrap:anywhere}
+.info dd small{display:block}
+.box .acts{margin-top:22px;gap:12px}
+.box .acts>*{flex:1 1 160px;min-height:46px;font-size:16px}
+.field{display:block;font-weight:600;margin-top:18px}
+.field input{display:block;width:100%;margin-top:6px;min-height:50px;font:20px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.08em;text-transform:uppercase}
+.field input::placeholder{color:var(--ink2);opacity:1}
+.check{display:flex;align-items:flex-start;gap:10px;font-weight:600;margin-top:18px}
+.check input{flex:none;width:22px;height:22px;margin:1px 0 0;accent-color:var(--acc)}
+.box .wrong{margin-top:12px}
+@media(max-width:720px){main{padding-top:16px}.box{padding:20px 16px}}

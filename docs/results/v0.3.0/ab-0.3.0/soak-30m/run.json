@@ -1,0 +1,168 @@
+{
+ "started": "2026-12-23T19:56:34+00:00",
+ "net": {
+  "id": "rtt050",
+  "title": "RTT 50 ms",
+  "rtt": 50,
+  "queue_ms": 100,
+  "jp_rtt": 4,
+  "netem_cn_each_end": "delay 25ms limit 200000",
+  "netem_jp_each_end": "delay 2ms limit 200000"
+ },
+ "env": {
+  "mode": "docker",
+  "tunnels": 1,
+  "binaries": {
+   "access": {
+    "sha256": "f98b0d710255da63c8c84fe793f9197cc1d16b166f2a974149291059e290181d",
+    "version": "WhaleBridge 0.3.0 (ef52e19cd8fc) linux arm64 go1.27.5",
+    "debug_stats": false
+   },
+   "relay": {
+    "sha256": "f98b0d710255da63c8c84fe793f9197cc1d16b166f2a974149291059e290181d",
+    "version": "WhaleBridge 0.3.0 (ef52e19cd8fc) linux arm64 go1.27.5",
+    "debug_stats": false
+   },
+   "device": {
+    "sha256": "f98b0d710255da63c8c84fe793f9197cc1d16b166f2a974149291059e290181d",
+    "version": "WhaleBridge 0.3.0 (ef52e19cd8fc) linux arm64 go1.27.5",
+    "debug_stats": false
+   }
+  },
+  "config": {
+   "access": {
+    "pool": "8",
+    "burst_hold": "45s",
+    "limit": "256",
+    "queue": "32",
+    "rate": "536870912",
+    "dial": "5s",
+    "handshake": "8s",
+    "wait": "12s",
+    "heartbeat": "15s",
+    "pong": "6s",
+    "idle": "12h0m0s",
+    "drain": "20s",
+    "retry_min": "500ms",
+    "retry_max": "5s"
+   },
+   "relay": {
+    "pool": "8",
+    "burst_pool": "16",
+    "burst_hold": "45s",
+    "limit": "256",
+    "queue": "32",
+    "rate": "536870912",
+    "dial": "5s",
+    "handshake": "8s",
+    "wait": "12s",
+    "heartbeat": "15s",
+    "pong": "6s",
+    "idle": "12h0m0s",
+    "drain": "20s",
+    "retry_min": "500ms",
+    "retry_max": "5s"
+   },
+   "device": {
+    "pool": "8",
+    "burst_pool": "16",
+    "burst_hold": "45s",
+    "limit": "256",
+    "queue": "32",
+    "rate": "536870912",
+    "dial": "5s",
+    "handshake": "8s",
+    "wait": "12s",
+    "heartbeat": "15s",
+    "pong": "6s",
+    "idle": "12h0m0s",
+    "drain": "20s",
+    "retry_min": "500ms",
+    "retry_max": "5s"
+   }
+  },
+  "host": {
+   "os": "Darwin 27.2.0",
+   "arch": "arm64",
+   "cpus": 12,
+   "python": "3.15.3",
+   "cpu": "Apple M6",
+   "memory_gib": 32.0
+  },
+  "docker": {
+   "server": "29.5.2",
+   "kernel": "6.8.0-117-generic",
+   "cpus": 8,
+   "memory_gib": 13.6,
+   "arch": "arm64",
+   "cgroup": "2"
+  },
+  "relay_limits": {
+   "cpus": "0.7",
+   "memory": "160m",
+   "pids": "96",
+   "cgroup": {
+    "cpu.max": "70000 100000",
+    "memory.max": "167772160",
+    "memory.swap.max": "0",
+    "pids.max": "96"
+   }
+  },
+  "tcp": {
+   "congestion_control": "cubic",
+   "rmem": "4096 131072 6291456",
+   "wmem": "4096 16384 4194304",
+   "slow_start_after_idle": "1"
+  },
+  "noise": {
+   "host_load": {
+    "median": 3.63,
+    "min": 2.07,
+    "max": 9.98,
+    "rounds": 60
+   },
+   "vm_load": {
+    "median": 2.125,
+    "min": 0.4,
+    "max": 4.62,
+    "rounds": 60
+   },
+   "vm_cpu_wait_pct": {
+    "median": 3.85,
+    "min": 3.2,
+    "max": 11.5,
+    "rounds": 60
+   }
+  }
+ },
+ "ping": {
+  "cn": {
+   "sent": 20,
+   "received": 20,
+   "min_ms": 50.1,
+   "p50_ms": 54.2,
+   "p95_ms": 59.4,
+   "max_ms": 60.4
+  },
+  "jp": {
+   "sent": 20,
+   "received": 20,
+   "min_ms": 4.16,
+   "p50_ms": 5.67,
+   "p95_ms": 6.14,
+   "max_ms": 6.16
+  }
+ },
+ "overrides": {},
+ "ledger": {
+  "attempted": 864,
+  "client_failed": 0,
+  "delivered": 864,
+  "replayed": 0,
+  "lost_after_success": 0,
+  "delivered_failed": 0,
+  "partial": 0
+ },
+ "crashes": {},
+ "ended": "2026-12-23T20:26:39+00:00"
+}

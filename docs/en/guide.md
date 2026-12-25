@@ -1,0 +1,381 @@
+# User guide
+
+> This is a translation of [the Chinese original](../guide.md). Where the two differ, the Chinese text is the reference.
+
+This document goes from installing to uninstalling and applies to `whale` 0.4. All options of every command are in the [command line reference](cli.md). If something goes wrong, see [Troubleshooting](troubleshooting.md).
+
+> **0.4 has not been released.** The ways of installing that work at present are building from source, or installing from a hub that already runs 0.4. v0.2.0 on GitHub Releases is an old version that is used in a completely different way; this document does not apply to it.
+
+A few words:
+
+- **Device**: a computer on which `whale` is logged in.
+- **Service**: an entry point to a program on a device, for example SSH on port 22. Others can only connect to the ones you name and expose.
+- **Hub**: the website that manages accounts, devices and services. It also provides the console. The official hub is at `https://bridge.birditch.net`; you can also [run your own](self-hosting.md).
+- **Relay**: the server that forwards traffic. At present it is on the same machine as the hub.
+
+Contents: [Installation](#installation) · [Logging in](#logging-in) · [Exposing services](#exposing-services) · [Choosing a way of access](#choosing-a-way-of-access) · [Accessing services](#accessing-services) · [Managing devices and services](#managing-devices-and-services) · [Background service](#background-service) · [Checking the status](#checking-the-status) · [Updating](#updating) · [Logging out and uninstalling](#logging-out-and-uninstalling) · [File locations](#file-locations) · [Privacy](#privacy)
+
+## Installation
+
+| Method | Platform | Status |
+|---|---|---|
+| [Build from source](#building-from-source) | All | Implemented, usable now |
+| [Install from a hub](#installing-from-a-hub) | macOS, Linux | Implemented, awaiting release: that hub must run 0.4 first |
+| [Install script from GitHub, or download from a Release](#installing-from-github) | macOS, Linux | Implemented, awaiting release. What you download now is the old v0.2.0 |
+| [PowerShell install script](#windows) | Windows | Experimental, awaiting release |
+| [deb and rpm packages](#deb-and-rpm-packages) | Linux | Implemented, awaiting release |
+| APT, YUM repositories | Linux | Planned; there is no usable repository address |
+| [Homebrew](#homebrew-winget-scoop) | macOS, Linux | Formula implemented, awaiting release; the tap repository that will hold it has not been created |
+| [MSI package](#windows) | Windows | Experimental, awaiting release: no code signature, not verified on Windows |
+| [WinGet, Scoop](#homebrew-winget-scoop) | Windows | Manifests written, awaiting release, neither has been submitted |
+
+The exact progress of each channel is in the [release documentation](../releasing.md) (in Chinese).
+
+### Building from source
+
+You need Go; the minimum version is in `go.mod`. After checking out source that contains 0.4:
+
+```sh
+go build -o whale ./cmd/whale
+./whale version          # should show WhaleBridge 0.4.0
+mkdir -p ~/.local/bin && mv whale ~/.local/bin/whale
+```
+
+Add `~/.local/bin` to `PATH` yourself.
+
+A program built this way does not include the hub's web pages. Logging in, exposing services and accessing other devices are not affected. Only the machine that runs a hub needs the web pages. Building them also requires Node.js, see [development.md](../development.md#构建) (in Chinese).
+
+### Installing from a hub
+
+```sh
+curl -fsSL https://bridge.example.com/install.sh | sh                 # install only
+curl -fsSL https://bridge.example.com/install.sh | sh -s -- login     # install, then log in
+```
+
+Use your own hub's address. The script downloads the program for your system, checks its SHA-256 and installs it to `~/.local/bin/whale`. It does not need administrator rights. If that directory is not in `PATH`, the script adds a small marked section to your shell's configuration file. It takes effect in newly opened terminals and is removed when you uninstall.
+
+`login` (or `up`) can be followed by its options. When you install from a self-hosted hub, the script automatically makes `whale` log in to that hub.
+
+The SHA-256 file and the program come from the same hub. It can only show that the download is complete, not who made the program.
+
+### Installing from GitHub
+
+**Awaiting release.** After 0.4 is released:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Birditch/WhaleBridge/main/install.sh | sh
+```
+
+Add `-s -- --version v0.4.0` to choose a version. From 0.4.0 on, the script also checks the release signature with `ssh-keygen`. If the signature is wrong it does not install. If the machine has no suitable `ssh-keygen`, it says explicitly that only the SHA-256 was checked.
+
+Environment variables the install script reads:
+
+| Variable | Effect |
+|---|---|
+| `WHALE_BIN` | Installation directory, `~/.local/bin` by default. Write it before `sh`: `curl … \| WHALE_BIN=directory sh` |
+| `WHALE_NO_PATH` | When not empty, the shell configuration file is not changed |
+| `WHALE_VERSION`, `WHALE_RELEASES` | Only effective when installing from GitHub: choose a version; download from a mirror of the releases page |
+
+### deb and rpm packages
+
+**Awaiting release.** Suited to servers: the background service belongs to the whole machine, runs from boot, and runs as the unprivileged `whalebridge` account.
+
+```sh
+sudo apt-get install ./whalebridge_0.4.0_amd64.deb        # Debian, Ubuntu
+sudo dnf install ./whalebridge-0.4.0-1.x86_64.rpm         # Fedora, RHEL family
+sudo whale --system login
+```
+
+Installing does not enable the service by itself; it is enabled when you log in. Once installed, a `whale` command with `sudo` means this machine's service, and `--system` can be left out; without `sudo` it means your own, and the two have nothing to do with each other. This kind of installation is updated by the package manager, and `whale` does not replace the program itself: after a new package is installed, the background service switches to the new version by itself when it is idle.
+
+### Homebrew, WinGet, Scoop
+
+**None of these can be used now.** The release scripts can generate a Homebrew formula, and the intended command is `brew install birditch/tap/whalebridge`, but the tap repository does not exist yet. The WinGet (`Birditch.WhaleBridge`) and Scoop manifests are written. They have not been submitted and have not been verified.
+
+### Windows
+
+The program compiles for Windows on amd64 and arm64, but **it has not been verified in a complete run on Windows**. What follows comes from the code.
+
+- After the release, the install script can install it into your user directory: `irm https://raw.githubusercontent.com/Birditch/WhaleBridge/main/install.ps1 | iex`.
+- You can also download `whalebridge-windows-amd64.exe` (or `arm64`) directly, compare `Get-FileHash -Algorithm SHA256` against `SHA256SUMS`, and rename it to `whale.exe`.
+- **Ordinary terminal**: `whale login` can log in, but there is no automatic background service. You have to keep `whale daemon` running yourself.
+- **Administrator terminal**: `whale login` registers a Windows service (experimental). The program must be somewhere the service account can read, which means installed into Program Files with the MSI. A program the install script put in the user directory will not work. If you do not want to install the service, use `whale --user login`, then run `whale --user daemon`.
+
+## Logging in
+
+```sh
+whale login
+```
+
+The terminal opens a browser or shows an address, which you can open on any device. Log in with GitHub on the page, **check that the code matches the one in the terminal**, then approve. The code is valid for 10 minutes. Only approve a login you have just started yourself. Refuse every link and code sent to you by someone else.
+
+After approval, `whale` installs and starts the background service, and shows the status and the next steps.
+
+Common options:
+
+```sh
+whale login --name study-pc                       # set the device name; the default is the computer's name
+whale login --hub https://bridge.example.com      # use a self-hosted hub
+```
+
+The device name appears in commands (`whale connect device/service`), so a short name without spaces is the most convenient.
+
+### Machines without a browser
+
+No special option is needed. When you are on a Mac over SSH, or on Linux without a graphical interface, `whale login` only shows the address and the code. Open the address on a phone or another computer. You can also set `WHALE_NO_BROWSER=1`.
+
+### Unattended machines
+
+1. On the console's “API 密钥” (“API keys”) page, create a key. Select only the “登录设备” (“Log in devices”) permission (`enroll`) and choose a short validity period.
+2. On that machine:
+
+   ```sh
+   WHALE_KEY='wbk_…' whale login --name build-box
+   ```
+
+3. Once the login has succeeded you can revoke this key. The device is not affected.
+
+The key is not saved on the device. Inject it from your secret management tool; do not write it into script files or command line arguments. In containers you would usually add `--no-service` and make `whale daemon` the main process.
+
+### Reinstalling or changing computers
+
+When the hub already has a device with the same name:
+
+- It is this same machine (reinstalled or restored): `whale login --replace`. The old key stops working immediately; the device, services and addresses are all kept.
+- It is a different machine: choose another name with `--name`.
+
+When you move to a new computer, the targets of the services do not come along, because the hub does not know where the targets are. Fill them in one by one: `whale service update <service> --target port`.
+
+## Exposing services
+
+```sh
+whale service add <template> [port|host:port] [options]
+```
+
+A template is only a set of defaults. Get the program running on the local machine first, then expose it:
+
+```sh
+whale service add ssh                       # SSH on local port 22
+whale service add web 3000                  # web applications, development servers
+whale service add api 8080                  # an HTTP API called by programs
+whale service add ws 9000 --name events     # a WebSocket service
+whale service add nas 192.168.1.20:5000 --allow-lan   # the administration page of a NAS on the local network
+whale service add rdp                       # Windows Remote Desktop, 3389
+whale service add vnc                       # VNC, macOS Screen Sharing, 5900
+whale service add tcp 5432 --name db        # any other TCP, for example a database
+whale service add orca                      # Orca, see the Orca template
+```
+
+Notes:
+
+- WhaleBridge only connects to the target. It does not start or configure it. SSH must first be turned on in the system; on macOS this is “System Settings → General → Sharing → Remote Login”.
+- The name defaults to the template's name. Names cannot repeat on one device; use `--name` to add another one.
+- By default the target can only be this computer itself. To expose another machine on the local network, add `--allow-lan` and write its IP address. Public addresses are never allowed.
+- Use `tcp` for services such as databases and Redis, and keep their own passwords.
+- gRPC can be exposed with `tcp`; it has not been tested separately.
+- UDP is not implemented.
+- The automated tests use simulated TCP, HTTP and WebSocket services. Of real applications, OpenSSH, nginx and PostgreSQL have been verified over private access ([record, in Chinese](../results/v0.4.0/apps/README.md)); the others have not been verified one by one.
+
+The [Orca template](../orca-integration.md) (in Chinese) has its own document.
+
+## Choosing a way of access
+
+| Way | Who can use it | Protocols | Has an address |
+|---|---|---|---|
+| `private` | The other devices in your account, with `whale connect` | tcp, http, ws | No |
+| `login` | Only browsers logged in to **your** account | http | `https://…` |
+| `link` | Anyone who has the address | ws | `wss://…`, equivalent to a password |
+| `public` | Anyone | http | `https://…` |
+
+How to choose:
+
+| Situation | Use |
+|---|---|
+| Connecting your own computers to each other | `private` |
+| Terminals, databases, remote desktops | `private`. They are tcp, and this is the only way they have |
+| You only want to open a web page in your own browser, with nothing installed on the computer you use | `login` |
+| An application that supports WebSocket and can only be given an address | `link` |
+| A website that is meant for everyone | `public` |
+
+**`login` and `public` need the hub's operator to have configured a web domain.** Without one, the `web` and `nas` templates automatically change to `private` and explain why; an explicit `--mode login` or `public` is refused. Whether the official hub will provide a web domain has not been decided. To find out whether your hub has one, see whether `whale status --json` contains `tunnel`.
+
+About `public`:
+
+- It has no barrier at all. The service itself must have reliable login or authentication.
+- **Do not make administration interfaces, web terminals, database administration pages or development servers public.** They often trust visitors by default, and someone opening them is the same as handing over this computer.
+- The command first warns and asks for confirmation; in scripts add `--yes`.
+- To take it back: `whale service update <service> --mode private`.
+
+Widening access (adding a service, changing to a more open way, adding more devices) can only be done on the device that provides the service. The console and API keys can only view, rename, pause, tighten and delete, so if they leak your services do not become more exposed.
+
+### Allowing only certain devices
+
+By default `private` is open to all devices in the account. To narrow it:
+
+```sh
+whale service update db --allow laptop,office-mac
+whale service update db --allow all                # restore
+```
+
+## Accessing services
+
+The device you access from must also have `whale` installed and be logged in to the same account, unless the service is `login`, `link` or `public`.
+
+### Opening a local port
+
+```sh
+whale connect mini/db --listen 127.0.0.1:15432
+```
+
+While the command runs, connecting to `127.0.0.1:15432` on this computer connects to the database on mini. Without `--listen` the system picks a port. It can only listen on loopback addresses. Other users on the same computer can also connect to this port; on machines shared by several people use `--stdio`.
+
+Private web pages are used the same way. Once the port is open, open `http://127.0.0.1:port` in a browser.
+
+### SSH
+
+```sh
+ssh -o ProxyCommand='whale connect mini/ssh --stdio' alice@mini
+```
+
+If you use it often, write it into `~/.ssh/config`:
+
+```text
+Host mini
+    User alice
+    ProxyCommand whale connect mini/ssh --stdio
+```
+
+After that, plain `ssh mini` works, and so do `scp`, `rsync` and the remote features of editors. If `ssh` cannot find `whale`, write the full path to `whale`. SSH's own encryption and host key checking work as usual, and the relay cannot see the content.
+
+### Connecting by address (WebSocket)
+
+```sh
+whale service add ws 9000 --name events --mode link
+whale service address events
+```
+
+Enter the `wss://…` address in an application that supports WebSocket. The other side does not need to install WhaleBridge.
+
+- The address is equivalent to a password. Do not post it anywhere public.
+- It only accepts WebSocket handshakes. Opening it in a browser gives a 426, which is normal.
+- If it leaks, change it: `whale service address events --renew`. The old address stops working immediately.
+
+### Accessing with a browser (web pages)
+
+```sh
+whale service add web 3000                       # login
+whale service update web --mode public           # or make it public
+```
+
+The address looks like `https://web-<random string>.<web domain>`. A `login` address first makes the visitor log in to the hub. Only the account of the service's owner gets in, and passing once lasts 12 hours. Scripts and command line tools cannot open a `login` address and get a 401; use `whale connect` instead. WebSocket upgrades are forwarded as well.
+
+The requests the application receives carry `X-Forwarded-For`, `X-Forwarded-Proto` and `X-Forwarded-Host`. Paths starting with `/_whale/` are reserved by the hub. Some development servers check `Host`; you need to allow this domain in their settings.
+
+## Managing devices and services
+
+| What you want to do | Command |
+|---|---|
+| See this device's services | `whale service list` |
+| See all devices and services in the account | `whale service list --all` |
+| Change the name or the port | `whale service update web --name site --target 8080` |
+| Pause, resume | `whale service disable web`, `whale service enable web` |
+| Remove | `whale service remove web` |
+| See devices | `whale device list`, `whale device info mini` |
+| Rename this device | `whale device rename new-name` |
+
+Services of other devices are paused, renamed, tightened or deleted in the console (`<hub>/app`).
+
+**If a computer is lost**: revoke its key in the console immediately. It is disconnected at once and the key it holds can no longer be used. You can also run `whale device revoke device-name` with an API key that has the `manage` permission. When you are sure it will not be found, remove the device in the console as well; its services and addresses become void with it.
+
+## Background service
+
+`whale login` installs it. Normally you do not need to think about it.
+
+| | The user's | The whole machine's |
+|---|---|---|
+| Platform | macOS, Linux | Linux (installed from deb or rpm), Windows (experimental) |
+| When it runs | After you log in to the system | After boot, without anyone logging in |
+| Needs administrator rights | No | Yes, commands are written `sudo whale …` |
+| Suited to | Your own computer | Servers |
+
+```sh
+whale stop       # stop, and cancel automatic start; the login is kept
+whale start      # start, and restore automatic start
+whale restart
+whale logs -f    # follow the log
+```
+
+**macOS.** It is a login item. You can see it in “System Settings → General → Login Items & Extensions”, and turn it off there. If it is turned off, `whale status` points that out; turn it on again or run `whale start`. After a Mac restarts and is waiting at the login screen, it is not running.
+
+**Linux.** By default a user service stops after you log out. To keep it running:
+
+```sh
+sudo loginctl enable-linger "$USER"
+```
+
+In environments without a systemd user session (most containers, for example) the background service cannot be installed. Keep `whale daemon` running yourself.
+
+**Sleep.** A sleeping computer cannot be reached; it recovers by itself after waking. On macOS, while on mains power, the background service prevents idle sleep. On battery it only keeps the computer awake while someone is connected. Closing the lid still puts it to sleep. If you do not want this: `whale login --allow-sleep`; to change it back, add `=false`. On Linux and Windows it does not interfere with sleep.
+
+## Checking the status
+
+**“Connected to the relay” does not mean “the service works”.** A connection passes through four places: the visitor, the relay, the device and the target program. Each command looks at a different range:
+
+| Command | What it shows | What it does not show |
+|---|---|---|
+| `whale status` | Whether the device is connected to the relay, and whether each service's target is reachable | The segment from the visitor to the relay |
+| `whale ping device/service` | Run on the **device you access from**: everything from here through the relay to the target port is reachable | Whether the target program works properly |
+| `whale doctor` | Checks this device layer by layer, probes each service back from the relay, and points out which layer is broken | The segment from the visitor to the relay |
+| `whale netcheck` | DNS, TCP, TLS to the hub and the relay, and the clock. Can be used before logging in | Services and targets |
+
+When a service cannot be reached, first run `whale ping` on the device you access from. If that fails, run `whale doctor` on the device that provides the service, and act on the line that did not pass.
+
+In `whale status`, a service is only ready when its “状态” (“Status”) line says “可以访问” (“Accessible”). “目标没有在运行” (“The target is not running”) means that WhaleBridge is fine, and that the program has not been started or the port is wrong.
+
+## Updating
+
+Programs installed by the install script, placed by hand or compiled by yourself update automatically by default. The background service asks the hub about every 6 to 7 hours, checks the release signature and the SHA-256, first has the new program run a preflight check on the local machine, and then swaps it in when nobody is connected. If it is started 3 times after the swap and cannot connect to the relay in any of them, it automatically changes back to the old version and skips that version.
+
+```sh
+whale update               # update now
+whale update --check       # only see whether there is one
+whale update --auto off    # turn automatic updates off; on turns them on
+```
+
+Programs installed with Homebrew, deb, rpm, MSI or Scoop are updated by the package manager. `whale update` only tells you which command to use.
+
+Automatic updates and automatic rollback have automated tests. They have not yet been run against a real official release.
+
+## Logging out and uninstalling
+
+| | `whale stop` | `whale logout` | `whale uninstall` |
+|---|---|---|---|
+| Background service | Stopped | Stopped | Deleted |
+| Local key | Kept | Deleted, and revoked at the hub | Deleted |
+| Device, services and addresses in the account | Kept | Kept | **Permanently deleted** |
+| Local service settings | Kept | Kept | Deleted |
+| Program | Kept | Kept | Deleted (if installed by a package manager, the package manager deletes it) |
+| To restore | `whale start` | `whale login` | Reinstall, log in, add the services; the addresses change |
+
+Do not delete the program file directly instead of uninstalling: the device would stay in the account. If you have already deleted it, reinstall and run `whale uninstall`, or remove the device in the console.
+
+If you installed with a package manager, run `whale uninstall` first (`sudo whale uninstall` for the system-level service of the deb and rpm), then uninstall with the package manager. If you only uninstall with the package manager, the background service stops, but the device stays in the account, and so does the state directory `/var/lib/whalebridge`. For the deb, `apt-get purge` deletes this directory together with the `whalebridge` account; the rpm has no such step, so the account stays, and the directory, if it is still there, also has to be deleted by hand (`sudo rm -rf /var/lib/whalebridge`, `sudo userdel whalebridge`).
+
+## File locations
+
+| | macOS | Linux, the user's | Linux, the machine's | Windows (not verified) |
+|---|---|---|---|---|
+| Program | `~/.local/bin/whale` | `~/.local/bin/whale` | `/usr/bin/whale` | Where you put it; the MSI installs into Program Files |
+| State directory | `~/Library/Application Support/WhaleBridge` | `$XDG_DATA_HOME/whalebridge`, `~/.local/share/whalebridge` by default | `/var/lib/whalebridge` | `%LocalAppData%\WhaleBridge`; system level `%ProgramData%\WhaleBridge` |
+| Log | `~/Library/Logs/WhaleBridge/whale.log` | `journalctl --user -u whalebridge.service` | `sudo journalctl -u whalebridge.service` | View with `whale logs` |
+| Background service | `~/Library/LaunchAgents/net.birditch.whalebridge.plist` | `~/.config/systemd/user/whalebridge.service` | `/usr/lib/systemd/system/whalebridge.service` | Service `WhaleBridge` |
+
+In the state directory, `whale.yaml` holds the settings of the login and the services, `identity.key` is this device's private key, and `identity.crt`, `ca.crt` and `issuer.crt` are certificates. Anyone who can read this directory can impersonate this device. Do not copy, sync or back it up to a place you do not trust. The environment variable `WHALE_HOME` can change the location; on macOS, after changing the location, the log is at `<WHALE_HOME>/logs/whale.log`.
+
+Normally you change settings with commands and do not need to edit `whale.yaml` by hand. Its format is in the [configuration reference](configuration.md).
+
+## Privacy
+
+WhaleBridge does not analyze or store the content that passes through the tunnel, and has no telemetry. The hub stores the records it needs to run: your GitHub numeric ID, user name and avatar address; the names, versions and last online times of devices and services; traffic counters; and an audit log with source IP addresses (180 days). Which port a service points to is stored only on the device; the hub does not know it.
+
+But **WhaleBridge does not provide end-to-end encryption**. Every segment is encrypted with TLS 1.3; the relay decrypts in the middle and then forwards, so the relay's operator is technically able to read the content that passes through. Protocols that do their own encryption, such as SSH and HTTPS, are not affected. For plaintext HTTP, VNC and databases without TLS, have the application encrypt by itself, or [run your own relay](self-hosting.md). The full explanation is in [Security model](security.md).

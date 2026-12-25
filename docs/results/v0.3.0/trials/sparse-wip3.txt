@@ -1,0 +1,8 @@
+1 phase 3.721 first_ok 0.303 gap 13.174 session 5.468 failed None None
+2 phase 10.844 first_ok 0.605 gap 14.532 session 5.606 failed None None
+3 phase 3.066 first_ok 0.5 gap 12.671 session 5.249 failed None None
+4 phase 6.628 first_ok 0.57 gap 13.298 session 5.444 failed None None
+5 phase 4.518 first_ok 0.669 gap 14.32 session 4.612 failed None None
+6 phase 3.204 first_ok 0.377 gap 12.687 session 5.379 failed None None
+7 phase 14.269 first_ok 0.431 gap 14.868 session 5.215 failed None None
+8 phase 12.033 first_ok 0.363 gap 12.508 session 5.372 failed None None

@@ -1,0 +1,11 @@
+# Resident memory of each process of the first and second measurement, in kB, read from /proc/<pid>/status.
+# idle: VmRSS a few seconds after everything was up, before any load (transcribed from the session's notes).
+# peak: VmHWM after all three measurements had ended, 1271399 requests over the four stacks later.
+# One reading each. "portal relay" is the relay with the hub in one process.
+process                              idle_rss_kb  peak_hwm_kb
+portal relay (whale run, with hub)   21308        32472
+portal device (whale daemon)         15016        26664
+portal access (whale connect, 1)     12136        25432
+manual relay                         15636        22876
+manual device                        14652        23692
+manual access                        14512        24292

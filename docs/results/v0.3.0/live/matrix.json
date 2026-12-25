@@ -1,0 +1,647 @@
+{
+ "what": "four placements by nine loads, three rounds, one number per round; latencies in ms, each entry has the median and the range of the rounds",
+ "build": "0.3.0 76af393bfb1f on the hub, both devices and both access programs",
+ "at_utc": "2026-12-24T06:50Z to 07:26Z",
+ "cells": {
+  "pub-near/short-c1": {
+   "rounds": 3,
+   "ok": 599,
+   "failed": 1,
+   "preflight_failures": 0,
+   "p50": {
+    "median": 55.3,
+    "min": 54.2,
+    "max": 57.1
+   },
+   "p95": {
+    "median": 69.3,
+    "min": 66.8,
+    "max": 69.5
+   },
+   "p99": {
+    "median": 89.6,
+    "min": 86.3,
+    "max": 103.9
+   },
+   "max": 1069.0
+  },
+  "pub-near/keys-c1": {
+   "rounds": 3,
+   "ok": 1798,
+   "failed": 0,
+   "preflight_failures": 0,
+   "p50": {
+    "median": 10.2,
+    "min": 10.0,
+    "max": 10.2
+   },
+   "p95": {
+    "median": 15.4,
+    "min": 14.7,
+    "max": 16.0
+   },
+   "p99": {
+    "median": 29.8,
+    "min": 29.4,
+    "max": 31.7
+   },
+   "max": 141.4
+  },
+  "pub-near/keys-c8": {
+   "rounds": 3,
+   "ok": 7188,
+   "failed": 0,
+   "preflight_failures": 0,
+   "p50": {
+    "median": 10.0,
+    "min": 9.8,
+    "max": 10.3
+   },
+   "p95": {
+    "median": 13.5,
+    "min": 13.3,
+    "max": 16.1
+   },
+   "p99": {
+    "median": 23.6,
+    "min": 20.0,
+    "max": 50.8
+   },
+   "max": 223.7
+  },
+  "pub-near/msgs-c4": {
+   "rounds": 3,
+   "ok": 4787,
+   "failed": 0,
+   "preflight_failures": 0,
+   "p50": {
+    "median": 10.5,
+    "min": 10.3,
+    "max": 10.8
+   },
+   "p95": {
+    "median": 14.5,
+    "min": 13.7,
+    "max": 17.4
+   },
+   "p99": {
+    "median": 25.4,
+    "min": 18.0,
+    "max": 35.6
+   },
+   "max": 121.0
+  },
+  "pub-near/burst-16": {
+   "rounds": 3,
+   "ok": 240,
+   "failed": 0,
+   "preflight_failures": 0,
+   "p50": {
+    "median": 77.6,
+    "min": 68.2,
+    "max": 84.3
+   },
+   "p95": {
+    "median": 94.2,
+    "min": 87.2,
+    "max": 101.6
+   },
+   "p99": {
+    "median": 97.7,
+    "min": 90.4,
+    "max": 1064.0
+   },
+   "max": 1064.0
+  },
+  "pub-near/mixed": {
+   "rounds": 3,
+   "ok": 594,
+   "failed": 0,
+   "preflight_failures": 0,
+   "p50": {
+    "median": 21.8,
+    "min": 21.2,
+    "max": 22.3
+   },
+   "p95": {
+    "median": 27.5,
+    "min": 27.2,
+    "max": 30.8
+   },
+   "p99": {
+    "median": 34.1,
+    "min": 33.5,
+    "max": 47.2
+   },
+   "max": 64.2
+  },
+  "pub-near/bulk-down": {
+   "rounds": 3,
+   "ok": 3,
+   "failed": 0,
+   "preflight_failures": 0,
+   "mib_per_s": {
+    "median": 8.98,
+    "min": 8.93,
+    "max": 9.64
+   }
+  },
+  "pub-near/bulk-up": {
+   "rounds": 3,
+   "ok": 3,
+   "failed": 0,
+   "preflight_failures": 0,
+   "mib_per_s": {
+    "median": 10.0,
+    "min": 9.97,
+    "max": 10.14
+   }
+  },
+  "pub-near/idle-30": {
+   "rounds": 3,
+   "ok": 6,
+   "failed": 0,
+   "preflight_failures": 0
+  },
+  "prv-near/short-c1": {
+   "rounds": 3,
+   "ok": 600,
+   "failed": 0,
+   "preflight_failures": 0,
+   "p50": {
+    "median": 20.3,
+    "min": 20.2,
+    "max": 20.8
+   },
+   "p95": {
+    "median": 29.2,
+    "min": 28.9,
+    "max": 29.9
+   },
+   "p99": {
+    "median": 41.5,
+    "min": 36.6,
+    "max": 47.0
+   },
+   "max": 236.9
+  },
+  "prv-near/keys-c1": {
+   "rounds": 3,
+   "ok": 1800,
+   "failed": 0,
+   "preflight_failures": 0,
+   "p50": {
+    "median": 10.2,
+    "min": 9.8,
+    "max": 10.5
+   },
+   "p95": {
+    "median": 15.4,
+    "min": 14.4,
+    "max": 18.2
+   },
+   "p99": {
+    "median": 27.6,
+    "min": 21.7,
+    "max": 52.4
+   },
+   "max": 221.6
+  },
+  "prv-near/keys-c8": {
+   "rounds": 3,
+   "ok": 7197,
+   "failed": 0,
+   "preflight_failures": 0,
+   "p50": {
+    "median": 10.1,
+    "min": 9.7,
+    "max": 10.4
+   },
+   "p95": {
+    "median": 14.3,
+    "min": 13.6,
+    "max": 16.1
+   },
+   "p99": {
+    "median": 20.2,
+    "min": 19.5,
+    "max": 31.0
+   },
+   "max": 245.7
+  },
+  "prv-near/msgs-c4": {
+   "rounds": 3,
+   "ok": 4797,
+   "failed": 0,
+   "preflight_failures": 0,
+   "p50": {
+    "median": 10.3,
+    "min": 10.0,
+    "max": 10.7
+   },
+   "p95": {
+    "median": 14.8,
+    "min": 14.3,
+    "max": 14.9
+   },
+   "p99": {
+    "median": 23.2,
+    "min": 22.8,
+    "max": 34.3
+   },
+   "max": 144.7
+  },
+  "prv-near/burst-16": {
+   "rounds": 3,
+   "ok": 240,
+   "failed": 0,
+   "preflight_failures": 0,
+   "p50": {
+    "median": 41.8,
+    "min": 36.1,
+    "max": 42.4
+   },
+   "p95": {
+    "median": 86.9,
+    "min": 68.3,
+    "max": 96.4
+   },
+   "p99": {
+    "median": 102.0,
+    "min": 94.1,
+    "max": 112.5
+   },
+   "max": 112.5
+  },
+  "prv-near/mixed": {
+   "rounds": 3,
+   "ok": 600,
+   "failed": 0,
+   "preflight_failures": 0,
+   "p50": {
+    "median": 22.5,
+    "min": 20.4,
+    "max": 25.8
+   },
+   "p95": {
+    "median": 31.0,
+    "min": 27.3,
+    "max": 39.0
+   },
+   "p99": {
+    "median": 56.3,
+    "min": 35.0,
+    "max": 133.6
+   },
+   "max": 233.4
+  },
+  "prv-near/bulk-down": {
+   "rounds": 3,
+   "ok": 3,
+   "failed": 0,
+   "preflight_failures": 0,
+   "mib_per_s": {
+    "median": 8.76,
+    "min": 8.44,
+    "max": 9.41
+   }
+  },
+  "prv-near/bulk-up": {
+   "rounds": 3,
+   "ok": 3,
+   "failed": 0,
+   "preflight_failures": 0,
+   "mib_per_s": {
+    "median": 10.05,
+    "min": 9.62,
+    "max": 10.23
+   }
+  },
+  "prv-near/idle-30": {
+   "rounds": 3,
+   "ok": 6,
+   "failed": 0,
+   "preflight_failures": 0
+  },
+  "pub-mac/short-c1": {
+   "rounds": 3,
+   "ok": 599,
+   "failed": 1,
+   "preflight_failures": 0,
+   "p50": {
+    "median": 80.0,
+    "min": 77.7,
+    "max": 80.0
+   },
+   "p95": {
+    "median": 98.4,
+    "min": 96.4,
+    "max": 106.5
+   },
+   "p99": {
+    "median": 286.7,
+    "min": 286.5,
+    "max": 327.3
+   },
+   "max": 1103.9
+  },
+  "pub-mac/keys-c1": {
+   "rounds": 3,
+   "ok": 1797,
+   "failed": 0,
+   "preflight_failures": 0,
+   "p50": {
+    "median": 19.4,
+    "min": 19.1,
+    "max": 19.9
+   },
+   "p95": {
+    "median": 26.2,
+    "min": 25.9,
+    "max": 28.1
+   },
+   "p99": {
+    "median": 40.8,
+    "min": 37.3,
+    "max": 69.5
+   },
+   "max": 241.3
+  },
+  "pub-mac/keys-c8": {
+   "rounds": 3,
+   "ok": 7182,
+   "failed": 0,
+   "preflight_failures": 0,
+   "p50": {
+    "median": 19.2,
+    "min": 19.1,
+    "max": 19.6
+   },
+   "p95": {
+    "median": 29.7,
+    "min": 28.2,
+    "max": 42.6
+   },
+   "p99": {
+    "median": 94.4,
+    "min": 42.0,
+    "max": 136.4
+   },
+   "max": 399.9
+  },
+  "pub-mac/msgs-c4": {
+   "rounds": 3,
+   "ok": 4783,
+   "failed": 0,
+   "preflight_failures": 0,
+   "p50": {
+    "median": 19.5,
+    "min": 19.1,
+    "max": 19.5
+   },
+   "p95": {
+    "median": 26.8,
+    "min": 25.5,
+    "max": 48.5
+   },
+   "p99": {
+    "median": 33.5,
+    "min": 32.4,
+    "max": 146.9
+   },
+   "max": 231.5
+  },
+  "pub-mac/burst-16": {
+   "rounds": 3,
+   "ok": 240,
+   "failed": 0,
+   "preflight_failures": 0,
+   "p50": {
+    "median": 106.6,
+    "min": 101.5,
+    "max": 107.7
+   },
+   "p95": {
+    "median": 134.0,
+    "min": 123.6,
+    "max": 141.2
+   },
+   "p99": {
+    "median": 146.6,
+    "min": 127.3,
+    "max": 342.9
+   },
+   "max": 342.9
+  },
+  "pub-mac/mixed": {
+   "rounds": 3,
+   "ok": 582,
+   "failed": 0,
+   "preflight_failures": 0,
+   "p50": {
+    "median": 67.6,
+    "min": 67.0,
+    "max": 68.0
+   },
+   "p95": {
+    "median": 90.1,
+    "min": 89.0,
+    "max": 91.7
+   },
+   "p99": {
+    "median": 98.8,
+    "min": 95.3,
+    "max": 198.7
+   },
+   "max": 278.7
+  },
+  "pub-mac/bulk-down": {
+   "rounds": 3,
+   "ok": 3,
+   "failed": 0,
+   "preflight_failures": 0,
+   "mib_per_s": {
+    "median": 4.96,
+    "min": 4.95,
+    "max": 5.09
+   }
+  },
+  "pub-mac/bulk-up": {
+   "rounds": 3,
+   "ok": 3,
+   "failed": 0,
+   "preflight_failures": 0,
+   "mib_per_s": {
+    "median": 4.99,
+    "min": 4.96,
+    "max": 5.12
+   }
+  },
+  "pub-mac/idle-30": {
+   "rounds": 3,
+   "ok": 6,
+   "failed": 0,
+   "preflight_failures": 0
+  },
+  "prv-mac/short-c1": {
+   "rounds": 3,
+   "ok": 600,
+   "failed": 0,
+   "preflight_failures": 0,
+   "p50": {
+    "median": 29.4,
+    "min": 29.1,
+    "max": 29.5
+   },
+   "p95": {
+    "median": 43.0,
+    "min": 42.9,
+    "max": 43.5
+   },
+   "p99": {
+    "median": 52.2,
+    "min": 51.9,
+    "max": 57.8
+   },
+   "max": 259.6
+  },
+  "prv-mac/keys-c1": {
+   "rounds": 3,
+   "ok": 1800,
+   "failed": 0,
+   "preflight_failures": 0,
+   "p50": {
+    "median": 18.7,
+    "min": 18.2,
+    "max": 19.1
+   },
+   "p95": {
+    "median": 25.2,
+    "min": 25.2,
+    "max": 25.6
+   },
+   "p99": {
+    "median": 37.4,
+    "min": 33.6,
+    "max": 38.3
+   },
+   "max": 50.8
+  },
+  "prv-mac/keys-c8": {
+   "rounds": 3,
+   "ok": 7194,
+   "failed": 0,
+   "preflight_failures": 0,
+   "p50": {
+    "median": 18.8,
+    "min": 18.6,
+    "max": 19.0
+   },
+   "p95": {
+    "median": 28.1,
+    "min": 27.2,
+    "max": 29.5
+   },
+   "p99": {
+    "median": 54.2,
+    "min": 41.2,
+    "max": 112.3
+   },
+   "max": 249.7
+  },
+  "prv-mac/msgs-c4": {
+   "rounds": 3,
+   "ok": 4794,
+   "failed": 0,
+   "preflight_failures": 0,
+   "p50": {
+    "median": 19.5,
+    "min": 18.9,
+    "max": 19.7
+   },
+   "p95": {
+    "median": 27.0,
+    "min": 25.7,
+    "max": 28.8
+   },
+   "p99": {
+    "median": 50.8,
+    "min": 46.1,
+    "max": 72.6
+   },
+   "max": 134.1
+  },
+  "prv-mac/burst-16": {
+   "rounds": 3,
+   "ok": 240,
+   "failed": 0,
+   "preflight_failures": 0,
+   "p50": {
+    "median": 50.8,
+    "min": 49.9,
+    "max": 53.9
+   },
+   "p95": {
+    "median": 82.7,
+    "min": 76.5,
+    "max": 103.2
+   },
+   "p99": {
+    "median": 123.8,
+    "min": 112.9,
+    "max": 241.4
+   },
+   "max": 241.4
+  },
+  "prv-mac/mixed": {
+   "rounds": 3,
+   "ok": 594,
+   "failed": 0,
+   "preflight_failures": 0,
+   "p50": {
+    "median": 63.1,
+    "min": 63.0,
+    "max": 64.2
+   },
+   "p95": {
+    "median": 93.7,
+    "min": 87.7,
+    "max": 99.0
+   },
+   "p99": {
+    "median": 105.1,
+    "min": 99.9,
+    "max": 122.3
+   },
+   "max": 152.8
+  },
+  "prv-mac/bulk-down": {
+   "rounds": 3,
+   "ok": 3,
+   "failed": 0,
+   "preflight_failures": 0,
+   "mib_per_s": {
+    "median": 5.27,
+    "min": 4.92,
+    "max": 5.55
+   }
+  },
+  "prv-mac/bulk-up": {
+   "rounds": 3,
+   "ok": 3,
+   "failed": 0,
+   "preflight_failures": 0,
+   "mib_per_s": {
+    "median": 5.15,
+    "min": 4.94,
+    "max": 5.29
+   }
+  },
+  "prv-mac/idle-30": {
+   "rounds": 3,
+   "ok": 6,
+   "failed": 0,
+   "preflight_failures": 0
+  }
+ }
+}

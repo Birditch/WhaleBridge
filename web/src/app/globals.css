@@ -1,0 +1,66 @@
+/* What every page of the hub shares. A page adds its own sheet next to it. */
+:root{color-scheme:light dark;
+--bg:light-dark(#f5f7f7,#0f1415);--card:light-dark(#fff,#161d1f);--sunk:light-dark(#eef2f2,#0c1112);
+--ink:light-dark(#152024,#e5ebec);--ink2:light-dark(#4d5b61,#a5b3b8);
+--line:light-dark(#d9e0e2,#2a3437);--line2:light-dark(#7d8b91,#6f7f85);
+--acc:light-dark(#0a5a6e,#7ccbdc);--accw:light-dark(#e2eff2,#14313a);--onacc:light-dark(#fff,#062028);
+--ok:light-dark(#14663c,#6fca97);--warn:light-dark(#855000,#e6b25f);--warnw:light-dark(#fbf0dc,#322710);
+--err:light-dark(#ad231c,#ff9b91);--errw:light-dark(#fbe9e7,#3b1b19)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 system-ui,-apple-system,"PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif;-webkit-text-size-adjust:100%;min-height:100vh;display:flex;flex-direction:column}
+h1,h2,h3,p,ol,ul,dl,dd,table,pre{margin:0;padding:0}
+ol,ul{list-style:none}
+h1{font-size:24px;line-height:1.3;font-weight:650;overflow-wrap:anywhere}
+h2{font-size:17px;line-height:1.4;font-weight:650;overflow-wrap:anywhere}
+h3{font-size:15px;font-weight:650;overflow-wrap:anywhere}
+small,.dim{color:var(--ink2);font-size:13px}
+a{color:var(--acc);text-underline-offset:3px}
+code,pre,.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px}
+code{overflow-wrap:anywhere}
+button,.btn,select,input:not([type=checkbox]){font:inherit;color:inherit;background:var(--card);border:1px solid var(--line2);border-radius:6px;padding:5px 12px;min-height:36px}
+button,.btn{font-size:14px;font-weight:550;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:8px}
+button:hover,.btn:hover{border-color:var(--acc);color:var(--acc)}
+button:disabled{opacity:.55;cursor:default;border-color:var(--line2);color:inherit}
+.primary,.primary:hover,.primary:disabled{background:var(--acc);border-color:var(--acc);color:var(--onacc)}
+.primary:hover{filter:brightness(1.12)}
+.danger,.danger:hover,.danger:disabled{background:var(--err);border-color:var(--err);color:light-dark(#fff,#2b0805)}
+.risky{color:var(--err)}
+.risky:hover{color:var(--err);border-color:var(--err)}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.skip{position:absolute;left:12px;top:-60px;z-index:9;background:var(--card);padding:8px 14px;border-radius:6px}
+.skip:focus{top:8px}
+.wrap{width:100%;max-width:1120px;margin:0 auto;padding:0 24px}
+body>header{background:var(--card);border-bottom:1px solid var(--line)}
+.bar{display:flex;align-items:center;gap:6px 20px;min-height:56px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:10px;font-size:17px;font-weight:650;color:var(--ink);text-decoration:none;margin-right:auto}
+.brand small{font-weight:450}
+.brand svg{width:34px;height:27px;flex:none}
+body>footer{margin-top:auto;border-top:1px solid var(--line);color:var(--ink2);font-size:13px}
+body>footer .wrap{display:flex;flex-wrap:wrap;align-items:center;gap:8px 22px;padding-top:16px;padding-bottom:20px}
+body>footer a{color:inherit}
+body>footer label{margin-left:auto;display:flex;align-items:center;gap:8px}
+body>footer select{font-size:13px;min-height:32px;padding:2px 8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px}
+.note{padding:12px 16px;border-radius:6px;background:var(--accw);overflow-wrap:anywhere}
+.note.warn{background:var(--warnw)}
+.note.err{background:var(--errw)}
+.note b{display:block}
+.note.warn b{color:var(--warn)}
+.note.err b{color:var(--err)}
+.acts{display:flex;gap:8px;flex-wrap:wrap}
+.cmd{display:flex;align-items:stretch;border:1px solid var(--line);border-radius:6px;background:var(--sunk);margin-top:8px}
+.cmd pre{flex:1;min-width:0;padding:9px 12px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere;border-radius:6px}
+.cmd button{border:0;border-left:1px solid var(--line);border-radius:0 6px 6px 0;background:none;font-size:13px;flex:none}
+.wrong{color:var(--err)}
+.wrong:empty{display:none}
+@media(max-width:720px){
+.wrap{padding:0 16px}
+button,.btn,select,input:not([type=checkbox]){min-height:42px}
+input,select{font-size:16px}
+}
+.plain{padding-top:48px;padding-bottom:56px}
+.plain>*+*{margin-top:12px}

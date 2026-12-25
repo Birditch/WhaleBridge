@@ -1,6 +1,6 @@
 services:
   device:
-    image: ${WB_IMAGE:-whalebridge:0.2.0}
+    image: ${WB_IMAGE:-whalebridge:0.4.0}
     user: "65532:65532"
     command: ["run","-config","/etc/whalebridge/bridge.yaml"]
     restart: unless-stopped
@@ -20,7 +20,7 @@ services:
         bind:
           create_host_path: false
     healthcheck:
-      test: ["CMD","/whalebridge","probe","-config","/etc/whalebridge/bridge.yaml"]
+      test: ["CMD","/whale","probe","-config","/etc/whalebridge/bridge.yaml"]
       interval: 45s
       timeout: 8s
       retries: 3

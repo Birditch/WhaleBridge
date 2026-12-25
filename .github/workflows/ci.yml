@@ -1,0 +1,350 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  # release.yml runs the same jobs for a version tag and publishes their artifact.
+  workflow_call:
+    inputs:
+      tag:
+        description: Version tag to build. Empty rehearses the version in the source.
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  # Must differ from the group in release.yml, or a release would wait for itself.
+  group: whalebridge-ci-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  GO_VERSION: '1.27.5' # the only place that sets the toolchain for checks and releases
+  NODE_VERSION: '26.15.1' # builds the pages of the hub; nothing of it runs where the program runs
+  NEXT_TELEMETRY_DISABLED: '1'
+
+jobs:
+  # Runs started by a push, to main or of a version tag through release.yml, go to the owner's
+  # own machines where the repository variable LINUX_RUNNER names them. Pull requests and manual
+  # runs stay on GitHub's. Three jobs follow that rule, test, web and cross-build: they need Go,
+  # Node, a C compiler and Python 3.11, and leave nothing on a machine that is kept. The others
+  # stay on GitHub's: lint needs shellcheck; docker, postgres, package, packages and integration
+  # need a Docker daemon and would leave images behind, and integration needs sudo and an arm64
+  # machine as well; native and windows-package are other systems.
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          # A cache of its own that also keeps the compiled tools, whose versions check.sh pins.
+          cache-dependency-path: |
+            go.sum
+            scripts/check.sh
+      - run: ./scripts/check.sh tools
+      - run: ./scripts/check.sh fmt mod vet lint vuln scripts deploy package bench
+
+  test:
+    runs-on: ${{ github.event_name == 'push' && vars.LINUX_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: go.sum
+      - run: ./scripts/check.sh test race integration
+
+  # The pages of the hub: their own checks, then whether the program takes what was built.
+  web:
+    runs-on: ${{ github.event_name == 'push' && vars.LINUX_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: go.sum
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: ./scripts/check.sh web
+
+  # Runs the platform-specific code where it is used. Not a release gate until these runners
+  # have proven stable: skipped on tags, reported elsewhere. Then drop if and continue-on-error.
+  native:
+    if: ${{ !inputs.tag }}
+    name: native (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-latest, python: python3 }
+          - { runner: windows-latest, python: python }
+    runs-on: ${{ matrix.runner }}
+    continue-on-error: true
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: go.sum
+      - run: go test -count=1 -timeout 5m ./...
+      - run: ${{ matrix.python }} scripts/setup.py demo --seconds 1
+        env:
+          PYTHONUTF8: '1'
+      - run: ${{ matrix.python }} scripts/${{ runner.os == 'Windows' && 'test_install_ps1.py' || 'test_install.py' }}
+        env:
+          PYTHONUTF8: '1'
+
+  cross-build:
+    runs-on: ${{ github.event_name == 'push' && vars.LINUX_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: go.sum
+      - run: ./scripts/check.sh build
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: go.sum
+      - run: ./scripts/check.sh docker
+
+  # The hub's tests once more with its records in PostgreSQL, the other of the two databases it
+  # supports. The instance is the throwaway one of scripts/compose.test-postgres.yaml.
+  postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: go.sum
+      - run: ./scripts/check.sh postgres
+
+  # Release rehearsal on pull requests and main. On a tag, its artifact is what gets published.
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: go.sum
+          # Released binaries are compiled from source, never taken from a shared cache.
+          cache: ${{ !inputs.tag }}
+      # release.sh builds the pages that go into every program, and lists what they are made of.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          # npm ci checks every package against package-lock.json wherever it comes from. A
+          # release still fetches them itself, like the Go modules above.
+          cache: ${{ !inputs.tag && 'npm' || '' }}
+          package-manager-cache: false
+          cache-dependency-path: web/package-lock.json
+      - name: Build and verify every release asset
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          TAG=${TAG:-v$(python3 scripts/package.py version)}
+          ./scripts/release.sh "$TAG"
+          # upload-artifact skips hidden directories such as .release.
+          mkdir "$RUNNER_TEMP/release"
+          mv .release "$RUNNER_TEMP/release/assets"
+          python3 scripts/package.py notes "$TAG" | tee "$RUNNER_TEMP/release/notes.md"
+          # The keys these programs accept under an update manifest, for the job that signs it.
+          python3 scripts/package.py signers | tee "$RUNNER_TEMP/release/signers"
+          # What release.yml hands to WinGet and Scoop, neither of which takes a pre-release.
+          if [[ $TAG != *-* ]]; then
+            for channel in winget scoop; do
+              python3 scripts/channels.py "$channel" "$TAG" "$RUNNER_TEMP/release/assets" -o "$RUNNER_TEMP/release/channels"
+            done
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: ${{ runner.temp }}/release
+          if-no-files-found: error
+          overwrite: true # a rerun replaces the artifact of the failed attempt
+          compression-level: 0
+          retention-days: 5
+
+  # Installs what users download, without a checkout, on both Linux architectures.
+  integration:
+    name: integration (${{ matrix.arch }})
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-latest }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: ${{ runner.temp }}/release
+      - name: Verify and unpack the package as SETUP.md describes
+        run: |
+          umask 077
+          # Outside the runner's home, which uid 65532 may not be able to enter below.
+          dir=$(mktemp -d /tmp/whalebridge.XXXXXX)
+          echo "DIR=$dir" >> "$GITHUB_ENV"
+          cd "$RUNNER_TEMP/release/assets"
+          pkg=$(echo whalebridge-v*.tar.gz)
+          cp "$pkg" SHA256SUMS "$dir"
+          cd "$dir"
+          awk -v file="./$pkg" '$2==file {print $1, $2}' SHA256SUMS > bundle.sha256
+          test "$(wc -l < bundle.sha256)" -eq 1
+          sha256sum -c bundle.sha256
+          tar -xzf "$pkg"
+          python3 scripts/setup.py preflight
+      - name: Setup tests and isolated demo
+        run: |
+          cd "$DIR"
+          python3 scripts/test_setup.py
+          python3 scripts/setup.py demo --seconds 1
+      - name: Build the image from the package, then run the released one
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          cd "$DIR"
+          image=$(docker compose config --images)
+          docker compose build
+          docker run --rm --network none "$image" version
+          # The name ends in the version of the tag, which for a release candidate is not that of compose.yaml.
+          loaded=$(docker load -i "$RUNNER_TEMP/release/assets/whalebridge-docker-linux-$ARCH.tar.gz" | sed -n 's/^Loaded image: //p')
+          # compose_smoke.py starts the default image name of compose.yaml.
+          docker tag "$loaded" "$image"
+          # Generated credentials are readable by their owner only, and the container runs as
+          # 65532. On Linux the smoke test must therefore create them as that user.
+          sudo chown -R 65532:65532 .
+          sudo setpriv --reuid=65532 --regid=65532 --groups="$(stat -c %g /var/run/docker.sock)" \
+            env HOME="$DIR" python3 scripts/compose_smoke.py
+
+  # Installs and removes the deb and rpm on the distributions they are meant for.
+  packages:
+    name: packages (${{ matrix.image }})
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ['debian:12', 'ubuntu:24.04', 'fedora:latest', 'rockylinux/rockylinux:9', 'almalinux:9']
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: ${{ runner.temp }}/release
+      - name: Install, look, remove
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          docker run --rm -i -v "$RUNNER_TEMP/release/assets:/assets:ro" "$IMAGE" bash -euxs <<'END'
+          state=/var/lib/whalebridge
+          if command -v apt-get; then
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update -qq
+            apt-get install -y -qq systemd /assets/whalebridge_*_amd64.deb < /dev/null
+          else
+            dnf install -y -q systemd /assets/whalebridge-*.x86_64.rpm < /dev/null
+          fi
+          whale version
+          test "$(readlink /usr/bin/whalebridge)" = whale
+          test "$(stat -c '%a %U:%G' /usr/bin/whale)" = '755 root:root'
+          getent passwd whalebridge | grep nologin
+          test "$(systemctl is-enabled whalebridge)" = disabled
+          systemd-analyze verify /usr/lib/systemd/system/whalebridge.service
+          mkdir "$state"
+          touch "$state/identity"
+          if command -v apt-get; then
+            grep -qx deb /usr/lib/whalebridge/managed
+            apt-get remove -y -qq whalebridge < /dev/null
+            test -e "$state/identity"
+            apt-get purge -y -qq whalebridge < /dev/null
+            test ! -e "$state"
+          else
+            grep -qx rpm /usr/lib/whalebridge/managed
+            dnf remove -y -q whalebridge < /dev/null
+            test -e "$state/identity"
+          fi
+          test ! -e /usr/bin/whale
+          END
+
+  # The only place where the Windows package meets Windows. Not a release gate, like native above.
+  windows-package:
+    if: ${{ !inputs.tag }}
+    needs: package
+    runs-on: windows-latest
+    continue-on-error: true
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
+      - name: Install, look, remove
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function Invoke-Msi([string]$How, [string]$Package) {
+            $code = (Start-Process msiexec -Wait -PassThru -ArgumentList $How, "`"$Package`"", '/qn', '/l*v', "`"$PWD\msi.log`"").ExitCode
+            if ($code -ne 0) { Get-Content msi.log -Tail 60; throw "msiexec $How returned $code" }
+          }
+          $msi = (Get-Item release/assets/whalebridge-*-x64.msi).FullName
+          $dir = "$env:ProgramFiles\WhaleBridge"
+          Invoke-Msi /i $msi
+          & "$dir\whale.exe" version
+          if ($LASTEXITCODE -ne 0) { throw 'does not run' }
+          if ((Get-Content "$dir\managed") -ne 'msi') { throw 'no marker' }
+          $path = { [Environment]::GetEnvironmentVariable('Path', 'Machine') -split ';' -contains "$dir\" }
+          if (-not (& $path)) { throw 'not on PATH' }
+          New-Service WhaleBridge -BinaryPathName "`"$dir\whale.exe`" daemon" | Out-Null
+          New-Item -ItemType Directory "$env:ProgramData\WhaleBridge" -Force | Out-Null
+          Invoke-Msi /x $msi
+          if (Test-Path "$dir\whale.exe") { throw 'still there' }
+          if (& $path) { throw 'still on PATH' }
+          if (Get-Service WhaleBridge -ErrorAction SilentlyContinue) { throw 'service still there' }
+          if (-not (Test-Path "$env:ProgramData\WhaleBridge")) { throw 'state is gone' }

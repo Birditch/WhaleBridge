@@ -3,6 +3,7 @@
 /kit/
 /lab/
 /whalebridge
+/whale
 *.db*
 *.sqlite*
 *.pem
@@ -18,7 +19,18 @@ __pycache__/
 
 # Local reference material and runtime data are never distributed.
 /revtcp-*/
-/.omc/
+.omc/
+/.claude/
 /Private/
 **/bridge.yaml
 /.release/
+
+# The hub's pages: dependencies and build output of the Next.js app. The built
+# copy that Go embeds is made by `npm run build` in web/, and is not in git.
+/web/node_modules/
+/web/.next/
+/web/out/
+/web/next-env.d.ts
+/web/*.tsbuildinfo
+/internal/webui/dist/*
+!/internal/webui/dist/.keep

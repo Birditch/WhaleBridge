@@ -1,0 +1,558 @@
+{
+ "what": "three faults, four rounds each, a probe through all four routes: a request per route every 400 ms (timeout 15 s) and one long session per route typing every 200 ms. gap_s is the longest time without a finished success and includes the probe interval; session_down_s counts from the last echoed key until a new session was open; times after_fault_began count from the moment before the command was issued, the command itself took command_took_s",
+ "at_utc": "relay-kill and near-kill 2026-12-24T07:26Z to 07:45Z, mac-kill 07:55Z to 08:02Z (a repeat: in the first batch the script killed the daemon in the first round only)",
+ "faults": {
+  "mac-kill/pub-mac": [
+   {
+    "sent": 188,
+    "failed": 0,
+    "gap_s": 1.38,
+    "first_ok_after_command_s": 0.19,
+    "first_ok_after_fault_began_s": 1.23,
+    "command_took_s": 1.05,
+    "sessions_lost": 1,
+    "session_back_after_fault_began_s": 1.18,
+    "session_down_s": 1.31
+   },
+   {
+    "sent": 188,
+    "failed": 0,
+    "gap_s": 1.34,
+    "first_ok_after_command_s": 0.13,
+    "first_ok_after_fault_began_s": 1.18,
+    "command_took_s": 1.05,
+    "sessions_lost": 1,
+    "session_back_after_fault_began_s": 1.15,
+    "session_down_s": 1.28
+   },
+   {
+    "sent": 188,
+    "failed": 0,
+    "gap_s": 1.35,
+    "first_ok_after_command_s": 0.16,
+    "first_ok_after_fault_began_s": 1.22,
+    "command_took_s": 1.05,
+    "sessions_lost": 1,
+    "session_back_after_fault_began_s": 1.19,
+    "session_down_s": 1.31
+   },
+   {
+    "sent": 188,
+    "failed": 0,
+    "gap_s": 1.33,
+    "first_ok_after_command_s": 0.13,
+    "first_ok_after_fault_began_s": 1.17,
+    "command_took_s": 1.05,
+    "sessions_lost": 1,
+    "session_back_after_fault_began_s": 1.16,
+    "session_down_s": 1.3
+   }
+  ],
+  "mac-kill/pub-near": [
+   {
+    "sent": 188,
+    "failed": 0,
+    "gap_s": 0.43,
+    "first_ok_after_command_s": -0.73,
+    "first_ok_after_fault_began_s": 0.32,
+    "command_took_s": 1.05,
+    "sessions_lost": 0,
+    "session_back_after_fault_began_s": null,
+    "session_down_s": null
+   },
+   {
+    "sent": 188,
+    "failed": 0,
+    "gap_s": 0.44,
+    "first_ok_after_command_s": -0.74,
+    "first_ok_after_fault_began_s": 0.31,
+    "command_took_s": 1.05,
+    "sessions_lost": 0,
+    "session_back_after_fault_began_s": null,
+    "session_down_s": null
+   },
+   {
+    "sent": 188,
+    "failed": 0,
+    "gap_s": 0.65,
+    "first_ok_after_command_s": -0.72,
+    "first_ok_after_fault_began_s": 0.34,
+    "command_took_s": 1.05,
+    "sessions_lost": 0,
+    "session_back_after_fault_began_s": null,
+    "session_down_s": null
+   },
+   {
+    "sent": 188,
+    "failed": 0,
+    "gap_s": 0.63,
+    "first_ok_after_command_s": -0.74,
+    "first_ok_after_fault_began_s": 0.31,
+    "command_took_s": 1.05,
+    "sessions_lost": 0,
+    "session_back_after_fault_began_s": null,
+    "session_down_s": null
+   }
+  ],
+  "mac-kill/prv-near": [
+   {
+    "sent": 188,
+    "failed": 0,
+    "gap_s": 0.41,
+    "first_ok_after_command_s": -0.66,
+    "first_ok_after_fault_began_s": 0.39,
+    "command_took_s": 1.05,
+    "sessions_lost": 0,
+    "session_back_after_fault_began_s": null,
+    "session_down_s": null
+   },
+   {
+    "sent": 187,
+    "failed": 0,
+    "gap_s": 0.42,
+    "first_ok_after_command_s": -0.66,
+    "first_ok_after_fault_began_s": 0.39,
+    "command_took_s": 1.05,
+    "sessions_lost": 0,
+    "session_back_after_fault_began_s": null,
+    "session_down_s": null
+   },
+   {
+    "sent": 188,
+    "failed": 0,
+    "gap_s": 0.62,
+    "first_ok_after_command_s": -0.67,
+    "first_ok_after_fault_began_s": 0.38,
+    "command_took_s": 1.05,
+    "sessions_lost": 0,
+    "session_back_after_fault_began_s": null,
+    "session_down_s": null
+   },
+   {
+    "sent": 188,
+    "failed": 0,
+    "gap_s": 0.62,
+    "first_ok_after_command_s": -0.67,
+    "first_ok_after_fault_began_s": 0.38,
+    "command_took_s": 1.05,
+    "sessions_lost": 0,
+    "session_back_after_fault_began_s": null,
+    "session_down_s": null
+   }
+  ],
+  "mac-kill/prv-mac": [
+   {
+    "sent": 187,
+    "failed": 0,
+    "gap_s": 1.49,
+    "first_ok_after_command_s": 0.14,
+    "first_ok_after_fault_began_s": 1.19,
+    "command_took_s": 1.05,
+    "sessions_lost": 1,
+    "session_back_after_fault_began_s": 1.13,
+    "session_down_s": 1.31
+   },
+   {
+    "sent": 187,
+    "failed": 0,
+    "gap_s": 1.43,
+    "first_ok_after_command_s": 0.08,
+    "first_ok_after_fault_began_s": 1.13,
+    "command_took_s": 1.05,
+    "sessions_lost": 1,
+    "session_back_after_fault_began_s": 1.1,
+    "session_down_s": 1.28
+   },
+   {
+    "sent": 187,
+    "failed": 0,
+    "gap_s": 1.45,
+    "first_ok_after_command_s": 0.09,
+    "first_ok_after_fault_began_s": 1.14,
+    "command_took_s": 1.05,
+    "sessions_lost": 1,
+    "session_back_after_fault_began_s": 1.18,
+    "session_down_s": 1.16
+   },
+   {
+    "sent": 187,
+    "failed": 0,
+    "gap_s": 1.44,
+    "first_ok_after_command_s": 0.07,
+    "first_ok_after_fault_began_s": 1.12,
+    "command_took_s": 1.05,
+    "sessions_lost": 1,
+    "session_back_after_fault_began_s": 1.17,
+    "session_down_s": 1.16
+   }
+  ],
+  "near-kill/pub-mac": [
+   {
+    "sent": 188,
+    "failed": 0,
+    "gap_s": 0.6,
+    "first_ok_after_command_s": -1.04,
+    "first_ok_after_fault_began_s": 0.22,
+    "command_took_s": 1.26,
+    "sessions_lost": 0,
+    "session_back_after_fault_began_s": null,
+    "session_down_s": null
+   },
+   {
+    "sent": 188,
+    "failed": 0,
+    "gap_s": 0.45,
+    "first_ok_after_command_s": -1.02,
+    "first_ok_after_fault_began_s": 0.23,
+    "command_took_s": 1.25,
+    "sessions_lost": 0,
+    "session_back_after_fault_began_s": null,
+    "session_down_s": null
+   },
+   {
+    "sent": 188,
+    "failed": 0,
+    "gap_s": 0.8,
+    "first_ok_after_command_s": -1.0,
+    "first_ok_after_fault_began_s": 0.25,
+    "command_took_s": 1.25,
+    "sessions_lost": 0,
+    "session_back_after_fault_began_s": null,
+    "session_down_s": null
+   },
+   {
+    "sent": 188,
+    "failed": 0,
+    "gap_s": 0.65,
+    "first_ok_after_command_s": -1.0,
+    "first_ok_after_fault_began_s": 0.27,
+    "command_took_s": 1.27,
+    "sessions_lost": 0,
+    "session_back_after_fault_began_s": null,
+    "session_down_s": null
+   }
+  ],
+  "near-kill/pub-near": [
+   {
+    "sent": 188,
+    "failed": 0,
+    "gap_s": 1.36,
+    "first_ok_after_command_s": 0.0,
+    "first_ok_after_fault_began_s": 1.26,
+    "command_took_s": 1.26,
+    "sessions_lost": 1,
+    "session_back_after_fault_began_s": 1.27,
+    "session_down_s": 1.05
+   },
+   {
+    "sent": 188,
+    "failed": 0,
+    "gap_s": 1.35,
+    "first_ok_after_command_s": -0.0,
+    "first_ok_after_fault_began_s": 1.25,
+    "command_took_s": 1.25,
+    "sessions_lost": 1,
+    "session_back_after_fault_began_s": 1.26,
+    "session_down_s": 1.04
+   },
+   {
+    "sent": 188,
+    "failed": 0,
+    "gap_s": 1.33,
+    "first_ok_after_command_s": -0.0,
+    "first_ok_after_fault_began_s": 1.25,
+    "command_took_s": 1.25,
+    "sessions_lost": 1,
+    "session_back_after_fault_began_s": 1.26,
+    "session_down_s": 1.22
+   },
+   {
+    "sent": 188,
+    "failed": 0,
+    "gap_s": 1.31,
+    "first_ok_after_command_s": -0.01,
+    "first_ok_after_fault_began_s": 1.26,
+    "command_took_s": 1.27,
+    "sessions_lost": 1,
+    "session_back_after_fault_began_s": 1.26,
+    "session_down_s": 1.22
+   }
+  ],
+  "near-kill/prv-near": [
+   {
+    "sent": 188,
+    "failed": 0,
+    "gap_s": 1.29,
+    "first_ok_after_command_s": -0.0,
+    "first_ok_after_fault_began_s": 1.26,
+    "command_took_s": 1.26,
+    "sessions_lost": 1,
+    "session_back_after_fault_began_s": 1.26,
+    "session_down_s": 1.08
+   },
+   {
+    "sent": 188,
+    "failed": 0,
+    "gap_s": 1.28,
+    "first_ok_after_command_s": 0.0,
+    "first_ok_after_fault_began_s": 1.26,
+    "command_took_s": 1.25,
+    "sessions_lost": 1,
+    "session_back_after_fault_began_s": 1.26,
+    "session_down_s": 1.07
+   },
+   {
+    "sent": 188,
+    "failed": 0,
+    "gap_s": 1.25,
+    "first_ok_after_command_s": -0.0,
+    "first_ok_after_fault_began_s": 1.25,
+    "command_took_s": 1.25,
+    "sessions_lost": 1,
+    "session_back_after_fault_began_s": 1.25,
+    "session_down_s": 1.04
+   },
+   {
+    "sent": 187,
+    "failed": 0,
+    "gap_s": 1.25,
+    "first_ok_after_command_s": -0.01,
+    "first_ok_after_fault_began_s": 1.26,
+    "command_took_s": 1.27,
+    "sessions_lost": 1,
+    "session_back_after_fault_began_s": 1.26,
+    "session_down_s": 1.05
+   }
+  ],
+  "near-kill/prv-mac": [
+   {
+    "sent": 187,
+    "failed": 0,
+    "gap_s": 0.43,
+    "first_ok_after_command_s": -1.18,
+    "first_ok_after_fault_began_s": 0.08,
+    "command_took_s": 1.26,
+    "sessions_lost": 0,
+    "session_back_after_fault_began_s": null,
+    "session_down_s": null
+   },
+   {
+    "sent": 187,
+    "failed": 0,
+    "gap_s": 0.45,
+    "first_ok_after_command_s": -1.17,
+    "first_ok_after_fault_began_s": 0.08,
+    "command_took_s": 1.25,
+    "sessions_lost": 0,
+    "session_back_after_fault_began_s": null,
+    "session_down_s": null
+   },
+   {
+    "sent": 187,
+    "failed": 0,
+    "gap_s": 0.44,
+    "first_ok_after_command_s": -1.15,
+    "first_ok_after_fault_began_s": 0.1,
+    "command_took_s": 1.25,
+    "sessions_lost": 0,
+    "session_back_after_fault_began_s": null,
+    "session_down_s": null
+   },
+   {
+    "sent": 187,
+    "failed": 0,
+    "gap_s": 0.53,
+    "first_ok_after_command_s": -1.15,
+    "first_ok_after_fault_began_s": 0.11,
+    "command_took_s": 1.27,
+    "sessions_lost": 0,
+    "session_back_after_fault_began_s": null,
+    "session_down_s": null
+   }
+  ],
+  "relay-kill/pub-mac": [
+   {
+    "sent": 188,
+    "failed": 1,
+    "gap_s": 0.8,
+    "first_ok_after_command_s": -0.42,
+    "first_ok_after_fault_began_s": 0.25,
+    "command_took_s": 0.67,
+    "sessions_lost": 1,
+    "session_back_after_fault_began_s": 1.08,
+    "session_down_s": 0.8
+   },
+   {
+    "sent": 188,
+    "failed": 0,
+    "gap_s": 1.05,
+    "first_ok_after_command_s": -0.36,
+    "first_ok_after_fault_began_s": 0.24,
+    "command_took_s": 0.6,
+    "sessions_lost": 1,
+    "session_back_after_fault_began_s": 1.06,
+    "session_down_s": 0.81
+   },
+   {
+    "sent": 188,
+    "failed": 0,
+    "gap_s": 0.63,
+    "first_ok_after_command_s": -0.35,
+    "first_ok_after_fault_began_s": 0.27,
+    "command_took_s": 0.62,
+    "sessions_lost": 1,
+    "session_back_after_fault_began_s": 1.07,
+    "session_down_s": 0.79
+   },
+   {
+    "sent": 188,
+    "failed": 0,
+    "gap_s": 0.63,
+    "first_ok_after_command_s": -0.36,
+    "first_ok_after_fault_began_s": 0.23,
+    "command_took_s": 0.59,
+    "sessions_lost": 1,
+    "session_back_after_fault_began_s": 1.06,
+    "session_down_s": 0.8
+   }
+  ],
+  "relay-kill/pub-near": [
+   {
+    "sent": 188,
+    "failed": 0,
+    "gap_s": 0.8,
+    "first_ok_after_command_s": -0.36,
+    "first_ok_after_fault_began_s": 0.31,
+    "command_took_s": 0.67,
+    "sessions_lost": 1,
+    "session_back_after_fault_began_s": 1.02,
+    "session_down_s": 0.79
+   },
+   {
+    "sent": 188,
+    "failed": 1,
+    "gap_s": 0.92,
+    "first_ok_after_command_s": 0.14,
+    "first_ok_after_fault_began_s": 0.74,
+    "command_took_s": 0.6,
+    "sessions_lost": 1,
+    "session_back_after_fault_began_s": 1.02,
+    "session_down_s": 0.81
+   },
+   {
+    "sent": 188,
+    "failed": 1,
+    "gap_s": 0.91,
+    "first_ok_after_command_s": 0.21,
+    "first_ok_after_fault_began_s": 0.83,
+    "command_took_s": 0.62,
+    "sessions_lost": 1,
+    "session_back_after_fault_began_s": 1.02,
+    "session_down_s": 0.78
+   },
+   {
+    "sent": 188,
+    "failed": 1,
+    "gap_s": 0.8,
+    "first_ok_after_command_s": 0.11,
+    "first_ok_after_fault_began_s": 0.7,
+    "command_took_s": 0.59,
+    "sessions_lost": 1,
+    "session_back_after_fault_began_s": 1.01,
+    "session_down_s": 0.79
+   }
+  ],
+  "relay-kill/prv-near": [
+   {
+    "sent": 188,
+    "failed": 0,
+    "gap_s": 0.62,
+    "first_ok_after_command_s": -0.3,
+    "first_ok_after_fault_began_s": 0.37,
+    "command_took_s": 0.67,
+    "sessions_lost": 1,
+    "session_back_after_fault_began_s": 0.79,
+    "session_down_s": 0.58
+   },
+   {
+    "sent": 188,
+    "failed": 0,
+    "gap_s": 0.76,
+    "first_ok_after_command_s": 0.14,
+    "first_ok_after_fault_began_s": 0.74,
+    "command_took_s": 0.6,
+    "sessions_lost": 1,
+    "session_back_after_fault_began_s": 0.74,
+    "session_down_s": 0.56
+   },
+   {
+    "sent": 188,
+    "failed": 0,
+    "gap_s": 0.84,
+    "first_ok_after_command_s": 0.21,
+    "first_ok_after_fault_began_s": 0.83,
+    "command_took_s": 0.62,
+    "sessions_lost": 1,
+    "session_back_after_fault_began_s": 0.83,
+    "session_down_s": 0.62
+   },
+   {
+    "sent": 187,
+    "failed": 0,
+    "gap_s": 0.66,
+    "first_ok_after_command_s": 0.03,
+    "first_ok_after_fault_began_s": 0.63,
+    "command_took_s": 0.59,
+    "sessions_lost": 1,
+    "session_back_after_fault_began_s": 0.63,
+    "session_down_s": 0.45
+   }
+  ],
+  "relay-kill/prv-mac": [
+   {
+    "sent": 187,
+    "failed": 0,
+    "gap_s": 0.66,
+    "first_ok_after_command_s": -0.59,
+    "first_ok_after_fault_began_s": 0.08,
+    "command_took_s": 0.67,
+    "sessions_lost": 1,
+    "session_back_after_fault_began_s": 0.72,
+    "session_down_s": 0.51
+   },
+   {
+    "sent": 187,
+    "failed": 0,
+    "gap_s": 0.69,
+    "first_ok_after_command_s": -0.52,
+    "first_ok_after_fault_began_s": 0.08,
+    "command_took_s": 0.6,
+    "sessions_lost": 1,
+    "session_back_after_fault_began_s": 0.71,
+    "session_down_s": 0.51
+   },
+   {
+    "sent": 187,
+    "failed": 0,
+    "gap_s": 0.64,
+    "first_ok_after_command_s": -0.52,
+    "first_ok_after_fault_began_s": 0.1,
+    "command_took_s": 0.62,
+    "sessions_lost": 1,
+    "session_back_after_fault_began_s": 0.73,
+    "session_down_s": 0.5
+   },
+   {
+    "sent": 187,
+    "failed": 0,
+    "gap_s": 0.56,
+    "first_ok_after_command_s": -0.52,
+    "first_ok_after_fault_began_s": 0.08,
+    "command_took_s": 0.59,
+    "sessions_lost": 1,
+    "session_back_after_fault_began_s": 0.65,
+    "session_down_s": 0.45
+   }
+  ]
+ }
+}

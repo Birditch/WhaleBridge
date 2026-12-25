@@ -1,0 +1,9 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: WhaleBridge
+Source: https://github.com/Birditch/WhaleBridge
+
+Files: *
+Copyright: 2026 Birditch and contributors, and those named in /usr/share/doc/whalebridge/NOTICE
+License: Apache-2.0
+ The full text is in /usr/share/common-licenses/Apache-2.0 and, as it was
+ distributed with the program, in /usr/share/doc/whalebridge/LICENSE.

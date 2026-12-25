@@ -1,0 +1,352 @@
+package tunnel
+
+import (
+	"context"
+	"crypto/subtle"
+	"crypto/x509"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"maps"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"whalebridge/internal/logs"
+	"whalebridge/internal/version"
+)
+
+type Service struct {
+	mu         sync.RWMutex
+	current    *Engine
+	listeners  []net.Listener
+	http       *http.Server
+	bad        bool
+	management *management
+	Journal    *logs.Journal
+	Hub        Control
+}
+
+// Control is the hub a relay runs beside itself: the part that knows
+// accounts, and answers the engine's questions about who may do what. The
+// relay knows it by what it asks of it and by nothing else, so the two can
+// be built, read and replaced apart.
+type Control interface {
+	directory
+	// Authority is where the certificates of enrolled devices come from. The
+	// relay accepts them beside those of its own configuration.
+	Authority() *x509.Certificate
+	// Listen opens the hub's own address, start begins its housekeeping.
+	Listen(container bool) error
+	Start()
+	// Apply takes settings read anew, as load handed them over. It refuses
+	// what cannot change while running.
+	Apply(next any) error
+	// Settle is called with an engine that has stopped serving, final when
+	// its routes are not coming back, to account for what it carried.
+	Settle(old *Engine, final bool)
+	Close()
+}
+
+// Controls is how a relay comes by its hub: load reads the hub's settings
+// from the directory of a relay's configuration, nil when there are none,
+// and open starts a hub with them. The hub's own source fills both in. A
+// program built without it runs relays that have no hub.
+var Controls struct {
+	Load func(dir string) (any, error)
+	Open func(with any, relay *Settings, dir string, svc *Service) (Control, error)
+}
+
+// Engine returns the engine currently serving, nil while shutting down.
+func (s *Service) Engine() *Engine {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.current
+}
+
+type report struct {
+	Version      string
+	ReloadFailed bool
+	Expires      time.Time
+	Routes       []Status
+	Rules        map[string]Rule
+	Limit        int
+}
+
+func (s *Service) report() report {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	g := s.current
+	if g == nil {
+		return report{ReloadFailed: true}
+	}
+	r := report{Limit: g.Limit, Version: version.Current, ReloadFailed: s.bad, Expires: g.Leaf.NotAfter}
+	if s.management != nil {
+		r.Rules = s.management.list(g.Config)
+	}
+	for _, route := range g.Routes {
+		st := g.ByRoute[route.Name].Snapshot()
+		available := false
+		for _, id := range route.Access {
+			if !r.Rules["peer/"+id].Paused {
+				available = true
+			}
+		}
+		rule := r.Rules["route/"+route.Name]
+		st.Ready = st.Ready && available && !rule.Paused && !r.Rules["peer/"+route.Device].Paused && (rule.Cap == 0 || st.Active+st.Waiting < rule.Cap)
+		r.Routes = append(r.Routes, st)
+	}
+	return r
+}
+func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("X-Frame-Options", "DENY")
+	s.mu.RLock()
+	if s.current == nil {
+		s.mu.RUnlock()
+		w.WriteHeader(503)
+		return
+	}
+	token := s.current.Token
+	s.mu.RUnlock()
+	u, p, ok := r.BasicAuth()
+	if !ok || u != "admin" || subtle.ConstantTimeCompare([]byte(token), []byte(p)) != 1 {
+		w.Header().Set("WWW-Authenticate", `Basic realm="WhaleBridge"`)
+		w.WriteHeader(401)
+		return
+	}
+	switch r.URL.Path {
+	case "/health":
+		w.Write([]byte("ok\n"))
+	case "/diagnose":
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(s.report())
+	case "/metrics":
+		w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+		s.Vitals().exposition(w)
+	case "/vitals":
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(s.Vitals())
+	default:
+		s.admin(w, r)
+	}
+}
+func (s *Service) Close() {
+	for _, l := range s.listeners {
+		l.Close()
+	}
+	if s.http != nil {
+		s.http.Close()
+	}
+	s.mu.Lock()
+	old := s.current
+	s.current = nil
+	s.mu.Unlock()
+	old.Stop(true)
+	if s.Hub != nil {
+		s.Hub.Settle(old, true)
+		s.Hub.Close()
+	}
+	if s.management != nil {
+		s.management.db.Close()
+	}
+}
+func endpoints(c Config) map[string]string {
+	m := map[string]string{}
+	if c.Role == "relay" {
+		m[""] = c.Listen
+	}
+	if c.Role == "access" {
+		for _, r := range c.Routes {
+			m[r.Name] = r.Local
+		}
+	}
+	return m
+}
+func Serve(cfg *Settings, container bool) (*Service, error) {
+	s := &Service{current: NewEngine(cfg), Journal: logs.NewJournal()}
+	s.current.Log = s.Journal
+	if cfg.Role == "relay" {
+		// Fully loaded, every device slot and every visitor holds a file.
+		//nolint:gosec // G115: limit and queue are bounded when the configuration is read
+		if have, need := descriptors(), uint64(2*cfg.Limit+cfg.Queue+256); have != 0 && have < need {
+			s.Journal.Add("warn", "", "", "file_limit", fmt.Sprintf("本进程最多能打开 %d 个文件，按 limit %d 满载需要约 %d 个：请调高 nofile（compose 的 ulimits、systemd 的 LimitNOFILE），或调低 limit", have, cfg.Limit, need))
+		}
+		dir := filepath.Join(cfg.Dir, "data")
+		if container {
+			dir = "/data"
+		}
+		m, e := openManagement(dir)
+		if e != nil {
+			return nil, e
+		}
+		s.management = m
+		s.current.Management = m
+		if cfg.Portal != nil {
+			h, e := Controls.Open(cfg.Portal, cfg, dir, s)
+			if e != nil {
+				s.Close()
+				return nil, e
+			}
+			s.Hub = h
+			s.current.dir = h
+			cfg.TLS.ClientCAs.AddCert(h.Authority())
+		}
+	}
+	for name, addr := range endpoints(cfg.Config) {
+		l, e := net.Listen("tcp", addr)
+		if e != nil {
+			s.Close()
+			return nil, errors.New("listen/local 监听失败，请检查端口或权限")
+		}
+		s.listeners = append(s.listeners, l)
+		go func() {
+			for {
+				c, e := l.Accept()
+				if e != nil {
+					return
+				}
+				s.mu.RLock()
+				if s.current == nil {
+					c.Close()
+				} else {
+					s.current.Accept(c, name)
+				}
+				s.mu.RUnlock()
+			}
+		}()
+	}
+	if cfg.Role == "relay" {
+		addr := cfg.Admin
+		if container {
+			if _, e := os.Stat("/.dockerenv"); e != nil {
+				s.Close()
+				return nil, errors.New("container 标志仅供 Docker 网络命名空间")
+			}
+			_, p, _ := net.SplitHostPort(addr)
+			addr = net.JoinHostPort("0.0.0.0", p)
+		}
+		l, e := net.Listen("tcp", addr)
+		if e != nil {
+			s.Close()
+			return nil, errors.New("admin 监听失败，请检查端口")
+		}
+		s.http = &http.Server{Handler: s, ReadHeaderTimeout: 4 * time.Second, ReadTimeout: 8 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8192, ErrorLog: log.New(io.Discard, "", 0)}
+		go func() {
+			if e := s.http.Serve(l); e != nil && !errors.Is(e, http.ErrServerClosed) {
+				log.Print("管理端停止应答：", e)
+			}
+		}()
+		if s.Hub != nil {
+			if e := s.Hub.Listen(container); e != nil {
+				s.Close()
+				return nil, e
+			}
+			s.Hub.Start()
+		}
+	}
+	s.current.Start()
+	return s, nil
+}
+func (s *Service) Reload(path string) error {
+	next, e := Load(path)
+	s.mu.Lock()
+	old := s.current
+	if e == nil && (old.Role != next.Role || old.Admin != next.Admin || !maps.Equal(endpoints(old.Config), endpoints(next.Config))) {
+		e = errors.New("监听地址或角色变化，请重新启动")
+	}
+	if e == nil && (s.Hub == nil) != (next.Portal == nil) {
+		e = errors.New("增加或移除 hub.yaml 需要重新启动")
+	}
+	if e == nil && s.Hub != nil {
+		e = s.Hub.Apply(next.Portal)
+	}
+	s.bad = e != nil
+	if e != nil || old.digest == next.digest {
+		s.mu.Unlock()
+		return e
+	}
+	s.current = NewEngine(next)
+	s.current.Log = s.Journal
+	s.current.Management = s.management
+	if s.Hub != nil {
+		s.current.dir = s.Hub
+		next.TLS.ClientCAs.AddCert(s.Hub.Authority())
+	}
+	s.current.Start()
+	s.mu.Unlock()
+	old.Stop(false)
+	if s.Hub != nil {
+		s.Hub.Settle(old, true)
+	}
+	return nil
+}
+func Run(ctx context.Context, cfg *Settings, path string, container bool) error {
+	svc, e := Serve(cfg, container)
+	if e != nil {
+		return e
+	}
+	defer svc.Close()
+	log.Printf("WhaleBridge %s 已启动，角色 %s", version.Current, cfg.Role)
+	if cfg.Role == "device" && !cfg.AllowSleep {
+		if release, ok := keepAwake(); ok {
+			defer release()
+			log.Print("已请求系统在本进程运行期间不进入空闲睡眠；如需允许睡眠，设置 allow_sleep: true")
+		}
+	}
+	tick := time.NewTicker(3 * time.Second)
+	defer tick.Stop()
+	failed := false
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-tick.C:
+			e := svc.Reload(path)
+			if e != nil && !failed {
+				log.Print("更新失败，保留上一份配置，请执行 check")
+			}
+			if e == nil && failed {
+				log.Print("配置校验已恢复")
+			}
+			failed = e != nil
+		}
+	}
+}
+func Inspect(s *Settings, cmd string) error {
+	if s.Role != "relay" {
+		return errors.New("health/diagnose 需指定 relay 的配置文件")
+	}
+	client := &http.Client{Timeout: 4 * time.Second, Transport: &http.Transport{}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	defer client.CloseIdleConnections()
+	req, e := http.NewRequest("GET", "http://"+s.Admin+"/"+cmd, nil)
+	if e != nil {
+		return errors.New("admin 地址无效")
+	}
+	req.SetBasicAuth("admin", s.Token)
+	res, e := client.Do(req)
+	if e != nil {
+		return errors.New("管理端不可达，请检查中继和 admin")
+	}
+	defer res.Body.Close()
+	if res.StatusCode != 200 {
+		return errors.New("管理端拒绝，请检查 admin.token")
+	}
+	if cmd == "health" {
+		fmt.Println("ok")
+		return nil
+	}
+	var r report
+	if json.NewDecoder(io.LimitReader(res.Body, 4<<20)).Decode(&r) != nil {
+		return errors.New("诊断响应格式错误")
+	}
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetIndent("", "  ")
+	return enc.Encode(r)
+}

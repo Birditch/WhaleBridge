@@ -1,0 +1,3 @@
+# The release key of WhaleBridge, for: ssh-keygen -Y verify -f allowed_signers -I whalebridge-release
+#   -n whalebridge-release -s SHA256SUMS.sig < SHA256SUMS
+whalebridge-release namespaces="whalebridge-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFtKTZ6+7f3Tzv2TEbaQZ/a3rzz5sEzNe2ZdOd7u7841

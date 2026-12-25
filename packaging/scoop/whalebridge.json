@@ -1,0 +1,40 @@
+{
+    "version": "{{VERSION}}",
+    "description": "Relay and tunnel that reaches your own computers' services from anywhere",
+    "homepage": "https://github.com/Birditch/WhaleBridge",
+    "license": "Apache-2.0",
+    "notes": [
+        "登录：whale --user login。保持连接：whale --user daemon，只在它运行期间有效。",
+        "这种安装没有后台服务。需要开机自动连接，请改用发布页上的 .msi 安装包。",
+        "卸载前先运行 whale --user uninstall，它会注销这台电脑并删除本机的登记。"
+    ],
+    "architecture": {
+        "64bit": {
+            "url": "{{URL}}/whalebridge-windows-amd64.exe#/whale.exe",
+            "hash": "{{SHA256:whalebridge-windows-amd64.exe}}"
+        },
+        "arm64": {
+            "url": "{{URL}}/whalebridge-windows-arm64.exe#/whale.exe",
+            "hash": "{{SHA256:whalebridge-windows-arm64.exe}}"
+        }
+    },
+    "post_install": "Set-Content -Path \"$dir\\managed\" -Value 'scoop' -Encoding Ascii",
+    "bin": "whale.exe",
+    "checkver": {
+        "github": "https://github.com/Birditch/WhaleBridge"
+    },
+    "autoupdate": {
+        "architecture": {
+            "64bit": {
+                "url": "https://github.com/Birditch/WhaleBridge/releases/download/v$version/whalebridge-windows-amd64.exe#/whale.exe"
+            },
+            "arm64": {
+                "url": "https://github.com/Birditch/WhaleBridge/releases/download/v$version/whalebridge-windows-arm64.exe#/whale.exe"
+            }
+        },
+        "hash": {
+            "url": "$baseurl/SHA256SUMS",
+            "regex": "$sha256\\s+\\./$basename"
+        }
+    }
+}

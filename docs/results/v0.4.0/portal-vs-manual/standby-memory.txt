@@ -1,0 +1,80 @@
+# What the connections "whale connect" keeps ready cost the relay and the access side.
+# One hub with its relay, one device with one service (pool 8), nothing carried.
+# Then "whale connect" in batches of ten: 1, 4, 8 and 16 kept ready each, left running.
+# relay lines: five readings two seconds apart; connects = processes so far, ready = connections they keep ready.
+# relay-idle: the relay's CPU time over sixty seconds, in clock ticks (hz per second).
+# access lines: one per process of the batch, 25 seconds after the last of them started.
+# The last two lines: how many of the forty said that their end-to-end probe passed.
+relay label=none connects=0 ready=0 rss_kb=23088 fds=22
+relay label=none connects=0 ready=0 rss_kb=23088 fds=22
+relay label=none connects=0 ready=0 rss_kb=23100 fds=22
+relay label=none connects=0 ready=0 rss_kb=23100 fds=22
+relay label=none connects=0 ready=0 rss_kb=21416 fds=22
+relay-idle label=none ticks_60s=7 hz=100
+access pool=1 rss_kb=9488 fds=9
+access pool=1 rss_kb=8556 fds=9
+access pool=1 rss_kb=8540 fds=9
+access pool=1 rss_kb=9684 fds=9
+access pool=1 rss_kb=9608 fds=9
+access pool=1 rss_kb=8616 fds=9
+access pool=1 rss_kb=9572 fds=9
+access pool=1 rss_kb=10544 fds=9
+access pool=1 rss_kb=8344 fds=9
+access pool=1 rss_kb=13692 fds=9
+relay label=pool1 connects=10 ready=10 rss_kb=19348 fds=41
+relay label=pool1 connects=10 ready=10 rss_kb=21384 fds=41
+relay label=pool1 connects=10 ready=10 rss_kb=21384 fds=41
+relay label=pool1 connects=10 ready=10 rss_kb=21384 fds=41
+relay label=pool1 connects=10 ready=10 rss_kb=21384 fds=41
+access pool=4 rss_kb=10156 fds=12
+access pool=4 rss_kb=10224 fds=12
+access pool=4 rss_kb=9984 fds=12
+access pool=4 rss_kb=10088 fds=12
+access pool=4 rss_kb=10120 fds=12
+access pool=4 rss_kb=9848 fds=12
+access pool=4 rss_kb=10020 fds=12
+access pool=4 rss_kb=10164 fds=12
+access pool=4 rss_kb=10196 fds=12
+access pool=4 rss_kb=16256 fds=12
+relay label=pool4 connects=20 ready=50 rss_kb=23012 fds=91
+relay label=pool4 connects=20 ready=50 rss_kb=23012 fds=91
+relay label=pool4 connects=20 ready=50 rss_kb=23024 fds=91
+relay label=pool4 connects=20 ready=50 rss_kb=23024 fds=91
+relay label=pool4 connects=20 ready=50 rss_kb=23024 fds=91
+access pool=8 rss_kb=11024 fds=16
+access pool=8 rss_kb=10556 fds=16
+access pool=8 rss_kb=10600 fds=16
+access pool=8 rss_kb=10832 fds=16
+access pool=8 rss_kb=11016 fds=16
+access pool=8 rss_kb=11100 fds=16
+access pool=8 rss_kb=10628 fds=16
+access pool=8 rss_kb=11208 fds=16
+access pool=8 rss_kb=10608 fds=16
+access pool=8 rss_kb=17108 fds=16
+relay label=pool8 connects=30 ready=130 rss_kb=26628 fds=181
+relay label=pool8 connects=30 ready=130 rss_kb=26632 fds=181
+relay label=pool8 connects=30 ready=130 rss_kb=26636 fds=181
+relay label=pool8 connects=30 ready=130 rss_kb=26636 fds=181
+relay label=pool8 connects=30 ready=130 rss_kb=26636 fds=181
+access pool=16 rss_kb=12268 fds=24
+access pool=16 rss_kb=11992 fds=24
+access pool=16 rss_kb=12104 fds=24
+access pool=16 rss_kb=11944 fds=24
+access pool=16 rss_kb=12192 fds=24
+access pool=16 rss_kb=11920 fds=24
+access pool=16 rss_kb=12356 fds=24
+access pool=16 rss_kb=11840 fds=24
+access pool=16 rss_kb=12096 fds=24
+access pool=16 rss_kb=17608 fds=24
+relay label=pool16 connects=40 ready=290 rss_kb=31648 fds=351
+relay label=pool16 connects=40 ready=290 rss_kb=31672 fds=351
+relay label=pool16 connects=40 ready=290 rss_kb=31672 fds=351
+relay label=pool16 connects=40 ready=290 rss_kb=31704 fds=351
+relay label=pool16 connects=40 ready=290 rss_kb=31736 fds=351
+relay-idle label=all ticks_60s=29 hz=100
+relay label=end connects=40 ready=290 rss_kb=32252 fds=351
+relay label=end connects=40 ready=290 rss_kb=32300 fds=351
+relay label=end connects=40 ready=290 rss_kb=32360 fds=351
+relay label=end connects=40 ready=290 rss_kb=32368 fds=351
+relay label=end connects=40 ready=290 rss_kb=32420 fds=351
+     40 1

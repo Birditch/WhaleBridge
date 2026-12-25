@@ -1,0 +1,213 @@
+package hub
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	_ "github.com/lib/pq"
+)
+
+// hubStore keeps the hub's records in PostgreSQL or in a SQLite file. Every
+// statement is written once, in the subset both understand.
+type hubStore struct {
+	DB *sql.DB
+	pg bool
+}
+
+// hubSchemaVersion is the layout of the tables below. A database of an older
+// layout is brought up to it when the hub starts, see migrate.go; one of a
+// newer layout is refused.
+const hubSchemaVersion = "2"
+
+const Schema = `
+CREATE TABLE IF NOT EXISTS wb_meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS wb_users (id BIGINT PRIMARY KEY, login TEXT NOT NULL, name TEXT NOT NULL, avatar TEXT NOT NULL,
+ created BIGINT NOT NULL, seen BIGINT NOT NULL, disabled BIGINT NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS wb_sessions (hash TEXT PRIMARY KEY, uid BIGINT NOT NULL, created BIGINT NOT NULL, expires BIGINT NOT NULL, seen BIGINT NOT NULL);
+CREATE TABLE IF NOT EXISTS wb_keys (id TEXT PRIMARY KEY, uid BIGINT NOT NULL, name TEXT NOT NULL, hash TEXT NOT NULL, scopes TEXT NOT NULL,
+ created BIGINT NOT NULL, expires BIGINT NOT NULL, used BIGINT NOT NULL DEFAULT 0, used_count BIGINT NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS wb_devices (id TEXT PRIMARY KEY, uid BIGINT NOT NULL, name TEXT NOT NULL, fingerprint TEXT NOT NULL,
+ created BIGINT NOT NULL, expires BIGINT NOT NULL, seen BIGINT NOT NULL DEFAULT 0, platform TEXT NOT NULL DEFAULT '', version TEXT NOT NULL DEFAULT '',
+ UNIQUE (uid, name));
+CREATE TABLE IF NOT EXISTS wb_services (id TEXT PRIMARY KEY, uid BIGINT NOT NULL, device TEXT NOT NULL, name TEXT NOT NULL, proto TEXT NOT NULL,
+ mode TEXT NOT NULL, paused BIGINT NOT NULL DEFAULT 0, link TEXT NOT NULL DEFAULT '', host TEXT NOT NULL DEFAULT '', allow TEXT NOT NULL DEFAULT '',
+ created BIGINT NOT NULL, UNIQUE (device, name));
+CREATE TABLE IF NOT EXISTS wb_totals (route TEXT PRIMARY KEY, up BIGINT NOT NULL, down BIGINT NOT NULL, streams BIGINT NOT NULL);
+CREATE TABLE IF NOT EXISTS wb_usage (uid BIGINT NOT NULL, period TEXT NOT NULL, bytes BIGINT NOT NULL, PRIMARY KEY (uid, period));
+CREATE TABLE IF NOT EXISTS wb_audit (at BIGINT NOT NULL, uid BIGINT NOT NULL, action TEXT NOT NULL, subject TEXT NOT NULL, origin TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS wb_audit_at ON wb_audit (at);
+CREATE INDEX IF NOT EXISTS wb_sessions_uid ON wb_sessions (uid);
+CREATE INDEX IF NOT EXISTS wb_keys_uid ON wb_keys (uid);
+CREATE INDEX IF NOT EXISTS wb_devices_uid ON wb_devices (uid);
+CREATE INDEX IF NOT EXISTS wb_services_device ON wb_services (device);
+`
+
+var errHubStore = errors.New("门户数据库不可用，请检查数据库地址、口令、权限和磁盘空间")
+
+func OpenStore(dsn, dir string) (*hubStore, error) {
+	s := &hubStore{pg: dsn != ""}
+	var e error
+	if s.pg {
+		if s.DB, e = sql.Open("postgres", dsn); e != nil {
+			return nil, errHubStore
+		}
+		s.DB.SetMaxOpenConns(8)
+		s.DB.SetMaxIdleConns(2)
+		s.DB.SetConnMaxIdleTime(5 * time.Minute)
+	} else {
+		file := filepath.Join(dir, "hub.db")
+		if os.MkdirAll(dir, 0700) != nil {
+			return nil, errHubStore
+		}
+		f, e := os.OpenFile(file, os.O_CREATE|os.O_RDWR, 0600)
+		if e != nil || f.Close() != nil {
+			return nil, errHubStore
+		}
+		if s.DB, e = sql.Open("sqlite", file); e != nil {
+			return nil, errHubStore
+		}
+		s.DB.SetMaxOpenConns(1)
+		if _, e = s.DB.Exec("PRAGMA busy_timeout=3000"); e != nil {
+			s.DB.Close()
+			return nil, errHubStore
+		}
+	}
+	// A database that is still starting is given a little time.
+	for attempt := 0; ; attempt++ {
+		ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+		e = s.DB.PingContext(ctx)
+		cancel()
+		if e == nil {
+			break
+		}
+		if attempt == 4 {
+			s.DB.Close()
+			return nil, errHubStore
+		}
+		time.Sleep(2 * time.Second)
+	}
+	for _, stmt := range strings.Split(Schema, ";\n") {
+		if strings.TrimSpace(stmt) == "" {
+			continue
+		}
+		if e = s.Exec(stmt); e != nil {
+			s.DB.Close()
+			return nil, errHubStore
+		}
+	}
+	// A database nobody has opened before is of this layout. One that says it
+	// is of an older layout is brought up to this one, once, in one step.
+	version, e := s.meta("schema", hubSchemaVersion)
+	if e == nil && version == "1" {
+		if e = s.migrate1(); e == nil {
+			version = hubSchemaVersion
+		} else {
+			s.DB.Close()
+			return nil, fmt.Errorf("门户数据库没能从旧版本的格式升级，原来的数据没有改动：%w", e)
+		}
+	}
+	if e != nil {
+		s.DB.Close()
+		return nil, errHubStore
+	}
+	if version != hubSchemaVersion {
+		s.DB.Close()
+		return nil, errors.New("门户数据库来自更新的版本，请使用对应版本的程序")
+	}
+	return s, nil
+}
+
+// q turns the ? placeholders into the numbered ones PostgreSQL wants.
+func (s *hubStore) q(query string) string {
+	if !s.pg {
+		return query
+	}
+	var b strings.Builder
+	n := 0
+	for _, r := range query {
+		if r == '?' {
+			n++
+			b.WriteByte('$')
+			b.WriteString(strconv.Itoa(n))
+		} else {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+func hubDeadline() (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.Background(), 5*time.Second)
+}
+
+// Every statement handed to the store is written out in this program, joined
+// at most with a constant list of columns or a formatted number. What comes
+// from outside travels in args.
+func (s *hubStore) Exec(query string, args ...any) error {
+	ctx, cancel := hubDeadline()
+	defer cancel()
+	_, e := s.DB.ExecContext(ctx, s.q(query), args...)
+	return e
+}
+
+// tx runs several statements as one change.
+func (s *hubStore) tx(f func(run func(query string, args ...any) error) error) error {
+	ctx, cancel := hubDeadline()
+	defer cancel()
+	return s.txWithin(ctx, f)
+}
+
+func (s *hubStore) txWithin(ctx context.Context, f func(run func(query string, args ...any) error) error) error {
+	tx, e := s.DB.BeginTx(ctx, nil)
+	if e != nil {
+		return e
+	}
+	if e = f(func(query string, args ...any) error {
+		_, e := tx.ExecContext(ctx, s.q(query), args...)
+		return e
+	}); e != nil {
+		_ = tx.Rollback() // the statement's own failure is the one to report
+		return e
+	}
+	return tx.Commit()
+}
+
+func (s *hubStore) Row(dest []any, query string, args ...any) error {
+	ctx, cancel := hubDeadline()
+	defer cancel()
+	return s.DB.QueryRowContext(ctx, s.q(query), args...).Scan(dest...)
+}
+
+func (s *hubStore) rows(scan func(*sql.Rows) error, query string, args ...any) error {
+	ctx, cancel := hubDeadline()
+	defer cancel()
+	rows, e := s.DB.QueryContext(ctx, s.q(query), args...)
+	if e != nil {
+		return e
+	}
+	defer rows.Close()
+	for rows.Next() {
+		if e = scan(rows); e != nil {
+			return e
+		}
+	}
+	return rows.Err()
+}
+
+// meta returns a stored setting, storing the given value first when there is
+// none yet.
+func (s *hubStore) meta(key, initial string) (string, error) {
+	if e := s.Exec("INSERT INTO wb_meta (k, v) VALUES (?, ?) ON CONFLICT (k) DO NOTHING", key, initial); e != nil {
+		return "", e
+	}
+	var v string
+	e := s.Row([]any{&v}, "SELECT v FROM wb_meta WHERE k = ?", key)
+	return v, e
+}

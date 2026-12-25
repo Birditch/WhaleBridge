@@ -1,0 +1,99 @@
+name: 安装与连接求助 / Installation help
+description: 按 SETUP.md 安装失败，或装好后连接不上 / Stuck while following SETUP.md, or cannot connect
+labels: [question]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **提交前请先脱敏。Issue 是公开的，编辑或删除后仍可能被他人看到。**
+
+        不要粘贴：这台电脑的地址（`wss://…/t/…`，整段都是密钥）、API 密钥（`wbk_` 开头）、Orca 的访问链接或二维码、私钥（`identity.key`）、完整证书、`admin.token`、完整的 `bridge.yaml`。粘贴 `whale status` 的输出前，请删掉“地址”一行；“日志”一行里的路径可能带有你的用户名，介意的话一并遮掉。
+
+        Never paste your computer's address (`wss://…/t/…`), API keys (`wbk_…`), Orca access links or QR codes, private keys or certificates.
+
+        建议先对照[安装与使用手册](https://github.com/Birditch/WhaleBridge/blob/main/SETUP.md)和[故障排查](https://github.com/Birditch/WhaleBridge/blob/main/docs/troubleshooting.md)。
+  - type: dropdown
+    id: mode
+    attributes:
+      label: 用法 / Setup
+      options:
+        - 默认用法（whale up，连接的设备不装程序）/ Default (whale up, nothing installed on the connecting device)
+        - 高级用法（私有模式，whale join，两端都装程序）/ Advanced (private mode, whale join)
+        - 自建门户或中继 / Self-hosted hub or relay
+    validations:
+      required: true
+  - type: dropdown
+    id: step
+    attributes:
+      label: 卡在哪一步 / Where it stops
+      options:
+        - 安装脚本或下载 / Install script or download
+        - whale up 的浏览器登录或批准 / Sign-in or approval in the browser
+        - whale up 用 API 密钥登记 / Enrolling with an API key
+        - 后台服务没有运行 / Background service not running
+        - whale status 显示没有连上服务器 / whale status says not connected
+        - whale status 显示 Orca 没有运行 / whale status says Orca is not running
+        - whale pair 生成链接或二维码 / Creating the link or QR code
+        - 连接的设备添加链接或连接失败 / The connecting device cannot add the link or connect
+        - 用着用着断开 / Drops while in use
+        - 更新或卸载 / Update or uninstall
+        - 私有模式或自建部署 / Private mode or self-hosted deployment
+        - 其他 / Other
+    validations:
+      required: true
+  - type: textarea
+    id: failure
+    attributes:
+      label: 执行的命令与报错 / Command and error
+      description: 注明在哪台设备上执行，附脱敏后的完整报错。连接的设备看到 HTTP 状态码或一句提示时，请原样写出。
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: status
+    attributes:
+      label: whale status 的输出 / Output of whale status
+      description: 在被连接的电脑上运行 `whale status`，删掉“地址”一行后粘贴，路径里的用户名可以遮掉。还没有装好就留空。
+      render: text
+  - type: textarea
+    id: version
+    attributes:
+      label: 版本 / Version
+      description: 在被连接的电脑上运行 `whale version`。程序无法运行时，写明安装方式和下载的文件名。私有模式或自建部署请分别写各台机器。
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: 环境 / Environment
+      value: |
+        被连接的电脑 / The computer that runs Orca
+        - 操作系统与架构 / OS and arch：
+        - 安装方式（安装脚本、Release 程序、源码）/ Install method：
+        - 后台服务（自动安装，或 --no-service 后手动运行 whale daemon）/ Service：
+        - Orca 版本 / Orca version：
+
+        连接的设备 / The connecting device
+        - 系统与 Orca 版本（电脑或手机）/ OS and Orca version：
+
+        门户 / Hub
+        - 官方门户，还是自建 / Official or self-hosted：
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 脱敏后的日志 / Redacted logs
+      description: |
+        macOS：`~/Library/Logs/WhaleBridge/whale.log` 的最后几十行。
+        Linux：`journalctl --user -u whalebridge.service -n 50`。
+        私有模式或自建中继：`whale diagnose -config …` 的输出，Docker 中继可用 `docker compose logs --tail 40 relay`。
+      render: text
+  - type: checkboxes
+    id: confirmations
+    attributes:
+      label: 提交前确认 / Before submitting
+      options:
+        - label: 已确认未粘贴电脑的地址、API 密钥、Orca 访问链接、私钥、完整证书或口令 / No addresses, API keys, access links, private keys, certificates or passwords are included
+          required: true

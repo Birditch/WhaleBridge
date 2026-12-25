@@ -1,132 +1,184 @@
 # WhaleBridge 鲸桥
 
-用一个 Go 程序把受信任的国内电脑连到日本 Mac mini 上已经运行的 Orca。设备主动出站，家用路由器不需要做端口转发。文件、终端、账号和智能体会话留在日本。鲸桥只转发字节，不解析、签发或保存 Orca 配对信息。
+[English](README.en.md)（英文文档在 [docs/en/](docs/en/)）
 
-**[下载正式版](https://github.com/Birditch/WhaleBridge/releases/latest) · [把 SETUP.md 直接交给 AI 安装](SETUP.md)**
+鲸桥是一个通用、轻量、跨平台的安全隧道。你在一台电脑上装一个叫 `whale` 的小程序，它主动向外连到中继，把你点名的服务接出去：SSH、网页应用、HTTP 接口、WebSocket 应用、NAS 管理页、远程桌面，或者任何 TCP 服务。不需要公网 IP，不用在路由器上开端口。
 
-鲸桥 0.2 增加接入预热、弹性连接池、TLS 会话恢复和端到端 doctor。 通过了模拟 TCP、WebSocket、弱网、证书和容器测试。真实 Orca 配对、实际跨境线路、长周期稳定性还需在迁移窗口验证。先看[性能对照](docs/performance.md)、[历史验收记录](docs/acceptance.md)与[运维和回退](docs/operations.md)。
+谁能连由你决定：默认只有你自己账号里的其他设备；也可以是登录了你账号的浏览器、拿到地址的人；明确打开之后，才是所有人。
 
-## 在当前 Mac 验证，无需 Orca
+> **状态：0.4 还没有发布。** 现在可以从源码构建使用。GitHub Releases 上唯一的版本 v0.2.0 是旧用法，不适用本文。
 
-完整 Release 包自带 `dist/whalebridge-darwin-arm64`，二进制未纳入 Git。源码检出后用 Go 1.26+ 构建，本次实测工具链为 Go 1.27.5。演示脚本需 Python 3.11+。
+## 60 秒示例：从别处 SSH 到家里的电脑
 
-```sh
-cd WhaleBridge
-# 源码检出后运行，生成 macOS、Linux、Windows 的 arm64 和 amd64 文件
-./scripts/build.sh
-(cd dist && shasum -a 256 -c SHA256SUMS)
-python3 scripts/demo.py
+**家里的电脑**（这里叫 mini），[装好 `whale`](#安装) 之后：
+
+```console
+$ whale login
+已为你打开浏览器，请用 GitHub 登录并确认这台电脑。没有弹出的话，手动打开：
+
+  https://bridge.example.com/link?code=ABCD-EFGH
+
+验证码  ABCD-EFGH
+等待确认…（Ctrl-C 取消）
+已确认，账号 alice。
+
+$ whale service add ssh
+已接出服务 ssh（tcp，私有（同账号设备用 whale connect））→ 127.0.0.1:22
+在另一台登录了同一账号的设备上：
+  ssh -o ProxyCommand='whale connect mini/ssh --stdio' 用户名@mini
 ```
 
-演示只在动态回环端口启动临时的三端和回显服务。它先核对回显，再显示管理页面地址和口令文件位置。用户名 `admin`，请在本机安全查看临时口令。Ctrl+C 结束后，进程退出，临时 SQLite、证书和配置都会销毁。也可运行 `python3 scripts/demo.py --seconds 30` 自动做一次空闲复测。演示期间若手工暂停通道，请预期此连接会断开。
+**另一台电脑**，同样装好 `whale` 并登录同一个账号：
 
-## 为什么默认使用本机接入
+```console
+$ whale login
+$ ssh -o ProxyCommand='whale connect mini/ssh --stdio' alice@mini
+```
+
+不是 SSH 的服务，在本机开一个端口：
+
+```console
+$ whale connect mini/db --listen 127.0.0.1:15432
+已接上 mini/db（tcp）。连接本机的 127.0.0.1:15432 就是连接它。Ctrl-C 结束。
+端到端探测通过，21 ms。
+```
+
+更多用法：
+
+```sh
+whale service add web 3000                 # 网页应用
+whale service add tcp 5432 --name db       # 任意 TCP
+whale service add nas 192.168.1.20:5000 --allow-lan
+whale service templates                    # 全部模板
+whale status                               # 现在怎么样
+whale doctor                               # 哪里不通
+```
+
+（示例里的地址和设备名是虚构的。登录时终端还会显示状态和下一步，这里省略。）
+
+## 工作原理
 
 ```mermaid
 flowchart LR
-  subgraph CN[国内电脑]
-    O[Orca 桌面端] -->|本机 ws| A[鲸桥 access]
+  subgraph A[提供服务的设备]
+    S[SSH · 网页 · 数据库 …] --- W[whale 后台服务]
   end
-  subgraph R[受控中继]
-    S[鲸桥 relay]
-    M[回环管理页] --- DB[(SQLite)]
-    M --- S
+  subgraph R[鲸桥服务器]
+    H[门户：账号与授权] --- M[中继：转发]
   end
-  subgraph JP[日本 Mac mini]
-    D[鲸桥 device] -->|固定目标 TCP| J[已有 Orca]
-  end
-  A -->|主动连接 · TLS 1.3 双向认证| S
-  D -->|主动出站 · 监测与空闲连接池| S
+  V1[同账号的设备<br/>whale connect] -->|TLS 1.3 双向证书| M
+  V2[浏览器或应用] -->|HTTPS / WSS| M
+  W -->|只出站 · TLS 1.3 双向证书| M
 ```
 
-箭头表示谁发起连接，业务数据可双向流动。中继只接收带授权证书的连接，没有访客明文公网端口。接入端只允许绑定回环 IP。同机其他进程也能访问这个端口，所以接入端应放在自己控制的单用户设备上，Orca 自身的配对与身份认证始终保留。中继终止两段 TLS，需信任中继主机及其管理员。
+账号下有设备，设备下有服务。每个服务有固定的本机目标、协议和访问方式。目标只保存在设备上，访问者和服务器都不能让设备去连别的地方。
 
-| 模式 | 国内电脑上的动作 | 适用条件 |
+## 访问方式
+
+| 方式 | 谁能连 | 适用协议 | 中继能看到什么 |
+|---|---|---|---|
+| `private` | 你账号里的其他设备，可以再限定到某几台 | tcp、http、ws | 转发的字节。应用自己加密的（SSH、HTTPS）看不懂，明文的看得到 |
+| `login` | 登录了你账号的浏览器 | http | 网页请求和应答的明文，HTTPS 在这里终止 |
+| `link` | 拿到地址的人，地址等同于密码 | ws | WebSocket 的内容，应用自己加密的除外 |
+| `public` | 任何人，需要明确确认 | http | 同 `login` |
+
+`login` 和 `public` 要求门户的运营者配置了网页域名，否则会被拒绝。官方门户是否提供还没有决定，不要假定它可用。UDP 没有实现。
+
+## 安全模型
+
+- **默认拒绝。** 只接出你点名的服务，目标默认只能是本机；公开访问默认关闭，要在设备上明确确认。
+- **每一段都是 TLS 1.3，设备与中继互相验证证书。** 设备只向外连接，私钥在本机生成，不离开设备。
+- **不是端到端加密。** 中继转发字节，技术上能读到它们。需要中继也看不到时，用 SSH、HTTPS 这类自己加密的协议。
+- **放宽只能在设备上做。** 控制台和 API 密钥只能查看、改名、暂停、收紧、换地址和删除。
+- **你需要信任中继的运营者。** 不想信任别人，就[自己搭一个](docs/self-hosting.md)。
+
+完整的威胁模型和隐私说明见[安全模型](docs/security.md)，漏洞报告方式见 [SECURITY.md](SECURITY.md)。
+
+## 安装
+
+| 方式 | 命令 | 状态 |
 |---|---|---|
-| 默认私有接入 | 运行 access，在 Orca 粘贴指向本机的完整配对链接 | 动态公网 IP、家庭网络、没有受控专网 |
-| 可选 WSS 直连 | 只操作 Orca，在专网网关运行独立 access 与 Nginx | 专网有设备准入、固定来源白名单、受信任的域名证书，已通过真实配对测试 |
+| 从源码构建 | `go build -o whale ./cmd/whale` | 已实现，现在就能用 |
+| 从运行 0.4 的门户 | `curl -fsSL https://<门户>/install.sh \| sh` | 已实现、待发布：那个门户要先升级到 0.4 |
+| 从 GitHub 的安装脚本 | `curl -fsSL https://raw.githubusercontent.com/Birditch/WhaleBridge/main/install.sh \| sh` | 已实现、待发布：现在装不到 0.4 |
+| GitHub Release v0.2.0 | 见 [Releases](https://github.com/Birditch/WhaleBridge/releases) | 已发布，但是旧版本，不适用本文 |
+| Windows 安装脚本（PowerShell） | `irm https://raw.githubusercontent.com/Birditch/WhaleBridge/main/install.ps1 \| iex` | 实验性、待发布 |
+| Debian、Ubuntu 安装包 | `sudo apt-get install ./whalebridge_0.4.0_amd64.deb` | 已实现、待发布 |
+| Fedora、RHEL 系安装包 | `sudo dnf install ./whalebridge-0.4.0-1.x86_64.rpm` | 已实现、待发布 |
+| APT、YUM 软件源 | — | 计划中，没有可用的仓库 |
+| Homebrew | `brew install birditch/tap/whalebridge` | 公式已实现、待发布；tap 仓库还没有建立 |
+| Windows MSI | `whalebridge-0.4.0-x64.msi`、`-arm64.msi` | 实验性、待发布：未签名，未在 Windows 上验证 |
+| WinGet | `winget install Birditch.WhaleBridge` | 清单已写好、待发布，没有提交 |
+| Scoop | — | 清单已写好、待发布，没有提交 |
 
-## 首次部署
-
-以下是**未来经授权部署**的步骤。文中的域名为保留示例，使用前换成自己控制的地址。先用专用模拟服务演练。不要把整个签发目录复制到中继。不要在现有 Mac 上启动第二个 Orca。
-
-### 1. 可信签发机
-
-选择对应二进制，以下用 Apple 芯片 Mac 举例。`-target` 表示日本设备唯一获准拨号的服务。以下示例用模拟服务，真实迁移时才改成已核实的 Orca 回环地址。
-
-```sh
-umask 077
-WB=./dist/whalebridge-darwin-arm64
-"$WB" init -dir kit -server relay.example.invalid:24443 \
-  -listen 0.0.0.0:24443 -admin 127.0.0.1:19441 \
-  -target 127.0.0.1:18080 -local 127.0.0.1:17681
-for role in relay device access; do "$WB" check -config "kit/$role/bridge.yaml"; done
-```
-
-`init` 要求新目录，只创建文件，不启动任何服务。通过加密渠道分别交付下表中的目录。管理口令和私钥不能放进镜像、Git、聊天、工单或命令参数。
-
-| 位置 | 仅交付 | 用途 |
-|---|---|---|
-| 离线保管 | `kit/offline` | 根证书和签发私钥，单独加密备份 |
-| 中继服务器 | `kit/relay` | 服务端身份、设备公有指纹、管理口令 |
-| 日本 Mac mini | `kit/device` | japan 身份与固定目标 |
-| 国内电脑 | `kit/access` | home 身份与回环监听 |
-
-### 2. 中继服务器
-
-复制 `Dockerfile`、`.dockerignore`、`compose.yaml`、`deploy/volume/.keep` 和相应的 `dist/whalebridge-linux-*` 到部署目录，保留相对路径。也可直接从源码运行 `./scripts/build.sh`。Dockerfile 只打包对应架构的静态文件。目录 `kit/relay` 由上一步单独交付。以下示例用于普通 Linux Docker 引擎，rootless 或用户映射场景按实际 UID 调整。
+从源码构建需要 Go，版本见 `go.mod`。要检出含有 0.4 的源码：
 
 ```sh
-sudo chown -R 65532:65532 kit/relay
-sudo chmod 700 kit/relay
-# 首次创建专用 .env 文件。不要覆盖已有环境文件
-# WB_BIND 默认为 127.0.0.1。跨机使用时填服务器上选定的、设备可达的网卡 IP
-docker compose config -q
-docker compose build
-docker compose up -d
-docker compose ps
-docker compose exec -T relay /whalebridge health -config /etc/whalebridge/bridge.yaml
-docker compose exec -T relay /whalebridge diagnose -config /etc/whalebridge/bridge.yaml
+go build -o whale ./cmd/whale && ./whale version
 ```
 
-要从日本和国内接入，在专用 `.env` 中设置 `WB_BIND` 为服务器实际拥有的接口 IP，`WB_PORT=24443`。NAT 后的云主机应选择与映射匹配的本地 IP。只对获准设备使用的网络开放 mTLS 端口。宿主管理端始终映射到 `127.0.0.1:19441`。镜像内 `-container` 仅供隔离的 Docker bridge 网络，不可配合 host 网络。不要在该网络加入不可信容器。
+这样得到的程序命令行齐全，日常使用足够。门户的网页是另外构建的（Next.js，需要 Node.js）：只有要自己运行门户时才用得上，那时改用 `./scripts/build.sh`，见[开发文档](docs/development.md#构建)。
 
-管理页可从中继本机打开，或用 `ssh -N -L 127.0.0.1:19441:127.0.0.1:19441 user@relay.example.invalid` 后在自己的浏览器打开 `http://127.0.0.1:19441/`。用户名 `admin`，口令保存在 `kit/relay/admin.token`。管理 HTTP 仅用于本地或加密转发。禁止把它通过反代公开。`health` 只说明管理进程可应答，`diagnose` 中的 `Online`、`Target`、`Ready` 和 `LastOK` 才能分别说明链路各段。
+各种方式的细节见[使用指南](docs/guide.md#安装)。
 
-### 3. 日本 Mac mini
+## 平台支持
 
-把对应的 `dist/whalebridge-darwin-arm64` 或 `dist/whalebridge-darwin-amd64` 安装为 `~/.local/bin/whalebridge`，配置目录放在 `~/.config/whalebridge/device`。确保仅当前用户可读。
+| 平台 | 程序 | 后台服务 | 验证情况 |
+|---|---|---|---|
+| macOS arm64 | 能编译 | 登录项（用户级） | 自动化测试在这个平台上运行过；测试里的 launchd 是替身 |
+| macOS amd64 | 能编译 | 同上 | 只交叉编译 |
+| Linux amd64 | 能编译 | systemd 用户服务；deb、rpm 另有系统服务 | CI 配置为在这个平台上运行全部测试，并作为门槛；系统服务的权限切换在 Debian 12 容器里实测过 |
+| Linux arm64 | 能编译 | 同上 | 交叉编译；CI 另外配置了安装包的演练，没有在这个平台上跑全部测试 |
+| Windows amd64 | 能编译 | 系统服务，**实验性** | CI 配置了测试，但不作为门槛；**Windows 服务从来没有运行过** |
+| Windows arm64 | 能编译 | 同上 | 只交叉编译 |
 
-```sh
-WB="$HOME/.local/bin/whalebridge"
-CFG="$HOME/.config/whalebridge/device/bridge.yaml"
-"$WB" check -config "$CFG"
-"$WB" probe -config "$CFG"
-"$WB" run -config "$CFG"
-```
+访问 `login`、`link` 和 `public` 的一方不需要安装任何东西。
 
-`probe` 只建立并关闭 TCP 连接，无业务载荷。真实迁移时只在已获授权的日本设备上把 `routes[0].target` 设为 `127.0.0.1:6768`。不更改原 Orca 的监听配置。
+## 功能状态
 
-### 4. 国内电脑
+| 功能 | 状态 |
+|---|---|
+| 一个账号多台设备、一台设备多个服务 | 已完成 |
+| TCP、HTTP、WebSocket 服务，`private`、`link` 访问 | 已完成 |
+| `login`、`public` 网页访问 | 已完成，需要门户配置域名 |
+| 按设备限定访问、暂停、换地址、吊销 | 已完成 |
+| 断线自动重连、网络切换后恢复 | 已完成 |
+| 端到端探测、逐层诊断、JSON 输出和日志 | 已完成 |
+| 签名校验的自动更新，失败自动换回 | 已完成，还没有对真实的正式版本运行过 |
+| 每月流量额度、限速、操作记录 | 已完成 |
+| 自建门户与中继 | 已完成 |
+| 从 0.3 的数据库和本机状态迁移 | 已完成，用构造的数据验证 |
+| Windows 后台服务和 MSI | 实验性 |
+| Orca 的真实配对 | 实验性，未验证 |
+| UDP 服务 | 计划中 |
+| 点对点直连、NAT 穿透 | 计划中 |
+| 一个门户多个中继 | 计划中 |
+| QUIC 传输 | 计划中 |
+| 虚拟网卡 | 计划中 |
+| 图形界面客户端 | 计划中 |
 
-同样安装匹配的二进制，仅放置自己的 `access` 目录。示例使用 macOS。
+“已完成”指有代码、有自动化测试。测试用的是模拟的服务；真实的应用只验证过 OpenSSH、nginx 和 PostgreSQL 的私有访问（[记录](docs/results/v0.4.0/apps/README.md)），其余没有逐个验证。取舍的依据见[路线图](docs/roadmap.md)。
 
-```sh
-WB="$HOME/.local/bin/whalebridge"
-CFG="$HOME/.config/whalebridge/access/bridge.yaml"
-"$WB" check -config "$CFG"
-"$WB" doctor -config "$CFG"
-"$WB" run -config "$CFG"
-```
+## 文档
 
-核对管理页通道状态后再执行[配对与迁移清单](docs/operations.md#配对与迁移清单)。在 Orca 的 **Settings → Remote Orca Servers → Add Server** 粘贴由日本现有 Orca 正式生成、拨号地址为 `ws://127.0.0.1:17681` 的完整桌面配对链接。只填写裸地址无法代替配对。客户端是否支持变更已保存服务器的地址，需要在该版本实际确认。
+| 文档 | 内容 |
+|---|---|
+| [使用指南](docs/guide.md) | 安装、登录、接出和访问服务、后台服务、更新、卸载 |
+| [命令行参考](docs/cli.md) | 每条命令的选项、输出、退出码和环境变量 |
+| [故障排查](docs/troubleshooting.md) | 按现象查原因 |
+| [从旧版本迁移](docs/migration.md) | 从 0.3 或 0.2 升级，怎样退回 |
+| [Orca 模板](docs/orca-integration.md) | 用鲸桥连接 Orca 时要知道的事 |
+| [安全模型](docs/security.md) | 信任关系、威胁与对策、隐私 |
+| [架构](docs/architecture.md) | 组成和数据通路 |
+| [配置参考](docs/configuration.md) | 配置文件的每一个键 |
+| [自建](docs/self-hosting.md) · [运维](docs/operations.md) | 部署、备份、升级自己的门户 |
+| [性能](docs/performance.md) | 延迟、吞吐和弱网恢复的测量 |
+| [路线图](docs/roadmap.md) | 已完成与未实现的方向 |
+| [开发](docs/development.md) · [发布](docs/releasing.md) | 构建、测试、打包和各分发渠道 |
+| [0.4 改造说明](docs/productization.md) | 写给审查者：这一轮改了什么、没做什么、哪些决定等所有者确认 |
+| [变更记录](CHANGELOG.md) | 各版本的变化 |
+| [离线安装包](SETUP.md) | 完整包的校验、演练和不带门户的部署 |
 
-## 后续操作
+获取帮助见 [SUPPORT.md](SUPPORT.md)，参与贡献见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
-- [配置、协议、状态与授权](docs/configuration.md)列出全部参数、证书轮换、热更新与多隧道配置。
-- [运维手册](docs/operations.md)包含 launchd、systemd、Windows、Docker 设备端、受限 WSS、迁移、备份和回滚。
-- [验收记录与原始数据](docs/acceptance.md)包括复现命令、同机旧版对照和未验证范围。
-
-## 自动发布
-
-合并到 main 或提交 PR 时，GitHub Actions 运行检查、竞态测试和隔离演练。维护者在核对目标提交、更新 RELEASE.md 并确认测试通过后推送新的稳定版标签，示例为 `git tag v0.2.1 && git push origin v0.2.1`。不要重用已发布标签。工作流从标签提取版本号，交叉构建六个程序，构建 Linux 两种架构 Docker 镜像，并上传离线包、SETUP.md 和 SHA256SUMS。使用 GitHub 自带令牌，只有标签发布任务具备写权限。发布内容不包含部署目录、凭证或旧版程序。
+许可证见 [LICENSE](LICENSE)，第三方组件见 [NOTICE](NOTICE)。

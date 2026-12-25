@@ -1,0 +1,110 @@
+# Weak-network lab, started by bench/run.py, recover.py and soak.py. It has two
+# internal networks without a route to the outside and publishes no port.
+#
+#   client [load + access] --cn--> relay <--jp-- [device + target] device
+#                                    ^
+#                              relay-ops shares the relay's network and PID
+#                              namespace. It shapes, samples and polls without
+#                              using the relay's CPU, memory and PID budget.
+name: ${WBBENCH_PROJECT:?started by the bench scripts}
+
+x-node: &node
+  image: ${WBBENCH_IMAGE:?}
+  init: true
+  restart: "no"
+  stop_grace_period: 4s
+  security_opt: ["no-new-privileges:true"]
+  logging: &logging
+    driver: json-file
+    options: {max-size: "1m", max-file: "1"}
+
+services:
+  client:
+    <<: *node
+    hostname: client
+    command: [/opt/wb/wbbench, agent, -config, /etc/lab/client.json, -sock, /run/wb/agent.sock, -events, /run/wb/events.jsonl]
+    cap_add: [NET_ADMIN]
+    # Short connections would otherwise exhaust 28k ports waiting in TIME_WAIT,
+    # which measures the generator instead of the tunnel.
+    sysctls: &ports
+      net.ipv4.tcp_tw_reuse: "1"
+      net.ipv4.ip_local_port_range: "1024 65535"
+    ulimits: &files
+      nofile: 65536
+    extra_hosts: ["relay:${WBBENCH_CN_RELAY:?}"]
+    networks:
+      cn: {ipv4_address: "${WBBENCH_CN_CLIENT:?}"}
+    volumes:
+      - ${WBBENCH_WORK:?}/bin:/opt/wb:ro
+      - ${WBBENCH_WORK}/lab:/etc/lab:ro
+      - ${WBBENCH_WORK}/kit/access:/etc/whalebridge:ro
+      - client-run:/run/wb
+
+  relay:
+    <<: *node
+    hostname: relay
+    command: [/opt/wb/wbbench, agent, -config, /etc/lab/relay.json, -sock, /run/wb/agent.sock, -events, /run/wb/events.jsonl]
+    # The supervisor shares the relay's budget, keep its runtime small. It does
+    # not pass these variables on.
+    environment: {GOMAXPROCS: "1", GOGC: "25"}
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    cpus: ${WBBENCH_RELAY_CPUS:-0.7}
+    mem_limit: ${WBBENCH_RELAY_MEMORY:-160m}
+    memswap_limit: ${WBBENCH_RELAY_MEMORY:-160m}
+    pids_limit: ${WBBENCH_RELAY_PIDS:-96}
+    networks:
+      cn: {ipv4_address: "${WBBENCH_CN_RELAY}"}
+      jp: {ipv4_address: "${WBBENCH_JP_RELAY:?}"}
+    volumes:
+      - ${WBBENCH_WORK}/bin:/opt/wb:ro
+      - ${WBBENCH_WORK}/lab:/etc/lab:ro
+      - ${WBBENCH_WORK}/kit/relay:/etc/whalebridge:ro
+      - relay-run:/run/wb
+      - relay-data:/data
+
+  relay-ops:
+    image: ${WBBENCH_IMAGE}
+    restart: "no"
+    stop_grace_period: 1s
+    logging: *logging
+    security_opt: ["no-new-privileges:true"]
+    command: [sleep, infinity]
+    network_mode: service:relay
+    pid: service:relay
+    cap_add: [NET_ADMIN, SYS_PTRACE]
+    volumes:
+      - ${WBBENCH_WORK}/bin:/opt/wb:ro
+      - ${WBBENCH_WORK}/kit/relay:/etc/whalebridge:ro
+      - relay-run:/run/wb
+
+  device:
+    <<: *node
+    hostname: device
+    command: [/opt/wb/wbbench, agent, -config, /etc/lab/device.json, -sock, /run/wb/agent.sock, -events, /run/wb/events.jsonl]
+    cap_add: [NET_ADMIN]
+    sysctls: *ports
+    ulimits: *files
+    extra_hosts: ["relay:${WBBENCH_JP_RELAY}"]
+    networks:
+      jp: {ipv4_address: "${WBBENCH_JP_DEVICE:?}"}
+    volumes:
+      - ${WBBENCH_WORK}/bin:/opt/wb:ro
+      - ${WBBENCH_WORK}/lab:/etc/lab:ro
+      - ${WBBENCH_WORK}/kit/devices:/etc/whalebridge:ro
+      - device-run:/run/wb
+
+networks:
+  cn:
+    internal: true
+    ipam: {config: [{subnet: "${WBBENCH_CN_SUBNET:?}"}]}
+  jp:
+    internal: true
+    ipam: {config: [{subnet: "${WBBENCH_JP_SUBNET:?}"}]}
+
+volumes:
+  client-run: {}
+  relay-run: {}
+  relay-data: {}
+  device-run: {}
