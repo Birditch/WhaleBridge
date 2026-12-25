@@ -78,7 +78,7 @@ func leavePath(dir string) bool {
 	if name, e := windows.UTF16PtrFromString("Environment"); e == nil {
 		const everybody, settingChange, abortIfHung = 0xffff, 0x001a, 0x0002
 		_, _, _ = windows.NewLazySystemDLL("user32.dll").NewProc("SendMessageTimeoutW").Call(
-			everybody, settingChange, 0, uintptr(unsafe.Pointer(name)), abortIfHung, 1000, 0)
+			everybody, settingChange, 0, uintptr(unsafe.Pointer(name)), abortIfHung, 1000, 0) //nolint:gosec // G103: the call takes the address of a string, which name keeps alive
 	}
 	return true
 }
