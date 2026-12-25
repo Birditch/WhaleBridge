@@ -169,7 +169,7 @@ func (h *Hub) host(w http.ResponseWriter, r *http.Request, label string) {
 			http.Redirect(w, r, cfg.Origin+"/auth/pass?host="+label+"&next="+url.QueryEscape(local(r.URL.RequestURI())), http.StatusFound) //nolint:gosec // G710: to the hub's own configured address; the label matched validLabel and the path is escaped
 			return
 		}
-		plainly(w, cfg, 401, "这个服务只对登录了它主人账号的浏览器开放。请先在浏览器里打开 "+cfg.hostOrigin(label)+" 完成登录。")
+		plainly(w, cfg, 401, "这个服务只有它的主人能用，要先登录。请在浏览器里打开 "+cfg.hostOrigin(label)+"，用主人的 GitHub 账号登录。")
 		return
 	}
 	if mode == "login" && foreign(r, cfg.hostOrigin(label)) {

@@ -4,7 +4,7 @@
 
 This document goes from installing to uninstalling and applies to `whale` 0.4. All options of every command are in the [command line reference](cli.md). If something goes wrong, see [Troubleshooting](troubleshooting.md).
 
-> **0.4 has not been released.** The ways of installing that work at present are building from source, or installing from a hub that already runs 0.4. v0.2.0 on GitHub Releases is an old version that is used in a completely different way; this document does not apply to it.
+> **The final 0.4 has not been released.** The ways of installing that work at present are the release candidate [v0.4.0-rc.1](https://github.com/Birditch/WhaleBridge/releases/tag/v0.4.0-rc.1), building from source, or installing from a hub that already runs 0.4. The official hub has not been upgraded to 0.4, so logging in needs a 0.4 hub of your own for now. The version marked Latest on GitHub Releases, v0.2.0, is an old one that is used in a completely different way; this document does not apply to it.
 
 A few words:
 
@@ -21,7 +21,7 @@ Contents: [Installation](#installation) · [Logging in](#logging-in) · [Exposin
 |---|---|---|
 | [Build from source](#building-from-source) | All | Implemented, usable now |
 | [Install from a hub](#installing-from-a-hub) | macOS, Linux | Implemented, awaiting release: that hub must run 0.4 first |
-| [Install script from GitHub, or download from a Release](#installing-from-github) | macOS, Linux | Implemented, awaiting release. What you download now is the old v0.2.0 |
+| [Install script from GitHub, or download from a Release](#installing-from-github) | macOS, Linux | Implemented, awaiting release. Without `--version` you get the old v0.2.0; `--version v0.4.0-rc.1` installs the release candidate |
 | [PowerShell install script](#windows) | Windows | Experimental, awaiting release |
 | [deb and rpm packages](#deb-and-rpm-packages) | Linux | Implemented, awaiting release |
 | APT, YUM repositories | Linux | Planned; there is no usable repository address |
@@ -183,7 +183,7 @@ The [Orca template](../orca-integration.md) (in Chinese) has its own document.
 | Way | Who can use it | Protocols | Has an address |
 |---|---|---|---|
 | `private` | The other devices in your account, with `whale connect` | tcp, http, ws | No |
-| `login` | Only browsers logged in to **your** account | http | `https://…` |
+| `login` | Only **you**: open the address in any browser and log in with your GitHub account | http | `https://…` |
 | `link` | Anyone who has the address | ws | `wss://…`, equivalent to a password |
 | `public` | Anyone | http | `https://…` |
 
@@ -193,7 +193,7 @@ How to choose:
 |---|---|
 | Connecting your own computers to each other | `private` |
 | Terminals, databases, remote desktops | `private`. They are tcp, and this is the only way they have |
-| You only want to open a web page in your own browser, with nothing installed on the computer you use | `login` |
+| A web page only for yourself, opened on another computer or a phone with nothing installed there | `login` |
 | An application that supports WebSocket and can only be given an address | `link` |
 | A website that is meant for everyone | `public` |
 

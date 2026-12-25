@@ -47,7 +47,7 @@ The documentation and the interface do not use "end-to-end encryption" to descri
 | Way | Who can reach it | On what basis | Protocol | Main risk |
 |---|---|---|---|---|
 | `private` | Other devices of the same account; an allow list can narrow this further to specific devices | The access side's own device certificate | tcp, http, ws | Any device in the account being compromised |
-| `login` | A browser that is logged in to the hub with the account that owns the service | A pass obtained with the hub session, valid only for that one domain name | http | TLS ends at the relay; sibling domains on the same site (see 5.6) |
+| `login` | Only the owner of the service, after logging in to the hub in a browser with their own account | A pass obtained with the hub session, valid only for that one domain name | http | TLS ends at the relay; sibling domains on the same site (see 5.6) |
 | `link` | Anyone who knows the address | The 26-character random string in the address | ws | Once the address leaks, the protection is gone; the address appears in the URL path |
 | `public` | Anyone | Nothing; the service does its own authentication | http | The service is directly exposed to the public internet |
 

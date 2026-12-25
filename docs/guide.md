@@ -2,7 +2,7 @@
 
 本文从安装写到卸载，对应 `whale` 0.4。每条命令的全部选项见[命令行参考](cli.md)，出了问题见[故障排查](troubleshooting.md)。
 
-> **0.4 还没有发布。** 目前能用的安装方式是从源码构建，或者从一个已经运行 0.4 的门户安装。GitHub Releases 上的 v0.2.0 是旧版本，用法完全不同，不适用本文。
+> **0.4 的正式版还没有发布。** 目前能用的安装方式是：装候选版本 [v0.4.0-rc.1](https://github.com/Birditch/WhaleBridge/releases/tag/v0.4.0-rc.1)，从源码构建，或者从一个已经运行 0.4 的门户安装。官方门户还没有升级到 0.4，现在要登录，得有一个自建的 0.4 门户。GitHub Releases 上标着 Latest 的 v0.2.0 是旧版本，用法完全不同，不适用本文。
 
 几个词：
 
@@ -19,7 +19,7 @@
 |---|---|---|
 | [从源码构建](#从源码构建) | 全部 | 已实现，现在就能用 |
 | [从门户安装](#从门户安装) | macOS、Linux | 已实现、待发布：那个门户要先运行 0.4 |
-| [从 GitHub 安装脚本或 Release 下载](#从-github-安装) | macOS、Linux | 已实现、待发布。现在下载到的是旧版 v0.2.0 |
+| [从 GitHub 安装脚本或 Release 下载](#从-github-安装) | macOS、Linux | 已实现、待发布。不写 `--version` 下载到的是旧版 v0.2.0；加 `--version v0.4.0-rc.1` 可以装候选版本 |
 | [PowerShell 安装脚本](#windows) | Windows | 实验性、待发布 |
 | [deb、rpm 安装包](#debrpm-安装包) | Linux | 已实现、待发布 |
 | APT、YUM 软件源 | Linux | 计划中，没有可用的仓库地址 |
@@ -181,7 +181,7 @@ whale service add orca                      # Orca，见 Orca 模板
 | 方式 | 谁能用 | 适用协议 | 有没有地址 |
 |---|---|---|---|
 | `private` | 你账号里的其他设备，用 `whale connect` | tcp、http、ws | 没有 |
-| `login` | 只有登录了**你**账号的浏览器 | http | `https://…` |
+| `login` | 只有**你自己**：在任何浏览器里打开地址，用你的 GitHub 账号登录 | http | `https://…` |
 | `link` | 拿到地址的任何人 | ws | `wss://…`，等同于密码 |
 | `public` | 任何人 | http | `https://…` |
 
@@ -191,7 +191,7 @@ whale service add orca                      # Orca，见 Orca 模板
 |---|---|
 | 自己的电脑之间互连 | `private` |
 | 终端、数据库、远程桌面 | `private`。它们是 tcp，也只有这一种 |
-| 只想在自己的浏览器里打开网页，对方电脑不装东西 | `login` |
+| 网页只给自己看，在别的电脑或手机上打开，那边不装东西 | `login` |
 | 某个支持 WebSocket 的应用只能填地址 | `link` |
 | 网站本来就要给所有人看 | `public` |
 
