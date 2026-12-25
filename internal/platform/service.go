@@ -49,6 +49,11 @@ var Executable = os.Executable
 // with. Tests replace it.
 var Manager = runtime.GOOS
 
+// Supervised reports whether this system has a service manager that starts
+// the service again when it ends. For a person on Windows it has none: a
+// service that ended to make room for a new version would stay ended there.
+func Supervised() bool { return Manager != "windows" || SystemScope() }
+
 var ErrNoService = errors.New("这个系统上还不能自动安装后台服务")
 
 type Background struct {

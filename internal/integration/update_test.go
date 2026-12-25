@@ -689,6 +689,40 @@ func TestUpdateWhileTheAccountIsSwitchedOff(t *testing.T) {
 	}
 }
 
+// Where no service manager starts the service again, a computer does not
+// update itself: it would end for the new version and stay ended. The person
+// is told, and updates by hand.
+func TestNoUpdateByItselfWhereNothingRestartsTheService(t *testing.T) {
+	r := hubStage(t, nil)
+	d, dir, m := enrolDesk(t, r, "mini")
+	newPress(t, r).publish("9.9.9", pretend("9.9.9", "ok", 0))
+	due := func() bool {
+		k := keeps(t, m, d.exe, false)
+		k.Update = time.Now()
+		k.Tick(context.Background(), k.Update)
+		began := k.Job != nil
+		k.Finish()
+		return began
+	}
+	platform.Manager = "windows"
+	now := agent.Survey(context.Background(), dir)
+	_, shown, _ := typed(t, "status")
+	if now.AutoUpdate || due() || !strings.Contains(shown, "有新版本 9.9.9：whale update") {
+		t.Fatalf("没有服务管理器时不应自动更新，应当请人自己来：%s\n%s", asText(now), shown)
+	}
+	if code, out, said := typed(t, "update", "--auto", "on"); code != 0 || said != "" || !strings.Contains(out, "不会自动更新") {
+		t.Fatalf("打开自动更新时应当说明它不起作用：%d %q %q", code, out, said)
+	}
+	code, out, said := typed(t, "update")
+	if code != 0 || said != "" || !strings.Contains(out, "已更新到 9.9.9") || !strings.Contains(out, "请再运行一次") || content(d.exe) != pretend("9.9.9", "ok", 0) {
+		t.Fatalf("手动更新应当照做，并说明接下来怎么办：%d %q %q", code, out, said)
+	}
+	platform.Manager = "darwin"
+	if now = agent.Survey(context.Background(), dir); !now.AutoUpdate || !due() {
+		t.Fatalf("有服务管理器时应当自动更新：%s", asText(now))
+	}
+}
+
 // Fetching a new version does not hold up the loop that keeps the computer
 // connected, and ends when the service does.
 func TestUpdateDoesNotHoldUpTheService(t *testing.T) {

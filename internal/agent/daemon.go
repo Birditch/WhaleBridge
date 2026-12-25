@@ -274,7 +274,9 @@ func (k *Keeper) explain(e error) {
 }
 
 // automatic reports whether this computer updates itself.
-func (k *Keeper) automatic() bool { return !k.brewed && k.Machine.State.Update != "off" }
+func (k *Keeper) automatic() bool {
+	return !k.brewed && platform.Supervised() && k.Machine.State.Update != "off"
+}
 
 // reconcile brings this computer in step with what the hub has of it. A
 // service the hub no longer has is no longer offered here and goes from

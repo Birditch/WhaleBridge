@@ -135,7 +135,7 @@ func Survey(ctx context.Context, dir string) *Standing {
 	case ParkedStopped:
 		o.Stopped = true
 	}
-	o.AutoUpdate, o.Skipped = s.Update != "off" && !brewed, ReadUpdate(dir).Skip
+	o.AutoUpdate, o.Skipped = s.Update != "off" && !brewed && platform.Supervised(), ReadUpdate(dir).Skip
 	if runtime.GOOS == "darwin" {
 		if o.Awake = "mains"; s.AllowSleep {
 			o.Awake = "never"
