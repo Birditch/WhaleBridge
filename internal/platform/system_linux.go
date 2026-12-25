@@ -44,6 +44,9 @@ const (
 	sudoPrefix      = "sudo "
 )
 
+// mkState makes the state directory itself, its parent being there.
+func mkState(dir string) error { return os.Mkdir(dir, 0700) }
+
 func SystemHome() string { return systemState }
 
 // enterSystem lets the service's own account and an administrator through,

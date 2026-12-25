@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc"
@@ -41,8 +42,9 @@ func asService() bool {
 
 func machineWide() bool { return asService() || windows.GetCurrentProcessToken().IsElevated() }
 
-// machineService reports whether the machine has a service of its own: its
-// state directory is made when an administrator signs the machine in.
+// machineService reports whether the machine has a service of its own. Its
+// state directory is made when an administrator signs the machine in, and that
+// it is there is all that others can see of it.
 func machineService() bool { return Exists(SystemHome()) }
 
 // DropState has nothing to do here: an administrator's command removes the
@@ -54,6 +56,25 @@ const (
 	asAdministrator = "在“以管理员身份运行”的终端里执行同样的命令"
 	sudoPrefix      = ""
 )
+
+// mkState makes the state directory itself, its parent being there. That of
+// the machine's service has its access list from the moment it exists.
+func mkState(dir string) error {
+	if !SystemScope() {
+		return os.Mkdir(dir, 0700)
+	}
+	sd, e := windows.SecurityDescriptorFromString(stateACL)
+	if e != nil {
+		return e
+	}
+	name, e := windows.UTF16PtrFromString(dir)
+	if e != nil {
+		return e
+	}
+	sa := &windows.SecurityAttributes{SecurityDescriptor: sd}
+	sa.Length = uint32(unsafe.Sizeof(*sa))
+	return windows.CreateDirectory(name, sa)
+}
 
 func SystemHome() string {
 	base := os.Getenv("ProgramData")
@@ -74,9 +95,14 @@ func enterSystem(bool) error {
 	if e != nil {
 		return e
 	}
-	if os.MkdirAll(dir, 0700) != nil {
+	made, e := MakeStateDir(dir)
+	if e != nil {
 		return errors.New("不能创建状态目录 " + dir)
 	}
+	if made {
+		return nil
+	}
+	// One that was there may have been made by something else.
 	sd, e := windows.SecurityDescriptorFromString(stateACL)
 	if e == nil {
 		var list *windows.ACL

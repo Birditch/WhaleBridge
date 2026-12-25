@@ -2,6 +2,8 @@ package platform
 
 import (
 	"cmp"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -68,6 +70,24 @@ func EnterScope(daemon bool) error {
 	}
 	ScopeAsked = "system"
 	return enterSystem(daemon)
+}
+
+// MakeStateDir makes the state directory where there is none, for its owner
+// alone, and says whether it did. Every place that may have to make it goes
+// through here: that of the machine's service on Windows is protected by an
+// access list of its own, and one made without it would let everybody on the
+// machine read the keys that go into it.
+func MakeStateDir(dir string) (made bool, err error) {
+	if err = os.MkdirAll(filepath.Dir(dir), 0700); err != nil {
+		return false, err
+	}
+	switch err = mkState(dir); {
+	case err == nil:
+		return true, nil
+	case errors.Is(err, fs.ErrExist):
+		return false, nil
+	}
+	return false, err
 }
 
 // MachineNote is for somebody whose command is about their own service, on a

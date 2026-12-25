@@ -8,7 +8,6 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -264,18 +263,11 @@ var LoginRetry = 200 * time.Millisecond
 func soleLogin(ctx context.Context, dir string, say func(string, ...any)) (release func(), err error) {
 	hold, made := &loginHold{path: filepath.Join(dir, loginLock)}, false
 	for tries := 1; ; tries++ {
-		there := os.MkdirAll(filepath.Dir(dir), 0700) == nil
-		if there {
-			switch e := os.Mkdir(dir, 0700); {
-			case e == nil:
-				made = true
-			case !errors.Is(e, fs.ErrExist):
-				there = false
-			}
+		first, e := platform.MakeStateDir(dir)
+		if e != nil {
+			return func() {}, nil //nolint:nilerr // what comes after says so in its own words, see above
 		}
-		if !there {
-			return func() {}, nil
-		}
+		made = made || first
 		give, ok, e := platform.Take(hold.path)
 		switch {
 		case ok:
