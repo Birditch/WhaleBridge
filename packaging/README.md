@@ -28,7 +28,7 @@ Needs Go, Python 3.11 and Docker. Bash 3.2 is enough.
 ./scripts/msi.sh 0.4.0 out                       # msi, x64 and arm64
 ./scripts/release.sh v0.4.0                      # all assets, checked, into .release/
 python3 scripts/channels.py winget v0.4.0 .release   # and "scoop"; into dist/channels/
-REPO_GPG_KEY_FILE=repo-private.asc REPO_BASE_URL=https://REPO_HOST_PLACEHOLDER/whalebridge \
+REPO_GPG_KEY_FILE=repo-private.asc REPO_BASE_URL=https://bridge.birditch.net/packages/whalebridge \
     ./scripts/repo.sh out repo                   # APT and YUM/DNF repositories; use an RSA key
 ```
 
@@ -47,19 +47,21 @@ version; look at what `whale version` says as well, as both installers do. Relea
 
 ## Using the Linux repositories
 
-Not published yet: `REPO_HOST_PLACEHOLDER` stands for a host that does not exist.
+The public key is available. Wait for the first stable repository before installing.
+Verify the downloaded key with `gpg --show-keys --fingerprint` before trusting it. The fingerprint is
+`3693 89D3 D580 0B02 A34D 4267 0244 8534 EA84 5C7C`.
 
 ```sh
 # Debian, Ubuntu
 sudo install -d -m 0755 /etc/apt/keyrings
-sudo curl -fsSL https://REPO_HOST_PLACEHOLDER/whalebridge/whalebridge.asc -o /etc/apt/keyrings/whalebridge.asc
-echo 'deb [signed-by=/etc/apt/keyrings/whalebridge.asc] https://REPO_HOST_PLACEHOLDER/whalebridge/apt stable main' |
+sudo curl -fsSL https://bridge.birditch.net/packages/whalebridge/whalebridge.asc -o /etc/apt/keyrings/whalebridge.asc
+echo 'deb [signed-by=/etc/apt/keyrings/whalebridge.asc] https://bridge.birditch.net/packages/whalebridge/apt stable main' |
     sudo tee /etc/apt/sources.list.d/whalebridge.list
 sudo apt-get update && sudo apt-get install whalebridge
 
 # Fedora, Rocky Linux, AlmaLinux
-sudo curl -fsSL https://REPO_HOST_PLACEHOLDER/whalebridge/whalebridge.asc -o /etc/pki/rpm-gpg/RPM-GPG-KEY-whalebridge
-sudo curl -fsSL https://REPO_HOST_PLACEHOLDER/whalebridge/whalebridge.repo -o /etc/yum.repos.d/whalebridge.repo
+sudo curl -fsSL https://bridge.birditch.net/packages/whalebridge/whalebridge.asc -o /etc/pki/rpm-gpg/RPM-GPG-KEY-whalebridge
+sudo curl -fsSL https://bridge.birditch.net/packages/whalebridge/whalebridge.repo -o /etc/yum.repos.d/whalebridge.repo
 sudo dnf install whalebridge
 ```
 
@@ -84,16 +86,19 @@ environment `channels`, restricted to `v*` tags; the signing key stays in the en
 | Channel | Secrets | Variables | Least permission |
 |---|---|---|---|
 | GitHub Release | `RELEASE_SIGNING_KEY` (required) | | PEM of the release key, in environment `release` |
-| Homebrew | `HOMEBREW_TAP_TOKEN` | `HOMEBREW_TAP`, default `Birditch/homebrew-tap` | Fine-grained token, that repository only, Contents read and write |
+| Homebrew | `HOMEBREW_TAP_DEPLOY_KEY` | `HOMEBREW_TAP`, default `Birditch/homebrew-tap` | Write deploy key for this tap only |
+| Scoop | `SCOOP_BUCKET_DEPLOY_KEY` | `SCOOP_BUCKET`, default `Birditch/scoop-bucket` | Write deploy key for this bucket only |
+| WinGet | `WINGET_DEPLOY_KEY` | `WINGET_FORK`, default `Birditch/winget-pkgs` | Write deploy key for this fork only |
+| Homebrew (alternative) | `HOMEBREW_TAP_TOKEN` | `HOMEBREW_TAP`, default `Birditch/homebrew-tap` | Fine-grained token, that repository only, Contents read and write |
 | APT, YUM/DNF | `LINUX_REPO_GPG_KEY`, `LINUX_REPO_SSH_KEY`, optional `LINUX_REPO_GPG_PASSPHRASE` | `LINUX_REPO_BASE_URL`, `LINUX_REPO_TARGET` (`user@host:/dir`), `LINUX_REPO_KNOWN_HOSTS` | An SSH account that can only rsync into that directory; a GPG key used for nothing else |
-| WinGet | `WINGET_TOKEN` | | Classic token with `public_repo`, for an account that may own a fork of `microsoft/winget-pkgs` |
-| Scoop | `SCOOP_BUCKET_TOKEN` | `SCOOP_BUCKET`, default `Birditch/scoop-bucket` | Fine-grained token, that repository only, Contents read and write |
+| WinGet (alternative) | `WINGET_TOKEN` | | Classic token with `public_repo`, for an account that may own a fork of `microsoft/winget-pkgs` |
+| Scoop (alternative) | `SCOOP_BUCKET_TOKEN` | `SCOOP_BUCKET`, default `Birditch/scoop-bucket` | Fine-grained token, that repository only, Contents read and write |
 
 The Linux repositories list the newest version only. WinGet publishes when Microsoft merges the pull request.
 
-To be arranged by the owner: the repositories `Birditch/homebrew-tap` and `Birditch/scoop-bucket` (each with a first
-commit), a GPG key and a host for the Linux repositories, the first WinGet submission (Microsoft's contributor
-agreement and review), and code signing certificates.
+The three Git repositories use separate deploy keys. For WinGet, review the four files via the link
+in the run summary and submit the pull request to Microsoft. A configured token takes precedence over
+the deploy key for its channel. With `WINGET_TOKEN` the workflow opens that pull request automatically.
 
 There are **no code signing certificates**. The Windows program and MSI have no Authenticode signature, so
 SmartScreen may warn about an unknown publisher and administrator prompts name none. The macOS programs are neither

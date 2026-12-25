@@ -105,11 +105,11 @@ flowchart LR
 | Windows 安装脚本（PowerShell） | `irm https://raw.githubusercontent.com/Birditch/WhaleBridge/main/install.ps1 \| iex` | 实验性、待发布 |
 | Debian、Ubuntu 安装包 | `sudo apt-get install ./whalebridge_0.4.0_amd64.deb` | 已实现、待发布 |
 | Fedora、RHEL 系安装包 | `sudo dnf install ./whalebridge-0.4.0-1.x86_64.rpm` | 已实现、待发布 |
-| APT、YUM 软件源 | — | 计划中，没有可用的仓库 |
-| Homebrew | `brew install birditch/tap/whalebridge` | 公式已实现、待发布；tap 仓库还没有建立 |
+| APT、YUM 软件源 | — | 已配置，待首次正式发布 |
+| Homebrew | `brew install birditch/tap/whalebridge` | tap 已创建，待正式发布 |
 | Windows MSI | `whalebridge-0.4.0-x64.msi`、`-arm64.msi` | 实验性、待发布：未签名；安装与卸载只在 GitHub 的 Windows 机器上跑过 |
 | WinGet | `winget install Birditch.WhaleBridge` | 清单已写好、待发布，没有提交 |
-| Scoop | — | 清单已写好、待发布，没有提交 |
+| Scoop | [添加 bucket 并安装](docs/guide.md#homebrewwingetscoop) | bucket 已创建，待正式发布 |
 
 从源码构建需要 Go，版本见 `go.mod`。要检出含有 0.4 的源码：
 

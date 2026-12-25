@@ -111,11 +111,11 @@ The full threat model and privacy notes are in [Security model](docs/en/security
 | Windows install script (PowerShell) | `irm https://raw.githubusercontent.com/Birditch/WhaleBridge/main/install.ps1 \| iex` | Experimental, awaiting release |
 | Debian, Ubuntu package | `sudo apt-get install ./whalebridge_0.4.0_amd64.deb` | Implemented, awaiting release |
 | Fedora, RHEL family package | `sudo dnf install ./whalebridge-0.4.0-1.x86_64.rpm` | Implemented, awaiting release |
-| APT, YUM repositories | — | Planned; there is no usable repository |
-| Homebrew | `brew install birditch/tap/whalebridge` | Formula implemented, awaiting release; the tap repository has not been created |
+| APT, YUM repositories | — | Configured, awaiting the first stable package |
+| Homebrew | `brew install birditch/tap/whalebridge` | Tap created, awaiting stable release |
 | Windows MSI | `whalebridge-0.4.0-x64.msi`, `-arm64.msi` | Experimental, awaiting release: unsigned; installing and removing it has only been run on GitHub's Windows machine |
 | WinGet | `winget install Birditch.WhaleBridge` | Manifest written, awaiting release, not submitted |
-| Scoop | — | Manifest written, awaiting release, not submitted |
+| Scoop | [Add the bucket and install](docs/en/guide.md#homebrew-winget-scoop) | Bucket created, awaiting stable release |
 
 Building from source needs Go; see `go.mod` for the version. Check out source that contains 0.4:
 
