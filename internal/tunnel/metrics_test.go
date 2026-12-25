@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -26,7 +27,10 @@ func TestVitalsCountWhatHappened(t *testing.T) {
 	must(t, call(l.Local, payload))
 	eventually(t, func() bool { return l.relay.Vitals().Active == 0 && l.relay.Vitals().Streams == 1 })
 	after := l.relay.Vitals()
-	if after.Setups != 1 || after.SetupSeconds <= 0 || after.SetupSeconds > 5 {
+	// The clock of Windows moves in steps longer than a setup over this path
+	// takes, and the time then reads as none: there zero is a reading.
+	short := after.SetupSeconds < 0 || after.SetupSeconds == 0 && runtime.GOOS != "windows"
+	if after.Setups != 1 || short || after.SetupSeconds > 5 {
 		t.Fatalf("建连耗时没有记下来：%d 次，%v 秒", after.Setups, after.SetupSeconds)
 	}
 	if after.Up != int64(len(payload)) || after.Down != int64(len(payload)) {
