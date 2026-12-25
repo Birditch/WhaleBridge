@@ -772,6 +772,19 @@ func TestReplacingInTwoSteps(t *testing.T) {
 	if e := agent.Swap(staged, exe, previous, true, true, failing(2, 3)); e == nil || !strings.Contains(e.Error(), "改名为 whale.exe") || content(previous) != "old" {
 		t.Fatalf("放不回去时应当说明怎么手动恢复：%v", e)
 	}
+	// Not to be kept: what is there to go back to stays what it was, and the
+	// program that was replaced goes, being run by nobody here.
+	aside := exe + ".failed"
+	fill()
+	must(t, os.WriteFile(previous, []byte("older"), 0755))
+	if e := agent.Swap(staged, exe, previous, false, true, os.Rename); e != nil || content(exe) != "new" || content(previous) != "older" || platform.Exists(aside) {
+		t.Fatalf("两步替换、不保留：%v", e)
+	}
+	fill()
+	must(t, os.WriteFile(previous, []byte("older"), 0755))
+	if e := agent.Swap(staged, exe, previous, false, true, failing(2)); e == nil || content(exe) != "old" || content(previous) != "older" || platform.Exists(aside) {
+		t.Fatalf("第二步失败时应当放回去，更早的那一份也不应动：%v", e)
+	}
 	// One step, as everywhere else: the old program is kept only when asked
 	// for, and not left lying about when the new one does not get in.
 	other := filepath.Join(dir, ".whale-previous")

@@ -181,6 +181,11 @@ func PreviousOf(exe string) string {
 	return filepath.Join(filepath.Dir(exe), ".whale-previous")
 }
 
+// asideOf is where a program goes that is no longer wanted and may still be
+// running: Windows lets it be moved and not deleted. It is deleted there once
+// it has ended.
+func asideOf(exe string) string { return exe + ".failed" }
+
 // What a check of a new program comes to.
 const (
 	CheckPassed = iota
@@ -318,21 +323,29 @@ func copyFile(from, to string) error {
 }
 
 // Swap puts the new program at staged in the place of exe. With keep the
-// program it replaces stays at previous. twoStep is the way of Windows, where
-// a running program cannot be overwritten but can be moved aside; when the
-// second step fails there, the first is undone, so that the computer is not
-// left without a program. rename is os.Rename, which tests replace.
+// program it replaces stays at previous; without it, what is there already
+// stays as it is. twoStep is the way of Windows, where a running program
+// cannot be overwritten but can be moved aside; when the second step fails
+// there, the first is undone, so that the computer is not left without a
+// program. rename is os.Rename, which tests replace.
 func Swap(staged, exe, previous string, keep, twoStep bool, rename func(from, to string) error) error {
 	if twoStep {
-		_ = os.Remove(previous)
-		if e := rename(exe, previous); e != nil {
+		aside := previous
+		if !keep {
+			aside = asideOf(exe)
+		}
+		_ = os.Remove(aside)
+		if e := rename(exe, aside); e != nil {
 			return errors.New("不能替换正在运行的程序")
 		}
 		if e := rename(staged, exe); e != nil {
-			if back := rename(previous, exe); back != nil {
-				return fmt.Errorf("新版本没能就位，原来的程序也没能放回去。请把 %s 改名为 %s", previous, filepath.Base(exe))
+			if back := rename(aside, exe); back != nil {
+				return fmt.Errorf("新版本没能就位，原来的程序也没能放回去。请把 %s 改名为 %s", aside, filepath.Base(exe))
 			}
 			return errors.New("新版本没能就位：" + filepath.Dir(exe) + " 不可写。原来的程序已经放回")
+		}
+		if !keep {
+			_ = os.Remove(aside) // works where nothing runs it any more
 		}
 		return nil
 	}
@@ -362,7 +375,7 @@ func putBack(previous, exe string) error {
 	}
 	if runtime.GOOS == "windows" {
 		// The running program is the one to go. It can only be moved.
-		failed := exe + ".failed"
+		failed := asideOf(exe)
 		_ = os.Remove(failed)
 		if e := os.Rename(exe, failed); e != nil {
 			return e
@@ -392,7 +405,7 @@ func SettleUpdate(dir, exe, running string) (proving, reverted bool, note string
 		// so does the one Windows could not delete while it ran.
 		_ = os.Remove(previous)
 		if runtime.GOOS == "windows" {
-			_ = os.Remove(exe + ".failed")
+			_ = os.Remove(asideOf(exe))
 		}
 		return false, false, ""
 	case p.To != running:
@@ -457,7 +470,8 @@ func Upgrade(ctx context.Context, p *Portal, r *hubapi.Manifest, exe, dir string
 	if !ok || e != nil || len(want) != sha256.Size || f.Size < 1 || f.Size > 256<<20 {
 		return "", errors.New("这个版本没有适用于本机系统的程序")
 	}
-	tmp, e := os.CreateTemp(filepath.Dir(exe), ".whale-update-*")
+	// Windows starts nothing whose name does not end the way AssetName does.
+	tmp, e := os.CreateTemp(filepath.Dir(exe), ".whale-update-*"+filepath.Ext(AssetName()))
 	if e != nil {
 		return "", errors.New("程序所在的目录不可写，无法自动更新：" + filepath.Dir(exe))
 	}
@@ -500,7 +514,7 @@ func Upgrade(ctx context.Context, p *Portal, r *hubapi.Manifest, exe, dir string
 	was := st
 	// An earlier update that has not proved itself yet is replaced in turn.
 	// What is kept to go back to stays the program from before both.
-	again := m != nil && runtime.GOOS != "windows" && st.Pending != nil && st.Pending.To == version.Current && platform.Exists(previous)
+	again := m != nil && st.Pending != nil && st.Pending.To == version.Current && platform.Exists(previous)
 	if m != nil {
 		from := version.Current
 		if again {
