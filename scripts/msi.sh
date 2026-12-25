@@ -34,8 +34,7 @@ for arch in amd64 arm64; do
     mkdir "$work/$arch"
     cp "$program" "$work/$arch/whale.exe"
 done
-# Each release and architecture has a product code of its own, and always the same one, so that
-# the WinGet manifest can name it.
+# Keep the MSI product code stable for each version and architecture.
 cat > "$work/build.sh" <<END
 version=${version%%-*}
 code_x64=$(python3 scripts/channels.py product-code "$version" x64)

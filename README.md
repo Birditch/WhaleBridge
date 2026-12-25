@@ -108,8 +108,7 @@ flowchart LR
 | APT、YUM 软件源 | — | 已配置，待首次正式发布 |
 | Homebrew | `brew install birditch/tap/whalebridge` | tap 已创建，待正式发布 |
 | Windows MSI | `whalebridge-0.4.0-x64.msi`、`-arm64.msi` | 实验性、待发布：未签名；安装与卸载只在 GitHub 的 Windows 机器上跑过 |
-| WinGet | `winget install Birditch.WhaleBridge` | 清单已写好、待发布，没有提交 |
-| Scoop | [添加 bucket 并安装](docs/guide.md#homebrewwingetscoop) | bucket 已创建，待正式发布 |
+| Scoop | [添加 bucket 并安装](docs/guide.md#homebrewscoop) | bucket 已创建，待正式发布 |
 
 从源码构建需要 Go，版本见 `go.mod`。要检出含有 0.4 的源码：
 

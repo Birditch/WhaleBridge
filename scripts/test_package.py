@@ -34,7 +34,7 @@ FILES = {
     "bench/load/Dockerfile": "FROM scratch\n", "bench/load/compose.yaml": "", "bench/load/.gitignore": "/raw/\n",
     "packaging/README.md": "", "packaging/nfpm.yaml": "", "packaging/tools.Dockerfile": "", "packaging/copyright": "",
     "packaging/systemd/whalebridge.service": "", "packaging/scripts/postinstall.sh": "", "packaging/windows/whalebridge.wxs": "",
-    "packaging/winget/Birditch.WhaleBridge.locale.zh-CN.yaml": "", "packaging/scoop/whalebridge.json": "",
+    "packaging/scoop/whalebridge.json": "",
     "scripts/setup.py": "", "scripts/demo.py": "", "scripts/compose_smoke.py": "", "scripts/build.sh": "#!/bin/sh\n",
 }
 

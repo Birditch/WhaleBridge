@@ -12,7 +12,7 @@ How WhaleBridge gets from `dist/` to a user's computer. Nothing here publishes b
 | `allowed_signers` | The release key, for `ssh-keygen -Y verify` |
 | `nfpm.yaml`, `scripts/`, `systemd/`, `copyright` | The deb and rpm |
 | `windows/whalebridge.wxs` | The MSI |
-| `winget/`, `scoop/` | Manifest templates, filled by `scripts/channels.py` |
+| `scoop/` | Manifest template, filled by `scripts/channels.py` |
 | `tools.Dockerfile` | msitools, createrepo_c, apt-ftparchive, rpmsign, for computers without them |
 | `../scripts/{packages,msi,repo}.sh`, `../scripts/channels.py` | The builders, below |
 | `../scripts/package.py formula` | The Homebrew formula |
@@ -27,7 +27,7 @@ Needs Go, Python 3.11 and Docker. Bash 3.2 is enough.
 ./scripts/packages.sh 0.4.0 out                  # deb and rpm, amd64 and arm64
 ./scripts/msi.sh 0.4.0 out                       # msi, x64 and arm64
 ./scripts/release.sh v0.4.0                      # all assets, checked, into .release/
-python3 scripts/channels.py winget v0.4.0 .release   # and "scoop"; into dist/channels/
+python3 scripts/channels.py scoop v0.4.0 .release    # into dist/channels/
 REPO_GPG_KEY_FILE=repo-private.asc REPO_BASE_URL=https://bridge.birditch.net/packages/whalebridge \
     ./scripts/repo.sh out repo                   # APT and YUM/DNF repositories; use an RSA key
 ```
@@ -88,17 +88,13 @@ environment `channels`, restricted to `v*` tags; the signing key stays in the en
 | GitHub Release | `RELEASE_SIGNING_KEY` (required) | | PEM of the release key, in environment `release` |
 | Homebrew | `HOMEBREW_TAP_DEPLOY_KEY` | `HOMEBREW_TAP`, default `Birditch/homebrew-tap` | Write deploy key for this tap only |
 | Scoop | `SCOOP_BUCKET_DEPLOY_KEY` | `SCOOP_BUCKET`, default `Birditch/scoop-bucket` | Write deploy key for this bucket only |
-| WinGet | `WINGET_DEPLOY_KEY` | `WINGET_FORK`, default `Birditch/winget-pkgs` | Write deploy key for this fork only |
 | Homebrew (alternative) | `HOMEBREW_TAP_TOKEN` | `HOMEBREW_TAP`, default `Birditch/homebrew-tap` | Fine-grained token, that repository only, Contents read and write |
 | APT, YUM/DNF | `LINUX_REPO_GPG_KEY`, `LINUX_REPO_SSH_KEY`, optional `LINUX_REPO_GPG_PASSPHRASE` | `LINUX_REPO_BASE_URL`, `LINUX_REPO_TARGET` (`user@host:/dir`), `LINUX_REPO_KNOWN_HOSTS` | An SSH account that can only rsync into that directory; a GPG key used for nothing else |
-| WinGet (alternative) | `WINGET_TOKEN` | | Classic token with `public_repo`, for an account that may own a fork of `microsoft/winget-pkgs` |
 | Scoop (alternative) | `SCOOP_BUCKET_TOKEN` | `SCOOP_BUCKET`, default `Birditch/scoop-bucket` | Fine-grained token, that repository only, Contents read and write |
 
-The Linux repositories list the newest version only. WinGet publishes when Microsoft merges the pull request.
-
-The three Git repositories use separate deploy keys. For WinGet, review the four files via the link
-in the run summary and submit the pull request to Microsoft. A configured token takes precedence over
-the deploy key for its channel. With `WINGET_TOKEN` the workflow opens that pull request automatically.
+GitHub Actions updates Homebrew, Scoop and the Linux repositories on stable releases.
+The tap and bucket use separate deploy keys. A configured token takes precedence over
+the deploy key for its channel. The Linux repositories list the newest version only.
 
 There are **no code signing certificates**. The Windows program and MSI have no Authenticode signature, so
 SmartScreen may warn about an unknown publisher and administrator prompts name none. The macOS programs are neither
@@ -122,7 +118,7 @@ Containers were arm64 unless noted. Keys were throwaway ones.
 | Repositories | `apt-get install` and `dnf install` with signature checks on those five; altered lists, altered packages, a foreign key and (rpm) an unsigned package were refused |
 | MSI x64 | Tables with `msiinfo`; Wine on emulated amd64: silent install, PATH, upgrade keeps the service registered, removal deletes program, PATH entry and service |
 | MSI arm64 | Tables only. wixl has no arm64, `msi.sh` sets the platform afterwards |
-| WinGet, Scoop | Validated against the WinGet 1.12.0 and Scoop JSON schemas |
+| Scoop | Validated against the Scoop JSON schema |
 | Signatures | Output of `sign-release.go` and of the workflow step is byte for byte that of `ssh-keygen -Y sign`; changed file and other namespace refused |
 | Formula | `ruby -c`; `brew style` 4.6.20: only comments wanted at the top of files outside a tap |
 | Release | `release.sh v0.4.0-rc.1` and `v0.4.0` in a scratch copy; `actionlint` 1.7.12; the signing, gate, upload and publishing steps run against stand-ins |
@@ -134,7 +130,7 @@ package, no signature on the rpm (`repo.sh` signs its copies), and a symlink sto
 PowerShell 5.1, arm64); starting the service after an MSI upgrade; refusal of a downgrade by MSI after an earlier
 upgrade (refused in Wine after a fresh install; Wine loses the registration on upgrade); the system-wide service on
 real hardware, on amd64 and across suspend and resume; `brew install`, `brew services` and `brew audit`; Scoop's
-`autoupdate`; rsync over SSH; and every workflow on GitHub, including the real tokens and the pull request to WinGet.
+`autoupdate`; rsync over SSH; and every workflow on GitHub, including the real tokens.
 
 **Since then (2026-12-25):** the workflows have run on GitHub. CI passed on a pull request and on `main`, which
 includes installing and removing the deb and the rpm in the five distribution containers. The x64 MSI was installed
@@ -142,8 +138,7 @@ and removed on a GitHub-hosted Windows runner: `whale.exe version` ran, the dire
 and removing the package took the program, the `PATH` entry and a service registered by hand for the test with it,
 and left the state directory. Nobody signed in, so the service itself was never started. The release workflow ran
 from the tag to the release for `v0.4.0-rc.1`. Still not verified: `install.ps1`, the service and replacing a
-running program on real Windows, Windows PowerShell 5.1, Windows on arm64, the channel jobs with their real tokens,
-and the pull request to WinGet.
+running program on real Windows, Windows PowerShell 5.1, Windows on arm64 and the channel jobs with their real credentials.
 
 ### The system-wide service, end to end
 

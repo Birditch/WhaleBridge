@@ -114,8 +114,7 @@ The full threat model and privacy notes are in [Security model](docs/en/security
 | APT, YUM repositories | — | Configured, awaiting the first stable package |
 | Homebrew | `brew install birditch/tap/whalebridge` | Tap created, awaiting stable release |
 | Windows MSI | `whalebridge-0.4.0-x64.msi`, `-arm64.msi` | Experimental, awaiting release: unsigned; installing and removing it has only been run on GitHub's Windows machine |
-| WinGet | `winget install Birditch.WhaleBridge` | Manifest written, awaiting release, not submitted |
-| Scoop | [Add the bucket and install](docs/en/guide.md#homebrew-winget-scoop) | Bucket created, awaiting stable release |
+| Scoop | [Add the bucket and install](docs/en/guide.md#homebrew-scoop) | Bucket created, awaiting stable release |
 
 Building from source needs Go; see `go.mod` for the version. Check out source that contains 0.4:
 

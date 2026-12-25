@@ -63,7 +63,7 @@ ALLOW = re.compile("|".join(f"(?:{rule})" for rule in (
     r"examples/[\w.-]+\.yaml",
     r"scripts/[\w.-]+\.(?:py|sh|yaml|go)",
     r"packaging/(?:README\.md|nfpm\.yaml|tools\.Dockerfile|copyright|allowed_signers)",
-    r"packaging/(?:systemd/[\w@-]+\.service|scripts/[\w-]+\.sh|windows/[\w-]+\.wxs|winget/[\w.-]+\.yaml|scoop/[\w-]+\.json)",
+    r"packaging/(?:systemd/[\w@-]+\.service|scripts/[\w-]+\.sh|windows/[\w-]+\.wxs|scoop/[\w-]+\.json)",
     rf"bench/{DIRS}(?:[\w-]+\.(?:go|py|sh|md|yaml)|go\.(?:mod|sum)|Dockerfile|\.dockerignore|\.gitignore)",
 )), re.ASCII)
 

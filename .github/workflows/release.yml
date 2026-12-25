@@ -166,7 +166,6 @@ jobs:
       git_channels: ${{ steps.ready.outputs.git_channels }}
       homebrew: ${{ steps.ready.outputs.homebrew }}
       linux: ${{ steps.ready.outputs.linux }}
-      winget: ${{ steps.ready.outputs.winget }}
       scoop: ${{ steps.ready.outputs.scoop }}
     steps:
       - name: See which channels are set up
@@ -181,8 +180,6 @@ jobs:
           LINUX_REPO_BASE_URL: ${{ vars.LINUX_REPO_BASE_URL != '' }}
           LINUX_REPO_TARGET: ${{ vars.LINUX_REPO_TARGET != '' }}
           LINUX_REPO_KNOWN_HOSTS: ${{ vars.LINUX_REPO_KNOWN_HOSTS != '' }}
-          WINGET_TOKEN: ${{ secrets.WINGET_TOKEN != '' }}
-          WINGET_DEPLOY_KEY: ${{ secrets.WINGET_DEPLOY_KEY != '' }}
           SCOOP_BUCKET_TOKEN: ${{ secrets.SCOOP_BUCKET_TOKEN != '' }}
           SCOOP_BUCKET_DEPLOY_KEY: ${{ secrets.SCOOP_BUCKET_DEPLOY_KEY != '' }}
         run: |
@@ -209,7 +206,6 @@ jobs:
           }
           manifest homebrew 'Homebrew tap' HOMEBREW_TAP
           channel linux 'APT 与 YUM/DNF 仓库' LINUX_REPO_GPG_KEY LINUX_REPO_SSH_KEY LINUX_REPO_BASE_URL LINUX_REPO_TARGET LINUX_REPO_KNOWN_HOSTS
-          manifest winget WinGet WINGET
           manifest scoop 'Scoop bucket' SCOOP_BUCKET
           echo "git_channels=$(jq -cn --args '$ARGS.positional' "${git_channels[@]}")" >> "$GITHUB_OUTPUT"
 
@@ -235,32 +231,21 @@ jobs:
         env:
           CHANNEL: ${{ matrix.channel }}
           TAG: ${{ github.ref_name }}
-          DEPLOY_KEY: ${{ secrets[matrix.channel == 'homebrew' && 'HOMEBREW_TAP_DEPLOY_KEY' || matrix.channel == 'scoop' && 'SCOOP_BUCKET_DEPLOY_KEY' || 'WINGET_DEPLOY_KEY'] }}
+          DEPLOY_KEY: ${{ secrets[matrix.channel == 'homebrew' && 'HOMEBREW_TAP_DEPLOY_KEY' || 'SCOOP_BUCKET_DEPLOY_KEY'] }}
           TAP: ${{ vars.HOMEBREW_TAP || 'Birditch/homebrew-tap' }}
           BUCKET: ${{ vars.SCOOP_BUCKET || 'Birditch/scoop-bucket' }}
-          FORK: ${{ vars.WINGET_FORK || 'Birditch/winget-pkgs' }}
         run: |
           set -euo pipefail
           version=${TAG#v}
-          branch=main
           case "$CHANNEL" in
             homebrew)
               dest=$TAP
-              source=$dest
-              files=(release/assets/whalebridge.rb)
+              file=release/assets/whalebridge.rb
               directory=Formula ;;
             scoop)
               dest=$BUCKET
-              source=$dest
-              files=(release/channels/bucket/whalebridge.json)
+              file=release/channels/bucket/whalebridge.json
               directory=bucket ;;
-            winget)
-              dest=$FORK
-              source=microsoft/winget-pkgs
-              branch=Birditch.WhaleBridge-$version
-              directory=manifests/b/Birditch/WhaleBridge/$version
-              files=(release/channels/"$directory"/*.yaml)
-              test "${#files[@]}" -eq 4 ;;
             *) exit 1 ;;
           esac
           umask 077
@@ -270,22 +255,16 @@ jobs:
           unset DEPLOY_KEY
           echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > "$ssh/known_hosts"
           export GIT_SSH_COMMAND="ssh -F /dev/null -i $ssh/key -o IdentitiesOnly=yes -o UserKnownHostsFile=$ssh/known_hosts -o StrictHostKeyChecking=yes -o BatchMode=yes"
-          # Start WinGet from the current upstream tree, without downloading its many unrelated manifests.
-          git clone --depth 1 --filter=blob:none --no-checkout "https://github.com/$source.git" target
+          git clone --depth 1 --branch main --no-checkout "https://github.com/$dest.git" target
           git -C target read-tree HEAD
-          for file in "${files[@]}"; do
-            blob=$(git -C target hash-object -w --stdin < "$file")
-            git -C target update-index --add --cacheinfo "100644,$blob,$directory/${file##*/}"
-          done
-          tree=$(git -C target write-tree --missing-ok)
+          blob=$(git -C target hash-object -w --stdin < "$file")
+          git -C target update-index --add --cacheinfo "100644,$blob,$directory/${file##*/}"
+          tree=$(git -C target write-tree)
           commit=$(git -C target -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
             commit-tree "$tree" -p HEAD -m "WhaleBridge $version")
           remote="git@github.com:$dest.git"
-          git -C target push "$remote" "$commit:refs/heads/$branch"
-          test "$(git ls-remote "$remote" "refs/heads/$branch" | cut -f1)" = "$commit"
-          if [ "$CHANNEL" = winget ]; then
-            echo "WinGet 清单已推送到 ${dest}。请[核对并提交微软审核](https://github.com/$source/compare/master...${dest%/*}:$branch?expand=1)。" >> "$GITHUB_STEP_SUMMARY"
-          fi
+          git -C target push "$remote" "$commit:refs/heads/main"
+          test "$(git ls-remote "$remote" "refs/heads/main" | cut -f1)" = "$commit"
 
   homebrew:
     needs: channels
@@ -365,43 +344,6 @@ jobs:
             curl -fsSL --retry 3 -H 'Cache-Control: no-cache' "$BASE/$file" | cmp - "$RUNNER_TEMP/repo/$file"
           done
           echo "$BASE 上提供的就是这一版"
-
-  winget:
-    needs: channels
-    if: ${{ needs.channels.outputs.winget == 'true' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    environment: channels
-    permissions: {}
-    steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: release
-          path: release
-      - name: Propose the manifests to microsoft/winget-pkgs
-        env:
-          GH_TOKEN: ${{ secrets.WINGET_TOKEN }}
-          TAG: ${{ github.ref_name }}
-        run: |
-          version=${TAG#v}
-          upstream=microsoft/winget-pkgs
-          package=manifests/b/Birditch/WhaleBridge
-          branch=Birditch.WhaleBridge-$version
-          fork=$(gh api user --jq .login)/winget-pkgs
-          kind='New version'
-          gh api "repos/$upstream/contents/$package" --silent 2>/dev/null || kind='New package'
-          gh repo fork "$upstream" --clone=false
-          gh repo sync "$fork" --source "$upstream" --branch master
-          base=$(gh api "repos/$fork/git/ref/heads/master" --jq .object.sha)
-          gh api "repos/$fork/git/refs" -f ref="refs/heads/$branch" -f sha="$base" --silent
-          for file in "release/channels/$package/$version"/*.yaml; do
-            gh api -X PUT "repos/$fork/contents/$package/$version/${file##*/}" -f branch="$branch" \
-              -f message="Birditch.WhaleBridge $version" -f content="$(base64 -w 0 "$file")" --silent
-          done
-          address=$(gh pr create --repo "$upstream" --base master --head "${fork%/*}:$branch" \
-            --title "$kind: Birditch.WhaleBridge version $version" \
-            --body "https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG")
-          echo "::notice title=WinGet 等待审核::已提交 ${address}。微软合并之前，winget 里还没有这一版"
 
   scoop:
     needs: channels

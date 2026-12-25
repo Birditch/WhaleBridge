@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
-"""Fill the manifests for WinGet and Scoop from the files of one release. Never submits anything.
+"""Fill the Scoop manifest from the files of one release. Never submits anything.
 
-    scripts/channels.py winget v0.4.0 .release [-o dist/channels]
     scripts/channels.py scoop v0.4.0 .release [-o dist/channels]
     scripts/channels.py product-code 0.4.0 x64
 
-The templates are in packaging/winget and packaging/scoop. Digests are computed from the
+The template is in packaging/scoop. Digests are computed from the
 files themselves and must agree with the SHA256SUMS beside them.
 """
 import argparse
@@ -38,37 +37,27 @@ def fill(text, tag, directory):
     for mark, value in (("VERSION", version), ("TAG", tag), ("URL", f"{package.REPOSITORY}/releases/download/{tag}")):
         text = text.replace("{{" + mark + "}}", value)
     text = re.sub(r"\{\{SHA256:([\w.-]+)\}\}", digest, text)
-    text = re.sub(r"\{\{PRODUCT_CODE:(\w+)\}\}", lambda found: "{" + product_code(version, found[1]) + "}", text)
     if "{{" in text:
         raise SystemExit("模板里有不认识的标记")
     return text
 
 
-def generate(channel, tag, directory, output):
-    """Write the manifests and return their paths."""
-    if channel == "winget":
-        # The layout of microsoft/winget-pkgs.
-        target = output / "manifests" / "b" / "Birditch" / "WhaleBridge" / tag[1:]
-        files = {target / path.name: fill(path.read_text(encoding="utf-8"), tag, directory)
-                 for path in sorted((PACKAGING / "winget").glob("*.yaml"))}
-    else:
-        text = fill((PACKAGING / "scoop" / "whalebridge.json").read_text(encoding="utf-8"), tag, directory)
-        json.loads(text)
-        files = {output / "bucket" / "whalebridge.json": text}
-    for path, text in files.items():
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8", newline="\n")
-    return list(files)
+def generate_scoop(tag, directory, output):
+    text = fill((PACKAGING / "scoop" / "whalebridge.json").read_text(encoding="utf-8"), tag, directory)
+    json.loads(text)
+    path = output / "bucket" / "whalebridge.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8", newline="\n")
+    return path
 
 
 def main():
-    parser = argparse.ArgumentParser(description="按发布文件生成 WinGet 与 Scoop 清单，不提交")
+    parser = argparse.ArgumentParser(description="生成 Scoop 清单或 MSI 产品代码")
     sub = parser.add_subparsers(dest="action", required=True)
-    for name in ("winget", "scoop"):
-        command = sub.add_parser(name)
-        command.add_argument("tag")
-        command.add_argument("directory", type=Path, help="发布资产所在目录")
-        command.add_argument("-o", "--output", type=Path, default=Path("dist/channels"))
+    command = sub.add_parser("scoop")
+    command.add_argument("tag")
+    command.add_argument("directory", type=Path, help="发布资产所在目录")
+    command.add_argument("-o", "--output", type=Path, default=Path("dist/channels"))
     command = sub.add_parser("product-code")
     command.add_argument("version")
     command.add_argument("arch", choices=("x64", "arm64"))
@@ -77,9 +66,8 @@ def main():
         print(product_code(args.version, args.arch))
         return
     if not re.fullmatch("v" + package.SEMVER, args.tag):
-        raise SystemExit(f"这些渠道只收稳定版本 v主.次.修订，收到 {args.tag!r}")
-    for path in generate(args.action, args.tag, args.directory, args.output):
-        print(path)
+        raise SystemExit(f"Scoop 只收稳定版本 v主.次.修订，收到 {args.tag!r}")
+    print(generate_scoop(args.tag, args.directory, args.output))
 
 
 if __name__ == "__main__":

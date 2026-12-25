@@ -25,9 +25,9 @@ Contents: [Installation](#installation) · [Logging in](#logging-in) · [Exposin
 | [PowerShell install script](#windows) | Windows | Experimental, awaiting release |
 | [deb and rpm packages](#deb-and-rpm-packages) | Linux | Implemented, awaiting release |
 | APT, YUM repositories | Linux | Configured, awaiting the first stable package |
-| [Homebrew](#homebrew-winget-scoop) | macOS, Linux | Tap created, awaiting stable release |
+| [Homebrew](#homebrew-scoop) | macOS, Linux | Tap created, awaiting stable release |
 | [MSI package](#windows) | Windows | Experimental, awaiting release: no code signature; installing and removing it has only been run on GitHub's Windows machine |
-| [WinGet, Scoop](#homebrew-winget-scoop) | Windows | Manifests written, awaiting release, neither has been submitted |
+| [Scoop](#homebrew-scoop) | Windows | Bucket created, awaiting stable release |
 
 The exact progress of each channel is in the [release documentation](../releasing.md) (in Chinese).
 
@@ -88,9 +88,9 @@ sudo whale --system login
 
 Installing does not enable the service by itself; it is enabled when you log in. Once installed, a `whale` command with `sudo` means this machine's service, and `--system` can be left out; without `sudo` it means your own, and the two have nothing to do with each other. This kind of installation is updated by the package manager, and `whale` does not replace the program itself: after a new package is installed, the background service switches to the new version by itself when it is idle.
 
-### Homebrew, WinGet, Scoop
+### Homebrew, Scoop
 
-**Wait for the first stable packages.** With Homebrew run `brew install birditch/tap/whalebridge`. With Scoop run `scoop bucket add birditch https://github.com/Birditch/scoop-bucket` followed by `scoop install birditch/whalebridge`. After Microsoft merges the manifests, run `winget install --id Birditch.WhaleBridge -e` for WinGet.
+**Wait for the first stable packages.** With Homebrew run `brew install birditch/tap/whalebridge`. With Scoop run `scoop bucket add birditch https://github.com/Birditch/scoop-bucket` followed by `scoop install birditch/whalebridge`.
 
 ### Windows
 

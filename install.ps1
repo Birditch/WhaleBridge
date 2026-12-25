@@ -125,7 +125,7 @@ function Get-Keeper([string]$Path) {
     $marker = Join-Path (Split-Path $Path) 'managed'
     if (-not (Test-Path -LiteralPath $marker -PathType Leaf)) { return $null }
     switch ("$(Get-Content -LiteralPath $marker -TotalCount 1)".Trim()) {
-        'msi' { return 'winget upgrade Birditch.WhaleBridge，或安装新版本的 .msi' }
+        'msi' { return '安装新版本的 .msi' }
         'scoop' { return 'scoop update whalebridge' }
         default { return '安装它的那个包管理器' }
     }
