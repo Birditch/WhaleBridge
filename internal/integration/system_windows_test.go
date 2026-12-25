@@ -82,3 +82,46 @@ func TestStateOfTheMachineIsClosedToOthers(t *testing.T) {
 		}
 	}
 }
+
+// The state directory is how others can tell that the machine has a service
+// of its own. An administrator who only asked something has not given it one.
+func TestAskingLeavesNoStateOfTheMachine(t *testing.T) {
+	place := commonPlace(t)
+	dir := filepath.Join(place, "WhaleBridge")
+	enter := func() {
+		t.Helper()
+		scoped(t, "system")
+		must(t, platform.EnterScope(false))
+		if everybody, list := open(t, dir); everybody {
+			t.Fatalf("状态目录应当只有系统、管理员和服务账户能打开：%s", list)
+		}
+	}
+	noted := func() bool {
+		scoped(t, "user")
+		return platform.MachineNote() != ""
+	}
+
+	enter()
+	platform.LeaveScope()
+	if platform.Exists(dir) || noted() {
+		t.Fatal("命令没有写下任何东西，不应留下状态目录，也不应让别人以为这台机器有系统级的服务")
+	}
+
+	// What signed the machine in stays.
+	enter()
+	must(t, os.WriteFile(filepath.Join(dir, "whale.yaml"), []byte("x"), 0600))
+	platform.LeaveScope()
+	if !platform.Exists(filepath.Join(dir, "whale.yaml")) || !noted() {
+		t.Fatal("有登记的状态目录应当留着")
+	}
+	must(t, os.RemoveAll(dir))
+
+	// A directory somebody else made is closed to others, and is not this
+	// command's to take away.
+	must(t, os.Mkdir(dir, 0700))
+	enter()
+	platform.LeaveScope()
+	if !platform.Exists(dir) {
+		t.Fatal("原来就有的目录不应删除")
+	}
+}

@@ -72,6 +72,19 @@ func EnterScope(daemon bool) error {
 	return enterSystem(daemon)
 }
 
+// LeaveScope ends what EnterScope began, once the command is done. A state
+// directory that was made for the command and has nothing in it goes again: a
+// command that did not sign the machine in leaves no trace of having asked.
+func LeaveScope() {
+	if fresh != "" {
+		_ = os.Remove(fresh) // removes a directory only when it is empty
+		fresh = ""
+	}
+}
+
+// fresh is the state directory EnterScope had to make for this command.
+var fresh string
+
 // MakeStateDir makes the state directory where there is none, for its owner
 // alone, and says whether it did. Every place that may have to make it goes
 // through here: that of the machine's service on Windows is protected by an

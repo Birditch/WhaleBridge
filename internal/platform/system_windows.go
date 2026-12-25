@@ -100,6 +100,7 @@ func enterSystem(bool) error {
 		return errors.New("不能创建状态目录 " + dir)
 	}
 	if made {
+		fresh = dir
 		return nil
 	}
 	// One that was there may have been made by something else.
