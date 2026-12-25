@@ -816,8 +816,7 @@ func TestCheckOfANewProgram(t *testing.T) {
 	// The relay is not there.
 	path := filepath.Join(dir, "whale.yaml")
 	good := content(path)
-	gone, e := net.Listen("tcp", "127.0.0.1:0")
-	must(t, e)
+	gone := listener(t)
 	elsewhere, e := agent.ReadState(dir)
 	must(t, e)
 	elsewhere.Relay = gone.Addr().String()
@@ -949,8 +948,7 @@ func TestKnock(t *testing.T) {
 		t.Fatalf("中继的证书不可信时握手应当失败：%v", e)
 	}
 	nobody := calling(issue(known, knownKey, "device", x509.ExtKeyUsageClientAuth))
-	closed, e := net.Listen("tcp", "127.0.0.1:0")
-	must(t, e)
+	closed := listener(t)
 	nobody.Server, nobody.Dial = closed.Addr().String(), time.Second
 	closed.Close()
 	if e := agent.TryRelay(ctx, nobody); e == nil || !strings.Contains(e.Error(), "连不上中继") {

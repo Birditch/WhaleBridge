@@ -664,15 +664,24 @@ func TestHubQuotaAndReplace(t *testing.T) {
 	local, e := r.reach(laptop, "书房/echo")
 	must(t, e)
 	eventually(t, func() bool { return call(local, []byte("warm")) == nil })
-	hold, e := net.Dial("tcp", local)
-	must(t, e)
+	// The one before counts until the relay has seen it end, which may be a
+	// moment after whoever made it has its answer.
+	var hold net.Conn
+	eventually(t, func() bool {
+		if hold, e = net.Dial("tcp", local); e != nil {
+			return false
+		}
+		_, e = hold.Write([]byte("hold"))
+		if e == nil {
+			hold.SetReadDeadline(time.Now().Add(3 * time.Second))
+			_, e = io.ReadFull(hold, make([]byte, 4))
+		}
+		if e != nil {
+			hold.Close()
+		}
+		return e == nil
+	})
 	defer hold.Close()
-	_, e = hold.Write([]byte("hold"))
-	must(t, e)
-	buf := make([]byte, 4)
-	hold.SetReadDeadline(time.Now().Add(3 * time.Second))
-	_, e = io.ReadFull(hold, buf)
-	must(t, e)
 	if call(local, []byte("second")) == nil {
 		t.Fatal("超过并发上限的请求没有被拒绝")
 	}
