@@ -129,6 +129,17 @@ func cut(e error) bool {
 	return errors.Is(e, io.EOF) || errors.Is(e, io.ErrUnexpectedEOF) || reset(e)
 }
 
+// unmade reads the error of a connection that could not be made. One that the
+// other side accepted and cut at once is reported by the system either as
+// made and then reset, or as never made, whichever it notices first. It is
+// the same event both times, and is read as the cut it is.
+func unmade(e error) error {
+	if reset(e) {
+		return errors.Join(errSilent, e)
+	}
+	return e
+}
+
 // enter blocks until the caller may dial. probe is true for the one caller
 // that tests a shut gate.
 func (gt *gate) enter(lead bool) (probe, ok bool) {
@@ -373,7 +384,7 @@ func (g *Engine) dial(ctx context.Context, t *Tunnel, role byte, probe bool) (*t
 	}
 	raw, e := open(ctx, g.Server)
 	if e != nil {
-		return nil, e
+		return nil, unmade(e)
 	}
 	if probe {
 		t.gate.heard()
