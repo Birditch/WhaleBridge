@@ -142,8 +142,14 @@ On GitHub's Windows Server 2025 machines CI also runs `scripts/test_install_ps1.
 5.1 and PowerShell 7, the tests that replace and remove a running program, and `TestTheServiceOfThisWindows`, which
 signs in, lets Windows run the service as LocalService, reaches a service through it, restarts and stops it, and
 checks that `whale uninstall` leaves nothing. `install.ps1` was also run there by hand against the published
-`v0.4.0-rc.1`, in both PowerShells. Still not verified: any of this on a personal Windows computer, Windows on arm64
-and the channel jobs with their real credentials.
+`v0.4.0-rc.1`, in both PowerShells.
+
+**After v0.4.0 was released (2026-12-25):** the channel jobs ran for the first time with their real credentials and
+passed, rsync over SSH included. 0.4.0 was then installed from every channel on GitHub's machines: `brew install`,
+`brew test` and `brew uninstall` on macOS arm64 and Ubuntu amd64; the APT and YUM repositories in the five
+distributions, with signature checks on; Scoop and `install.ps1` on Windows Server 2025. `brew audit --strict` has one
+remark, that the `version` line repeats what the address says. Still not verified: any of this on a personal computer,
+Windows on arm64, `brew services`, and Scoop's `autoupdate`.
 
 ### The system-wide service, end to end
 
