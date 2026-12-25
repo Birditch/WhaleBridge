@@ -31,6 +31,10 @@ import (
 	"whalebridge/internal/tunnel"
 )
 
+// portsFrom is where the ports begin that listener takes in this package. The
+// tests of internal/tunnel have the ones after them.
+const portsFrom = 25000
+
 // hubRig is a relay with a hub, a stand-in for GitHub and helpers that act
 // like a browser and like the command line.
 type hubRig struct {
