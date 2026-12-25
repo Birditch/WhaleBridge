@@ -2,7 +2,7 @@
 
 本文从安装写到卸载，对应 `whale` 0.4。每条命令的全部选项见[命令行参考](cli.md)，出了问题见[故障排查](troubleshooting.md)。
 
-> **0.4 的正式版还没有发布。** 目前能用的安装方式是：装候选版本 [v0.4.0-rc.1](https://github.com/Birditch/WhaleBridge/releases/tag/v0.4.0-rc.1)，从源码构建，或者从一个已经运行 0.4 的门户安装。官方门户还没有升级到 0.4，现在要登录，得有一个自建的 0.4 门户。GitHub Releases 上标着 Latest 的 v0.2.0 是旧版本，用法完全不同，不适用本文。
+> 0.2.0 的用法完全不同，不适用本文。从旧版本过来，先看[迁移说明](migration.md)。
 
 几个词：
 
@@ -17,21 +17,21 @@
 
 | 方式 | 平台 | 状态 |
 |---|---|---|
-| [从源码构建](#从源码构建) | 全部 | 已实现，现在就能用 |
-| [从门户安装](#从门户安装) | macOS、Linux | 已实现、待发布：那个门户要先运行 0.4 |
-| [从 GitHub 安装脚本或 Release 下载](#从-github-安装) | macOS、Linux | 已实现、待发布。不写 `--version` 下载到的是旧版 v0.2.0；加 `--version v0.4.0-rc.1` 可以装候选版本 |
-| [PowerShell 安装脚本](#windows) | Windows | 实验性、待发布 |
-| [deb、rpm 安装包](#debrpm-安装包) | Linux | 已实现、待发布 |
-| APT、YUM 软件源 | Linux | 已配置，待首次正式发布 |
-| [Homebrew](#homebrewscoop) | macOS、Linux | tap 已创建，待正式发布 |
-| [MSI 安装包](#windows) | Windows | 实验性、待发布：没有代码签名；只在 GitHub 的 Windows 机器上装过 |
-| [Scoop](#homebrewscoop) | Windows | bucket 已创建，待正式发布 |
+| [从门户安装](#从门户安装) | macOS、Linux | 可用 |
+| [从 GitHub 安装脚本或 Release 下载](#从-github-安装) | macOS、Linux | 可用 |
+| [Homebrew](#homebrewscoop) | macOS、Linux | 可用 |
+| [deb、rpm 安装包](#debrpm-安装包) | Linux | 可用 |
+| [APT、YUM 软件源](#aptyum-软件源) | Linux | 可用 |
+| [PowerShell 安装脚本](#windows) | Windows | 实验性 |
+| [MSI 安装包](#windows) | Windows | 实验性：没有代码签名；只在 GitHub 的 Windows 机器上装过 |
+| [Scoop](#homebrewscoop) | Windows | 实验性 |
+| [从源码构建](#从源码构建) | 全部 | 可用 |
 
-各渠道的准确进度见[发布说明](releasing.md)。
+每个渠道验证到了哪一步见[发布手册](releasing.md#分发渠道)。
 
 ### 从源码构建
 
-需要 Go，最低版本见 `go.mod`。检出含有 0.4 的源码后：
+需要 Go，最低版本见 `go.mod`。检出源码后：
 
 ```sh
 go build -o whale ./cmd/whale
@@ -46,19 +46,17 @@ mkdir -p ~/.local/bin && mv whale ~/.local/bin/whale
 ### 从门户安装
 
 ```sh
-curl -fsSL https://bridge.example.com/install.sh | sh                 # 只安装
-curl -fsSL https://bridge.example.com/install.sh | sh -s -- login     # 安装后接着登录
+curl -fsSL https://bridge.birditch.net/install.sh | sh                 # 只安装
+curl -fsSL https://bridge.birditch.net/install.sh | sh -s -- login     # 安装后接着登录
 ```
 
-换成你的门户地址。脚本下载对应系统的程序，核对 SHA-256，装到 `~/.local/bin/whale`，不需要管理员权限。这个目录不在 `PATH` 里时，它在你的 shell 配置文件里加一小段带标记的设置，新开的终端里生效，卸载时会去掉。
+自建的门户换成它的地址。脚本下载对应系统的程序，核对 SHA-256，装到 `~/.local/bin/whale`，不需要管理员权限。这个目录不在 `PATH` 里时，它在你的 shell 配置文件里加一小段带标记的设置，新开的终端里生效，卸载时会去掉。
 
 `login`（或 `up`）后面可以接着写它的选项。从自建门户安装时，脚本会自动让 `whale` 登录到那个门户。
 
 SHA-256 文件和程序来自同一个门户，它只能说明下载完整，不能说明程序是谁做的。
 
 ### 从 GitHub 安装
-
-**待发布。** 0.4 发布之后：
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Birditch/WhaleBridge/main/install.sh | sh
@@ -76,7 +74,7 @@ curl -fsSL https://raw.githubusercontent.com/Birditch/WhaleBridge/main/install.s
 
 ### deb、rpm 安装包
 
-**待发布。** 适合服务器：后台服务属于整台机器，开机就运行，以没有特权的 `whalebridge` 账户运行。
+从 [Releases](https://github.com/Birditch/WhaleBridge/releases) 下载对应架构的包。适合服务器：后台服务属于整台机器，开机就运行，以没有特权的 `whalebridge` 账户运行。
 
 ```sh
 sudo apt-get install ./whalebridge_0.4.0_amd64.deb        # Debian、Ubuntu
@@ -86,15 +84,41 @@ sudo whale --system login
 
 安装本身不启用服务，登录时才启用。装好之后，带 `sudo` 的 `whale` 命令说的就是这台机器的服务，`--system` 可以省略；不带 `sudo` 说的是你自己的那一份，两份互不相干。这种安装由包管理器更新，`whale` 不会自己替换程序：装上新包之后，后台服务在空闲时自己换用新版本。
 
+### APT、YUM 软件源
+
+和上面是同样的安装包，以后随系统一起更新。
+
+```sh
+# Debian、Ubuntu
+sudo install -d -m 0755 /etc/apt/keyrings
+sudo curl -fsSL -o /etc/apt/keyrings/whalebridge.asc https://bridge.birditch.net/packages/whalebridge/whalebridge.asc
+sudo curl -fsSL -o /etc/apt/sources.list.d/whalebridge.list https://bridge.birditch.net/packages/whalebridge/whalebridge.list
+sudo apt-get update && sudo apt-get install whalebridge
+
+# Fedora、RHEL 系
+sudo curl -fsSL -o /etc/pki/rpm-gpg/RPM-GPG-KEY-whalebridge https://bridge.birditch.net/packages/whalebridge/whalebridge.asc
+sudo curl -fsSL -o /etc/yum.repos.d/whalebridge.repo https://bridge.birditch.net/packages/whalebridge/whalebridge.repo
+sudo dnf install whalebridge
+```
+
+软件源的公钥指纹是 `3693 89D3 D580 0B02 A34D 4267 0244 8534 EA84 5C7C`，用 `gpg --show-keys` 看下载到的那一份，`dnf` 第一次安装时也会显示它。装好之后同样是 `sudo whale --system login`。
+
 ### Homebrew、Scoop
 
-**等首个正式包上线后再用。** Homebrew 运行 `brew install birditch/tap/whalebridge`。Scoop 先运行 `scoop bucket add birditch https://github.com/Birditch/scoop-bucket`，再运行 `scoop install birditch/whalebridge`。
+```sh
+brew install birditch/tap/whalebridge                                      # macOS、Linux
+```
+
+```powershell
+scoop bucket add birditch https://github.com/Birditch/scoop-bucket         # Windows
+scoop install birditch/whalebridge
+```
 
 ### Windows
 
 **实验性。** 下面这些在 GitHub 的 Windows Server 机器上真实地跑过，每次改动都会再跑一遍；没有在个人的 Windows 电脑上用过。arm64 版本只交叉编译过。
 
-- 发布后可以用安装脚本装到用户目录：`irm https://raw.githubusercontent.com/Birditch/WhaleBridge/main/install.ps1 | iex`。
+- 用安装脚本装到用户目录：`irm https://raw.githubusercontent.com/Birditch/WhaleBridge/main/install.ps1 | iex`。
 - 也可以直接下载 `whalebridge-windows-amd64.exe`（或 `arm64`），用 `Get-FileHash -Algorithm SHA256` 对照 `SHA256SUMS`，改名为 `whale.exe`。
 - **普通终端**：`whale login` 能登录，但没有自动的后台服务，要自己让 `whale daemon` 一直运行。这时也不会自动更新，因为换上新版本以后没有谁把它重新启动：运行 `whale update`，再重新运行 `whale daemon`。
 - **管理员终端**：`whale login` 会登记一个 Windows 服务（实验性）。程序必须放在服务账户读得到的地方，也就是用 MSI 装进 Program Files；安装脚本放进用户目录的程序不行。不想装服务，用 `whale --user login`，再运行 `whale --user daemon`。

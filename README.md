@@ -6,7 +6,7 @@
 
 谁能连由你决定。默认只有你自己账号里的其他设备。也可以放宽：网页让你自己在任何浏览器里登录后打开，WebSocket 应用让拿到地址的人连。要让所有人都能访问，必须由你明确打开。
 
-> **状态：0.4 的正式版还没有发布。** 想先试，可以装候选版本 [v0.4.0-rc.1](https://github.com/Birditch/WhaleBridge/releases/tag/v0.4.0-rc.1)，或者从源码构建。官方门户还没有升级到 0.4，现在要登录，得有一个自建的 0.4 门户。GitHub Releases 上标着 Latest 的 v0.2.0 是旧用法，不适用本文。
+> **当前版本 0.4.0。** 装好就能用官方门户 [bridge.birditch.net](https://bridge.birditch.net)，用 GitHub 账号登录；也可以[自己搭一个](docs/self-hosting.md)。哪些还没有在真实环境里验证过，写在[发布说明](RELEASE.md#已知限制与尚未验证)里。0.2.0 的用法完全不同，从旧版本过来请先看[迁移说明](docs/migration.md)。
 
 ## 60 秒示例：从别处 SSH 到家里的电脑
 
@@ -98,19 +98,18 @@ flowchart LR
 
 | 方式 | 命令 | 状态 |
 |---|---|---|
-| 从源码构建 | `go build -o whale ./cmd/whale` | 已实现，现在就能用 |
-| 从运行 0.4 的门户 | `curl -fsSL https://<门户>/install.sh \| sh` | 已实现、待发布：那个门户要先升级到 0.4 |
-| 从 GitHub 的安装脚本 | `curl -fsSL https://raw.githubusercontent.com/Birditch/WhaleBridge/main/install.sh \| sh` | 已实现、待发布：现在装不到 0.4 |
-| GitHub Release v0.2.0 | 见 [Releases](https://github.com/Birditch/WhaleBridge/releases) | 已发布，但是旧版本，不适用本文 |
-| Windows 安装脚本（PowerShell） | `irm https://raw.githubusercontent.com/Birditch/WhaleBridge/main/install.ps1 \| iex` | 实验性、待发布 |
-| Debian、Ubuntu 安装包 | `sudo apt-get install ./whalebridge_0.4.0_amd64.deb` | 已实现、待发布 |
-| Fedora、RHEL 系安装包 | `sudo dnf install ./whalebridge-0.4.0-1.x86_64.rpm` | 已实现、待发布 |
-| APT、YUM 软件源 | — | 已配置，待首次正式发布 |
-| Homebrew | `brew install birditch/tap/whalebridge` | tap 已创建，待正式发布 |
-| Windows MSI | `whalebridge-0.4.0-x64.msi`、`-arm64.msi` | 实验性、待发布：未签名；只在 GitHub 的 Windows 机器上装过 |
-| Scoop | [添加 bucket 并安装](docs/guide.md#homebrewscoop) | bucket 已创建，待正式发布 |
+| 安装脚本，macOS、Linux | `curl -fsSL https://raw.githubusercontent.com/Birditch/WhaleBridge/main/install.sh \| sh` | 可用，核对发布签名 |
+| 从门户安装，macOS、Linux | `curl -fsSL https://bridge.birditch.net/install.sh \| sh` | 可用。自建的门户换成它的地址 |
+| Homebrew | `brew install birditch/tap/whalebridge` | 可用 |
+| Debian、Ubuntu 安装包 | 从 [Releases](https://github.com/Birditch/WhaleBridge/releases) 下载，`sudo apt-get install ./whalebridge_0.4.0_amd64.deb` | 可用 |
+| Fedora、RHEL 系安装包 | 从 Releases 下载，`sudo dnf install ./whalebridge-0.4.0-1.x86_64.rpm` | 可用 |
+| APT、YUM 软件源 | [添加软件源并安装](docs/guide.md#aptyum-软件源) | 可用 |
+| Windows 安装脚本（PowerShell） | `irm https://raw.githubusercontent.com/Birditch/WhaleBridge/main/install.ps1 \| iex` | 实验性 |
+| Windows MSI | 从 Releases 下载 `whalebridge-0.4.0-x64.msi`、`-arm64.msi` | 实验性：未签名；只在 GitHub 的 Windows 机器上装过 |
+| Scoop | [添加 bucket 并安装](docs/guide.md#homebrewscoop) | 实验性 |
+| 从源码构建 | `go build -o whale ./cmd/whale` | 可用 |
 
-从源码构建需要 Go，版本见 `go.mod`。要检出含有 0.4 的源码：
+从源码构建需要 Go，版本见 `go.mod`：
 
 ```sh
 go build -o whale ./cmd/whale && ./whale version

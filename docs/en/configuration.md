@@ -2,7 +2,7 @@
 
 > This is a translation of [the Chinese original](../configuration.md). Where the two differ, the Chinese text is the reference.
 
-This document lists every configuration key, file and environment variable that WhaleBridge 0.4.0 reads. Defaults and ranges are taken from `internal/tunnel/config.go`, `internal/hub/config.go` and `internal/agent/state.go`; the source code is authoritative. 0.4.0 has not been released yet.
+This document lists every configuration key, file and environment variable that WhaleBridge 0.4.0 reads. Defaults and ranges are taken from `internal/tunnel/config.go`, `internal/hub/config.go` and `internal/agent/state.go`; the source code is authoritative.
 
 You do not need to read it for everyday use: `whale login` and `whale service …` write everything for you; see [guide.md](guide.md) and [cli.md](cli.md).
 For the structure see [architecture.md (in Chinese)](../architecture.md), for running a public relay see [operations.md (in Chinese)](../operations.md), and for self-hosting see [self-hosting.md](self-hosting.md).

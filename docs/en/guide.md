@@ -4,7 +4,7 @@
 
 This document goes from installing to uninstalling and applies to `whale` 0.4. All options of every command are in the [command line reference](cli.md). If something goes wrong, see [Troubleshooting](troubleshooting.md).
 
-> **The final 0.4 has not been released.** The ways of installing that work at present are the release candidate [v0.4.0-rc.1](https://github.com/Birditch/WhaleBridge/releases/tag/v0.4.0-rc.1), building from source, or installing from a hub that already runs 0.4. The official hub has not been upgraded to 0.4, so logging in needs a 0.4 hub of your own for now. The version marked Latest on GitHub Releases, v0.2.0, is an old one that is used in a completely different way; this document does not apply to it.
+> 0.2.0 is used in a completely different way, and this document does not apply to it. If you come from an old version, read [Migration](migration.md) first.
 
 A few words:
 
@@ -19,21 +19,21 @@ Contents: [Installation](#installation) · [Logging in](#logging-in) · [Exposin
 
 | Method | Platform | Status |
 |---|---|---|
-| [Build from source](#building-from-source) | All | Implemented, usable now |
-| [Install from a hub](#installing-from-a-hub) | macOS, Linux | Implemented, awaiting release: that hub must run 0.4 first |
-| [Install script from GitHub, or download from a Release](#installing-from-github) | macOS, Linux | Implemented, awaiting release. Without `--version` you get the old v0.2.0; `--version v0.4.0-rc.1` installs the release candidate |
-| [PowerShell install script](#windows) | Windows | Experimental, awaiting release |
-| [deb and rpm packages](#deb-and-rpm-packages) | Linux | Implemented, awaiting release |
-| APT, YUM repositories | Linux | Configured, awaiting the first stable package |
-| [Homebrew](#homebrew-scoop) | macOS, Linux | Tap created, awaiting stable release |
-| [MSI package](#windows) | Windows | Experimental, awaiting release: no code signature; only installed on GitHub's Windows machines so far |
-| [Scoop](#homebrew-scoop) | Windows | Bucket created, awaiting stable release |
+| [Install from a hub](#installing-from-a-hub) | macOS, Linux | Available |
+| [Install script from GitHub, or download from a Release](#installing-from-github) | macOS, Linux | Available |
+| [Homebrew](#homebrew-scoop) | macOS, Linux | Available |
+| [deb and rpm packages](#deb-and-rpm-packages) | Linux | Available |
+| [APT and YUM repositories](#apt-and-yum-repositories) | Linux | Available |
+| [PowerShell install script](#windows) | Windows | Experimental |
+| [MSI package](#windows) | Windows | Experimental: no code signature; only installed on GitHub's Windows machines so far |
+| [Scoop](#homebrew-scoop) | Windows | Experimental |
+| [Build from source](#building-from-source) | All | Available |
 
-The exact progress of each channel is in the [release documentation](../releasing.md) (in Chinese).
+How far each channel has been verified is in the [release documentation](../releasing.md#分发渠道) (in Chinese).
 
 ### Building from source
 
-You need Go; the minimum version is in `go.mod`. After checking out source that contains 0.4:
+You need Go; the minimum version is in `go.mod`. After checking out the source:
 
 ```sh
 go build -o whale ./cmd/whale
@@ -48,19 +48,17 @@ A program built this way does not include the hub's web pages. Logging in, expos
 ### Installing from a hub
 
 ```sh
-curl -fsSL https://bridge.example.com/install.sh | sh                 # install only
-curl -fsSL https://bridge.example.com/install.sh | sh -s -- login     # install, then log in
+curl -fsSL https://bridge.birditch.net/install.sh | sh                 # install only
+curl -fsSL https://bridge.birditch.net/install.sh | sh -s -- login     # install, then log in
 ```
 
-Use your own hub's address. The script downloads the program for your system, checks its SHA-256 and installs it to `~/.local/bin/whale`. It does not need administrator rights. If that directory is not in `PATH`, the script adds a small marked section to your shell's configuration file. It takes effect in newly opened terminals and is removed when you uninstall.
+For a hub of your own, use its address. The script downloads the program for your system, checks its SHA-256 and installs it to `~/.local/bin/whale`. It does not need administrator rights. If that directory is not in `PATH`, the script adds a small marked section to your shell's configuration file. It takes effect in newly opened terminals and is removed when you uninstall.
 
 `login` (or `up`) can be followed by its options. When you install from a self-hosted hub, the script automatically makes `whale` log in to that hub.
 
 The SHA-256 file and the program come from the same hub. It can only show that the download is complete, not who made the program.
 
 ### Installing from GitHub
-
-**Awaiting release.** After 0.4 is released:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Birditch/WhaleBridge/main/install.sh | sh
@@ -78,7 +76,7 @@ Environment variables the install script reads:
 
 ### deb and rpm packages
 
-**Awaiting release.** Suited to servers: the background service belongs to the whole machine, runs from boot, and runs as the unprivileged `whalebridge` account.
+Download the package for your architecture from [Releases](https://github.com/Birditch/WhaleBridge/releases). Suited to servers: the background service belongs to the whole machine, runs from boot, and runs as the unprivileged `whalebridge` account.
 
 ```sh
 sudo apt-get install ./whalebridge_0.4.0_amd64.deb        # Debian, Ubuntu
@@ -88,15 +86,41 @@ sudo whale --system login
 
 Installing does not enable the service by itself; it is enabled when you log in. Once installed, a `whale` command with `sudo` means this machine's service, and `--system` can be left out; without `sudo` it means your own, and the two have nothing to do with each other. This kind of installation is updated by the package manager, and `whale` does not replace the program itself: after a new package is installed, the background service switches to the new version by itself when it is idle.
 
+### APT and YUM repositories
+
+The same packages as above, updated together with your system from then on.
+
+```sh
+# Debian, Ubuntu
+sudo install -d -m 0755 /etc/apt/keyrings
+sudo curl -fsSL -o /etc/apt/keyrings/whalebridge.asc https://bridge.birditch.net/packages/whalebridge/whalebridge.asc
+sudo curl -fsSL -o /etc/apt/sources.list.d/whalebridge.list https://bridge.birditch.net/packages/whalebridge/whalebridge.list
+sudo apt-get update && sudo apt-get install whalebridge
+
+# Fedora, RHEL family
+sudo curl -fsSL -o /etc/pki/rpm-gpg/RPM-GPG-KEY-whalebridge https://bridge.birditch.net/packages/whalebridge/whalebridge.asc
+sudo curl -fsSL -o /etc/yum.repos.d/whalebridge.repo https://bridge.birditch.net/packages/whalebridge/whalebridge.repo
+sudo dnf install whalebridge
+```
+
+The fingerprint of the repository key is `3693 89D3 D580 0B02 A34D 4267 0244 8534 EA84 5C7C`. `gpg --show-keys` shows the one you downloaded, and `dnf` shows it at the first installation. Afterwards run `sudo whale --system login` as above.
+
 ### Homebrew, Scoop
 
-**Wait for the first stable packages.** With Homebrew run `brew install birditch/tap/whalebridge`. With Scoop run `scoop bucket add birditch https://github.com/Birditch/scoop-bucket` followed by `scoop install birditch/whalebridge`.
+```sh
+brew install birditch/tap/whalebridge                                      # macOS, Linux
+```
+
+```powershell
+scoop bucket add birditch https://github.com/Birditch/scoop-bucket         # Windows
+scoop install birditch/whalebridge
+```
 
 ### Windows
 
 **Experimental.** Everything below has really been run on GitHub's Windows Server machines, and is run again on every change. It has not been used on a personal Windows computer. The arm64 version has only been cross-compiled.
 
-- After the release, the install script can install it into your user directory: `irm https://raw.githubusercontent.com/Birditch/WhaleBridge/main/install.ps1 | iex`.
+- The install script installs it into your user directory: `irm https://raw.githubusercontent.com/Birditch/WhaleBridge/main/install.ps1 | iex`.
 - You can also download `whalebridge-windows-amd64.exe` (or `arm64`) directly, compare `Get-FileHash -Algorithm SHA256` against `SHA256SUMS`, and rename it to `whale.exe`.
 - **Ordinary terminal**: `whale login` can log in, but there is no automatic background service. You have to keep `whale daemon` running yourself. It does not update by itself either, because nothing would start it again after the swap: run `whale update`, then run `whale daemon` again.
 - **Administrator terminal**: `whale login` registers a Windows service (experimental). The program must be somewhere the service account can read, which means installed into Program Files with the MSI. A program the install script put in the user directory will not work. If you do not want to install the service, use `whale --user login`, then run `whale --user daemon`.

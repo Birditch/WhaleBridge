@@ -8,7 +8,7 @@ This document has three parts, depending on the version you use now:
 - You use a private 0.2.0 deployment, or an even older line: read [Migrating from 0.2 or an old line](#migrating-from-02-or-an-old-line).
 - You are using it for the first time: you do not need this document; read the [guide](guide.md).
 
-> 0.3.0 was never formally released, and 0.4 has not been released yet either. The steps below come from the code and the automated tests; they have not been rehearsed on a real 0.3 deployment. Back up first, then start.
+> 0.3.0 was never formally released. The steps below come from the code and the automated tests; they have not been rehearsed on a real 0.3 deployment. Back up first, then start.
 
 ## Upgrading from 0.3 to 0.4
 

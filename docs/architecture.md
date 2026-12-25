@@ -2,7 +2,7 @@
 
 本文面向贡献者与运维者，说明鲸桥 0.4.0 由哪些部分组成、一次访问怎样流动、连接怎样建立与恢复，以及控制平面与数据面之间的接口边界。
 
-- 0.4.0 **还没有发布**。本文写的是仓库里的代码。常量、默认值和文案都取自源码，与源码不一致时以源码为准。
+- 本文写的是 0.4.0 的代码。常量、默认值和文案都取自源码，与源码不一致时以源码为准。
 - 配置键见 [configuration.md](configuration.md)，运行公共中继见 [operations.md](operations.md)，自建见 [self-hosting.md](self-hosting.md)，安全模型见 [security.md](security.md)，改代码见 [development.md](development.md)。
 - 本文不含性能数字，实测数据见 [performance.md](performance.md)：大部分是 0.3.0 的记录，[0.4.0 复测的部分](performance.md#040-的复测)在最后。
 

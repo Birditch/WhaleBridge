@@ -1,6 +1,6 @@
 # 运维手册
 
-本文面向自己运行门户和中继的人，对应 0.4.0（尚未发布）：怎样部署、要开哪些端口、网页域名还需要什么、证书怎样续、怎样备份和恢复、容量和限额在哪里、怎样升级和回滚、有人滥用怎么办。
+本文面向自己运行门户和中继的人，对应 0.4.0：怎样部署、要开哪些端口、网页域名还需要什么、证书怎样续、怎样备份和恢复、容量和限额在哪里、怎样升级和回滚、有人滥用怎么办。
 
 - 只想用最短的步骤搭起来，看 [self-hosting.md](self-hosting.md)。本文是长期运行一台公共中继的完整版。
 - 结构与原理见 [architecture.md](architecture.md)，每个配置键见 [configuration.md](configuration.md)，安全模型见 [security.md](security.md)，构建、签名与发布见 [releasing.md](releasing.md)。

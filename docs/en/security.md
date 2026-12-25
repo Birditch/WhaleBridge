@@ -216,5 +216,5 @@ The meaning of each item and the advice for it are in the table in [SECURITY.md 
 - There is no rotation procedure for the hub CA. If the CA private key leaks, the CA has to be rebuilt and all devices have to log in again.
 - There is no second factor independent of GitHub, no device compliance check, and no access control by IP.
 - The background service on Windows has only been run by the automated tests on GitHub's Windows Server machines, which also read back and check the access control of the state directory and the private key; **it has not been verified on a personal Windows computer**.
-- The Windows and macOS programs have no code signature; the APT/YUM repositories and their signing have not been set up.
+- The Windows and macOS programs have no code signature.
 - UDP, direct peer-to-peer connections and multiple relays are all not implemented, so there is no security design for them either.

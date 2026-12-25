@@ -2,7 +2,7 @@
 
 > This is a translation of [the Chinese original](../self-hosting.md). Where the two differ, the Chinese text is the reference.
 
-This document gives the shortest steps for setting up the relay on your own server, for version 0.4.0 (not yet released). For a hub that serves other people over the long term, read the complete [operations.md (in Chinese)](../operations.md).
+This document gives the shortest steps for setting up the relay on your own server, for version 0.4.0. For a hub that serves other people over the long term, read the complete [operations.md (in Chinese)](../operations.md).
 
 The commands were compiled from the code and the templates. **They have not been walked through one by one on a fresh server.** Replace `bridge.example.com` and `relay.example.com` in the examples with your own.
 
@@ -36,7 +36,7 @@ Choosing a mode:
 
 ## Preparing the program
 
-There is no Release for 0.4.0 yet, so you have to build it yourself. You need Git and Go. With a hub you also need Node.js, to build the hub's web pages (for versions see [development.md (in Chinese)](../development.md#环境)):
+Use the `whalebridge-<system>-<architecture>` files of the [Release](https://github.com/Birditch/WhaleBridge/releases); the hub's web pages are compiled into them. How to check them is in the [release notes](../../RELEASE.md#资产) (in Chinese). You can also build it yourself. You need Git and Go. With a hub you also need Node.js, to build the hub's web pages (for versions see [development.md (in Chinese)](../development.md#环境)):
 
 ```sh
 git clone https://github.com/Birditch/WhaleBridge.git

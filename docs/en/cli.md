@@ -5,7 +5,7 @@
 This document lists every command of `whale` 0.4. The options, output and exit codes are taken from the program itself; the device names, addresses and IDs in the examples are made up.
 
 - If this is your first time, read the [guide](guide.md). If something went wrong, read [troubleshooting](troubleshooting.md).
-- 0.4 has not been released yet. If you come from 0.3 and find that a command is gone, read [upgrading from 0.3 to 0.4](migration.md#upgrading-from-03-to-04).
+- If you come from 0.3 and find that a command is gone, read [upgrading from 0.3 to 0.4](migration.md#upgrading-from-03-to-04).
 
 ## General rules
 
