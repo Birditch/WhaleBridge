@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -20,11 +22,32 @@ import (
 // package it names things in: a test cannot use what another package's tests
 // declare.
 
+// listener listens on a free port of this computer, from a range the system
+// does not hand out by itself: a connection going out gets its port from 32768
+// up on Linux and from 49152 up elsewhere. Many tests give the port back and
+// have the program listen on it a moment later, or count on nothing being
+// there. With a port from that range some connection of another test could have
+// it by then, and keep it for as long as it lasts.
 func listener(t *testing.T) net.Listener {
 	t.Helper()
-	l, e := net.Listen("tcp", "127.0.0.1:0")
-	must(t, e)
-	return l
+	var l net.Listener
+	var e error
+	for range 200 {
+		at := fmt.Sprintf("127.0.0.1:%d", 25000+rand.IntN(7000))
+		// macOS lets this in beside somebody who listens on every address of
+		// the computer, and would then send here what is meant for them.
+		if runtime.GOOS == "darwin" {
+			if c, e := net.DialTimeout("tcp", at, time.Second); e == nil {
+				c.Close()
+				continue
+			}
+		}
+		if l, e = net.Listen("tcp", at); e == nil {
+			return l
+		}
+	}
+	t.Fatalf("找不到空闲的端口：%v", e)
+	return nil
 }
 
 func must(t *testing.T, e error) {
