@@ -294,7 +294,7 @@
 | 只支持单实例 | 门户和中继是同一个进程，没有高可用 | — |
 | UDP、点对点直连、多中继都没有实现 | 因而也没有相应的安全设计 | 见 [docs/roadmap.md](docs/roadmap.md) |
 
-下列各项没有在真实环境里验证过，相关的安全结论因此只到代码和自动化测试为止：0.4 的门户在公网上运行，真实 GitHub 账号在 0.4 上的完整登录体验，`tunnel.domain` 在公网上的部署（泛域名证书、nginx），真实的 Orca 配对与连接，0.4 的后台服务由 launchd 管理的整机流程，以及 systemd 上除“deb、rpm 的系统级服务在容器里完整走过一遍”（记录见 [packaging/README.md](packaging/README.md#the-system-wide-service-end-to-end)）之外的情形：真实硬件、休眠唤醒和用户级服务，Windows 上的后台服务和安装包，Homebrew，0.3 到 0.4 在 PostgreSQL 和真实数据上的迁移，对正式发布版本的自动更新、预检和换回，以及发布流程里签署更新清单和校验和的那一步（0.4.0 还没有发布，它没有实际运行过）。完整的清单见 [docs/operations.md](docs/operations.md#尚未验证)与 [docs/roadmap.md](docs/roadmap.md)。
+下列各项没有在真实环境里验证过，相关的安全结论因此只到代码和自动化测试为止：0.4 的门户在公网上运行，真实 GitHub 账号在 0.4 上的完整登录体验，`tunnel.domain` 在公网上的部署（泛域名证书、nginx），真实的 Orca 配对与连接，0.4 的后台服务由 launchd 管理的整机流程，以及 systemd 上除“deb、rpm 的系统级服务在容器里完整走过一遍”（记录见 [packaging/README.md](packaging/README.md#the-system-wide-service-end-to-end)）之外的情形：真实硬件、休眠唤醒和用户级服务，个人 Windows 电脑上的后台服务和安装包（它们只在 GitHub 的 Windows Server 机器上跑过），Homebrew，0.3 到 0.4 在 PostgreSQL 和真实数据上的迁移，对正式发布版本的自动更新、预检和换回，以及发布流程里签署更新清单和校验和的那一步（0.4.0 还没有发布，它没有实际运行过）。完整的清单见 [docs/operations.md](docs/operations.md#尚未验证)与 [docs/roadmap.md](docs/roadmap.md)。
 
 ## 报告范围
 

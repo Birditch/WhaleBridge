@@ -392,7 +392,7 @@ macOS：“系统设置 → 通用 → 日期与时间”里打开自动设置�
 
 ## Windows
 
-Windows 上的程序只经过交叉编译和有限的测试，**Windows 服务从来没有真正运行过**。遇到问题时先用 `whale --user login` 加 `whale --user daemon` 的方式，并把现象报告给我们。
+Windows 版是实验性的：它和它的服务只在 GitHub 的 Windows Server 机器上真实地跑过，没有在个人的 Windows 电脑上用过。遇到问题时先用 `whale --user login` 加 `whale --user daemon` 的方式，并把现象报告给我们。
 
 ## 自建门户
 

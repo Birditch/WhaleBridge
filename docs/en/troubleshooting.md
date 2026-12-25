@@ -396,7 +396,7 @@ After an update, the background service only switches over when nobody is connec
 
 ## Windows
 
-On Windows the program has only gone through cross-compilation and limited testing, and **the Windows service has never actually been run**. If you run into problems, use `whale --user login` plus `whale --user daemon` first, and report what you see to us.
+The Windows version is experimental: the program and its service have only really been run on GitHub's Windows Server machines, not on a personal Windows computer. If you run into problems, use `whale --user login` plus `whale --user daemon` first, and report what you see to us.
 
 ## Self-hosted hub
 

@@ -136,9 +136,14 @@ real hardware, on amd64 and across suspend and resume; `brew install`, `brew ser
 includes installing and removing the deb and the rpm in the five distribution containers. The x64 MSI was installed
 and removed on a GitHub-hosted Windows runner: `whale.exe version` ran, the directory was on the machine's `PATH`,
 and removing the package took the program, the `PATH` entry and a service registered by hand for the test with it,
-and left the state directory. Nobody signed in, so the service itself was never started. The release workflow ran
-from the tag to the release for `v0.4.0-rc.1`. Still not verified: `install.ps1`, the service and replacing a
-running program on real Windows, Windows PowerShell 5.1, Windows on arm64 and the channel jobs with their real credentials.
+and left the state directory. The release workflow ran from the tag to the release for `v0.4.0-rc.1`.
+
+On GitHub's Windows Server 2025 machines CI also runs `scripts/test_install_ps1.py` with the real Windows PowerShell
+5.1 and PowerShell 7, the tests that replace and remove a running program, and `TestTheServiceOfThisWindows`, which
+signs in, lets Windows run the service as LocalService, reaches a service through it, restarts and stops it, and
+checks that `whale uninstall` leaves nothing. `install.ps1` was also run there by hand against the published
+`v0.4.0-rc.1`, in both PowerShells. Still not verified: any of this on a personal Windows computer, Windows on arm64
+and the channel jobs with their real credentials.
 
 ### The system-wide service, end to end
 

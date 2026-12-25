@@ -107,7 +107,7 @@ flowchart LR
 | Fedora、RHEL 系安装包 | `sudo dnf install ./whalebridge-0.4.0-1.x86_64.rpm` | 已实现、待发布 |
 | APT、YUM 软件源 | — | 已配置，待首次正式发布 |
 | Homebrew | `brew install birditch/tap/whalebridge` | tap 已创建，待正式发布 |
-| Windows MSI | `whalebridge-0.4.0-x64.msi`、`-arm64.msi` | 实验性、待发布：未签名；安装与卸载只在 GitHub 的 Windows 机器上跑过 |
+| Windows MSI | `whalebridge-0.4.0-x64.msi`、`-arm64.msi` | 实验性、待发布：未签名；只在 GitHub 的 Windows 机器上装过 |
 | Scoop | [添加 bucket 并安装](docs/guide.md#homebrewscoop) | bucket 已创建，待正式发布 |
 
 从源码构建需要 Go，版本见 `go.mod`。要检出含有 0.4 的源码：
@@ -128,7 +128,7 @@ go build -o whale ./cmd/whale && ./whale version
 | macOS amd64 | 能编译 | 同上 | 只交叉编译 |
 | Linux amd64 | 能编译 | systemd 用户服务；deb、rpm 另有系统服务 | CI 在这个平台上运行全部测试，并作为门槛；系统服务的权限切换在 Debian 12 容器里实测过 |
 | Linux arm64 | 能编译 | 同上 | CI 在这个平台上演练安装包；全部测试只在开发用的电脑上的容器里跑过，不在 CI 里 |
-| Windows amd64 | 能编译 | 系统服务，**实验性** | CI 运行测试但不作为门槛，还有不通过的；**Windows 服务从来没有运行过** |
+| Windows amd64 | 能编译 | 系统服务，**实验性** | CI 在 Windows Server 上跑全部测试，并真实地登记、运行、卸载一次服务；没有在个人的 Windows 电脑上用过 |
 | Windows arm64 | 能编译 | 同上 | 只交叉编译 |
 
 访问 `login`、`link` 和 `public` 的一方不需要安装任何东西。

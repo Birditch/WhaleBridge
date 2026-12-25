@@ -22,7 +22,7 @@
 |---|---|---|---|
 | macOS | 登录项（LaunchAgent） | 没有，写了会以 2 退出 | 用户的 |
 | Linux | systemd 用户服务 | systemd 系统服务，由 deb 或 rpm 包提供 | 以 root 运行、并且装有系统单元时是机器的，否则是用户的 |
-| Windows（实验性，后台服务未在 Windows 上运行过） | 没有自动的后台服务，自己运行 `whale daemon` | Windows 服务 | 在管理员终端里是机器的，否则是用户的 |
+| Windows（实验性） | 没有自动的后台服务，自己运行 `whale daemon` | Windows 服务 | 在管理员终端里是机器的，否则是用户的 |
 
 环境变量 `WHALE_SCOPE=system` 或 `user` 作用相同，写在命令里的优先。
 
@@ -553,7 +553,7 @@ $ whale relay status --json
 whale update [--check] [--auto on|off]
 ```
 
-从门户下载新版本，核对签名和 SHA-256，预检后替换。`--check` 只检查。`--auto` 开关自动更新，需要先登录。由 Homebrew、deb、rpm、MSI 等包管理器安装的程序不会自己更新，只提示对应的更新命令。
+从门户下载新版本，核对签名和 SHA-256，预检后替换。`--check` 只检查。`--auto` 开关自动更新，需要先登录。由 Homebrew、deb、rpm、MSI 等包管理器安装的程序不会自己更新，只提示对应的更新命令。Windows 上不是由系统服务运行时不自动更新：运行 `whale update`，再重新运行 `whale daemon`。
 
 ### whale uninstall
 
@@ -561,7 +561,7 @@ whale update [--check] [--auto on|off]
 whale uninstall [--yes]
 ```
 
-从账号里移除这台设备（服务和地址永久作废），停止后台服务，删除状态、日志、安装脚本加的 PATH 设置和程序本身。会先询问，没有终端时必须加 `--yes`。没做成的事以“没有完成：”列出，并以 1 退出。
+从账号里移除这台设备（服务和地址永久作废），停止后台服务，删除状态、日志、安装脚本加的 PATH 设置和程序本身，安装脚本建的目录空了也一起删除。会先询问，没有终端时必须加 `--yes`。没做成的事以“没有完成：”列出，并以 1 退出。
 
 ### whale version
 

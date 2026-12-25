@@ -47,7 +47,7 @@
 | macOS LaunchAgent（用户级） | 已完成 | 测试中服务管理器是替身；真实安装在更早的版本上验证过 |
 | Linux systemd 用户单元 | 已完成 | 同上 |
 | Linux systemd 系统单元（deb/rpm 提供） | 已完成 | 在 AlmaLinux 9（rpm）和 Debian 12（deb）的 systemd 容器里走过完整流程：安装、系统级登录、接出服务、另一台机器私有访问、停止与启动、重启后自启、升级、卸载。用的是模拟的目标服务；没有在真实硬件和 amd64 上重复。记录见 [packaging/README.md](../packaging/README.md#the-system-wide-service-end-to-end) |
-| Windows 服务 | 实验性 | **只做了交叉编译与静态检查，没有在 Windows 上运行过** |
+| Windows 服务 | 实验性 | CI 每次在 GitHub 的 Windows Server 机器上真实地登记、运行、重启和卸载；**没有在个人的 Windows 电脑上用过** |
 | 统一命令行、`--json`、退出码 | 已完成 | |
 | `doctor`、`netcheck`、`ping`（端到端探测） | 已完成 | |
 | 分级日志与 JSON 日志 | 已完成 | |
@@ -123,7 +123,7 @@ STUN 类探测、以及基于 UDP 的传输。它同时会改变安全模型—�
 
 按“让已有的东西真正可用”排序，而不是按新功能排序：
 
-1. 在真实的 Windows 上验证后台服务与 MSI，把“实验性”变成“已完成”或者修到能用。
+1. 在个人的 Windows 电脑上验证后台服务、安装脚本与 MSI（包括休眠唤醒、换网络和系统的来源不明提示），把“实验性”变成“已完成”或者修到能用。
 2. 完成 0.4 的正式发布。候选版本 `v0.4.0-rc.1` 已经带着签名走通了发布流水线；还差正式版，和各个渠道的第一次真实发布。渠道已经按 [releasing.md](releasing.md) 配好。
 3. 生产门户从 0.3 升级到 0.4，并决定是否提供网页域名（`tunnel.domain`）。升级之后在两台 Mac 上照[真机验收清单](acceptance-0.4.md)走一遍：真实的 GitHub 登录、登录项、重启和卸载，到现在都没有在真机上看过。
 4. 对真实应用逐个做兼容性验证并记录。现在只有 OpenSSH、nginx、PostgreSQL 经私有访问在容器里走过一遍（[记录](results/v0.4.0/apps/README.md)）；还差 `login`、`link`、`public` 三种方式，常见 Web 应用、NAS 管理页、远程桌面和 Orca，以及真实的网络。
