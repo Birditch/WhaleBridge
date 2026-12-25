@@ -19,8 +19,6 @@ SCRIPT = Path(__file__).resolve().parents[1] / "install.ps1"
 SHELLS = [shell for shell in ("powershell", "pwsh") if shutil.which(shell)]
 WINDOWS = os.name == "nt"
 NAME = "whalebridge-windows-amd64.exe"
-# On Windows os.environ has every name in capitals, and a second spelling beside it changes nothing.
-PROGRAMS = "PROGRAMFILES" if WINDOWS else "ProgramFiles"
 STUBS = r"""
 function Get-UserPath { if (Test-Path $env:TEST_PATH_FILE) { return [IO.File]::ReadAllText($env:TEST_PATH_FILE) } return '%USERPROFILE%\bin' }
 function Set-UserPath([string]$Value) { [IO.File]::WriteAllText($env:TEST_PATH_FILE, $Value) }
@@ -82,12 +80,14 @@ class PowerShellTests(unittest.TestCase):
                 input=listing, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True).stdout
 
     def run_script(self, shell, *args, ok=True, **env):
-        command = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; & $env:TEST_SCRIPT " + " ".join(args)
+        # ProgramFiles is set inside the shell: Windows gives every new process its own value of it.
+        command = ("[Console]::OutputEncoding = [Text.Encoding]::UTF8; $env:ProgramFiles = $env:TEST_PROGRAMS; & $env:TEST_SCRIPT "
+                   + " ".join(args))
         bypass = ["-ExecutionPolicy", "Bypass"] if WINDOWS else []  # for this process and the test script only
         done = subprocess.run([shell, "-NoProfile", *bypass, "-Command", command], encoding="utf-8", check=False, cwd=self.root,
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                               env=os.environ | {"LOCALAPPDATA": str(self.data), "TEST_SCRIPT": str(self.script), "NO_COLOR": "1",
-                                                "TEST_PATH_FILE": str(self.path), PROGRAMS: str(self.root / "programs"),
+                                                "TEST_PATH_FILE": str(self.path), "TEST_PROGRAMS": str(self.root / "programs"),
                                                 "WHALE_RELEASES": f"http://127.0.0.1:{self.server.server_port}"} | env)
         self.assertEqual(done.returncode == 0, ok, done.stdout)
         if self.default.parent.is_dir():
