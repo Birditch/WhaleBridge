@@ -23,9 +23,9 @@
 | [PowerShell 安装脚本](#windows) | Windows | 实验性、待发布 |
 | [deb、rpm 安装包](#debrpm-安装包) | Linux | 已实现、待发布 |
 | APT、YUM 软件源 | Linux | 已配置，待首次正式发布 |
-| [Homebrew](#homebrewwingetscoop) | macOS、Linux | tap 已创建，待正式发布 |
+| [Homebrew](#homebrewscoop) | macOS、Linux | tap 已创建，待正式发布 |
 | [MSI 安装包](#windows) | Windows | 实验性、待发布：没有代码签名；安装与卸载只在 GitHub 的 Windows 机器上跑过 |
-| [WinGet、Scoop](#homebrewwingetscoop) | Windows | 清单已写好、待发布，都没有提交 |
+| [Scoop](#homebrewscoop) | Windows | bucket 已创建，待正式发布 |
 
 各渠道的准确进度见[发布说明](releasing.md)。
 
@@ -86,9 +86,9 @@ sudo whale --system login
 
 安装本身不启用服务，登录时才启用。装好之后，带 `sudo` 的 `whale` 命令说的就是这台机器的服务，`--system` 可以省略；不带 `sudo` 说的是你自己的那一份，两份互不相干。这种安装由包管理器更新，`whale` 不会自己替换程序：装上新包之后，后台服务在空闲时自己换用新版本。
 
-### Homebrew、WinGet、Scoop
+### Homebrew、Scoop
 
-**等首个正式包上线后再用。** Homebrew 运行 `brew install birditch/tap/whalebridge`。Scoop 先运行 `scoop bucket add birditch https://github.com/Birditch/scoop-bucket`，再运行 `scoop install birditch/whalebridge`。WinGet 还要等微软合并清单，之后运行 `winget install --id Birditch.WhaleBridge -e`。
+**等首个正式包上线后再用。** Homebrew 运行 `brew install birditch/tap/whalebridge`。Scoop 先运行 `scoop bucket add birditch https://github.com/Birditch/scoop-bucket`，再运行 `scoop install birditch/whalebridge`。
 
 ### Windows
 

@@ -193,11 +193,9 @@ jobs:
           python3 scripts/package.py notes "$TAG" | tee "$RUNNER_TEMP/release/notes.md"
           # The keys these programs accept under an update manifest, for the job that signs it.
           python3 scripts/package.py signers | tee "$RUNNER_TEMP/release/signers"
-          # What release.yml hands to WinGet and Scoop, neither of which takes a pre-release.
+          # Only stable releases go to the Scoop bucket.
           if [[ $TAG != *-* ]]; then
-            for channel in winget scoop; do
-              python3 scripts/channels.py "$channel" "$TAG" "$RUNNER_TEMP/release/assets" -o "$RUNNER_TEMP/release/channels"
-            done
+            python3 scripts/channels.py scoop "$TAG" "$RUNNER_TEMP/release/assets" -o "$RUNNER_TEMP/release/channels"
           fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

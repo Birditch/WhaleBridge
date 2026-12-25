@@ -146,7 +146,7 @@ class PowerShellTests(unittest.TestCase):
                 msi.mkdir(parents=True)
                 (msi / "whale.exe").write_bytes(good)
                 (msi / "managed").write_text("msi\n")
-                self.assertIn("wingetupgradeBirditch.WhaleBridge", self.run_script(shell, ok=False))
+                self.assertIn("安装新版本的.msi", self.run_script(shell, ok=False))
                 self.assertFalse(self.default.exists())
                 shutil.rmtree(msi)
                 self.path.unlink()

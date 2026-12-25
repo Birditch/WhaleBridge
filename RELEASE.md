@@ -44,7 +44,7 @@ sudo whale --system login
 
 Windows 是**实验性**的：程序、安装脚本 `install.ps1` 和 MSI 都能生成，但后台服务和安装脚本没有在 Windows 上运行过，MSI 只在 GitHub 的 Windows 机器上安装、卸载过，也没有代码签名。
 
-Homebrew、APT 与 YUM 软件源、Scoop 随正式版更新。WinGet 还需提交给微软审核。它们各自上线之后，会写在 [README](README.md#安装) 的安装表里。
+Homebrew、APT 与 YUM 软件源、Scoop 随正式版更新。它们各自上线之后，会写在 [README](README.md#安装) 的安装表里。
 
 ### 资产
 

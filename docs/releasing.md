@@ -122,7 +122,6 @@ go run scripts/sign-release.go -new release.key
 | 门户下载目录 | `scripts/deploy-hub.sh` | 官方门户尚未升级到 0.4 | 未部署 0.4 |
 | Homebrew | 公式由 `package.py formula` 生成 | 已配置 tap 和部署密钥 | 待首次正式发布 |
 | APT、YUM/DNF 仓库 | `scripts/packages.sh`、`scripts/repo.sh` | 已配置 HTTPS、GPG 和 SSH | 已发布公钥，待首次正式发布 |
-| WinGet | `packaging/winget/`，`scripts/channels.py winget` | 首次提交与微软审核 | 未提交 |
 | Scoop | `packaging/scoop/`，`scripts/channels.py scoop` | 已配置 bucket 和部署密钥 | 待首次正式发布 |
 | 镜像仓库 | 没有。只有 Release 里的归档 | — | 没有计划写进工作流 |
 
@@ -132,9 +131,7 @@ go run scripts/sign-release.go -new release.key
 
 除发布签名密钥外，渠道凭据都放在 GitHub 的 `channels` 环境里，仅允许 `v*` 标签使用。候选版跳过全部渠道。
 
-正式版使用三把独立的可写部署密钥，每把只授权给表中对应的仓库。Homebrew 和 Scoop 更新各自的 `main`。WinGet 以微软仓库的当前默认分支为基础，把四份清单放在 `Birditch/winget-pkgs` 的 `Birditch.WhaleBridge-X.Y.Z` 分支。打开发布运行摘要里的链接，确认差异只有该版本的四个 YAML 文件，再提交给微软。合并前无法通过 WinGet 安装。
-
-如果同时配置了旧的 `*_TOKEN` 和部署密钥，工作流优先使用令牌。配置 `WINGET_TOKEN` 会自动提交 PR。当前三个渠道都只配置了部署密钥。
+正式版由 GitHub Actions 自动分发。Homebrew 和 Scoop 各用一把独立的部署密钥更新各自仓库的 `main` 分支。如果某个渠道同时配置了令牌和部署密钥，工作流优先使用令牌。APT 和 YUM/DNF 共用一套签名和上传流程。
 
 软件源地址为 `https://bridge.birditch.net/packages/whalebridge`。[仓库公钥](https://bridge.birditch.net/packages/whalebridge/whalebridge.asc)指纹为 `3693 89D3 D580 0B02 A34D 4267 0244 8534 EA84 5C7C`。上传账号通过 `rrsync -wo -no-del -munge` 限定在软件源目录，目标路径用 `.`。门户同域下的这个目录只提供静态下载，强制附件、禁用类型嗅探和符号链接。
 
@@ -143,8 +140,6 @@ go run scripts/sign-release.go -new release.key
 | `RELEASE_SIGNING_KEY` | 机密，`release` 环境 | GitHub Release | 发布私钥的 PEM 全文 |
 | `HOMEBREW_TAP_DEPLOY_KEY` | 机密 | Homebrew | tap 仓库的 SSH 部署私钥 |
 | `SCOOP_BUCKET_DEPLOY_KEY` | 机密 | Scoop | bucket 仓库的 SSH 部署私钥 |
-| `WINGET_DEPLOY_KEY` | 机密 | WinGet | 派生仓库的 SSH 部署私钥 |
-| `WINGET_FORK` | 变量，可选 | WinGet | 默认 `Birditch/winget-pkgs` |
 | `HOMEBREW_TAP_TOKEN` | 机密 | Homebrew | 细粒度令牌，只选 tap 仓库，权限 Contents: write |
 | `HOMEBREW_TAP` | 变量，可选 | Homebrew | tap 仓库，默认 `Birditch/homebrew-tap` |
 | `LINUX_REPO_GPG_KEY` | 机密 | APT、YUM/DNF | 仓库签名用的 GPG 私钥，ASCII 格式，恰好一把。**不要与发布密钥共用** |
@@ -153,7 +148,6 @@ go run scripts/sign-release.go -new release.key
 | `LINUX_REPO_BASE_URL` | 变量 | 同上 | 用户访问的网址，末尾不带斜杠，例如 `https://bridge.birditch.net/packages/whalebridge` |
 | `LINUX_REPO_TARGET` | 变量 | 同上 | rsync 目标，形如 `用户@主机:/目录` |
 | `LINUX_REPO_KNOWN_HOSTS` | 变量 | 同上 | 那台主机的 `known_hosts` 行。严格核对，不会自动接受 |
-| `WINGET_TOKEN` | 机密 | WinGet | 能派生 `microsoft/winget-pkgs`、写自己的派生仓库、并向上游提 PR 的令牌。需要的确切权限待确认；建议用专门的账号 |
 | `SCOOP_BUCKET_TOKEN` | 机密 | Scoop | 细粒度令牌，只选 bucket 仓库，权限 Contents: write |
 | `SCOOP_BUCKET` | 变量，可选 | Scoop | bucket 仓库，默认 `Birditch/scoop-bucket` |
 | `LINUX_RUNNER` | 变量，可选，仓库一级 | 不是渠道 | 自托管机器的标签。设了它，由推送触发的 `test`、`web`、`cross-build` 就在这些机器上运行，见[开发说明](development.md#检查)。拿得到机密的作业不受它影响 |
@@ -168,7 +162,6 @@ go run scripts/sign-release.go -new release.key
 | 新建公开仓库 `Birditch/scoop-bucket`，里面有 `bucket/` | Scoop |
 | 一台静态文件主机和域名，支持 HTTPS 与经 SSH 的 rsync | APT、YUM/DNF 仓库 |
 | 生成仓库专用的 GPG 密钥，公布它的指纹 | 同上 |
-| 向 `microsoft/winget-pkgs` 首次提交并通过审核 | WinGet。标识是 `Birditch.WhaleBridge` |
 | Apple Developer ID 与公证 | macOS 程序不再被系统拦下。工作流里没有这一步 |
 | Windows 代码签名证书 | SmartScreen 与企业环境。工作流里没有这一步 |
 
@@ -267,8 +260,8 @@ go run scripts/sign-release.go -key <发布签名私钥> -dir dist -version 0.4.
    | `checks` | 重跑 CI，用 `release.sh` 生成资产，在两种架构上安装演示，在五个发行版里装卸 deb、rpm |
    | `publish` | 核对校验和与清单 → 确认私钥与程序内置的公钥相符 → 签名并各自验证 → 来源证明 → 确认标签没有移动 → 建 Release |
    | `channels` | 看哪些渠道配置齐了 |
-   | `manifests` | 按已配置的部署密钥分别推送并核对远端提交，WinGet 的 PR 链接在运行摘要里 |
-   | `homebrew`、`linux`、`winget`、`scoop` | Linux 上传后回读校验。其他三个作业只在配置令牌时运行 |
+   | `manifests` | 按已配置的部署密钥分别推送并核对远端提交 |
+   | `homebrew`、`linux`、`scoop` | Linux 上传后回读校验。另外两个作业只在配置令牌时运行 |
 
    没有配置签名机密，或私钥对不上，就不发布。推送标签之后没有再确认的一步：`release` 环境不设人工批准，前面的作业通过了就发布。
 
@@ -288,7 +281,7 @@ go run scripts/sign-release.go -key <发布签名私钥> -dir dist -version 0.4.
 - [ ] 门户的 `/dl/RELEASE.json` 是新版本，`/dl/RELEASE.json.sig` 存在；首页、控制台和 `/link` 打得开。
 - [ ] 在一台测试设备上 `whale update --check` 看到新版本，更新后 `whale version` 与 `whale status` 正常。
 - [ ] 那台设备的日志里有“新版本 X.Y.Z 已经连上服务器，更新完成”，程序目录里的 `.whale-previous` 已经删除，没有“没有通过预检”。
-- [ ] 各个已配置的渠道装得上。WinGet 要等微软合并 PR 才有。
+- [ ] 各个已配置的渠道装得上。
 
 ## 出了问题怎样退回去
 
@@ -300,7 +293,6 @@ go run scripts/sign-release.go -key <发布签名私钥> -dir dist -version 0.4.
 | GitHub Release | 把它改成 pre-release，或把上一个版本重新标为最新。不要删掉标签再用同一个版本号重发 |
 | Homebrew、Scoop | 在 tap、bucket 仓库里还原那一次提交。已经装上的用户不会自动降级 |
 | APT、YUM/DNF | 用上一版的 deb、rpm 重新运行 `repo.sh` 并上传，新安装的就回到旧版。已经装上的不会自动降级 |
-| WinGet | 向 `microsoft/winget-pkgs` 提 PR 移除那个版本 |
 
 这些步骤都没有演练过。
 
@@ -311,7 +303,6 @@ go run scripts/sign-release.go -key <发布签名私钥> -dir dist -version 0.4.
 - 改版本号、写变更记录、打标签。
 - 部署门户。工作流不会碰任何门户。
 - 签名密钥、仓库 GPG 密钥的生成、保管与轮换。
-- WinGet 的审核跟进。
 - macOS 公证与 Windows 代码签名：没有证书，也没有写进流程。
 - 在真实的 Windows 机器上验证。
 
@@ -325,6 +316,5 @@ go run scripts/sign-release.go -key <发布签名私钥> -dir dist -version 0.4.
 | Homebrew tap 与 Scoop bucket | 已创建并配置部署密钥 |
 | 软件包仓库的主机、域名、SSH 账号 | 已配置，使用门户下的静态目录 |
 | 仓库 GPG 密钥及其公开的指纹 | 已配置，见上文 |
-| WinGet 由哪个账号提交 | 从 Birditch 的派生仓库手工提交 |
 | 是否购买 Apple Developer ID 与 Windows 代码签名证书 | 待运营者确定 |
 | 是否把镜像推送到公共镜像仓库 | 待运营者确定 |
