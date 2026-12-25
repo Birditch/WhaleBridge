@@ -139,3 +139,28 @@ func TestUninstallTakesTheLinksAlong(t *testing.T) {
 		t.Fatalf("按名字找得到的链接也应当删除：%v / %v", done, trouble)
 	}
 }
+
+// Uninstalling takes the directory the install script made along once it is
+// empty, and leaves it where somebody else keeps something in it.
+func TestUninstallTakesTheEmptyInstallDirectoryAlong(t *testing.T) {
+	for _, shared := range []bool{false, true} {
+		d := sit(t, "mini")
+		place := filepath.Join(d.home, ".local", "bin")
+		if runtime.GOOS == "windows" {
+			place = filepath.Join(d.home, "AppData", "Local", "Programs", "WhaleBridge")
+		}
+		must(t, os.MkdirAll(place, 0755))
+		moved := filepath.Join(place, named("whale"))
+		must(t, os.Rename(d.exe, moved))
+		d.exe = moved
+		note := filepath.Join(place, "somebody-else")
+		if shared {
+			must(t, os.WriteFile(note, []byte("x"), 0644))
+		}
+		done, trouble, _ := agent.Purge(context.Background(), false)
+		said := strings.Contains(strings.Join(done, "\n"), "已删除安装时用的空目录 "+place)
+		if len(trouble) != 0 || platform.Exists(moved) || platform.Exists(place) != shared || said == shared || platform.Exists(note) != shared {
+			t.Fatalf("安装目录里还有别的（%v）：%v / %v", shared, done, trouble)
+		}
+	}
+}
