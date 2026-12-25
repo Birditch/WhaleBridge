@@ -298,6 +298,14 @@ func TestAccessReviewsStreamsWhenItReachesTheRelayAnew(t *testing.T) {
 	if n := k.seen(k.hurried, dead.a) + k.seen(k.hurried, well.a); n != 0 {
 		t.Fatalf("在线连接没有重建，流却被加急了 %d 次", n)
 	}
+	// The presence connection is there before it is dropped. One that came
+	// only afterwards would be the first, which is not reaching the relay
+	// anew, and nothing would be reviewed.
+	eventually(t, func() bool {
+		tn.Mu.Lock()
+		defer tn.Mu.Unlock()
+		return tn.link != nil
+	})
 	begun := time.Now()
 	k.say(dead.a, func() (pulse, bool) {
 		return pulse{silent: time.Minute + time.Since(begun), owed: true, resent: reviewTries}, true
