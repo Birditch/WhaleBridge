@@ -100,6 +100,13 @@ func TestHubSignInBookkeeping(t *testing.T) {
 	var all []pendingSignIn
 	for i := range hub.GrantsPerOrigin + 1 {
 		all = append(all, r.begin(fmt.Sprintf("电脑 %d", i)))
+		if i == 0 {
+			// Which one is the oldest shows once the clock has moved on, which
+			// on Windows takes longer than starting a sign-in.
+			for began := time.Now(); !time.Now().After(began); {
+				time.Sleep(time.Millisecond)
+			}
+		}
 	}
 	if g, p, _, _ := waiting(); g != hub.GrantsPerOrigin || p != hub.GrantsPerOrigin {
 		t.Fatalf("同一来源等待确认的登录应当有上限：%d / %d", g, p)
