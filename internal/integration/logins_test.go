@@ -157,7 +157,7 @@ func TestLoginThatFailsLeavesNoLock(t *testing.T) {
 	}
 
 	must(t, os.Mkdir(dir, 0700))
-	must(t, os.Chmod(dir, 0750)) //nolint:gosec // G302: a directory somebody made their own way
+	must(t, os.Chmod(dir, 0750))
 	was, e := os.Stat(dir)
 	must(t, e)
 	refused("状态目录原来就在")

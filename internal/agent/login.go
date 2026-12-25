@@ -264,15 +264,16 @@ var LoginRetry = 200 * time.Millisecond
 func soleLogin(ctx context.Context, dir string, say func(string, ...any)) (release func(), err error) {
 	hold, made := &loginHold{path: filepath.Join(dir, loginLock)}, false
 	for tries := 1; ; tries++ {
-		e := os.MkdirAll(filepath.Dir(dir), 0700)
-		if e == nil {
-			if e = os.Mkdir(dir, 0700); e == nil {
+		there := os.MkdirAll(filepath.Dir(dir), 0700) == nil
+		if there {
+			switch e := os.Mkdir(dir, 0700); {
+			case e == nil:
 				made = true
-			} else if errors.Is(e, fs.ErrExist) {
-				e = nil
+			case !errors.Is(e, fs.ErrExist):
+				there = false
 			}
 		}
-		if e != nil {
+		if !there {
 			return func() {}, nil
 		}
 		give, ok, e := platform.Take(hold.path)
