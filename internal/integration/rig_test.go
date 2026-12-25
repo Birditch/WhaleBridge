@@ -358,19 +358,26 @@ func (r *hubRig) reach(m *agent.Machine, ref string) (local string, e error) {
 	if e != nil {
 		return "", e
 	}
-	l := listener(r.t)
-	local = l.Addr().String()
-	l.Close()
-	cfg, e := cli.AccessTo(m, where.Route, local)
-	if e != nil {
-		return "", e
+	// A port that is free is found, given back, and listened on. In between
+	// the system may hand it to something else, and then another is found.
+	for try := 0; ; try++ {
+		l := listener(r.t)
+		local = l.Addr().String()
+		l.Close()
+		cfg, e := cli.AccessTo(m, where.Route, local)
+		if e != nil {
+			return "", e
+		}
+		s, e := tunnel.Serve(cfg, false)
+		if e != nil && try < 5 && strings.Contains(e.Error(), "监听失败") {
+			continue
+		}
+		if e != nil {
+			return "", e
+		}
+		r.services = append(r.services, s)
+		return local, nil
 	}
-	s, e := tunnel.Serve(cfg, false)
-	if e != nil {
-		return "", e
-	}
-	r.services = append(r.services, s)
-	return local, nil
 }
 
 // echoes reports whether what is written to an address comes back.
