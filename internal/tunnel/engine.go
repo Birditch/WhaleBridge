@@ -188,6 +188,7 @@ type Engine struct {
 	Kill   context.CancelFunc
 	wg     sync.WaitGroup
 	Epoch  time.Time
+	clock  atomic.Int64 // the latest reading of now
 	Log    *logs.Journal
 	// The supplied policy can only narrow the YAML grants.
 	Management *management
@@ -376,7 +377,35 @@ func (g *Engine) halted(t *Tunnel) bool {
 
 // now is the engine's monotonic clock in nanoseconds. Liveness bookkeeping
 // uses it instead of wall time so a clock step can never strand the pool.
-func (g *Engine) now() int64 { return int64(time.Since(g.Epoch)) }
+//
+// No two readings are the same, and the later one is the larger. The
+// bookkeeping orders what happened by them: a slot may be used once it has
+// answered after the latest sign of trouble, and a ping is outstanding while
+// the time it was sent is not zero. The clock of the system promises neither.
+// On Windows it moves with the timer interrupt, every 15.6 ms unless some
+// program asked for more often, so a question and its answer over a short
+// path read the same value, and whatever happens within that long of the
+// start reads zero. A reading the system's clock has not moved past is
+// therefore counted one nanosecond on.
+func (g *Engine) now() int64 {
+	since := time.Since
+	if f := clockSource.Load(); f != nil {
+		since = *f
+	}
+	n := int64(since(g.Epoch))
+	for {
+		last := g.clock.Load()
+		if n <= last {
+			n = last + 1
+		}
+		if g.clock.CompareAndSwap(last, n) {
+			return n
+		}
+	}
+}
+
+// clockSource replaces time.Since in tests.
+var clockSource atomic.Pointer[func(time.Time) time.Duration]
 
 // beat spreads heartbeats over the last tenth of the interval so connections
 // registered together do not keep firing together.
