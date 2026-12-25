@@ -896,6 +896,11 @@ func TestHubWebSignInsPerOrigin(t *testing.T) {
 	const here, elsewhere = "198.51.100.1", "198.51.100.2"
 	first, other, last := browser(), browser(), browser()
 	oldest := begin(first, here)
+	// Which of two is the older is told by when they began. The clock of
+	// Windows stands still for longer than one takes: see it move first.
+	for began := time.Now(); !time.Now().After(began); {
+		time.Sleep(time.Millisecond)
+	}
 	theirs := begin(other, elsewhere)
 	for range hub.FlowsPerOrigin - 1 {
 		begin(browser(), here)
