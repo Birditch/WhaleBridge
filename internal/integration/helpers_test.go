@@ -9,6 +9,7 @@ import (
 	"os"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -22,18 +23,20 @@ import (
 // package it names things in: a test cannot use what another package's tests
 // declare.
 
-// listener listens on a free port of this computer, from a range the system
-// does not hand out by itself: a connection going out gets its port from 32768
-// up on Linux and from 49152 up elsewhere. Many tests give the port back and
-// have the program listen on it a moment later, or count on nothing being
-// there. With a port from that range some connection of another test could have
-// it by then, and keep it for as long as it lasts.
+// listener listens on a free port of this computer. Many tests give the port
+// back and have the program listen on it a moment later, or count on nothing
+// being there, so it must not go to anybody else in between. The system does
+// not hand it out: a connection going out gets its port from 32768 up on Linux
+// and from 49152 up elsewhere. The tests of another package, which run at the
+// same time, look in a range of their own, see portsFrom. And this process
+// takes one port after the other, and none a second time before all have had
+// their turn.
 func listener(t *testing.T) net.Listener {
 	t.Helper()
 	var l net.Listener
 	var e error
 	for range 200 {
-		at := fmt.Sprintf("127.0.0.1:%d", 25000+rand.IntN(7000))
+		at := fmt.Sprintf("127.0.0.1:%d", portsFrom+int(nextPort.Add(1)%portsEach))
 		// macOS lets this in beside somebody who listens on every address of
 		// the computer, and would then send here what is meant for them.
 		if runtime.GOOS == "darwin" {
@@ -49,6 +52,17 @@ func listener(t *testing.T) net.Listener {
 	t.Fatalf("找不到空闲的端口：%v", e)
 	return nil
 }
+
+// portsEach is how many ports the tests of one package have to themselves.
+const portsEach = 3500
+
+// nextPort starts somewhere else each time, for a run that begins while
+// another one of the same tests is still going on.
+var nextPort = func() *atomic.Uint32 {
+	var n atomic.Uint32
+	n.Store(rand.Uint32N(portsEach))
+	return &n
+}()
 
 func must(t *testing.T, e error) {
 	t.Helper()
@@ -92,10 +106,9 @@ func writeTest(t *testing.T, path string, c tunnel.Config) {
 }
 
 // launch starts what a file describes. Its ports were found free and given
-// back a moment before, and until they are listened on again the system may
-// hand one of them to anything else: a connection going out gets its port
-// from the same range. That passes, so a port that is taken is asked for
-// again.
+// back a moment before, and until they are listened on again another program
+// on this computer may take one of them, see listener. That passes, so a port
+// that is taken is asked for again.
 func launch(t *testing.T, path string) *tunnel.Service {
 	t.Helper()
 	var s *tunnel.Service

@@ -9,6 +9,10 @@ import (
 	"time"
 )
 
+// portsFrom is where the ports begin that listener takes in this package. The
+// tests of internal/integration have the ones before them.
+const portsFrom = 25000 + portsEach
+
 // fromConn is a connection that says it comes from somewhere else.
 type fromConn struct {
 	net.Conn

@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -296,8 +297,10 @@ func (w *webRig) publicly() {
 			if token == "" && res.StatusCode != 401 || token != "" && res.StatusCode != 200 {
 				w.t.Fatalf("%s 的应答不对：%d", path, res.StatusCode)
 			}
-			for _, private := range []string{"alice", "bob", "3001", w.home.State.Device.ID, "quota"} {
-				if bytes.Contains(body, []byte(private)) {
+			// The account's number counts as itself, not as four digits in the
+			// middle of a measurement.
+			for _, private := range []string{"alice", "bob", `(^|[^0-9.])3001([^0-9.]|$)`, w.home.State.Device.ID, "quota"} {
+				if regexp.MustCompile(private).Match(body) {
 					w.t.Fatalf("%s 里出现了 %q：\n%s", path, private, body)
 				}
 			}
