@@ -704,7 +704,7 @@ func DaemonWaiting(ctx context.Context, dir, exe string, brewed bool) error {
 // stateDigest names what whale.yaml says right now, so that a change is
 // noticed without reading into it.
 func stateDigest(dir string) (sum [32]byte) {
-	raw, e := os.ReadFile(filepath.Join(dir, StateName))
+	raw, e := platform.ReadFile(filepath.Join(dir, StateName))
 	if e != nil {
 		return sum
 	}

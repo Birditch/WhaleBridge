@@ -140,7 +140,7 @@ type UpdatePending struct {
 // ReadUpdate reads that state. A file that is missing or damaged counts as
 // nothing remembered.
 func ReadUpdate(dir string) (s UpdateState) {
-	raw, e := os.ReadFile(filepath.Join(dir, "update.json"))
+	raw, e := platform.ReadFile(filepath.Join(dir, "update.json"))
 	if e != nil || json.Unmarshal(raw, &s) != nil {
 		return UpdateState{}
 	}

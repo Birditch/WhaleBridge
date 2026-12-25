@@ -5,6 +5,7 @@ package platform
 import (
 	"errors"
 	"os"
+	"slices"
 	"syscall"
 	"time"
 )
@@ -18,11 +19,50 @@ const sharingViolation = syscall.Errno(32)
 // open somewhere. The name is of no use until that handle is closed.
 const accessDenied = syscall.Errno(5)
 
-// leaving is the longest pause while a lock file is on its way out. The
-// pauses double from a millisecond up to this, half a second in all: a file
-// being deleted is gone long before, and a directory that refuses for good is
-// then reported as that.
+// leaving is the longest pause while a file is in somebody's way. The pauses
+// double from a millisecond up to this, half a second in all: a file being
+// deleted or replaced is through long before, and a directory that refuses
+// for good is then reported as that.
 const leaving = 256 * time.Millisecond
+
+// patiently does what another process, or another part of this one, may be in
+// the way of for an instant, again until it works or half a second is over.
+// A file somebody has open cannot be replaced or deleted here, and one that is
+// just being replaced cannot be opened. Which of the two answers Windows gives
+// for that depends on who came first.
+func patiently(do func() error, passing ...syscall.Errno) error {
+	e := do()
+	for wait := time.Millisecond; e != nil && wait <= leaving; wait *= 2 {
+		if !slices.ContainsFunc(passing, func(no syscall.Errno) bool { return errors.Is(e, no) }) {
+			break
+		}
+		time.Sleep(wait)
+		e = do()
+	}
+	return e
+}
+
+// ReadFile is os.ReadFile for a file that is replaced while it is in use. Only
+// the answer for a file in use is waited out: a file there is no right to read
+// is reported at once.
+func ReadFile(path string) (data []byte, err error) {
+	err = patiently(func() (e error) {
+		data, e = os.ReadFile(path)
+		return e
+	}, sharingViolation)
+	return data, err
+}
+
+// Remove is os.Remove for a file somebody may be reading.
+func Remove(path string) error {
+	return patiently(func() error { return os.Remove(path) }, sharingViolation, accessDenied)
+}
+
+// replace puts the file from in the place of to, which somebody may be
+// reading.
+func replace(from, to string) error {
+	return patiently(func() error { return os.Rename(from, to) }, sharingViolation, accessDenied)
+}
 
 // Hold opens the lock file without sharing it: a second opener is refused
 // for as long as this handle lives, and the system closes it with the
@@ -48,11 +88,11 @@ func Hold(path string) (release func(), ok bool, err error) {
 // file. Whoever asks while the file is being deleted is refused by the system
 // as if it had no right to it, and asks again.
 func Take(path string) (release func(remove bool), ok bool, err error) {
-	give, ok, e := Hold(path)
-	for wait := time.Millisecond; errors.Is(e, accessDenied) && wait <= leaving; wait *= 2 {
-		time.Sleep(wait)
+	var give func()
+	e := patiently(func() (e error) {
 		give, ok, e = Hold(path)
-	}
+		return e
+	}, accessDenied)
 	if !ok {
 		return nil, false, e
 	}

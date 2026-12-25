@@ -610,7 +610,7 @@ func Logout(ctx context.Context, force bool) (done []string, err error) {
 		return done, e
 	}
 	for _, name := range []string{"identity.key", "identity.crt"} {
-		if e := os.Remove(filepath.Join(dir, name)); e != nil && !errors.Is(e, os.ErrNotExist) {
+		if e := platform.Remove(filepath.Join(dir, name)); e != nil && !errors.Is(e, os.ErrNotExist) {
 			return done, fmt.Errorf("本机的密钥文件 %s 没能删除，请手动删除", filepath.Join(dir, name))
 		}
 	}

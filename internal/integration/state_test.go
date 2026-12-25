@@ -3,11 +3,14 @@ package integration
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -316,6 +319,55 @@ func TestServiceWaitsForItsPlace(t *testing.T) {
 	}
 	if platform.Exists((&platform.Background{Home: d.home}).Plist()) {
 		t.Fatal("没有登记时后台服务应当自行移除")
+	}
+}
+
+// The service reads the files of this computer whenever it likes, and commands
+// replace and delete them whenever somebody runs one. Neither gets in the way
+// of the other, and whoever reads has one whole version. On Windows the system
+// refuses each of the two while the other is at it.
+func TestFilesInUseAreReplacedReadAndRemoved(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "whale.yaml")
+	versions := []string{strings.Repeat("a", 700), strings.Repeat("b", 900)}
+	must(t, platform.WriteFile(path, []byte(versions[0]), 0600))
+	var over atomic.Bool
+	var reads atomic.Int64
+	failed := make(chan error, 3)
+	var readers sync.WaitGroup
+	for range 2 {
+		readers.Go(func() {
+			for !over.Load() {
+				raw, e := platform.ReadFile(path)
+				if errors.Is(e, os.ErrNotExist) && over.Load() {
+					return
+				}
+				if e == nil && !slices.Contains(versions, string(raw)) {
+					e = fmt.Errorf("读到了不完整的内容：%d 字节", len(raw))
+				}
+				if e != nil {
+					failed <- e
+					return
+				}
+				reads.Add(1)
+				// About as often as anything here ever looks.
+				time.Sleep(100 * time.Microsecond)
+			}
+		})
+	}
+	writes := 0
+	for end := time.Now().Add(time.Second); time.Now().Before(end) && len(failed) == 0; writes++ {
+		must(t, platform.WriteFile(path, []byte(versions[writes%2]), 0600))
+	}
+	over.Store(true)
+	must(t, platform.Remove(path))
+	readers.Wait()
+	select {
+	case e := <-failed:
+		t.Fatalf("替换过 %d 次、读过 %d 次之后，读失败了：%v", writes, reads.Load(), e)
+	default:
+	}
+	if writes < 10 || reads.Load() < 10 || platform.Exists(path) {
+		t.Fatalf("应当反复替换和读取，最后删除：%d 次替换，%d 次读取", writes, reads.Load())
 	}
 }
 
