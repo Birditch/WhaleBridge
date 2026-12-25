@@ -154,7 +154,7 @@ func (t *Tunnel) distrust() {
 	var doubted []net.Conn
 	t.Mu.Lock()
 	for c, heard := range t.holding {
-		if heard.Before(hailed) {
+		if heard < hailed {
 			c.SetReadDeadline(limit)
 			doubted = append(doubted, c)
 		}
@@ -166,7 +166,7 @@ func (t *Tunnel) distrust() {
 	// Half the round trip the registration took allows for a path whose
 	// packets arrive unevenly, an eighth of the interval for one that is
 	// merely quick.
-	time.AfterFunc(min(late, max(late/8, now.Sub(hailed)/2)), func() {
+	time.AfterFunc(min(late, max(late/8, time.Duration(g.now()-hailed)/2)), func() {
 		t.Mu.Lock()
 		defer t.Mu.Unlock()
 		var silent []net.Conn
@@ -175,7 +175,7 @@ func (t *Tunnel) distrust() {
 			// One that was claimed or lost meanwhile counts for neither side.
 			if heard, held := t.holding[c]; !held {
 				continue
-			} else if heard.Before(hailed) {
+			} else if heard < hailed {
 				silent = append(silent, c)
 			} else {
 				spoke++
@@ -262,7 +262,7 @@ func (g *Engine) slot(t *Tunnel, kind byte, vacate func()) {
 func (g *Engine) hold(t *Tunnel, c *tls.Conn) (verdict byte, err error) {
 	stop := context.AfterFunc(g.ctx, func() { c.NetConn().Close() })
 	t.Mu.Lock()
-	t.holding[c] = time.Now() // the relay's welcome was read a moment ago
+	t.holding[c] = g.now() // the relay's welcome was read a moment ago
 	t.Mu.Unlock()
 	defer func() {
 		t.Mu.Lock()
@@ -284,9 +284,9 @@ func (g *Engine) hold(t *Tunnel, c *tls.Conn) (verdict byte, err error) {
 		case wire.CtlOpen, wire.CtlRetire:
 			return v, nil
 		case wire.CtlPing:
-			now := time.Now()
+			heard, now := g.now(), time.Now()
 			t.Mu.Lock()
-			t.holding[c] = now
+			t.holding[c] = heard
 			c.SetReadDeadline(now.Add(t.patience()))
 			t.Mu.Unlock()
 			c.SetWriteDeadline(now.Add(g.Pong))

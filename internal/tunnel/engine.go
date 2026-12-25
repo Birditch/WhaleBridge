@@ -105,13 +105,13 @@ type Tunnel struct {
 	// access.go.
 	gate         *gate
 	warm         []*standby
-	doubt        int64                  // engine clock; warm connections verified earlier are not used
-	srtt, rttvar time.Duration          // smoothed round trip to the relay, as TCP estimates it
-	late, hedge  atomic.Int64           // derived from the estimate, see sample
-	holding      map[net.Conn]time.Time // device: idle slots and when each last heard the relay, its welcome or a ping
-	hailed       time.Time              // device: when it last asked to register presence, used by keepMonitor only
-	link         net.Conn               // device and access: the current presence connection
-	reached      atomic.Int64           // device: engine clock of the latest successful target dial
+	doubt        int64              // engine clock; warm connections verified earlier are not used
+	srtt, rttvar time.Duration      // smoothed round trip to the relay, as TCP estimates it
+	late, hedge  atomic.Int64       // derived from the estimate, see sample
+	holding      map[net.Conn]int64 // device: idle slots and when each last heard the relay, its welcome or a ping, see Engine.now
+	hailed       int64              // device: when it last asked to register presence, by the same clock, used by keepMonitor only
+	link         net.Conn           // device and access: the current presence connection
+	reached      atomic.Int64       // device: engine clock of the latest successful target dial
 }
 
 func (t *Tunnel) update(f func(*Status)) { t.Mu.Lock(); defer t.Mu.Unlock(); f(&t.Status) }
@@ -303,7 +303,7 @@ func NewEngine(s *Settings) *Engine {
 }
 
 func (g *Engine) newTunnel(r Route) *Tunnel {
-	t := &Tunnel{Route: r, g: g, grow: make(chan struct{}, 1), pending: map[*claim]struct{}{}, holding: map[net.Conn]time.Time{},
+	t := &Tunnel{Route: r, g: g, grow: make(chan struct{}, 1), pending: map[*claim]struct{}{}, holding: map[net.Conn]int64{},
 		Status: Status{Name: r.Name, Device: r.Device, Access: r.Access, Target: "未知", Expires: map[string]time.Time{}}}
 	t.gate = newGate(g, t, g.Role == "device")
 	t.late.Store(int64(min(g.Pong, time.Second)))
