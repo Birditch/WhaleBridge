@@ -72,6 +72,14 @@ function Get-ListedHash([string]$Sums, [string]$Name) {
     throw "校验文件里没有 $Name"
 }
 
+# Not Get-FileHash: a Windows PowerShell 5.1 that was started from within PowerShell 7 looks for it in
+# the modules of the latter and does not find it.
+function Get-Sha256([string]$Path) {
+    $stream = [IO.File]::OpenRead($Path)
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { return [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '') } finally { $sha.Dispose(); $stream.Close() }
+}
+
 function Get-WhaleFile([string]$Uri, [string]$OutFile) {
     for ($try = 1; ; $try++) {
         try {
@@ -115,7 +123,10 @@ function Test-WhaleSignature([string]$Directory, [string]$Signers) {
 }
 
 function Get-ProgramVersion([string]$Path) {
-    try { $said = & $Path version 2>$null | Select-Object -First 1 } catch { return $null }
+    # All of the output before the first line of it: Select-Object -First ends a pipeline early, and
+    # then the program's exit code is never recorded.
+    try { $lines = & $Path version 2>$null } catch { return $null }
+    $said = $lines | Select-Object -First 1
     if ($LASTEXITCODE -eq 0 -and $said -cmatch '\AWhaleBridge (\S+)') { return $Matches[1] }
     return $null
 }
@@ -236,7 +247,7 @@ function Install-WhaleBridge([string]$Wanted) {
             }
             New-Item -ItemType Directory -Path $dir -Force | Out-Null
             Get-WhaleFile "$releases/download/$tag/$file" $fresh | Out-Null
-            if ((Get-FileHash -LiteralPath $fresh -Algorithm SHA256).Hash -ne (Get-ListedHash ([IO.File]::ReadAllText($sums)) $file)) {
+            if ((Get-Sha256 $fresh) -ne (Get-ListedHash ([IO.File]::ReadAllText($sums)) $file)) {
                 throw '文件校验不一致，下载可能不完整，请重试'
             }
             Write-Host 'SHA-256：一致。'

@@ -27,7 +27,8 @@ function Get-MachineArch { return 'AMD64' }
 ELSEWHERE = r"""
 function Get-ProgramVersion([string]$Path) {
     /bin/chmod 755 $Path
-    $said = & $Path version 2>$null | Select-Object -First 1
+    $lines = & $Path version 2>$null
+    $said = $lines | Select-Object -First 1
     if ($LASTEXITCODE -eq 0 -and $said -cmatch '\AWhaleBridge (\S+)') { return $Matches[1] }
     return $null
 }
