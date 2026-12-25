@@ -24,7 +24,7 @@
 | [deb、rpm 安装包](#debrpm-安装包) | Linux | 已实现、待发布 |
 | APT、YUM 软件源 | Linux | 已配置，待首次正式发布 |
 | [Homebrew](#homebrewscoop) | macOS、Linux | tap 已创建，待正式发布 |
-| [MSI 安装包](#windows) | Windows | 实验性、待发布：没有代码签名；安装与卸载只在 GitHub 的 Windows 机器上跑过 |
+| [MSI 安装包](#windows) | Windows | 实验性、待发布：没有代码签名；只在 GitHub 的 Windows 机器上装过 |
 | [Scoop](#homebrewscoop) | Windows | bucket 已创建，待正式发布 |
 
 各渠道的准确进度见[发布说明](releasing.md)。
@@ -92,11 +92,11 @@ sudo whale --system login
 
 ### Windows
 
-程序能编译出 Windows 的 amd64 和 arm64 版本，但**没有在 Windows 上完整运行验证过**，下面的内容来自代码。
+**实验性。** 下面这些在 GitHub 的 Windows Server 机器上真实地跑过，每次改动都会再跑一遍；没有在个人的 Windows 电脑上用过。arm64 版本只交叉编译过。
 
 - 发布后可以用安装脚本装到用户目录：`irm https://raw.githubusercontent.com/Birditch/WhaleBridge/main/install.ps1 | iex`。
 - 也可以直接下载 `whalebridge-windows-amd64.exe`（或 `arm64`），用 `Get-FileHash -Algorithm SHA256` 对照 `SHA256SUMS`，改名为 `whale.exe`。
-- **普通终端**：`whale login` 能登录，但没有自动的后台服务，要自己让 `whale daemon` 一直运行。
+- **普通终端**：`whale login` 能登录，但没有自动的后台服务，要自己让 `whale daemon` 一直运行。这时也不会自动更新，因为换上新版本以后没有谁把它重新启动：运行 `whale update`，再重新运行 `whale daemon`。
 - **管理员终端**：`whale login` 会登记一个 Windows 服务（实验性）。程序必须放在服务账户读得到的地方，也就是用 MSI 装进 Program Files；安装脚本放进用户目录的程序不行。不想装服务，用 `whale --user login`，再运行 `whale --user daemon`。
 
 ## 登录
@@ -332,7 +332,7 @@ sudo loginctl enable-linger "$USER"
 
 ## 更新
 
-安装脚本装的、手动放置的和自己编译的程序默认自动更新：后台服务大约每 6 到 7 小时问一次门户，核对发布签名和 SHA-256，先让新程序在本机预检，再在没有人连接时换上。换上后启动 3 次都连不上中继，就自动换回旧版本，并跳过那个版本。
+安装脚本装的、手动放置的和自己编译的程序默认自动更新（Windows 的普通终端里除外，见 [Windows](#windows)）：后台服务大约每 6 到 7 小时问一次门户，核对发布签名和 SHA-256，先让新程序在本机预检，再在没有人连接时换上。换上后启动 3 次都连不上中继，就自动换回旧版本，并跳过那个版本。
 
 ```sh
 whale update               # 立即更新
@@ -355,15 +355,17 @@ Homebrew、deb、rpm、MSI、Scoop 安装的程序由包管理器更新，`whale
 | 程序 | 保留 | 保留 | 删除（包管理器安装的由包管理器删） |
 | 恢复 | `whale start` | `whale login` | 重新安装、登录、添加服务，地址会变 |
 
+安装脚本建的目录（`~/.local/bin`，Windows 上是 `%LocalAppData%\Programs\WhaleBridge`）空了也一起删除，里面还有别的东西就留着。
+
 不要用直接删除程序文件代替卸载，那样设备还留在账号里。已经删掉的话，重新安装后运行 `whale uninstall`，或者在控制台里移除设备。
 
 用包管理器安装的，先运行 `whale uninstall`（deb、rpm 的系统级服务是 `sudo whale uninstall`），再用包管理器卸载。只用包管理器卸载的话，后台服务会停下，但设备还留在账号里，状态目录 `/var/lib/whalebridge` 也留着。deb 的 `apt-get purge` 会把这个目录和 `whalebridge` 账户一起删掉；rpm 没有这一步，账户会留下，目录还在的话也要自己删（`sudo rm -rf /var/lib/whalebridge`、`sudo userdel whalebridge`）。
 
 ## 文件位置
 
-| | macOS | Linux，用户的 | Linux，机器的 | Windows（未验证） |
+| | macOS | Linux，用户的 | Linux，机器的 | Windows（实验性） |
 |---|---|---|---|---|
-| 程序 | `~/.local/bin/whale` | `~/.local/bin/whale` | `/usr/bin/whale` | 你放置的位置；MSI 装进 Program Files |
+| 程序 | `~/.local/bin/whale` | `~/.local/bin/whale` | `/usr/bin/whale` | 安装脚本装进 `%LocalAppData%\Programs\WhaleBridge`；MSI 装进 Program Files |
 | 状态目录 | `~/Library/Application Support/WhaleBridge` | `$XDG_DATA_HOME/whalebridge`，默认 `~/.local/share/whalebridge` | `/var/lib/whalebridge` | `%LocalAppData%\WhaleBridge`；系统级 `%ProgramData%\WhaleBridge` |
 | 日志 | `~/Library/Logs/WhaleBridge/whale.log` | `journalctl --user -u whalebridge.service` | `sudo journalctl -u whalebridge.service` | 用 `whale logs` 查看 |
 | 后台服务 | `~/Library/LaunchAgents/net.birditch.whalebridge.plist` | `~/.config/systemd/user/whalebridge.service` | `/usr/lib/systemd/system/whalebridge.service` | 服务 `WhaleBridge` |

@@ -106,7 +106,7 @@ Take the computers back first and the hub afterwards, because a 0.4 client canno
 | Behaviour of launchd and systemd user services on real machines (start at boot, waking from sleep) | **Not verified** |
 | Running 0.2.0 and 0.3.0 mixed | Tested in an isolated test bench: all six mixed combinations under normal load, and four of them under faults, can interoperate and recover. Only 2 rounds each, with no long-duration run; see [Compatibility](#compatibility-known-and-unknown) |
 | Upgrading, rolling back and retiring the old relay | **Only a plan, not carried out**; see [Plan for the old relay](#plan-for-the-old-relay) |
-| Windows | Not verified. 0.3 has no installation script and no background service; 0.4 has `install.ps1` and an experimental Windows service, which have not been run on Windows either |
+| Windows | Upgrading from 0.3 is not verified. 0.3 has no installation script and no background service; 0.4 has `install.ps1` and an experimental Windows service, which have only been run on GitHub's Windows machines |
 
 So: when migrating, first run both side by side without affecting the existing line, switch over only after acceptance, and touch the old line only at the very end.
 

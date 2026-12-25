@@ -74,6 +74,8 @@ func updateCommand(ctx context.Context, f *flag.FlagSet, args []string) error {
 			fmt.Println("已关闭自动更新。需要时运行 whale update。")
 		case brewed:
 			fmt.Println(platform.UpgradeWith(platform.Packaging()))
+		case !platform.Supervised():
+			fmt.Println("这台电脑上没有后台服务，whale daemon 由你自己运行，所以不会自动更新。需要时运行 whale update。")
 		default:
 			fmt.Println("已打开自动更新：有新版本时，后台服务在空闲时自动换用。")
 		}
@@ -115,7 +117,11 @@ func updateCommand(ctx context.Context, f *flag.FlagSet, args []string) error {
 		if note != "" {
 			fmt.Println(note)
 		}
-		fmt.Printf("已更新到 %s。后台服务会在没有人连接时自动换用新版本，通常在一两分钟内。\n", r.Version)
+		if platform.Supervised() {
+			fmt.Printf("已更新到 %s。后台服务会在没有人连接时自动换用新版本，通常在一两分钟内。\n", r.Version)
+		} else {
+			fmt.Printf("已更新到 %s。正在运行的 whale daemon 会在没有人连接时结束，请再运行一次来换用新版本。\n", r.Version)
+		}
 		if m != nil {
 			fmt.Printf("原来的 %s 先留着：新版本连上服务器后删除，一直连不上就自动换回。\n", version.Current)
 		}

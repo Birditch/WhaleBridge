@@ -229,16 +229,25 @@ func TestWriteFileLeavesNothingBeside(t *testing.T) {
 	must(t, platform.WriteFile(path, []byte("one"), 0600))
 	must(t, platform.WriteFile(path, []byte("two"), 0640))
 	got, _ := os.ReadFile(path)
-	if st, e := os.Stat(path); e != nil || string(got) != "two" || st.Mode().Perm() != 0640 || len(names(t, dir)) != 1 {
+	if st, e := os.Stat(path); e != nil || string(got) != "two" || !sameMode(st.Mode(), 0640) || len(names(t, dir)) != 1 {
 		t.Fatalf("文件应当整份换掉且不留副本：%q %v", got, names(t, dir))
 	}
 	if os.Getuid() == 0 {
 		return
 	}
-	// A place that cannot be written to: the file stays as it was.
-	must(t, os.Chmod(dir, 0500))
-	e := platform.WriteFile(path, []byte("three"), 0600)
-	must(t, os.Chmod(dir, 0700))
+	// A file that cannot be replaced stays as it was: its directory takes
+	// nothing new, or, on Windows, somebody has it open and keeps it.
+	var e error
+	if runtime.GOOS == "windows" {
+		held, oe := os.Open(path)
+		must(t, oe)
+		e = platform.WriteFile(path, []byte("three"), 0600)
+		must(t, held.Close())
+	} else {
+		must(t, os.Chmod(dir, 0500))
+		e = platform.WriteFile(path, []byte("three"), 0600)
+		must(t, os.Chmod(dir, 0700))
+	}
 	if got, _ = os.ReadFile(path); e == nil || string(got) != "two" || len(names(t, dir)) != 1 {
 		t.Fatalf("写不进去时原文件应当不变：%v %q %v", e, got, names(t, dir))
 	}
@@ -501,7 +510,7 @@ func TestServiceIsToldItsStateDirectory(t *testing.T) {
 	if b.Dir != dir || b.Env["WHALE_HOME"] != dir || !filepath.IsAbs(dir) {
 		t.Fatalf("服务应当被明确告知状态目录：%+v（%s）", b, dir)
 	}
-	if unit := b.SystemdUnit(); !strings.Contains(unit, `Environment="WHALE_HOME=`+dir+`"`) {
+	if unit := b.SystemdUnit(); !strings.Contains(unit, `Environment="WHALE_HOME=`+strings.ReplaceAll(dir, `\`, `\\`)+`"`) {
 		t.Fatalf("systemd 单元里应当写明状态目录：\n%s", unit)
 	}
 	if agent := b.LaunchAgent(); !strings.Contains(agent, "<key>WHALE_HOME</key><string>"+dir+"</string>") || !strings.Contains(agent, "<string>"+platform.LogPathFor(dir)+"</string>") {

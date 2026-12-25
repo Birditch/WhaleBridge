@@ -95,10 +95,10 @@
 
 | 步骤 | 做什么 | 应该看到 | 不符时 |
 |---:|---|---|---|
-| 29 | `whale uninstall`，回答确认 | 先问“这会把这台设备从账号里移除（它提供的服务和地址全部作废），并删除本程序的全部文件。继续吗？”。确认后逐行列出：“已从账号里注销这台设备“…”，它提供的服务和地址随之失效”“已停止后台服务并删除 …/Library/LaunchAgents/net.birditch.whalebridge.plist”“已删除登记和密钥 …/Library/Application Support/WhaleBridge”“已删除日志 …/Library/Logs/WhaleBridge”“已从 …/.zshrc 里去掉安装时加的 PATH 设置”（安装时加过才有）“已删除程序 …/.local/bin/whale” | 有“没有完成：”开头的行：它写明了剩下什么，命令以非 0 结束。照它说的处理，并保存输出 |
+| 29 | `whale uninstall`，回答确认 | 先问“这会把这台设备从账号里移除（它提供的服务和地址全部作废），并删除本程序的全部文件。继续吗？”。确认后逐行列出：“已从账号里注销这台设备“…”，它提供的服务和地址随之失效”“已停止后台服务并删除 …/Library/LaunchAgents/net.birditch.whalebridge.plist”“已删除登记和密钥 …/Library/Application Support/WhaleBridge”“已删除日志 …/Library/Logs/WhaleBridge”“已从 …/.zshrc 里去掉安装时加的 PATH 设置”（安装时加过才有）“已删除程序 …/.local/bin/whale”“已删除安装时用的空目录 …”（里面没有别的东西才有） | 有“没有完成：”开头的行：它写明了剩下什么，命令以非 0 结束。照它说的处理，并保存输出 |
 | 30 | 检查残留：<br>`ls ~/Library/LaunchAgents/net.birditch.whalebridge.plist ~/Library/Application\ Support/WhaleBridge ~/Library/Logs/WhaleBridge ~/.local/bin/whale`<br>`launchctl print gui/$(id -u)/net.birditch.whalebridge`<br>`grep -n whale ~/.zshrc ~/.zprofile ~/.bash_profile ~/.profile 2>/dev/null`<br>`pgrep -fl 'bin/whale'` | `ls` 对四个路径都说不存在；`launchctl` 说找不到这个服务；`grep` 和 `pgrep` 没有输出。登录项列表里没有 whale。门户的控制台里这台设备消失 | 登录项列表里还有 whale：重启后再看一次，仍然在请反馈。其余任何一项还在，都是要反馈的缺陷 |
 
-卸载之后会留下的只有一样：`~/.local/bin` 这个目录本身，原来没有的话还有它上面的 `~/.local`。它们是安装脚本建的，卸载不删，因为别的程序也用这个目录。
+安装脚本建的 `~/.local/bin` 和它上面的 `~/.local`，空了就一起删掉；里面还有别的程序的东西就留着。除此之外不应当留下任何东西。
 
 SSH 那边留下的不属于鲸桥：B 的 `~/.ssh/known_hosts` 里有第 14、15 步记下的主机密钥，不需要的话用 `ssh-keygen -R mac-a` 和 `ssh-keygen -R '[127.0.0.1]:2222'` 去掉。
 
@@ -106,7 +106,7 @@ SSH 那边留下的不属于鲸桥：B 的 `~/.ssh/known_hosts` 里有第 14、1
 
 - **自动更新。** 要有两个先后发布的正式版本才能验证，候选版本之间不会互相更新。
 - **`login` 和 `public` 两种访问方式。** 它们要门户配置了网页域名，官方门户还没有决定是否提供。
-- **Windows 和 Linux。** Linux 上系统级服务在容器里走过的那一遍，记录和重做的办法在 [packaging/README.md](../packaging/README.md#the-system-wide-service-end-to-end)。
+- **Windows 和 Linux。** Windows 上的服务由 CI 在 GitHub 的机器上真实地走一遍（`TestTheServiceOfThisWindows`）。Linux 上系统级服务在容器里走过的那一遍，记录和重做的办法在 [packaging/README.md](../packaging/README.md#the-system-wide-service-end-to-end)。
 - **性能。** 第 13、16 步顺手记下的数字只能说明这一条线路当时的情况。成体系的测量方法见[性能对照](performance.md#官方门户上的实测)。
 - **长时间运行。** 想顺便看的话，第四节做完之后让两台电脑连着过一夜，第二天在 A 上看 `whale logs` 里有没有反复的断开和重连。
 

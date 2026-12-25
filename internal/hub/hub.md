@@ -46,7 +46,7 @@ curl -fsSL {{HUB}}/install.sh | sh
 
 程序装到 `~/.local/bin/whale`，下载后核对 SHA-256，不需要管理员权限。`~/.local/bin` 不在 `PATH` 里时，脚本会在 shell 配置文件里加一小段带标记的设置；当前终端还没有生效，可以先写完整路径 `~/.local/bin/whale`。
 
-Windows：从 {{HUB}}/dl/whalebridge-windows-amd64.exe （或 `arm64`）下载，对照 {{HUB}}/dl/SHA256SUMS 核对，改名为 `whale.exe`。Windows 版还没有在真机上验证过。
+Windows：从 {{HUB}}/dl/whalebridge-windows-amd64.exe （或 `arm64`）下载，对照 {{HUB}}/dl/SHA256SUMS 核对，改名为 `whale.exe`。Windows 版是实验性的，没有在个人的 Windows 电脑上用过。
 
 ```sh
 whale version

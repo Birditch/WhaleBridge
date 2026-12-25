@@ -87,10 +87,8 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - run: ./scripts/check.sh web
 
-  # Runs the platform-specific code where it is used. Not a release gate until these runners
-  # have proven stable: skipped on tags, reported elsewhere. Then drop if and continue-on-error.
+  # Runs the platform-specific code where it is used.
   native:
-    if: ${{ !inputs.tag }}
     name: native (${{ matrix.runner }})
     strategy:
       fail-fast: false
@@ -99,7 +97,6 @@ jobs:
           - { runner: macos-latest, python: python3 }
           - { runner: windows-latest, python: python }
     runs-on: ${{ matrix.runner }}
-    continue-on-error: true
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -109,7 +106,10 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: go.sum
-      - run: go test -count=1 -timeout 5m ./...
+      - run: go test -count=1 -timeout 10m ./...
+        env:
+          # Registers a real service with the Windows of this machine, uses it and removes it.
+          WHALE_TEST_SERVICE: ${{ runner.os == 'Windows' && '1' || '' }}
       - run: ${{ matrix.python }} scripts/setup.py demo --seconds 1
         env:
           PYTHONUTF8: '1'
@@ -311,12 +311,10 @@ jobs:
           test ! -e /usr/bin/whale
           END
 
-  # The only place where the Windows package meets Windows. Not a release gate, like native above.
+  # The only place where the Windows package meets Windows.
   windows-package:
-    if: ${{ !inputs.tag }}
     needs: package
     runs-on: windows-latest
-    continue-on-error: true
     timeout-minutes: 10
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

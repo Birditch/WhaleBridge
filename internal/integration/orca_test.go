@@ -47,6 +47,9 @@ func TestMain(m *testing.M) {
 			panic(e)
 		}
 	}
+	if e := buildStandIn(); e != nil {
+		panic(e)
+	}
 	os.Exit(m.Run())
 }
 

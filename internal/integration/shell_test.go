@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -44,7 +45,7 @@ func TestProfileThatIsALink(t *testing.T) {
 		if to, _ := os.Readlink(link); to != target {
 			t.Fatalf("链接不应改动：%s", to)
 		}
-		if st, _ := os.Stat(real); content(real) != want || st.Mode().Perm() != 0640 {
+		if st, _ := os.Stat(real); content(real) != want || !sameMode(st.Mode(), 0640) {
 			t.Fatalf("链接指向的文件应当去掉那一段并保留权限：%q %v", content(real), st.Mode())
 		}
 		if content(link+".new") != "mine" || content(real+".new") != "mine too" {
@@ -57,8 +58,9 @@ func TestProfileThatIsALink(t *testing.T) {
 			t.Fatalf("链接指向的目录里不应多出文件：%v", got)
 		}
 	}
-	// The directory takes no new file: the file itself is written.
-	if os.Geteuid() != 0 {
+	// The directory takes no new file: the file itself is written. Permissions
+	// do not make a directory such a one for root, nor for anybody on Windows.
+	if os.Geteuid() != 0 && runtime.GOOS != "windows" {
 		fill()
 		must(t, os.Chmod(dotfiles, 0555))
 		t.Cleanup(func() { os.Chmod(dotfiles, 0755) })
@@ -91,18 +93,21 @@ func TestProfileThatIsALink(t *testing.T) {
 func TestUninstallTakesTheLinksAlong(t *testing.T) {
 	ctx := context.Background()
 	d := sit(t, "mini")
-	real := filepath.Join(d.home, "opt", "whale", "whale")
-	between := filepath.Join(d.home, ".local", "bin", "whale")
+	whale := named("whale")
+	real := filepath.Join(d.home, "opt", "whale", whale)
+	between := filepath.Join(d.home, ".local", "bin", whale)
 	must(t, os.MkdirAll(filepath.Dir(real), 0755))
 	must(t, os.MkdirAll(filepath.Dir(between), 0755))
 	must(t, os.Rename(d.exe, real))
 	// ~/bin/whale leads to ~/.local/bin/whale, which leads to the program.
 	must(t, os.Symlink(real, between))
-	must(t, os.Symlink(filepath.Join("..", ".local", "bin", "whale"), d.exe))
+	must(t, os.Symlink(filepath.Join("..", ".local", "bin", whale), d.exe))
 	// First on PATH is a link of the same name that is not this program's.
-	other := filepath.Join(d.home, "tools", "whale")
+	other := filepath.Join(d.home, "tools", whale)
 	must(t, os.MkdirAll(filepath.Dir(other), 0755))
-	must(t, os.Symlink("/bin/sh", other))
+	stranger := filepath.Join(d.home, "tools", named("another"))
+	must(t, os.WriteFile(stranger, []byte(standIn()), 0755))
+	must(t, os.Symlink(stranger, other))
 	t.Setenv("PATH", filepath.Dir(other)+string(os.PathListSeparator)+os.Getenv("PATH"))
 	exe, _, e := platform.Program()
 	if e != nil || exe != real {
@@ -123,7 +128,7 @@ func TestUninstallTakesTheLinksAlong(t *testing.T) {
 	// The process knows only the file itself, as on Linux: the link is found
 	// under the name the shell would use.
 	d = sit(t, "mini")
-	real = filepath.Join(d.home, "opt", "whale", "whale")
+	real = filepath.Join(d.home, "opt", "whale", whale)
 	must(t, os.MkdirAll(filepath.Dir(real), 0755))
 	must(t, os.Rename(d.exe, real))
 	must(t, os.Symlink(real, d.exe))
@@ -132,5 +137,30 @@ func TestUninstallTakesTheLinksAlong(t *testing.T) {
 	t.Setenv("PATH", filepath.Dir(named)+string(os.PathListSeparator)+os.Getenv("PATH"))
 	if done, trouble, _ = agent.Purge(ctx, false); len(trouble) != 0 || platform.Exists(real) || platform.Exists(named) {
 		t.Fatalf("按名字找得到的链接也应当删除：%v / %v", done, trouble)
+	}
+}
+
+// Uninstalling takes the directory the install script made along once it is
+// empty, and leaves it where somebody else keeps something in it.
+func TestUninstallTakesTheEmptyInstallDirectoryAlong(t *testing.T) {
+	for _, shared := range []bool{false, true} {
+		d := sit(t, "mini")
+		place := filepath.Join(d.home, ".local", "bin")
+		if runtime.GOOS == "windows" {
+			place = filepath.Join(d.home, "AppData", "Local", "Programs", "WhaleBridge")
+		}
+		must(t, os.MkdirAll(place, 0755))
+		moved := filepath.Join(place, named("whale"))
+		must(t, os.Rename(d.exe, moved))
+		d.exe = moved
+		note := filepath.Join(place, "somebody-else")
+		if shared {
+			must(t, os.WriteFile(note, []byte("x"), 0644))
+		}
+		done, trouble, _ := agent.Purge(context.Background(), false)
+		said := strings.Contains(strings.Join(done, "\n"), "已删除安装时用的空目录 "+place)
+		if len(trouble) != 0 || platform.Exists(moved) || platform.Exists(place) != shared || said == shared || platform.Exists(note) != shared {
+			t.Fatalf("安装目录里还有别的（%v）：%v / %v", shared, done, trouble)
+		}
 	}
 }

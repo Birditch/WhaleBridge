@@ -42,7 +42,13 @@ sudo whale --system login
 
 也可以从下面的资产里下载对应的程序，核对之后放进 `PATH`，命名为 `whale`。
 
-Windows 是**实验性**的：程序、安装脚本 `install.ps1` 和 MSI 都能生成，但后台服务和安装脚本没有在 Windows 上运行过，MSI 只在 GitHub 的 Windows 机器上安装、卸载过，也没有代码签名。
+Windows（实验性）：
+
+```powershell
+irm https://raw.githubusercontent.com/Birditch/WhaleBridge/main/install.ps1 | iex
+```
+
+它为当前用户安装，不带后台服务。要后台服务，用管理员身份装 MSI，再在管理员终端里运行 `whale login`。程序、后台服务、安装脚本和 MSI 都在 GitHub 的 Windows Server 机器上真实地跑过，没有在个人的 Windows 电脑上用过，也没有代码签名。
 
 Homebrew、APT 与 YUM 软件源、Scoop 随正式版更新。它们各自上线之后，会写在 [README](README.md#安装) 的安装表里。
 
@@ -100,7 +106,7 @@ ssh-keygen -Y verify -f allowed_signers -I whalebridge-release \
 - **不是端到端加密。** 中继转发字节，技术上能读到应用自己没有加密的内容。需要中继也看不到时，用 SSH、HTTPS 这类自己加密的协议。
 - **没有 UDP、点对点直连和多中继。** TCP 服务只能私有访问。
 - **真实应用只验证了一小部分。** 自动化测试用的是模拟的服务。OpenSSH（含 scp、sftp、rsync、端口转发）、nginx 和 PostgreSQL 经私有访问在一个容器里走通过，见 [docs/results/v0.4.0/apps/](docs/results/v0.4.0/apps/README.md)；NAS、远程桌面、VNC，以及 `login`、`link`、`public` 方式下的真实应用都没有验证，也没有完整走通真实的 Orca 配对。
-- **Windows。** 后台服务和安装脚本没有在 Windows 上运行过；MSI 只在 GitHub 的 Windows 机器上安装、卸载过；自动化测试在 Windows 上还有不通过的，没有逐个查清。
+- **Windows。** 自动化测试全部通过，后台服务、安装脚本和 MSI 都真实地跑过，但只在 GitHub 的 Windows Server 机器上。没有在个人的 Windows 电脑上用过，没有试过休眠唤醒；arm64 只交叉编译过。
 - **macOS 登录项与 Linux systemd 用户服务在真机上的行为**：开机自启、休眠唤醒后的恢复，没有在真机上验证。
 - **用真实 GitHub 账号从登录到批准的完整过程**，以及门户的网页在 Chrome 以外的浏览器里的表现。
 - **对正式发布版本的自动更新**，包括预检和自动换回。要等下一个版本才走得到。

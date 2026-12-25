@@ -24,7 +24,7 @@ These two options can only be written **before** the command, for example `sudo 
 |---|---|---|---|
 | macOS | Login item (LaunchAgent) | None; writing it exits with 2 | The user's |
 | Linux | systemd user service | systemd system service, provided by the deb or rpm package | The machine's when running as root with the system unit installed, otherwise the user's |
-| Windows (experimental, the background service has never been run on Windows) | No automatic background service; run `whale daemon` yourself | Windows service | The machine's in an administrator terminal, otherwise the user's |
+| Windows (experimental) | No automatic background service; run `whale daemon` yourself | Windows service | The machine's in an administrator terminal, otherwise the user's |
 
 The environment variable `WHALE_SCOPE=system` or `user` does the same; what is written in the command takes precedence.
 
@@ -605,7 +605,7 @@ $ whale relay status --json
 whale update [--check] [--auto on|off]
 ```
 
-Downloads the new version from the hub, verifies the signature and SHA-256, and replaces the program after a preflight check. `--check` only checks. `--auto` turns automatic updates on or off and needs a login first. A program installed by a package manager such as Homebrew, deb, rpm or MSI does not update itself; it only shows the corresponding update command.
+Downloads the new version from the hub, verifies the signature and SHA-256, and replaces the program after a preflight check. `--check` only checks. `--auto` turns automatic updates on or off and needs a login first. A program installed by a package manager such as Homebrew, deb, rpm or MSI does not update itself; it only shows the corresponding update command. On Windows, where it is not run by the system service, it does not update by itself: run `whale update`, then run `whale daemon` again.
 
 ### whale uninstall
 
@@ -613,7 +613,7 @@ Downloads the new version from the hub, verifies the signature and SHA-256, and 
 whale uninstall [--yes]
 ```
 
-Removes this device from the account (its services and addresses become invalid permanently), stops the background service, and deletes the state, the logs, the PATH setting added by the install script, and the program itself. It asks first; without a terminal, `--yes` is required. Anything it could not do is listed under `“没有完成：”` ("Not completed:"), and it exits with 1.
+Removes this device from the account (its services and addresses become invalid permanently), stops the background service, and deletes the state, the logs, the PATH setting added by the install script, the program itself, and the directory the install script made if nothing else is in it. It asks first; without a terminal, `--yes` is required. Anything it could not do is listed under `“没有完成：”` ("Not completed:"), and it exits with 1.
 
 ### whale version
 

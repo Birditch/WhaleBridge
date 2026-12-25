@@ -75,7 +75,7 @@ services:
 | `account` | 门户 | 账号的 GitHub 登录名，只用于显示 |
 | `pool` | 门户 | 中继为每个服务留的空闲通道数，是下面 `services[].pool` 的上限 |
 | `at` | 程序 | 登记时间 |
-| `update` | 本机 | `off` 关闭自动更新（`whale update --auto off`）。没有这个键就是打开 |
+| `update` | 本机 | `off` 关闭自动更新（`whale update --auto off`）。没有这个键就是打开。Windows 上不是由系统服务运行时，不论怎样设都不自动更新 |
 | `allow_sleep` | 本机 | macOS：接着电源时也允许闲置睡眠 |
 | `services[].id` | 门户 | 服务编号，也是路由名 |
 | `services[].name`、`proto` | 门户 | 对账时更新 |
@@ -138,7 +138,7 @@ services:
 
 - 系统级服务的状态目录只对服务账户和管理员开放，所以管理它的每条命令都要管理员权限。Linux 上命令以 root 启动后立即换成 `whalebridge` 的身份，只在调用 `systemctl` 时用回 root。
 - 没有登录时，系统级的后台服务以状态码 78 结束，systemd 单元据此不再拉起它。登录之后由 `whale login` 启用。
-- Windows 服务读不到用户目录里的程序，程序要装在例如 Program Files 下。**Windows 服务没有在真实的 Windows 上运行过。**
+- Windows 服务读不到用户目录里的程序，程序要装在例如 Program Files 下。这个服务是实验性的：只在 GitHub 的 Windows Server 机器上真实地运行过。
 - Linux 上要让用户级服务在退出登录后继续运行，执行一次 `sudo loginctl enable-linger <用户名>`。
 
 | 日志在哪 | |

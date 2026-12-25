@@ -113,7 +113,7 @@ The full threat model and privacy notes are in [Security model](docs/en/security
 | Fedora, RHEL family package | `sudo dnf install ./whalebridge-0.4.0-1.x86_64.rpm` | Implemented, awaiting release |
 | APT, YUM repositories | — | Configured, awaiting the first stable package |
 | Homebrew | `brew install birditch/tap/whalebridge` | Tap created, awaiting stable release |
-| Windows MSI | `whalebridge-0.4.0-x64.msi`, `-arm64.msi` | Experimental, awaiting release: unsigned; installing and removing it has only been run on GitHub's Windows machine |
+| Windows MSI | `whalebridge-0.4.0-x64.msi`, `-arm64.msi` | Experimental, awaiting release: unsigned; only installed on GitHub's Windows machines so far |
 | Scoop | [Add the bucket and install](docs/en/guide.md#homebrew-scoop) | Bucket created, awaiting stable release |
 
 Building from source needs Go; see `go.mod` for the version. Check out source that contains 0.4:
@@ -134,7 +134,7 @@ Details of each method are in the [user guide](docs/en/guide.md#installation).
 | macOS amd64 | Compiles | Same as above | Cross-compiled only |
 | Linux amd64 | Compiles | systemd user service; the deb and rpm also have a system service | CI runs all tests on this platform, as a gate; the system service's privilege switch has been tested in a Debian 12 container |
 | Linux arm64 | Compiles | Same as above | CI rehearses the packages on this platform; the full tests have only been run in a container on the development computer, not in CI |
-| Windows amd64 | Compiles | System service, **experimental** | CI runs the tests without gating on them, and some still fail; **the Windows service has never been run** |
+| Windows amd64 | Compiles | System service, **experimental** | CI runs all tests on Windows Server, and registers, runs and removes the real service each time; not yet used on a personal Windows computer |
 | Windows arm64 | Compiles | Same as above | Cross-compiled only |
 
 Whoever visits a `login`, `link` or `public` service does not need to install anything.

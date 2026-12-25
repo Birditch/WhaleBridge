@@ -125,7 +125,7 @@ go run scripts/sign-release.go -new release.key
 | Scoop | `packaging/scoop/`，`scripts/channels.py scoop` | 已配置 bucket 和部署密钥 | 待首次正式发布 |
 | 镜像仓库 | 没有。只有 Release 里的归档 | — | 没有计划写进工作流 |
 
-安装包本身在哪些系统上验证过：CI 在 Debian 12、Ubuntu 24.04、Fedora、Rocky 9、AlmaLinux 9 容器里安装、卸载 deb 和 rpm，在 GitHub 的 Windows 机器上安装、卸载 MSI（后者允许失败，标签上不运行）。这些作业在 2026-12-25 第一次在 GitHub 上运行，都通过了；MSI 那一项核对的是程序装得上、`PATH` 加上了、卸载后程序和服务都不在，**没有登录，后台服务没有运行过**。本地验证过什么、没有验证什么，记录在 [packaging/README.md](../packaging/README.md#what-was-verified-2026-12-24)，其中包括系统级服务从安装到卸载的一次完整流程。
+安装包本身在哪些系统上验证过：CI 在 Debian 12、Ubuntu 24.04、Fedora、Rocky 9、AlmaLinux 9 容器里安装、卸载 deb 和 rpm，在 GitHub 的 Windows 机器上安装、卸载 MSI。MSI 那一项核对的是程序装得上、`PATH` 加上了、卸载后程序和服务都不在；登录并让后台服务真正工作，由 `native` 作业里的 `TestTheServiceOfThisWindows` 另外核对。本地验证过什么、没有验证什么，记录在 [packaging/README.md](../packaging/README.md#what-was-verified-2026-12-24)，其中包括系统级服务从安装到卸载的一次完整流程。
 
 ### 机密与变量
 
@@ -257,7 +257,7 @@ go run scripts/sign-release.go -key <发布签名私钥> -dir dist -version 0.4.
    | 作业 | 做什么 |
    |---|---|
    | `tag` | 审计；标签等于源码版本；提交在 `origin/main` 上 |
-   | `checks` | 重跑 CI，用 `release.sh` 生成资产，在两种架构上安装演示，在五个发行版里装卸 deb、rpm |
+   | `checks` | 重跑 CI，包括 macOS 和 Windows 上的测试；用 `release.sh` 生成资产，在两种架构上安装演示，在五个发行版里装卸 deb、rpm，在 Windows 上装卸 MSI |
    | `publish` | 核对校验和与清单 → 确认私钥与程序内置的公钥相符 → 签名并各自验证 → 来源证明 → 确认标签没有移动 → 建 Release |
    | `channels` | 看哪些渠道配置齐了 |
    | `manifests` | 按已配置的部署密钥分别推送并核对远端提交 |
@@ -304,7 +304,7 @@ go run scripts/sign-release.go -key <发布签名私钥> -dir dist -version 0.4.
 - 部署门户。工作流不会碰任何门户。
 - 签名密钥、仓库 GPG 密钥的生成、保管与轮换。
 - macOS 公证与 Windows 代码签名：没有证书，也没有写进流程。
-- 在真实的 Windows 机器上验证。
+- 在个人的 Windows 电脑上验证。CI 用的是 GitHub 的 Windows Server。
 
 ## 需要运营者提供
 

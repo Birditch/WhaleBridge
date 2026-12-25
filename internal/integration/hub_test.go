@@ -148,8 +148,8 @@ func TestHubEndToEnd(t *testing.T) {
 		if len(root) == 0 || len(issuer) == 0 || bytes.Contains(root, bytes.TrimSpace(issuer)) {
 			t.Fatal("登记 CA 不应出现在验证中继用的 ca.crt 里")
 		}
-		if info, e := os.Stat(filepath.Join(m.Dir, "identity.key")); e != nil || info.Mode().Perm() != 0600 {
-			t.Fatalf("私钥权限不对：%v", e)
+		if ok, how := secret(t, filepath.Join(m.Dir, "identity.key")); !ok {
+			t.Fatalf("私钥权限不对：%s", how)
 		}
 	}
 

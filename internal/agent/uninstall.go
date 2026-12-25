@@ -218,10 +218,20 @@ func Purge(ctx context.Context, self bool) (done, trouble, next []string) {
 				trouble = append(trouble, "指向程序的链接 "+link+" 没能删除，请手动删除")
 			}
 		}
-		// The program an update kept to go back to is this program's as well.
+		// The programs an update kept or moved aside are this program's as well.
 		_ = os.Remove(PreviousOf(exe))
-		if e := os.Remove(exe); e == nil {
+		_ = os.Remove(asideOf(exe))
+		if e := platform.RemoveProgram(exe); e == nil {
 			done = append(done, "已删除程序 "+exe)
+			if home, e := os.UserHomeDir(); e == nil {
+				empty, offPath := platform.LeaveInstallDir(home, filepath.Dir(exe))
+				for _, d := range empty {
+					done = append(done, "已删除安装时用的空目录 "+d)
+				}
+				if offPath {
+					done = append(done, "已从你的用户 PATH 里去掉这个目录")
+				}
+			}
 		} else if !errors.Is(e, os.ErrNotExist) {
 			trouble = append(trouble, "程序 "+exe+" 没能删除，请手动删除")
 		}

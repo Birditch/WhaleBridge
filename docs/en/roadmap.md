@@ -49,7 +49,7 @@ What the statuses mean:
 | macOS LaunchAgent (user level) | Done | The service manager is a stand-in in the tests; real installation was verified on an earlier version |
 | Linux systemd user unit | Done | Same as above |
 | Linux systemd system unit (provided by the deb/rpm) | Done | The whole procedure has been run in systemd containers of AlmaLinux 9 (rpm) and Debian 12 (deb): installation, system-level login, exposing a service, private access from another machine, stop and start, starting by itself after a restart, upgrade, uninstallation. The target was a simulated service; it has not been repeated on real hardware or on amd64. The record is in [packaging/README.md](../../packaging/README.md#the-system-wide-service-end-to-end) |
-| Windows service | Experimental | **Only cross-compiled and statically checked; it has not been run on Windows** |
+| Windows service | Experimental | CI really registers, runs, restarts and removes it on GitHub's Windows Server machines each time; **it has not been used on a personal Windows computer** |
 | Unified command line, `--json`, exit codes | Done | |
 | `doctor`, `netcheck`, `ping` (end-to-end probes) | Done | |
 | Log levels and JSON logs | Done | |
@@ -125,7 +125,7 @@ and needs to be designed and verified platform by platform.
 
 Ordered by “making what already exists really usable”, not by new features:
 
-1. Verify the background service and the MSI on real Windows, and turn “experimental” into “done” or fix it until it works.
+1. Verify the background service, the install script and the MSI on a personal Windows computer (including sleep and wake, a change of network, and the warnings of the system about an unknown publisher), and turn “experimental” into “done” or fix it until it works.
 2. Complete the final release of 0.4. The candidate `v0.4.0-rc.1` has been through the release pipeline with its signatures; what is left is the final version, and the first real publication on each channel. The channels are set up as described in [releasing.md](../releasing.md) (in Chinese).
 3. Upgrade the production hub from 0.3 to 0.4, and decide whether to provide a web domain (`tunnel.domain`). After the upgrade, go through the [checklist for real machines](../acceptance-0.4.md) (in Chinese) on two Macs: signing in with a real GitHub account, the login item, restarting and uninstalling have not been looked at on a real machine so far.
 4. Verify compatibility with real applications one by one and record it. So far only OpenSSH, nginx and PostgreSQL have been walked through over private access, in a container ([record, in Chinese](../results/v0.4.0/apps/README.md)); still missing are the `login`, `link` and `public` modes, common web applications, NAS administration pages, remote desktop and Orca, and real networks.

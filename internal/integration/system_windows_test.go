@@ -3,13 +3,18 @@
 package integration
 
 import (
+	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/svc/mgr"
 
+	"whalebridge/internal/agent"
 	"whalebridge/internal/platform"
 )
 
@@ -46,6 +51,18 @@ func open(t *testing.T, path string) (everybody bool, list string) {
 		everybody = everybody || strings.Contains(list, ";;;"+who+")")
 	}
 	return everybody, list
+}
+
+// secret reports whether nobody but its owner, the system and administrators
+// can open a file, and what the system says about that. A person's files are
+// so by where they are: whatever is made inside a profile inherits it.
+func secret(t *testing.T, path string) (ok bool, how string) {
+	t.Helper()
+	if _, e := os.Stat(path); e != nil {
+		return false, e.Error()
+	}
+	everybody, list := open(t, path)
+	return !everybody, list
 }
 
 // The keys of the machine's service are for the service and administrators.
@@ -123,5 +140,139 @@ func TestAskingLeavesNoStateOfTheMachine(t *testing.T) {
 	platform.LeaveScope()
 	if !platform.Exists(dir) {
 		t.Fatal("原来就有的目录不应删除")
+	}
+}
+
+// The machine's service for real: this program, built, signs the computer it
+// runs on in to a hub, and Windows runs it as a service, which carries
+// traffic, is stopped, started and restarted, and is gone without a trace
+// once it is uninstalled. It leaves its marks on the computer while it runs,
+// and is therefore for one that was set up for tests: WHALE_TEST_SERVICE=1
+// says that this is one. A computer that has a WhaleBridge is left alone.
+func TestTheServiceOfThisWindows(t *testing.T) {
+	if os.Getenv("WHALE_TEST_SERVICE") != "1" {
+		t.Skip("会在这台电脑上真的登记 Windows 服务，只在设置了 WHALE_TEST_SERVICE=1 时运行")
+	}
+	if !windows.GetCurrentProcessToken().IsElevated() {
+		t.Fatal("需要管理员权限")
+	}
+	t.Setenv("WHALE_HOME", "")
+	t.Setenv("WHALE_SCOPE", "")
+	scoped(t, "system")
+	state, place := platform.SystemHome(), filepath.Join(os.Getenv("ProgramFiles"), "WhaleBridgeTest")
+	b, e := platform.NewBackground()
+	must(t, e)
+	if installed, _, _ := b.State(); installed || platform.Exists(state) || platform.Exists(place) {
+		t.Fatal("这台电脑上已经有鲸桥，不在它上面试")
+	}
+	t.Cleanup(func() {
+		_, _ = b.Remove(false)
+		_ = os.RemoveAll(state)
+		_ = os.RemoveAll(place)
+	})
+	exe := filepath.Join(place, "whale.exe")
+	must(t, os.Mkdir(place, 0755))
+	if out, e := exec.Command("go", "build", "-o", exe, "whalebridge/cmd/whale").CombinedOutput(); e != nil {
+		t.Fatalf("没能编译：%v\n%s", e, out)
+	}
+
+	r := hubStage(t, nil)
+	alice := browser()
+	r.signIn(alice, 2001, "alice", "")
+	key := r.newKey(alice)
+	whale := func(args ...string) string {
+		t.Helper()
+		cmd := exec.Command(exe, args...)
+		cmd.Env = append(os.Environ(), "WHALE_HUB="+r.base, "WHALE_KEY="+key)
+		out, e := cmd.CombinedOutput()
+		if e != nil {
+			t.Fatalf("whale %s：%v\n%s\n日志：\n%s", strings.Join(args, " "), e, out, content(platform.LogPathFor(state)))
+		}
+		return string(out)
+	}
+	online := func(want bool) {
+		t.Helper()
+		var now agent.Standing
+		for end := time.Now().Add(40 * time.Second); time.Now().Before(end); time.Sleep(200 * time.Millisecond) {
+			now = agent.Standing{}
+			must(t, json.Unmarshal([]byte(whale("status", "--json")), &now))
+			if now.Online == want && now.Agent.Running == want && now.Agent.Scope == "system" {
+				return
+			}
+		}
+		t.Fatalf("在线应当是 %v：%s\n日志：\n%s", want, asText(now), content(platform.LogPathFor(state)))
+	}
+
+	// Signed in, the service is registered and at work, as the account for
+	// services that need nothing of the machine.
+	whale("login")
+	online(true)
+	installed, running, first := b.State()
+	if !installed || !running {
+		t.Fatal("登录之后 Windows 服务应当在运行")
+	}
+	m, e := mgr.Connect()
+	must(t, e)
+	defer m.Disconnect()
+	s, e := m.OpenService("WhaleBridge")
+	must(t, e)
+	c, e := s.Config()
+	must(t, e)
+	must(t, s.Close())
+	if !strings.EqualFold(c.ServiceStartName, `NT AUTHORITY\LocalService`) || c.StartType != mgr.StartAutomatic || !strings.HasSuffix(c.BinaryPathName, " --system daemon") {
+		t.Fatalf("服务应当以 LocalService 运行、随机器启动：%+v", c)
+	}
+	for _, name := range []string{"", "identity.key", "whale.yaml", filepath.Join("logs", "whale.log")} {
+		if ok, how := secret(t, filepath.Join(state, name)); !ok {
+			t.Fatalf("状态目录里的 %q 应当只有系统、管理员和服务账户能打开：%s", name, how)
+		}
+	}
+
+	// What it offers is reached from another computer.
+	whale("service", "add", "tcp", r.echo.Addr().String(), "--name", "echo", "--yes")
+	list := r.roster(alice)
+	if len(list) != 1 {
+		t.Fatalf("账号里应当恰好有这台电脑：%+v", list)
+	}
+	office, e := r.device(r.newKey(alice, "enroll"), "visitor", false)
+	must(t, e)
+	t.Setenv("WHALE_KEY", "")
+	local, e := r.reach(office, list[0].Name+"/echo")
+	must(t, e)
+	carried := func(when string) {
+		t.Helper()
+		for end := time.Now().Add(40 * time.Second); time.Now().Before(end); time.Sleep(200 * time.Millisecond) {
+			if comesBack(t, local, "through "+when) {
+				return
+			}
+		}
+		t.Fatalf("%s：经 Windows 服务转发的内容没有回来\n日志：\n%s", when, content(platform.LogPathFor(state)))
+	}
+	carried("login")
+
+	whale("restart")
+	online(true)
+	if _, _, again := b.State(); again == first || again == 0 {
+		t.Fatalf("重新启动之后应当是另一个进程：%d %d", first, again)
+	}
+	carried("restart")
+	whale("stop")
+	online(false)
+	whale("start")
+	online(true)
+	carried("start")
+	if out := whale("logs"); !strings.Contains(out, "WhaleBridge") {
+		t.Fatalf("whale logs 应当给出服务的日志：%q", out)
+	}
+
+	// Uninstalled by the very program that goes with it.
+	out := whale("uninstall", "--yes")
+	if installed, running, _ = b.State(); installed || running || platform.Exists(state) || platform.Exists(exe) {
+		t.Fatalf("卸载之后不应留下服务、登记或程序：\n%s", out)
+	}
+	for _, d := range r.roster(alice) {
+		if d.ID == list[0].ID {
+			t.Fatalf("账号里不应再有这台电脑：%+v", d)
+		}
 	}
 }

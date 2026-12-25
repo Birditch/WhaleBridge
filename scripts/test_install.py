@@ -255,7 +255,7 @@ class InstallTests(unittest.TestCase):
         self.assertIn("<up><--name><书房 的电脑><>\n", self.run_script("up", "--name", "书房 的电脑", ""))
         self.assertIn("<login><--version>\n", self.run_script("--version", "0.4.1", "login", "--version"))
 
-    @unittest.skipIf(os.geteuid() == 0, "root 能写任何目录")
+    @unittest.skipIf(getattr(os, "geteuid", int)() == 0, "root 能写任何目录")
     def test_a_directory_that_cannot_be_written(self):
         self.release("0.4.1")
         locked, tools, log = self.root / "locked", self.root / "bin", self.root / "sudo.log"

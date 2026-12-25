@@ -77,7 +77,7 @@ services:
 | `account` | The hub | The account's GitHub login name, for display only |
 | `pool` | The hub | The number of idle channels the relay keeps for each service; it is the upper limit of `services[].pool` below |
 | `at` | The program | Time of enrolment |
-| `update` | This machine | `off` turns automatic updates off (`whale update --auto off`). Without this key they are on |
+| `update` | This machine | `off` turns automatic updates off (`whale update --auto off`). Without this key they are on. On Windows, where the program is not run by the system service, there are no automatic updates whatever this says |
 | `allow_sleep` | This machine | macOS: allow idle sleep even when connected to power |
 | `services[].id` | The hub | The service id, which is also the route name |
 | `services[].name`, `proto` | The hub | Updated at reconciliation |
@@ -140,7 +140,7 @@ When the default needs a web domain (`login`) and the hub has no `tunnel.domain`
 
 - The state directory of the system-level service is open only to the service account and administrators, so every command that manages it needs administrator rights. On Linux, a command started as root switches to the identity of `whalebridge` immediately and goes back to root only to call `systemctl`.
 - When not logged in, the system-level background service exits with status 78, and because of that the systemd unit does not start it again. After login, `whale login` enables it.
-- The Windows service cannot read programs in a user's directory, so the program has to be installed under, for example, Program Files. **The Windows service has not been run on a real Windows system.**
+- The Windows service cannot read programs in a user's directory, so the program has to be installed under, for example, Program Files. This service is experimental: it has only really been run on GitHub's Windows Server machines.
 - On Linux, to keep the user-level service running after logout, run `sudo loginctl enable-linger <username>` once.
 
 | Where the log is | |

@@ -26,7 +26,7 @@ Contents: [Installation](#installation) · [Logging in](#logging-in) · [Exposin
 | [deb and rpm packages](#deb-and-rpm-packages) | Linux | Implemented, awaiting release |
 | APT, YUM repositories | Linux | Configured, awaiting the first stable package |
 | [Homebrew](#homebrew-scoop) | macOS, Linux | Tap created, awaiting stable release |
-| [MSI package](#windows) | Windows | Experimental, awaiting release: no code signature; installing and removing it has only been run on GitHub's Windows machine |
+| [MSI package](#windows) | Windows | Experimental, awaiting release: no code signature; only installed on GitHub's Windows machines so far |
 | [Scoop](#homebrew-scoop) | Windows | Bucket created, awaiting stable release |
 
 The exact progress of each channel is in the [release documentation](../releasing.md) (in Chinese).
@@ -94,11 +94,11 @@ Installing does not enable the service by itself; it is enabled when you log in.
 
 ### Windows
 
-The program compiles for Windows on amd64 and arm64, but **it has not been verified in a complete run on Windows**. What follows comes from the code.
+**Experimental.** Everything below has really been run on GitHub's Windows Server machines, and is run again on every change. It has not been used on a personal Windows computer. The arm64 version has only been cross-compiled.
 
 - After the release, the install script can install it into your user directory: `irm https://raw.githubusercontent.com/Birditch/WhaleBridge/main/install.ps1 | iex`.
 - You can also download `whalebridge-windows-amd64.exe` (or `arm64`) directly, compare `Get-FileHash -Algorithm SHA256` against `SHA256SUMS`, and rename it to `whale.exe`.
-- **Ordinary terminal**: `whale login` can log in, but there is no automatic background service. You have to keep `whale daemon` running yourself.
+- **Ordinary terminal**: `whale login` can log in, but there is no automatic background service. You have to keep `whale daemon` running yourself. It does not update by itself either, because nothing would start it again after the swap: run `whale update`, then run `whale daemon` again.
 - **Administrator terminal**: `whale login` registers a Windows service (experimental). The program must be somewhere the service account can read, which means installed into Program Files with the MSI. A program the install script put in the user directory will not work. If you do not want to install the service, use `whale --user login`, then run `whale --user daemon`.
 
 ## Logging in
@@ -334,7 +334,7 @@ In `whale status`, a service is only ready when its “状态” (“Status”) 
 
 ## Updating
 
-Programs installed by the install script, placed by hand or compiled by yourself update automatically by default. The background service asks the hub about every 6 to 7 hours, checks the release signature and the SHA-256, first has the new program run a preflight check on the local machine, and then swaps it in when nobody is connected. If it is started 3 times after the swap and cannot connect to the relay in any of them, it automatically changes back to the old version and skips that version.
+Programs installed by the install script, placed by hand or compiled by yourself update automatically by default (except in an ordinary terminal on Windows, see [Windows](#windows)). The background service asks the hub about every 6 to 7 hours, checks the release signature and the SHA-256, first has the new program run a preflight check on the local machine, and then swaps it in when nobody is connected. If it is started 3 times after the swap and cannot connect to the relay in any of them, it automatically changes back to the old version and skips that version.
 
 ```sh
 whale update               # update now
@@ -357,15 +357,17 @@ Automatic updates and automatic rollback have automated tests. They have not yet
 | Program | Kept | Kept | Deleted (if installed by a package manager, the package manager deletes it) |
 | To restore | `whale start` | `whale login` | Reinstall, log in, add the services; the addresses change |
 
+The directory the install script made (`~/.local/bin`, on Windows `%LocalAppData%\Programs\WhaleBridge`) is deleted too when nothing else is in it, and left alone otherwise.
+
 Do not delete the program file directly instead of uninstalling: the device would stay in the account. If you have already deleted it, reinstall and run `whale uninstall`, or remove the device in the console.
 
 If you installed with a package manager, run `whale uninstall` first (`sudo whale uninstall` for the system-level service of the deb and rpm), then uninstall with the package manager. If you only uninstall with the package manager, the background service stops, but the device stays in the account, and so does the state directory `/var/lib/whalebridge`. For the deb, `apt-get purge` deletes this directory together with the `whalebridge` account; the rpm has no such step, so the account stays, and the directory, if it is still there, also has to be deleted by hand (`sudo rm -rf /var/lib/whalebridge`, `sudo userdel whalebridge`).
 
 ## File locations
 
-| | macOS | Linux, the user's | Linux, the machine's | Windows (not verified) |
+| | macOS | Linux, the user's | Linux, the machine's | Windows (experimental) |
 |---|---|---|---|---|
-| Program | `~/.local/bin/whale` | `~/.local/bin/whale` | `/usr/bin/whale` | Where you put it; the MSI installs into Program Files |
+| Program | `~/.local/bin/whale` | `~/.local/bin/whale` | `/usr/bin/whale` | The install script uses `%LocalAppData%\Programs\WhaleBridge`; the MSI installs into Program Files |
 | State directory | `~/Library/Application Support/WhaleBridge` | `$XDG_DATA_HOME/whalebridge`, `~/.local/share/whalebridge` by default | `/var/lib/whalebridge` | `%LocalAppData%\WhaleBridge`; system level `%ProgramData%\WhaleBridge` |
 | Log | `~/Library/Logs/WhaleBridge/whale.log` | `journalctl --user -u whalebridge.service` | `sudo journalctl -u whalebridge.service` | View with `whale logs` |
 | Background service | `~/Library/LaunchAgents/net.birditch.whalebridge.plist` | `~/.config/systemd/user/whalebridge.service` | `/usr/lib/systemd/system/whalebridge.service` | Service `WhaleBridge` |

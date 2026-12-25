@@ -23,8 +23,8 @@ import (
 // it was called with; called returns that, once.
 func (d *desk) orcaStub() (called func() string) {
 	d.t.Helper()
-	bin, seen := filepath.Join(d.home, "orca"), filepath.Join(d.home, "orca.args")
-	must(d.t, os.WriteFile(bin, []byte("#!/bin/sh\nprintf '%s\\n' \"$@\" > "+platform.Quoted(seen)+"\n"), 0755))
+	bin, seen := filepath.Join(d.home, named("orca")), filepath.Join(d.home, "orca.args")
+	must(d.t, os.WriteFile(bin, []byte(standIn(act{Record: seen})), 0755))
 	d.t.Setenv("WHALE_ORCA", bin)
 	return func() string {
 		raw, _ := os.ReadFile(seen)
