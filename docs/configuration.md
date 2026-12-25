@@ -30,7 +30,7 @@
 | `ca.crt`、`issuer.crt` | 校验中继用的 CA；门户的登记 CA 证书 |
 | `update.json` | 自动更新的记录：试用中的版本、跳过的版本 |
 | `no-service` | 后台服务是有意不运行的：`manual`（用了 `--no-service`）或 `stopped`（`whale stop`） |
-| `daemon.lock`、`state.lock` | 同一时间只有一个后台服务在工作；改状态文件时的锁 |
+| `daemon.lock`、`state.lock`、`login.lock` | 同一时间只有一个后台服务在工作；改状态文件时的锁；同一时间只有一条命令在登录这台电脑 |
 | `bridge.yaml`、`join.json` | 0.3 留下的。后台服务第一次运行时据此写出 `whale.yaml`，旧文件留给回滚 |
 
 **能读到这个目录的人就是这台设备。** 不要把它复制到另一台电脑：两台会互相顶替。

@@ -57,7 +57,7 @@ whale service update orca --allow all
 
 When names conflict, the computer providing the service keeps its name and the access-side computer gets a suffix such as `-2`; a `/` in a name becomes `-`. The old tables are left as they are and are not deleted. `limits.bridges` in `hub.yaml` is read as `devices` and `limits.access` no longer has any effect; neither causes startup to fail.
 
-The conversion was tested with constructed 0.3 databases on SQLite and on PostgreSQL 18. **It has not been run on the data of a real hub.**
+The conversion was tested with constructed 0.3 databases on SQLite and on PostgreSQL 18. Converting the structure and going back was rehearsed once on a copy of the official hub's database (2026-12-25); **converting rows of data has not been verified on real data.**
 
 ### How the state on the computers is converted
 

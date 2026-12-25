@@ -55,8 +55,10 @@ raw='https://raw.githubusercontent.com/Birditch/WhaleBridge/main/install.sh'
 # The release key, as in packaging/allowed_signers. scripts/package.py audit
 # compares it with the one the program itself was built with.
 signers='whalebridge-release namespaces="whalebridge-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFtKTZ6+7f3Tzv2TEbaQZ/a3rzz5sEzNe2ZdOd7u7841'
-# The first version whose SHA256SUMS is signed.
-signed_since=0.4.0
+# The first version whose SHA256SUMS is signed, which is also the first with the
+# commands of 0.4. It is a candidate: those come out of the same pipeline, and
+# are held to their signature like the version they lead up to.
+signed_since=0.4.0-rc.1
 
 say() { printf '%s\n' "$*"; }
 die() {
@@ -455,7 +457,7 @@ from_github() {
     esac
     [ -n "$skip" ] && version=$have
     say ""
-    if older "$version" 0.4.0; then
+    if older "$version" "$signed_since"; then
         [ -z "$after" ] || say "$version 还没有 whale $after 这个命令，没有运行它。"
         say "这个版本的用法见 https://github.com/Birditch/WhaleBridge/tree/v$version"
         say "卸载：删除 $target"

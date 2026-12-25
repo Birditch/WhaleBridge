@@ -25,6 +25,11 @@ updates:
     groups:
       web:
         patterns: ['*']
+    ignore:
+      # The pages are linted with typescript-eslint, which has to support a new major of
+      # TypeScript first: with 7 it refuses to run. Take this out once it does.
+      - dependency-name: typescript
+        update-types: ['version-update:semver-major']
 
   - package-ecosystem: github-actions
     directory: /

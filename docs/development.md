@@ -236,6 +236,8 @@ WHALE_DEV_HUB=http://127.0.0.1:端口 npm --prefix web run dev
 
   增删或换版本时同步更新 `NOTICE`。
 
+  Dependabot 每周为它们提更新，但有一个它管不了：`x509roots/fallback` 是根证书的清单，Dependabot 在它上面出错（`dependency_file_not_resolvable`，2026-12-25 的那次运行就是这样），不会为它提拉取请求，那次运行也因此显示失败。它要手工更新：`go get golang.org/x/crypto/x509roots/fallback@latest`，再照上面同步 `NOTICE`。发布之前看一眼它的日期。
+
 ### 什么不能进核心
 
 鲸桥是通用的隧道，核心不认识任何应用。中继、引擎、门户和线协议里**不写**应用的名字、默认端口或应用自己的认证方式，只认协议（`tcp`、`http`、`ws`）和访问方式。

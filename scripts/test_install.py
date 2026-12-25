@@ -181,6 +181,19 @@ class InstallTests(unittest.TestCase):
                 self.assertIn(expected, self.run_script(ok=False))
                 self.assertEqual(self.default.read_bytes(), before)
 
+    def test_a_candidate_of_the_first_signed_version_is_held_to_its_signature(self):
+        """0.4.0 is the first version that is signed, and its candidates came out of the same pipeline."""
+        self.release("0.4.0-rc.1")
+        out = self.run_script("--version", "v0.4.0-rc.1")
+        for text in ("签名：有效", "SHA-256：一致", "WhaleBridge 0.4.0-rc.1", "whale uninstall", "whale login"):
+            self.assertIn(text, out)
+        for text in ("还没有签名", "这个版本的用法见"):
+            self.assertNotIn(text, out)
+        self.default.unlink()
+        self.release("0.4.0-rc.1", signed=False)
+        self.assertIn("应当有签名", self.run_script("--version", "v0.4.0-rc.1", ok=False))
+        self.assertFalse(self.default.exists())
+
     def test_it_says_when_the_signature_was_not_checked(self):
         self.release("0.2.0", signed=False)
         self.server.latest = "v0.2.0"

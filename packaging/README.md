@@ -131,6 +131,15 @@ upgrade (refused in Wine after a fresh install; Wine loses the registration on u
 real hardware, on amd64 and across suspend and resume; `brew install`, `brew services` and `brew audit`; Scoop's
 `autoupdate`; rsync over SSH; and every workflow on GitHub, including the real tokens and the pull request to WinGet.
 
+**Since then (2026-12-25):** the workflows have run on GitHub. CI passed on a pull request and on `main`, which
+includes installing and removing the deb and the rpm in the five distribution containers. The x64 MSI was installed
+and removed on a GitHub-hosted Windows runner: `whale.exe version` ran, the directory was on the machine's `PATH`,
+and removing the package took the program, the `PATH` entry and a service registered by hand for the test with it,
+and left the state directory. Nobody signed in, so the service itself was never started. The release workflow ran
+from the tag to the release for `v0.4.0-rc.1`. Still not verified: `install.ps1`, the service and replacing a
+running program on real Windows, Windows PowerShell 5.1, Windows on arm64, the channel jobs with their real tokens,
+and the pull request to WinGet.
+
 ### The system-wide service, end to end
 
 Run on 2026-12-24 with the packages built from commit `fdefc6c` (0.4.0, and the same source as 0.4.1 for the

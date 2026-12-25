@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -67,9 +68,21 @@ func writeTest(t *testing.T, path string, c tunnel.Config) {
 	must(t, os.WriteFile(path, b, 0600))
 }
 
+// launch starts what a file describes. Its ports were found free and given
+// back a moment before, and until they are listened on again the system may
+// hand one of them to anything else: a connection going out gets its port
+// from the same range. That passes, so a port that is taken is asked for
+// again.
 func launch(t *testing.T, path string) *tunnel.Service {
 	t.Helper()
-	s, e := tunnel.Serve(loadTest(t, path), false)
+	var s *tunnel.Service
+	var e error
+	for range 20 {
+		if s, e = tunnel.Serve(loadTest(t, path), false); e == nil || !strings.Contains(e.Error(), "监听失败") {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 	must(t, e)
 	return s
 }

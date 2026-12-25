@@ -10,6 +10,7 @@ import (
 	"net"
 	"os"
 	"strconv"
+	"sync"
 	"time"
 
 	"whalebridge/internal/agent"
@@ -96,6 +97,14 @@ func cmdConnect(ctx context.Context, args []string) error {
 	return nil
 }
 
+// StdioAsk is how long "whale connect --stdio" lets its connection wait for the
+// relay to let it through before it asks why alongside. A relay lets a
+// connection through within a round trip or two. One it keeps waiting is
+// waiting for the device, as for a device that has just dropped off: asked
+// only once that wait was over, the reason took the same wait a second time,
+// and ssh sat for twice as long before it said anything.
+var StdioAsk = time.Second
+
 // connectStdio carries one connection between this process's standard input
 // and output and the service. Nothing but the stream goes to standard output.
 func connectStdio(ctx context.Context, m *agent.Machine, where *agent.ServiceSeen) error {
@@ -119,6 +128,29 @@ func connectStdio(ctx context.Context, m *agent.Machine, where *agent.ServiceSee
 		n, _ := io.Copy(os.Stdout, near)
 		done <- n
 	}()
+	// Why nothing came back is asked in a way that gets an answer, once, and
+	// by whichever of the two below comes first.
+	var once sync.Once
+	why := make(chan error, 1)
+	ask := func() {
+		once.Do(func() {
+			go func() {
+				check, cancel := context.WithTimeout(ctx, 15*time.Second)
+				defer cancel()
+				_, e := ProbeRoute(check, cfg)
+				why <- e
+			}()
+		})
+	}
+	// Still neither let through nor turned away after a while: see StdioAsk.
+	// A connection that was let through is never asked about while it runs.
+	t := g.ByRoute[where.Route]
+	early := time.AfterFunc(StdioAsk, func() {
+		if t.Streams.Load() == 0 && t.Snapshot().ErrorCode == "" {
+			ask()
+		}
+	})
+	defer early.Stop()
 	select {
 	case <-ctx.Done():
 		return nil
@@ -127,10 +159,15 @@ func connectStdio(ctx context.Context, m *agent.Machine, where *agent.ServiceSee
 			return nil
 		}
 	}
-	// Not one byte came back. Why not is asked in a way that gets an answer.
-	check, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	if _, e = ProbeRoute(check, cfg); e != nil {
+	// Not one byte came back.
+	ask()
+	select {
+	case <-ctx.Done():
+		return nil
+	case e = <-why:
+	}
+	// An answer that only says the command was ended is not one.
+	if e != nil && ctx.Err() == nil {
 		return fmt.Errorf("没能接上 %s/%s：%w", where.Device.Name, where.Name, e)
 	}
 	return nil
