@@ -81,17 +81,19 @@ go run scripts/sign-release.go -new release.key
 
 发布流程需要用它签名，办法是把 PEM 全文放进 GitHub 机密 `RELEASE_SIGNING_KEY`。要清楚几件事：
 
-- **放在哪一级，决定了谁接触得到它。** 对仓库有写权限的人读得到仓库一级的机密。请放在名为 `release` 的环境里，并给环境加保护规则。
+- **放在哪一级，决定了谁接触得到它。** 对仓库有写权限的人读得到仓库一级的机密。它放在名为 `release` 的环境里，环境带着保护规则。
 - **GitHub 本身始终接触得到。** 这是把签名放进发布流程的代价，换来的是发布不依赖某一台电脑。
 - **它不是备份。** 机密不能从设置页面读回。
 
-推荐的设置（仓库设置 → Environments → `release`，由所有者操作，**没有核对过是否已经配置**）：
+现在的设置（仓库设置 → Environments → `release`，2026-12-25 配置并核对过）：
 
 1. 先建好环境再放机密。工作流引用一个不存在的环境时，GitHub 会自动建一个没有任何规则的同名环境。
-2. Required reviewers 填所有者自己：每一次发布都要本人点一次批准。
-3. Deployment branches and tags 选 Selected branches and tags，加一条类型为 Tag、模式为 `v*` 的规则。
-4. 取消 Allow administrators to bypass configured protection rules。
-5. 把 `RELEASE_SIGNING_KEY` 加为这个环境的机密，并删掉仓库一级的同名机密。
+2. Deployment branches and tags 选 Selected branches and tags，只有一条类型为 Tag、模式为 `v*` 的规则：别的分支和标签上的运行拿不到这个机密。
+3. 取消 Allow administrators to bypass configured protection rules。
+4. `RELEASE_SIGNING_KEY` 是这个环境的机密，仓库一级没有同名机密。
+5. **不设 Required reviewers。** 这是所有者的决定：发布不再等人点一次批准。推送 `v*` 标签就是发布的决定，检查通过后流水线自己签名、建 Release。
+
+不设人工批准意味着：能向仓库推送 `v*` 标签的人读不到私钥，却能让流水线用它签出一个版本。那一步批准原来挡住的是误推的标签，和只能推送、不能批准部署的凭据（部署密钥、只有内容写权限的令牌）。现在对仓库有写权限的只有所有者一人。**增加有写权限的人之前**，先把 Required reviewers 加回来，或者用 Rulesets 把创建 `v*` 标签限制在管理员。
 
 ### 轮换
 
@@ -116,7 +118,7 @@ go run scripts/sign-release.go -new release.key
 
 | 渠道 | 仓库里有什么 | 外部还缺什么 | 状态 |
 |---|---|---|---|
-| GitHub Release | `release.yml` 的 `publish` | `release` 环境与签名机密 | 0.4 未发布 |
+| GitHub Release | `release.yml` 的 `publish` | 不缺：`release` 环境与签名机密已经配置 | 候选版本 `v0.4.0-rc.1` 在 2026-12-25 发布为 pre-release；0.4.0 正式版未发布 |
 | 门户下载目录 | `scripts/deploy-hub.sh` | 官方门户尚未升级到 0.4 | 未部署 0.4 |
 | Homebrew | 公式由 `package.py formula` 生成 | tap 仓库、令牌 | 未上线，没有用 `brew install` 验证过 |
 | APT、YUM/DNF 仓库 | `scripts/packages.sh`、`scripts/repo.sh` | 托管主机、仓库 GPG 密钥、SSH 账号 | 未上线 |
@@ -124,7 +126,7 @@ go run scripts/sign-release.go -new release.key
 | Scoop | `packaging/scoop/`，`scripts/channels.py scoop` | bucket 仓库、令牌 | 未上线 |
 | 镜像仓库 | 没有。只有 Release 里的归档 | — | 没有计划写进工作流 |
 
-安装包本身在哪些系统上验证过：CI 里写了 deb、rpm 在 Debian 12、Ubuntu 24.04、Fedora、Rocky 9、AlmaLinux 9 容器里的安装与卸载，以及 MSI 在 Windows 上的安装与卸载（后者允许失败）。**这些作业还没有在 GitHub 上运行过**。本地验证过什么、没有验证什么，记录在 [packaging/README.md](../packaging/README.md#what-was-verified-2026-12-24)，其中包括系统级服务从安装到卸载的一次完整流程。
+安装包本身在哪些系统上验证过：CI 在 Debian 12、Ubuntu 24.04、Fedora、Rocky 9、AlmaLinux 9 容器里安装、卸载 deb 和 rpm，在 GitHub 的 Windows 机器上安装、卸载 MSI（后者允许失败，标签上不运行）。这些作业在 2026-12-25 第一次在 GitHub 上运行，都通过了；MSI 那一项核对的是程序装得上、`PATH` 加上了、卸载后程序和服务都不在，**没有登录，后台服务没有运行过**。本地验证过什么、没有验证什么，记录在 [packaging/README.md](../packaging/README.md#what-was-verified-2026-12-24)，其中包括系统级服务从安装到卸载的一次完整流程。
 
 ### 机密与变量
 
@@ -253,11 +255,13 @@ go run scripts/sign-release.go -key <发布签名私钥> -dir dist -version 0.4.
    |---|---|
    | `tag` | 审计；标签等于源码版本；提交在 `origin/main` 上 |
    | `checks` | 重跑 CI，用 `release.sh` 生成资产，在两种架构上安装演示，在五个发行版里装卸 deb、rpm |
-   | `publish` | 等 `release` 环境批准 → 核对校验和与清单 → 确认私钥与程序内置的公钥相符 → 签名并各自验证 → 来源证明 → 确认标签没有移动 → 建 Release |
+   | `publish` | 核对校验和与清单 → 确认私钥与程序内置的公钥相符 → 签名并各自验证 → 来源证明 → 确认标签没有移动 → 建 Release |
    | `channels` | 看哪些渠道配置齐了 |
    | `homebrew`、`linux`、`winget`、`scoop` | 各自发布，前两个和 Scoop 发布后会取回来比对 |
 
-   没有配置签名机密，或私钥对不上，就不发布。
+   没有配置签名机密，或私钥对不上，就不发布。推送标签之后没有再确认的一步：`release` 环境不设人工批准，前面的作业通过了就发布。
+
+   这条流水线在 2026-12-25 用 `v0.4.0-rc.1` 完整走过一次：22 个资产，`SHA256SUMS.sig`、`RELEASE.json.sig` 和来源证明都从发布出来的文件上验证过，四个渠道因为没有配置而跳过。
 
 ### 三、部署官方门户（需要所有者授权）
 
@@ -293,7 +297,7 @@ go run scripts/sign-release.go -key <发布签名私钥> -dir dist -version 0.4.
 
 ## 仍要手工做的
 
-- 改版本号、写变更记录、打标签、批准 `release` 环境。
+- 改版本号、写变更记录、打标签。
 - 部署门户。工作流不会碰任何门户。
 - 签名密钥、仓库 GPG 密钥的生成、保管与轮换。
 - WinGet 的审核跟进。
@@ -304,8 +308,8 @@ go run scripts/sign-release.go -key <发布签名私钥> -dir dist -version 0.4.
 
 | 事项 | 状态 |
 |---|---|
-| 0.4.0 是否发布、何时发布，要不要先发候选版本 | 待运营者确定 |
-| `release` 环境、保护规则和 `RELEASE_SIGNING_KEY` 是否已经配置 | 待运营者确定 |
+| 0.4.0 正式版是否发布、何时发布 | 待运营者确定。候选版本 `v0.4.0-rc.1` 已在 2026-12-25 发布 |
+| `release` 环境、保护规则和 `RELEASE_SIGNING_KEY` | 已配置（2026-12-25），见[生成与保管](#生成与保管) |
 | 发布私钥的离线备份在哪里、有几份 | 待运营者确定。不要把答案写进仓库 |
 | Homebrew tap 与 Scoop bucket 的仓库名和令牌 | 待运营者确定 |
 | 软件包仓库的主机、域名、SSH 账号 | 待运营者确定，文档里用 `REPO_HOST_PLACEHOLDER` |
