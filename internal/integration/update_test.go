@@ -19,8 +19,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -58,10 +58,10 @@ func (p *press) publish(v, program string) {
 	p.r.stock(map[string]string{agent.AssetName(): program, "RELEASE.json": string(text), "RELEASE.json.sig": base64.StdEncoding.EncodeToString(ed25519.Sign(p.key, text)) + "\n"})
 }
 
-// pretend is a release of this program for a test: a script that says which
-// version it is, and answers the check the way it is told to.
+// pretend is a release of this program for a test: it says which version it
+// is, and answers the check the way it is told to.
 func pretend(v, verdict string, code int) string {
-	return "#!/bin/sh\nif [ \"$1\" = daemon ] && [ \"$2\" = --check ]; then\n  echo 'whale-check: " + verdict + "'\n  exit " + strconv.Itoa(code) + "\nfi\necho 'WhaleBridge " + v + " (test) x y z'\n"
+	return standIn(act{Args: []string{"daemon", "--check"}, Say: "whale-check: " + verdict + "\n", Code: code}, act{Say: "WhaleBridge " + v + " (test) x y z\n"})
 }
 
 // enrolDesk sits a computer down, signs it in to a test hub and has it offer
@@ -136,7 +136,7 @@ func TestUpdateIsCheckedFirst(t *testing.T) {
 	}
 	untouched("手动更新没过预检")
 	// A program that gives no verdict, or contradicts itself, is no better.
-	for _, odd := range []string{"#!/bin/sh\necho 'WhaleBridge 9.9.9 (test)'\n", pretend("9.9.9", "ok", 1), pretend("9.9.9", "state", 0), pretend("9.9.9", "fine", 0)} {
+	for _, odd := range []string{saying("9.9.9"), pretend("9.9.9", "ok", 1), pretend("9.9.9", "state", 0), pretend("9.9.9", "fine", 0)} {
 		reset()
 		shop.publish("9.9.9", odd)
 		if line := agent.Refresh(ctx, dir, d.exe); !strings.Contains(line, "没有给出检查结果") || agent.ReadUpdate(dir).Skip != "9.9.9" {
@@ -155,7 +155,7 @@ func TestUpdateIsCheckedFirst(t *testing.T) {
 	if content(d.exe) != pretend("9.9.10", "ok", 0) || content(agent.PreviousOf(d.exe)) != current || st.Pending == nil || st.Pending.From != version.Current || st.Pending.To != "9.9.10" || st.Pending.Starts != 0 {
 		t.Fatalf("采用新版本时应当留下上一版和待确认的记录：%+v", st)
 	}
-	if info, _ := os.Stat(d.exe); info.Mode().Perm() != 0755 {
+	if info, _ := os.Stat(d.exe); !sameMode(info.Mode(), 0755) {
 		t.Fatal("新程序应当可以执行")
 	}
 	// While it has not proved itself, nothing else is fetched.
@@ -314,29 +314,32 @@ func TestCheckIsJudgedAgainstTheRunningProgram(t *testing.T) {
 	// The verdict is read from the last line a program prints, and only when
 	// its exit status agrees.
 	dir := t.TempDir()
-	file := filepath.Join(dir, "new")
-	for script, want := range map[string][2]string{
-		"echo hello\necho 'whale-check: ok'\n":                {"ok", ""},
-		"echo 'whale-check: ok'\nexit 1\n":                    {"none", ""},
-		"echo 'whale-check: ok'\necho later\n":                {"none", ""},
-		"echo 'whale-check: state'\nexit 1\n":                 {"state", ""},
-		"echo 'whale-check: relay'\nexit 1\n":                 {"relay", ""},
-		"echo 'whale-check: relay'\n":                         {"none", ""},
-		"echo 'whale-check: hub unverified'\nexit 1\n":        {"hub", "unverified"},
-		"echo 'whale-check: hub unreachable'\nexit 1\n":       {"hub", "unreachable"},
-		"echo 'whale-check: hub device_removed'\nexit 1\n":    {"hub", "device_removed"},
-		"echo 'whale-check: hub device_revoked'\nexit 1\n":    {"hub", "device_revoked"},
-		"printf 'whale-check: hub \\033[31mboo\\n'\nexit 1\n": {"hub", "error"},
-		"echo 'whale-check: hub'\nexit 1\n":                   {"hub", "error"},
-		"echo 'whale-check: something else'\nexit 1\n":        {"none", ""},
-		"exit 1\n":     {"none", ""},
-		"kill -9 $$\n": {"none", ""},
-		"echo \"whale-check: $WHALE_HOME\" > /dev/null\nexit 0\n":         {"none", ""},
-		"[ \"$WHALE_HOME\" = '" + dir + "' ] && echo 'whale-check: ok'\n": {"ok", ""},
+	file := filepath.Join(dir, named("new"))
+	for _, c := range []struct {
+		does act
+		want [2]string
+	}{
+		{act{Say: "hello\nwhale-check: ok\n"}, [2]string{"ok", ""}},
+		{act{Say: "whale-check: ok\n", Code: 1}, [2]string{"none", ""}},
+		{act{Say: "whale-check: ok\nlater\n"}, [2]string{"none", ""}},
+		{act{Say: "whale-check: state\n", Code: 1}, [2]string{"state", ""}},
+		{act{Say: "whale-check: relay\n", Code: 1}, [2]string{"relay", ""}},
+		{act{Say: "whale-check: relay\n"}, [2]string{"none", ""}},
+		{act{Say: "whale-check: hub unverified\n", Code: 1}, [2]string{"hub", "unverified"}},
+		{act{Say: "whale-check: hub unreachable\n", Code: 1}, [2]string{"hub", "unreachable"}},
+		{act{Say: "whale-check: hub device_removed\n", Code: 1}, [2]string{"hub", "device_removed"}},
+		{act{Say: "whale-check: hub device_revoked\n", Code: 1}, [2]string{"hub", "device_revoked"}},
+		{act{Say: "whale-check: hub \x1b[31mboo\n", Code: 1}, [2]string{"hub", "error"}},
+		{act{Say: "whale-check: hub\n", Code: 1}, [2]string{"hub", "error"}},
+		{act{Say: "whale-check: something else\n", Code: 1}, [2]string{"none", ""}},
+		{act{Code: 1}, [2]string{"none", ""}},
+		{act{Dies: true}, [2]string{"none", ""}},
+		{act{}, [2]string{"none", ""}},
+		{act{Home: dir, Say: "whale-check: ok\n"}, [2]string{"ok", ""}}, // it is told whose computer it is asked about
 	} {
-		must(t, os.WriteFile(file, []byte("#!/bin/sh\n"+script), 0755))
-		if stage, reason := agent.Examine(context.Background(), file, dir); stage != want[0] || reason != want[1] {
-			t.Fatalf("%q 应当读成 %v，得到 %s %s", script, want, stage, reason)
+		must(t, os.WriteFile(file, []byte(standIn(c.does)), 0755))
+		if stage, reason := agent.Examine(context.Background(), file, dir); stage != c.want[0] || reason != c.want[1] {
+			t.Fatalf("%+v 应当读成 %v，得到 %s %s", c.does, c.want, stage, reason)
 		}
 	}
 }
@@ -380,7 +383,7 @@ func TestNewVersionHasToProveItself(t *testing.T) {
 	if proving || !reverted || !strings.Contains(note, "已换回 "+version.Current) || content(d.exe) != old || platform.Exists(agent.PreviousOf(d.exe)) || st.Pending != nil || st.Skip != "9.9.9" {
 		t.Fatalf("三次都没连上应当换回上一版并跳过这个版本：%q %+v", note, st)
 	}
-	if info, e := os.Stat(d.exe); e != nil || info.Mode() != mode || info.Mode().Perm()&0100 == 0 {
+	if info, e := os.Stat(d.exe); e != nil || info.Mode() != mode || runtime.GOOS != "windows" && info.Mode().Perm()&0100 == 0 {
 		t.Fatalf("换回来的程序应当和原来一样可以执行：%v %v", info.Mode(), e)
 	}
 	// The old program starts again, with nothing left to settle, and does not

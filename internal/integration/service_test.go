@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -199,10 +200,13 @@ func TestDownIsTruthful(t *testing.T) {
 	d.stuck = false
 
 	// What is left for the person to do is not a failure.
+	if runtime.GOOS == "windows" {
+		return // there is no Homebrew that could be left something
+	}
 	brew := sit(t, "用 Homebrew 装的")
 	brew.exe = filepath.Join(brew.home, "brew", "Cellar", "whalebridge", version.Current, "bin", "whale")
 	must(t, os.MkdirAll(filepath.Dir(brew.exe), 0755))
-	must(t, os.WriteFile(brew.exe, []byte("#!/bin/sh\n"), 0755))
+	must(t, os.WriteFile(brew.exe, []byte(ordinary()), 0755))
 	code, out, said = typed(t, "uninstall", "--yes")
 	if code != 0 || said != "" || !strings.Contains(out, "下一步：") || !strings.Contains(out, "brew uninstall whalebridge") || strings.Contains(out, "没有完成") || !platform.Exists(brew.exe) {
 		t.Fatalf("交给 Homebrew 的那一步不算失败：%d %q %q", code, out, said)

@@ -48,6 +48,18 @@ func open(t *testing.T, path string) (everybody bool, list string) {
 	return everybody, list
 }
 
+// secret reports whether nobody but its owner, the system and administrators
+// can open a file, and what the system says about that. A person's files are
+// so by where they are: whatever is made inside a profile inherits it.
+func secret(t *testing.T, path string) (ok bool, how string) {
+	t.Helper()
+	if _, e := os.Stat(path); e != nil {
+		return false, e.Error()
+	}
+	everybody, list := open(t, path)
+	return !everybody, list
+}
+
 // The keys of the machine's service are for the service and administrators.
 // Its state directory has the access list that says so from the moment it is
 // made, wherever in the program that happens, and what is written into it

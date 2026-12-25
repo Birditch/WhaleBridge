@@ -72,9 +72,9 @@ func sit(t *testing.T, name string) *desk {
 	var e error
 	d.home, e = filepath.EvalSymlinks(t.TempDir())
 	must(t, e)
-	d.exe = filepath.Join(d.home, "bin", "whale")
+	d.exe = filepath.Join(d.home, "bin", named("whale"))
 	must(t, os.MkdirAll(filepath.Dir(d.exe), 0755))
-	must(t, os.WriteFile(d.exe, []byte("#!/bin/sh\necho 'WhaleBridge "+version.Current+" test'\n"), 0755))
+	must(t, os.WriteFile(d.exe, []byte(ordinary()), 0755))
 	d.use(name)
 	t.Setenv("WHALE_POLL_MS", "20")
 	t.Setenv("WHALE_KEY", "")
@@ -85,7 +85,12 @@ func sit(t *testing.T, name string) *desk {
 func (d *desk) use(name string) {
 	d.t.Helper()
 	d.t.Setenv("HOME", d.home)
+	d.t.Setenv("USERPROFILE", d.home) // what Windows calls it
+	d.t.Setenv("LocalAppData", filepath.Join(d.home, "AppData", "Local"))
 	d.t.Setenv("WHALE_HOME", filepath.Join(d.home, "state"))
+	// A desk belongs to a person, whatever rights the tests are run with: an
+	// administrator's commands on Windows are about the machine otherwise.
+	scoped(d.t, "user")
 	oldTool, oldBrowse, oldName, oldExe, oldRecheck, oldManager, oldCaffeine := platform.Tool, agent.Browse, agent.ComputerName, platform.Executable, agent.Recheck, platform.Manager, agent.Caffeine
 	d.t.Cleanup(func() {
 		platform.Tool, agent.Browse, agent.ComputerName, platform.Executable, agent.Recheck, platform.Manager, agent.Caffeine = oldTool, oldBrowse, oldName, oldExe, oldRecheck, oldManager, oldCaffeine
@@ -448,9 +453,8 @@ func TestWhaleUp(t *testing.T) {
 		t.Fatalf("接出的服务不对：%+v\n%s", first, out)
 	}
 	for _, name := range []string{"identity.key", "identity.crt", "ca.crt", "issuer.crt", "whale.yaml"} {
-		st, e := os.Stat(filepath.Join(dir, name))
-		if e != nil || st.Mode().Perm() != 0600 {
-			t.Fatalf("%s 应当存在且只有本人可读：%v", name, e)
+		if ok, how := secret(t, filepath.Join(dir, name)); !ok {
+			t.Fatalf("%s 应当存在且只有本人可读：%s", name, how)
 		}
 	}
 	for _, name := range names(t, dir) {
@@ -985,10 +989,9 @@ func TestSelfUpdate(t *testing.T) {
 		r.stock(map[string]string{agent.AssetName(): program, "RELEASE.json": string(text), "RELEASE.json.sig": base64.StdEncoding.EncodeToString(ed25519.Sign(signer, text)) + "\n"})
 		r.hub.Shelf.Checked = time.Time{}
 	}
-	script := func(v string) string { return "#!/bin/sh\necho 'WhaleBridge " + v + " (test) x y z'\n" }
 	current, _ := os.ReadFile(d.exe)
 
-	publish("9.9.9", script("9.9.9"), key)
+	publish("9.9.9", saying("9.9.9"), key)
 	m, e := agent.Latest(ctx, p)
 	must(t, e)
 	if m.Version != "9.9.9" || !version.Newer(m.Version, version.Current) || version.Newer(version.Current, m.Version) || version.Newer("1.2.3", "1.2.3") || !version.Newer("1.10.0", "1.9.9") || version.Newer("x", "1.0.0") {
@@ -1002,10 +1005,10 @@ func TestSelfUpdate(t *testing.T) {
 	if platform.Exists(agent.PreviousOf(d.exe)) || platform.Exists(dir) {
 		t.Fatal("没有登记的电脑更新时不应留下上一版程序或任何记录")
 	}
-	if now, _ := os.ReadFile(d.exe); string(now) != script("9.9.9") {
+	if now, _ := os.ReadFile(d.exe); string(now) != saying("9.9.9") {
 		t.Fatal("程序应当已经换成新版本")
 	}
-	if st, _ := os.Stat(d.exe); st.Mode().Perm() != 0755 {
+	if st, _ := os.Stat(d.exe); !sameMode(st.Mode(), 0755) {
 		t.Fatal("新程序应当可以执行")
 	}
 	left, _ := filepath.Glob(filepath.Join(filepath.Dir(d.exe), ".whale-update-*"))
@@ -1016,20 +1019,20 @@ func TestSelfUpdate(t *testing.T) {
 
 	// Signed by someone else: not even looked at.
 	_, stranger, _ := ed25519.GenerateKey(rand.Reader)
-	publish("9.9.9", script("9.9.9"), stranger)
+	publish("9.9.9", saying("9.9.9"), stranger)
 	if _, e = agent.Latest(ctx, p); e == nil {
 		t.Fatal("别人签的清单不应被接受")
 	}
 	// A file that differs from the signed manifest.
-	publish("9.9.9", script("9.9.9"), key)
+	publish("9.9.9", saying("9.9.9"), key)
 	m, e = agent.Latest(ctx, p)
 	must(t, e)
-	r.stock(map[string]string{agent.AssetName(): script("6.6.6")})
+	r.stock(map[string]string{agent.AssetName(): saying("6.6.6")})
 	if _, e = agent.Upgrade(ctx, p, m, d.exe, dir, false); e == nil {
 		t.Fatal("和清单不一致的程序不应被采用")
 	}
 	// A program that does not run, or is not the version it claims.
-	for _, bad := range []string{"#!/bin/sh\nexit 3\n", script("1.0.0")} {
+	for _, bad := range []string{standIn(act{Code: 3}), saying("1.0.0")} {
 		publish("9.9.9", bad, key)
 		m, e = agent.Latest(ctx, p)
 		must(t, e)
@@ -1065,7 +1068,7 @@ func TestKeeper(t *testing.T) {
 		t.Fatal("没有变化时不应重启")
 	}
 	// Replaced: restart, but only after a quiet minute.
-	must(t, os.WriteFile(d.exe+".next", []byte("#!/bin/sh\necho new\n"), 0755))
+	must(t, os.WriteFile(d.exe+".next", []byte(standIn(act{Say: "new\n"})), 0755))
 	must(t, os.Rename(d.exe+".next", d.exe))
 	if k.Tick(ctx, start.Add(21*time.Second)) || k.Wanted.IsZero() {
 		t.Fatal("程序被替换后应当等待空闲再重启")
@@ -1103,96 +1106,13 @@ func TestKeeper(t *testing.T) {
 	if list := r.roster(alice); len(list) != 1 || len(list[0].Services) != 1 {
 		t.Fatal("手动删除程序不应把电脑从账号里注销")
 	}
-	must(t, os.WriteFile(d.exe, []byte("#!/bin/sh\necho 'WhaleBridge "+version.Current+" test'\n"), 0755))
+	must(t, os.WriteFile(d.exe, []byte(ordinary()), 0755))
 	t.Setenv("WHALE_KEY", "")
 	if back, e := agent.Login(ctx, agent.LoginOptions{Foreground: true, Say: d.say}); e != nil || back.Name != "mini" || back.Reason != "" || len(d.seen) != 0 || len(back.Services) != 1 || back.Services[0].Target != r.echo.Addr().String() {
 		t.Fatalf("重新装上程序后 whale login 应当原样恢复，不必重新登录：%+v %v", back, e)
 	}
 	if again, e := agent.OpenMachine(dir); e != nil || again.State.Device.ID != m.State.Device.ID || !again.Key.Equal(m.Key) {
 		t.Fatalf("恢复后应当还是原来那份登记：%v", e)
-	}
-
-	// Installed by Homebrew, on Apple silicon: the prefix has an "opt" of its
-	// own in front of the one that holds the link to the formula.
-	brew := sit(t, "用 Homebrew 装的")
-	prefix := filepath.Join(brew.home, "opt", "homebrew")
-	keg := filepath.Join(prefix, "Cellar", "whalebridge", version.Current)
-	link := filepath.Join(prefix, "opt", "whalebridge")
-	brew.exe = filepath.Join(keg, "bin", "whale")
-	must(t, os.MkdirAll(filepath.Dir(brew.exe), 0755))
-	must(t, os.MkdirAll(filepath.Dir(link), 0755))
-	must(t, os.WriteFile(brew.exe, []byte("#!/bin/sh\n"), 0755))
-	must(t, os.Symlink(keg, link))
-	path, brewed, e := platform.Program()
-	if e != nil || !brewed || path != filepath.Join(link, "bin", "whale") {
-		t.Fatalf("Homebrew 安装的程序应当经由 opt 链接启动：%s %v", path, brewed)
-	}
-	for where, want := range map[string][2]string{
-		"/opt/homebrew/opt/whalebridge/bin/whale":                  {"/opt/homebrew", "whalebridge"},
-		"/opt/homebrew/Cellar/whalebridge/0.3.0/bin/whale":         {"/opt/homebrew", "whalebridge"},
-		"/usr/local/opt/whalebridge/bin/whale":                     {"/usr/local", "whalebridge"},
-		"/home/linuxbrew/.linuxbrew/Cellar/whale/1.0/bin/whale":    {"/home/linuxbrew/.linuxbrew", "whale"},
-		"/Volumes/opt/Cellar/x/opt/homebrew/opt/whalebridge/bin/w": {"/Volumes/opt/Cellar/x/opt/homebrew", "whalebridge"},
-	} {
-		if at, formula, ok := platform.BrewPlace(where); !ok || at != want[0] || formula != want[1] {
-			t.Fatalf("%s 应当拆成 %v，得到 %s %s", where, want, at, formula)
-		}
-	}
-	for _, where := range []string{"/opt/whale", "/usr/local/bin/whale", "/opt/", "whale"} {
-		if at, formula, ok := platform.BrewPlace(where); ok {
-			t.Fatalf("%s 不是 Homebrew 的位置：%s %s", where, at, formula)
-		}
-	}
-	t.Setenv("WHALE_KEY", r.newKey(alice))
-	_, e = agent.Login(ctx, agent.LoginOptions{Hub: r.base, Foreground: true, Say: brew.say})
-	must(t, e)
-	t.Setenv("WHALE_KEY", "")
-	mine, _ := platform.StateDir()
-	held, e := agent.OpenMachine(mine)
-	must(t, e)
-	listed := func() (n int) {
-		for _, d := range r.roster(alice) {
-			if d.ID == held.State.Device.ID {
-				n++
-			}
-		}
-		return n
-	}
-	// An upgrade: the link is gone for a while, the formula still has a keg.
-	// However long that takes, nothing is concluded from it.
-	k = keeps(t, held, path, true)
-	must(t, os.Remove(link))
-	for _, minute := range []int{0, 2, 4, 30} {
-		if k.Tick(ctx, start.Add(time.Duration(minute)*time.Minute)) {
-			t.Fatalf("Homebrew 还留着这个程序时不算卸载（第 %d 分钟）", minute)
-		}
-	}
-	if !platform.Exists(filepath.Join(mine, "whale.yaml")) || listed() != 1 {
-		t.Fatal("升级途中不应清理登记")
-	}
-	// The whole prefix is out of sight: a disk that is not mounted.
-	must(t, os.Rename(prefix, prefix+".away"))
-	if k.Tick(ctx, start.Add(40*time.Minute)) || !platform.Exists(filepath.Join(mine, "whale.yaml")) {
-		t.Fatal("Homebrew 的整个目录不见了不算卸载")
-	}
-	must(t, os.Rename(prefix+".away", prefix))
-	// brew uninstall: neither keg nor link. Now everything goes, and the
-	// computer leaves its owner's account.
-	must(t, os.RemoveAll(filepath.Join(prefix, "Cellar", "whalebridge")))
-	brew.live = true
-	b, e = platform.NewBackground()
-	must(t, e)
-	must(t, os.MkdirAll(filepath.Dir(b.Plist()), 0755))
-	must(t, os.WriteFile(b.Plist(), []byte("x"), 0644))
-	k = keeps(t, held, path, true)
-	if k.Tick(ctx, start) || k.Tick(ctx, start.Add(2*time.Minute)) || !platform.Exists(filepath.Join(mine, "whale.yaml")) {
-		t.Fatal("刚卸载时不应清理：也许马上又装回来")
-	}
-	if !k.Tick(ctx, start.Add(4*time.Minute)) {
-		t.Fatal("Homebrew 卸载几分钟后应当自行清理并退出")
-	}
-	if platform.Exists(mine) || platform.Exists(b.Plist()) || brew.live || listed() != 0 {
-		t.Fatal("Homebrew 卸载后应当注销这台电脑并清理全部文件")
 	}
 
 	// Removed from the account in the panel: the computer notices that the
@@ -1326,6 +1246,101 @@ func TestKeeper(t *testing.T) {
 	}
 }
 
+// The program of a Homebrew installation is Homebrew's to replace and to
+// delete, and the service tells the one from the other.
+func TestKeeperOfAHomebrewInstallation(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows 上没有 Homebrew")
+	}
+	r := hubStage(t, nil)
+	alice := browser()
+	r.signIn(alice, 2001, "alice", "")
+	ctx, start := context.Background(), time.Now()
+
+	// Installed by Homebrew, on Apple silicon: the prefix has an "opt" of its
+	// own in front of the one that holds the link to the formula.
+	brew := sit(t, "用 Homebrew 装的")
+	prefix := filepath.Join(brew.home, "opt", "homebrew")
+	keg := filepath.Join(prefix, "Cellar", "whalebridge", version.Current)
+	link := filepath.Join(prefix, "opt", "whalebridge")
+	brew.exe = filepath.Join(keg, "bin", "whale")
+	must(t, os.MkdirAll(filepath.Dir(brew.exe), 0755))
+	must(t, os.MkdirAll(filepath.Dir(link), 0755))
+	must(t, os.WriteFile(brew.exe, []byte(ordinary()), 0755))
+	must(t, os.Symlink(keg, link))
+	path, brewed, e := platform.Program()
+	if e != nil || !brewed || path != filepath.Join(link, "bin", "whale") {
+		t.Fatalf("Homebrew 安装的程序应当经由 opt 链接启动：%s %v", path, brewed)
+	}
+	for where, want := range map[string][2]string{
+		"/opt/homebrew/opt/whalebridge/bin/whale":                  {"/opt/homebrew", "whalebridge"},
+		"/opt/homebrew/Cellar/whalebridge/0.3.0/bin/whale":         {"/opt/homebrew", "whalebridge"},
+		"/usr/local/opt/whalebridge/bin/whale":                     {"/usr/local", "whalebridge"},
+		"/home/linuxbrew/.linuxbrew/Cellar/whale/1.0/bin/whale":    {"/home/linuxbrew/.linuxbrew", "whale"},
+		"/Volumes/opt/Cellar/x/opt/homebrew/opt/whalebridge/bin/w": {"/Volumes/opt/Cellar/x/opt/homebrew", "whalebridge"},
+	} {
+		if at, formula, ok := platform.BrewPlace(where); !ok || at != want[0] || formula != want[1] {
+			t.Fatalf("%s 应当拆成 %v，得到 %s %s", where, want, at, formula)
+		}
+	}
+	for _, where := range []string{"/opt/whale", "/usr/local/bin/whale", "/opt/", "whale"} {
+		if at, formula, ok := platform.BrewPlace(where); ok {
+			t.Fatalf("%s 不是 Homebrew 的位置：%s %s", where, at, formula)
+		}
+	}
+	t.Setenv("WHALE_KEY", r.newKey(alice))
+	_, e = agent.Login(ctx, agent.LoginOptions{Hub: r.base, Foreground: true, Say: brew.say})
+	must(t, e)
+	t.Setenv("WHALE_KEY", "")
+	mine, _ := platform.StateDir()
+	held, e := agent.OpenMachine(mine)
+	must(t, e)
+	listed := func() (n int) {
+		for _, d := range r.roster(alice) {
+			if d.ID == held.State.Device.ID {
+				n++
+			}
+		}
+		return n
+	}
+	// An upgrade: the link is gone for a while, the formula still has a keg.
+	// However long that takes, nothing is concluded from it.
+	k := keeps(t, held, path, true)
+	must(t, os.Remove(link))
+	for _, minute := range []int{0, 2, 4, 30} {
+		if k.Tick(ctx, start.Add(time.Duration(minute)*time.Minute)) {
+			t.Fatalf("Homebrew 还留着这个程序时不算卸载（第 %d 分钟）", minute)
+		}
+	}
+	if !platform.Exists(filepath.Join(mine, "whale.yaml")) || listed() != 1 {
+		t.Fatal("升级途中不应清理登记")
+	}
+	// The whole prefix is out of sight: a disk that is not mounted.
+	must(t, os.Rename(prefix, prefix+".away"))
+	if k.Tick(ctx, start.Add(40*time.Minute)) || !platform.Exists(filepath.Join(mine, "whale.yaml")) {
+		t.Fatal("Homebrew 的整个目录不见了不算卸载")
+	}
+	must(t, os.Rename(prefix+".away", prefix))
+	// brew uninstall: neither keg nor link. Now everything goes, and the
+	// computer leaves its owner's account.
+	must(t, os.RemoveAll(filepath.Join(prefix, "Cellar", "whalebridge")))
+	brew.live = true
+	b, e := platform.NewBackground()
+	must(t, e)
+	must(t, os.MkdirAll(filepath.Dir(b.Plist()), 0755))
+	must(t, os.WriteFile(b.Plist(), []byte("x"), 0644))
+	k = keeps(t, held, path, true)
+	if k.Tick(ctx, start) || k.Tick(ctx, start.Add(2*time.Minute)) || !platform.Exists(filepath.Join(mine, "whale.yaml")) {
+		t.Fatal("刚卸载时不应清理：也许马上又装回来")
+	}
+	if !k.Tick(ctx, start.Add(4*time.Minute)) {
+		t.Fatal("Homebrew 卸载几分钟后应当自行清理并退出")
+	}
+	if platform.Exists(mine) || platform.Exists(b.Plist()) || brew.live || listed() != 0 {
+		t.Fatal("Homebrew 卸载后应当注销这台电脑并清理全部文件")
+	}
+}
+
 func TestProfileBlock(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "rc")
 	for text, want := range map[string]string{
@@ -1339,7 +1354,7 @@ func TestProfileBlock(t *testing.T) {
 			t.Fatalf("应当找到安装时加的那一段：%q", text)
 		}
 		got, _ := os.ReadFile(file)
-		if st, _ := os.Stat(file); string(got) != want || st.Mode().Perm() != 0640 {
+		if st, _ := os.Stat(file); string(got) != want || !sameMode(st.Mode(), 0640) {
 			t.Fatalf("%q 处理后是 %q", text, got)
 		}
 	}
