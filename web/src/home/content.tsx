@@ -31,7 +31,7 @@ export const STEPS: Step[] = [
     title: '接出一个服务',
     command: () => 'whale service add web 3000',
     copies: '复制 whale service add web 3000',
-    note: '把本机 3000 端口的网页接出来，默认只有登录了你账号的浏览器能打开。',
+    note: '把本机 3000 端口的网页接出来，默认只有你自己能打开：在别的电脑或手机上打开网址，用你的 GitHub 账号登录。',
   },
 ]
 
@@ -92,7 +92,7 @@ export const MODES: { name: string; mode: string; who: string; services: string;
       </>
     ),
   },
-  { name: '登录后访问', mode: 'login', who: '只有登录了你账号的浏览器', services: 'HTTP', needs: '浏览器，打开服务自己的网址' },
+  { name: '登录后访问', mode: 'login', who: '只有你自己，打开时用你的 GitHub 账号登录', services: 'HTTP', needs: '任何浏览器，不用安装 whale' },
   {
     name: '凭地址访问',
     mode: 'link',

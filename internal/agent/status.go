@@ -198,7 +198,7 @@ func ModeText(mode string) string {
 	case "private":
 		return "私有（同账号设备用 whale connect）"
 	case "login":
-		return "登录后访问（只有登录了你账号的浏览器）"
+		return "登录后访问（只有你自己能打开）"
 	case "link":
 		return "凭地址访问（地址等同于密码）"
 	case "public":

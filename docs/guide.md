@@ -181,7 +181,7 @@ whale service add orca                      # Orca，见 Orca 模板
 | 方式 | 谁能用 | 适用协议 | 有没有地址 |
 |---|---|---|---|
 | `private` | 你账号里的其他设备，用 `whale connect` | tcp、http、ws | 没有 |
-| `login` | 只有登录了**你**账号的浏览器 | http | `https://…` |
+| `login` | 只有**你自己**：在任何浏览器里打开地址，用你的 GitHub 账号登录 | http | `https://…` |
 | `link` | 拿到地址的任何人 | ws | `wss://…`，等同于密码 |
 | `public` | 任何人 | http | `https://…` |
 
@@ -191,7 +191,7 @@ whale service add orca                      # Orca，见 Orca 模板
 |---|---|
 | 自己的电脑之间互连 | `private` |
 | 终端、数据库、远程桌面 | `private`。它们是 tcp，也只有这一种 |
-| 只想在自己的浏览器里打开网页，对方电脑不装东西 | `login` |
+| 网页只给自己看，在别的电脑或手机上打开，那边不装东西 | `login` |
 | 某个支持 WebSocket 的应用只能填地址 | `link` |
 | 网站本来就要给所有人看 | `public` |
 

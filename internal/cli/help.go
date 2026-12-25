@@ -38,7 +38,7 @@ var guides = map[string]guide{
 	"device revoke": {"device revoke [设备] [--yes]", "吊销一台设备的密钥：它立刻断开，设备和服务留在账号里等待重新登录", "不写设备时吊销的是这一台，等同于 whale logout。\n吊销别的设备需要账号的凭据：把带 manage 权限的 API 密钥放进环境变量 WHALE_KEY，或者在控制台里操作。\n一台设备的密钥证明不了账号主人的意图，所以设备之间不能互相吊销。"},
 
 	"service":           {"service <add|list|info|update|enable|disable|remove|address|templates>", "这台设备提供的服务", ""},
-	"service add":       {"service add <模板> [端口|主机:端口] [选项]", "把这台电脑上的一个服务接出去", "模板决定协议和默认的访问方式，见 whale service templates。例如：\n  whale service add ssh\n  whale service add web 3000\n  whale service add tcp 5432 --name db\n目标默认只能是这台电脑自己（127.0.0.1）。确实要接局域网里另一台设备上的服务，加 --allow-lan；\n公网地址、链路本地地址永远不行。鲸桥不会扫描或自动发现任何服务，只接你写明的这一个。\n访问方式：private 私有（默认）；login 浏览器登录后访问；link 凭地址访问；public 公开，需要 --yes 确认。"},
+	"service add":       {"service add <模板> [端口|主机:端口] [选项]", "把这台电脑上的一个服务接出去", "模板决定协议和默认的访问方式，见 whale service templates。例如：\n  whale service add ssh\n  whale service add web 3000\n  whale service add tcp 5432 --name db\n目标默认只能是这台电脑自己（127.0.0.1）。确实要接局域网里另一台设备上的服务，加 --allow-lan；\n公网地址、链路本地地址永远不行。鲸桥不会扫描或自动发现任何服务，只接你写明的这一个。\n访问方式：private 私有（默认）；login 只有你自己，在浏览器里登录后打开；link 凭地址访问；public 公开，需要 --yes 确认。"},
 	"service list":      {"service list [--all] [--json]", "列出这台设备提供的服务；--all 列出账号里所有设备的", ""},
 	"service info":      {"service info <服务> [--json]", "一个服务的详细情况", ""},
 	"service update":    {"service update <服务> [选项]", "修改一个服务：名字、访问方式、允许名单、目标", "放宽访问方式、放宽允许名单只能在提供它的设备上做，控制台和 API 密钥只能收紧。"},

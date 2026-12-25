@@ -183,7 +183,7 @@ The [Orca template](../orca-integration.md) (in Chinese) has its own document.
 | Way | Who can use it | Protocols | Has an address |
 |---|---|---|---|
 | `private` | The other devices in your account, with `whale connect` | tcp, http, ws | No |
-| `login` | Only browsers logged in to **your** account | http | `https://…` |
+| `login` | Only **you**: open the address in any browser and log in with your GitHub account | http | `https://…` |
 | `link` | Anyone who has the address | ws | `wss://…`, equivalent to a password |
 | `public` | Anyone | http | `https://…` |
 
@@ -193,7 +193,7 @@ How to choose:
 |---|---|
 | Connecting your own computers to each other | `private` |
 | Terminals, databases, remote desktops | `private`. They are tcp, and this is the only way they have |
-| You only want to open a web page in your own browser, with nothing installed on the computer you use | `login` |
+| A web page only for yourself, opened on another computer or a phone with nothing installed there | `login` |
 | An application that supports WebSocket and can only be given an address | `link` |
 | A website that is meant for everyone | `public` |
 

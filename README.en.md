@@ -6,7 +6,7 @@
 
 WhaleBridge is a general-purpose, lightweight, cross-platform secure tunnel. You install a small program called `whale` on a computer. It connects outwards to a relay and exposes the services you name: SSH, web applications, HTTP APIs, WebSocket applications, NAS administration pages, remote desktops, or any TCP service. You do not need a public IP address and you do not open ports on your router.
 
-You decide who can connect. By default it is only the other devices in your own account. It can also be a browser logged in to your account, or whoever has the address. Only after you explicitly turn it on is it everyone.
+You decide who can connect. By default it is only the other devices in your own account. You can open that up: a web page can be opened by you, in any browser, after logging in, and a WebSocket application by whoever has the address. It is open to everyone only if you explicitly say so.
 
 > **Status: 0.4 has not been released.** It can be used now by building from source. The only version on GitHub Releases, v0.2.0, works the old way and this document does not apply to it.
 
@@ -84,7 +84,7 @@ An account has devices, and a device has services. Each service has a fixed loca
 | Way | Who can connect | Protocols | What the relay can see |
 |---|---|---|---|
 | `private` | The other devices in your account, optionally limited to certain ones | tcp, http, ws | The forwarded bytes. It cannot make sense of what the application encrypts itself (SSH, HTTPS); it can see plaintext |
-| `login` | Browsers logged in to your account | http | Web requests and responses in plaintext; HTTPS terminates here |
+| `login` | Only you: open the address in any browser and log in with your GitHub account | http | Web requests and responses in plaintext; HTTPS terminates here |
 | `link` | Whoever has the address; the address is equivalent to a password | ws | The WebSocket content, except what the application encrypts itself |
 | `public` | Anyone; requires explicit confirmation | http | Same as `login` |
 
