@@ -31,6 +31,13 @@ env:
   NEXT_TELEMETRY_DISABLED: '1'
 
 jobs:
+  # Runs started by a push, to main or of a version tag through release.yml, go to the owner's
+  # own machines where the repository variable LINUX_RUNNER names them. Pull requests and manual
+  # runs stay on GitHub's. Three jobs follow that rule, test, web and cross-build: they need Go,
+  # Node, a C compiler and Python 3.11, and leave nothing on a machine that is kept. The others
+  # stay on GitHub's: lint needs shellcheck; docker, postgres, package, packages and integration
+  # need a Docker daemon and would leave images behind, and integration needs sudo and an arm64
+  # machine as well; native and windows-package are other systems.
   lint:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -49,7 +56,7 @@ jobs:
       - run: ./scripts/check.sh fmt mod vet lint vuln scripts deploy package bench
 
   test:
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'push' && vars.LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -63,7 +70,7 @@ jobs:
 
   # The pages of the hub: their own checks, then whether the program takes what was built.
   web:
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'push' && vars.LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -111,7 +118,7 @@ jobs:
           PYTHONUTF8: '1'
 
   cross-build:
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'push' && vars.LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

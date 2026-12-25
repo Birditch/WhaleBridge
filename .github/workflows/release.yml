@@ -16,6 +16,9 @@ defaults:
     shell: bash
 
 jobs:
+  # The jobs of this file stay on GitHub's machines, also on a push, unlike some of ci.yml: tag
+  # takes seconds, and those after checks are handed secrets, which do not belong on a machine
+  # that is kept.
   tag:
     runs-on: ubuntu-latest
     timeout-minutes: 5
