@@ -2,10 +2,10 @@
 
 本文面向维护者：怎样切一个版本，签名密钥怎样保管，各个分发渠道需要什么、现在到了哪一步，出了问题怎样退回去。运维一个门户看 [operations.md](operations.md)，检查与测试看 [development.md](development.md)。
 
-**现状（2026-12-24）：**
+**现状（2026-12-25）：**
 
-- **0.4.0 没有发布。** 没有标签，没有 GitHub Release，没有向任何渠道提交过。仓库里最新的标签和 Release 是 v0.2.0；0.3.0 也没有发布过。
-- 本文按仓库里的脚本与工作流写成。工作流的签名与各渠道的作业**从来没有实际运行过**，需要的 GitHub 环境、机密、外部仓库和账号都要所有者去建，见[需要运营者提供](#需要运营者提供)。
+- 0.4.0 是第一个带签名、走完整条发布流水线的正式版本。之前有两个候选版本，`v0.4.0-rc.1` 和 `v0.4.0-rc.2`；0.3.0 没有发布过。
+- GitHub 环境、机密、外部仓库和账号都已经配好，见[机密与变量](#机密与变量)。
 - 推送、打标签、创建 Release、部署官方门户、向任何渠道提交，每一次都要所有者当次明确授权。
 
 ## 版本与标签
@@ -118,11 +118,11 @@ go run scripts/sign-release.go -new release.key
 
 | 渠道 | 仓库里有什么 | 外部还缺什么 | 状态 |
 |---|---|---|---|
-| GitHub Release | `release.yml` 的 `publish` | 不缺：`release` 环境与签名机密已经配置 | 候选版本 `v0.4.0-rc.1` 在 2026-12-25 发布为 pre-release；0.4.0 正式版未发布 |
-| 门户下载目录 | `scripts/deploy-hub.sh` | 官方门户尚未升级到 0.4 | 未部署 0.4 |
-| Homebrew | 公式由 `package.py formula` 生成 | 已配置 tap 和部署密钥 | 待首次正式发布 |
-| APT、YUM/DNF 仓库 | `scripts/packages.sh`、`scripts/repo.sh` | 已配置 HTTPS、GPG 和 SSH | 已发布公钥，待首次正式发布 |
-| Scoop | `packaging/scoop/`，`scripts/channels.py scoop` | 已配置 bucket 和部署密钥 | 待首次正式发布 |
+| GitHub Release | `release.yml` 的 `publish` | 不缺 | 已上线 |
+| 门户下载目录 | `scripts/deploy-hub.sh` | 不缺 | 官方门户在 2026-12-25 升级到 0.4 |
+| Homebrew | 公式由 `package.py formula` 生成 | 不缺 | 从 0.4.0 起随正式版更新 |
+| APT、YUM/DNF 仓库 | `scripts/packages.sh`、`scripts/repo.sh` | 不缺 | 从 0.4.0 起随正式版更新 |
+| Scoop | `packaging/scoop/`，`scripts/channels.py scoop` | 不缺 | 从 0.4.0 起随正式版更新 |
 | 镜像仓库 | 没有。只有 Release 里的归档 | — | 没有计划写进工作流 |
 
 安装包本身在哪些系统上验证过：CI 在 Debian 12、Ubuntu 24.04、Fedora、Rocky 9、AlmaLinux 9 容器里安装、卸载 deb 和 rpm，在 GitHub 的 Windows 机器上安装、卸载 MSI。MSI 那一项核对的是程序装得上、`PATH` 加上了、卸载后程序和服务都不在；登录并让后台服务真正工作，由 `native` 作业里的 `TestTheServiceOfThisWindows` 另外核对。本地验证过什么、没有验证什么，记录在 [packaging/README.md](../packaging/README.md#what-was-verified-2026-12-24)，其中包括系统级服务从安装到卸载的一次完整流程。
@@ -236,7 +236,7 @@ go run scripts/sign-release.go -key <发布签名私钥> -dir dist -version 0.4.
 
 1. 改 `internal/version/version.go` 的 `Current`。
 2. 改引用它的文件：`compose.yaml`、`deploy/compose.device.yaml`、`deploy/compose.hub.yaml`、`scripts/compose_smoke.py`、`scripts/check-deploy.sh`、`SETUP.md`、`SECURITY.md`，以及 `web/package.json` 和 `web/package-lock.json` 里网页自己的版本号（在 `web/` 里运行 `npm version X.Y.Z --no-git-tag-version` 会两处一起改）。漏了哪个，`python3 scripts/package.py audit` 会指出来。网页是按这个版本号命名的，发布时靠它确认每个程序都带着这一版的网页。
-3. 在 `CHANGELOG.md` 写 `## [X.Y.Z]` 小节（把“未发布”换成发布日期），更新 `RELEASE.md`。发布 0.4.0 时，去掉各处“还没有发布”的说明。它们分散在二十多个文件里，用 `git grep -n -E '没有发布|尚未发布|not been released|not yet released' -- '*.md'` 找全再逐个看：`SECURITY.md` 版本表里那一行的括注，`README.md`、`README.en.md`、`SETUP.md` 开头的提示，`docs/` 与 `docs/en/` 下多数文档的开头，以及 `docs/productization.md`（那篇是写给审查这个分支的人的，发布之后要么改写成过去的事，要么移走）。搜出来的不全是要改的：说 0.3.0 没有发布过的那几处是事实，留着。Release 的正文就是 `RELEASE.md` 全文加上变更记录里这个版本的小节。候选版本按 `X.Y.Z-rc.N` 找小节，找不到就只用 `RELEASE.md`。
+3. 在 `CHANGELOG.md` 写 `## [X.Y.Z]` 小节（把“未发布”换成发布日期），更新 `RELEASE.md`。文档里写着某个版本“还没有发布”的地方要一起改，用 `git grep -n -E '没有发布|尚未发布|not been released|not yet released' -- '*.md'` 找全再逐个看：`SECURITY.md` 版本表里那一行的括注，`README.md`、`README.en.md`、`SETUP.md` 开头的提示，`docs/` 与 `docs/en/` 下多数文档的开头。搜出来的不全是要改的：说 0.3.0 没有发布过的那几处是事实，留着。Release 的正文就是 `RELEASE.md` 全文加上变更记录里这个版本的小节。候选版本按 `X.Y.Z-rc.N` 找小节，找不到就只用 `RELEASE.md`。
 4. 确认旧版本还能升上来，见[每个版本都必须保留的更新接口](#每个版本都必须保留的更新接口)。
 5. 数据库的表结构变了的，写清楚迁移和回滚。
 6. `./scripts/check.sh` 全部通过，再用 `./scripts/release.sh vX.Y.Z` 演练一遍。
@@ -265,7 +265,7 @@ go run scripts/sign-release.go -key <发布签名私钥> -dir dist -version 0.4.
 
    没有配置签名机密，或私钥对不上，就不发布。推送标签之后没有再确认的一步：`release` 环境不设人工批准，前面的作业通过了就发布。
 
-   这条流水线在 2026-12-25 用 `v0.4.0-rc.1` 完整走过一次：22 个资产，`SHA256SUMS.sig`、`RELEASE.json.sig` 和来源证明都从发布出来的文件上验证过，四个渠道因为没有配置而跳过。
+   这条流水线在 2026-12-25 用两个候选版本完整走过：22 个资产，`SHA256SUMS.sig`、`RELEASE.json.sig` 和来源证明都从发布出来的文件上验证过。`v0.4.0-rc.2` 那次没有人工批准，推送标签之后一路走到 Release；候选版本不进渠道，四个渠道都跳过。
 
 ### 三、部署官方门户（需要所有者授权）
 
@@ -310,7 +310,6 @@ go run scripts/sign-release.go -key <发布签名私钥> -dir dist -version 0.4.
 
 | 事项 | 状态 |
 |---|---|
-| 0.4.0 正式版是否发布、何时发布 | 待运营者确定。候选版本 `v0.4.0-rc.1` 已在 2026-12-25 发布 |
 | `release` 环境、保护规则和 `RELEASE_SIGNING_KEY` | 已配置（2026-12-25），见[生成与保管](#生成与保管) |
 | 发布私钥的离线备份在哪里、有几份 | 待运营者确定。不要把答案写进仓库 |
 | Homebrew tap 与 Scoop bucket | 已创建并配置部署密钥 |

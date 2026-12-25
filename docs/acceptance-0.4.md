@@ -19,11 +19,11 @@
 |---|---|
 | 两台 Mac | 下面把提供服务的那台叫 **A**，访问的那台叫 **B**。两台最好不在同一个网络里，例如 B 用手机热点 |
 | 一个 GitHub 账号 | 两台都用它登录 |
-| 一个运行 0.4 的门户 | **官方门户 `bridge.birditch.net` 在写这份清单时运行的还是 0.3，0.4 的程序不能用它**（见[迁移说明](migration.md)）。要么等它升级，升级的步骤在[运维手册](operations.md#升级与回滚)；要么用一个[自建](self-hosting.md)的 0.4 门户，这时第 2 步写成 `WHALE_HUB=https://<你的门户> whale netcheck`，第 3 步和第 11 步的 `whale login` 后面加 `--hub https://<你的门户>`，登录之后的命令不用再写 |
+| 一个运行 0.4 的门户 | 官方门户 `bridge.birditch.net` 就是，不用另外准备。用[自建](self-hosting.md)的门户时，第 2 步写成 `WHALE_HUB=https://<你的门户> whale netcheck`，第 3 步和第 11 步的 `whale login` 后面加 `--hub https://<你的门户>`，登录之后的命令不用再写 |
 | A 上打开远程登录 | “系统设置 → 通用 → 共享 → 远程登录”。鲸桥只连接 SSH，不替你打开它 |
 | 两台都没有装过 `whale` | `command -v whale` 没有输出。装着 0.2 或 0.3 的，先照[迁移说明](migration.md)处理 |
 
-要装的版本：写这份清单时只发布过候选版本 `v0.4.0-rc.1`，下面的命令都写它。正式版发布以后换成 `v0.4.0`。**现在不写 `--version`，装到的是旧的 0.2.0。**
+要装的版本：最新的正式版。写这份清单时是 0.4.0，界面里的版本号以实际装到的为准。
 
 下面的命令里，`mac-a`、`mac-b` 是登录时给两台电脑起的名字，`<用户>` 是 A 上的 macOS 用户名。
 
@@ -31,10 +31,10 @@
 
 | 步骤 | 做什么 | 应该看到 | 不符时 |
 |---:|---|---|---|
-| 1 | `curl -fsSL https://raw.githubusercontent.com/Birditch/WhaleBridge/main/install.sh \| sh -s -- --version v0.4.0-rc.1` | 依次是“正在下载鲸桥 0.4.0-rc.1（whalebridge-darwin-arm64）…”“签名：有效，SHA256SUMS 由鲸桥的发布密钥签署。”“SHA-256：一致。”“已安装 …/.local/bin/whale”，下一行是程序自报的 `WhaleBridge 0.4.0-rc.1 (…) darwin arm64 …`。`~/.local/bin` 原来不在 `PATH` 里时，还有一行“已把 … 加入 PATH（写在 …/.zshrc 里，卸载时会去掉）”。最后两行是“卸载：… uninstall”和“下一步，登录并启动：… login”。Intel 的 Mac 上文件名是 `whalebridge-darwin-amd64` | 写着“签名：没有核对。v0.4.0-rc.1 发布时还没有签名”：拿到的是修复之前的旧脚本，过几分钟重试，仍然如此请反馈。写着“签名：没有核对，因为这台电脑上没有 ssh-keygen”：属实的话可以继续，记一笔 |
+| 1 | `curl -fsSL https://raw.githubusercontent.com/Birditch/WhaleBridge/main/install.sh \| sh` | 依次是“正在下载鲸桥 0.4.0（whalebridge-darwin-arm64）…”“签名：有效，SHA256SUMS 由鲸桥的发布密钥签署。”“SHA-256：一致。”“已安装 …/.local/bin/whale”，下一行是程序自报的 `WhaleBridge 0.4.0 (…) darwin arm64 …`。`~/.local/bin` 原来不在 `PATH` 里时，还有一行“已把 … 加入 PATH（写在 …/.zshrc 里，卸载时会去掉）”。最后两行是“卸载：… uninstall”和“下一步，登录并启动：… login”。Intel 的 Mac 上文件名是 `whalebridge-darwin-amd64` | 写着“签名：没有核对，因为这台电脑上没有 ssh-keygen”：属实的话可以继续，记一笔 |
 | 2 | 新开一个终端，执行 `whale netcheck` | “门户 …”下面有“HTTPS 通，… ms（含连接建立）”和“时钟 和门户一致”；“中继”下面写着“这台电脑还没有登录，登录后才知道它用哪台中继、才有证书可以握手。” | 有 `✗` 的行会写原因，先解决它 |
 | 3 | `whale login --name mac-a` | 终端显示“已为你打开浏览器，请用 GitHub 登录并确认这台电脑。没有弹出的话，手动打开：”，下面是一个地址和“验证码 XXXX-XXXX”，再下面是“等待确认…（Ctrl-C 取消）” | 浏览器没有打开：手动打开终端里的地址 |
-| 4 | 浏览器里用 GitHub 登录。核对页面上的验证码和终端里的一致，点“批准，新增这台设备” | 页面标题“要让这台设备登录你的账号吗？”，验证码下面写着“必须和你终端里显示的完全一致”，方框里是“批准后，账号里新增一台设备“mac-a””。批准后页面变成“已批准，请回到终端”。终端接着显示“已确认，账号 <你的 GitHub 用户名>。”“已登录：mac-a”，然后是状态：`鲸桥 0.4.0-rc.1`、“这台设备 mac-a（账号 …）”“状态 已连上中继 …”“后台服务 运行中（进程 …），登录后自动启动”“日志 …/Library/Logs/WhaleBridge/whale.log”“服务 还没有。…”，最后是“下一步：把这台电脑上的一个服务接出去” | 页面写着“现在不能批准”：下面有原因。终端停在“等待确认”超过 10 分钟会过期，重新运行 `whale login` |
+| 4 | 浏览器里用 GitHub 登录。核对页面上的验证码和终端里的一致，点“批准，新增这台设备” | 页面标题“要让这台设备登录你的账号吗？”，验证码下面写着“必须和你终端里显示的完全一致”，方框里是“批准后，账号里新增一台设备“mac-a””。批准后页面变成“已批准，请回到终端”。终端接着显示“已确认，账号 <你的 GitHub 用户名>。”“已登录：mac-a”，然后是状态：`鲸桥 0.4.0`、“这台设备 mac-a（账号 …）”“状态 已连上中继 …”“后台服务 运行中（进程 …），登录后自动启动”“日志 …/Library/Logs/WhaleBridge/whale.log”“服务 还没有。…”，最后是“下一步：把这台电脑上的一个服务接出去” | 页面写着“现在不能批准”：下面有原因。终端停在“等待确认”超过 10 分钟会过期，重新运行 `whale login` |
 | 5 | 打开“系统设置 → 通用 → 登录项与扩展” | “允许在后台”的列表里有 whale。程序没有 Apple 的签名，显示的应当是可执行文件的名字，可能注明开发者身份不明。实际显示成什么样，记下来 | 没有：执行 `launchctl print gui/$(id -u)/net.birditch.whalebridge \| head`，看它是否已经加载 |
 | 6 | `whale status` | 和第 4 步末尾的状态相同 | “状态”一行不是“已连上中继”：照那一行说的做，或运行 `whale doctor` |
 
@@ -52,7 +52,7 @@
 | 步骤 | 做什么 | 应该看到 | 不符时 |
 |---:|---|---|---|
 | 11 | 重复第 1 步，然后 `whale login --name mac-b`，在浏览器里批准 | 和第 3、4 步相同，方框里是“批准后，账号里新增一台设备“mac-b”” | — |
-| 12 | `whale service list --all` | 两台设备各一行：“mac-a 在线 whale 0.4.0-rc.1 darwin/arm64”，下面缩进着“ssh tcp 私有，可以访问”；“mac-b（这一台） 在线 …”，下面是“（没有服务）” | mac-a 写着“离线”：回到 A 上看 `whale status` |
+| 12 | `whale service list --all` | 两台设备各一行：“mac-a 在线 whale 0.4.0 darwin/arm64”，下面缩进着“ssh tcp 私有，可以访问”；“mac-b（这一台） 在线 …”，下面是“（没有服务）” | mac-a 写着“离线”：回到 A 上看 `whale status` |
 | 13 | `whale ping mac-a/ssh` | 三行“mac-a/ssh：通，… ms”，最后是“（探测从这台电脑发起：这里 → 中继 → 对方设备 → 目标端口，包含 TCP 和 TLS 建立）”。把三个毫秒数记下来 | “不通，…”后面是原因。再到 A 上运行 `whale doctor` |
 | 14 | `ssh -o ProxyCommand='whale connect mac-a/ssh --stdio' <用户>@mac-a` | 第一次会问是否信任主机密钥。在 A 上执行 `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`，两边的指纹一致再回答 yes。登录之后是 A 上的 shell，`hostname` 显示 A 的名字，输入有回显 | `ssh` 说找不到 `whale`：把命令里的 `whale` 换成 `~/.local/bin/whale` 的完整路径 |
 | 15 | 退出上一步。执行 `whale connect mac-a/ssh --listen 127.0.0.1:2222`，另开一个终端执行 `ssh -p 2222 <用户>@127.0.0.1` | 第一个终端显示“已接上 mac-a/ssh（tcp）。连接本机的 127.0.0.1:2222 就是连接它。Ctrl-C 结束。”和“端到端探测通过，… ms。”；第二个终端登录到 A。试完在第一个终端按 Ctrl-C | “监听失败：端口可能已被占用”：换一个端口 |
