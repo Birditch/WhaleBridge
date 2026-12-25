@@ -44,7 +44,7 @@ sudo whale --system login
 
 Windows 是**实验性**的：程序、安装脚本 `install.ps1` 和 MSI 都能生成，但后台服务和安装脚本没有在 Windows 上运行过，MSI 只在 GitHub 的 Windows 机器上安装、卸载过，也没有代码签名。
 
-Homebrew、APT 与 YUM 软件源、WinGet、Scoop 在这一版发布时都**没有上线**。它们各自上线之后，会写在 [README](README.md#安装) 的安装表里。
+Homebrew、APT 与 YUM 软件源、Scoop 随正式版更新。WinGet 还需提交给微软审核。它们各自上线之后，会写在 [README](README.md#安装) 的安装表里。
 
 ### 资产
 
@@ -62,7 +62,7 @@ Homebrew、APT 与 YUM 软件源、WinGet、Scoop 在这一版发布时都**没�
 | `whalebridge-v0.4.0.tar.gz` | 完整包：六个程序、源码、文档和部署模板 |
 | `SETUP.md` | 完整包的说明：怎样核对、试运行，以及用它部署一套不带门户的中继 |
 | `whalebridge-0.4.0.cdx.json` | CycloneDX 格式的依赖清单：Go 模块，和构建门户网页用到的 npm 包 |
-| `whalebridge.rb` | Homebrew 公式。存放它的 tap 仓库还不存在 |
+| `whalebridge.rb` | Homebrew 公式。正式版发布到 `Birditch/homebrew-tap` |
 | `RELEASE.json`、`RELEASE.json.sig` | 自动更新用的清单和它的签名，给已安装的程序和自建的门户用 |
 | `SHA256SUMS`、`SHA256SUMS.sig` | 以上各文件的校验和，和它的签名 |
 

@@ -22,8 +22,8 @@
 | [从 GitHub 安装脚本或 Release 下载](#从-github-安装) | macOS、Linux | 已实现、待发布。不写 `--version` 下载到的是旧版 v0.2.0；加 `--version v0.4.0-rc.1` 可以装候选版本 |
 | [PowerShell 安装脚本](#windows) | Windows | 实验性、待发布 |
 | [deb、rpm 安装包](#debrpm-安装包) | Linux | 已实现、待发布 |
-| APT、YUM 软件源 | Linux | 计划中，没有可用的仓库地址 |
-| [Homebrew](#homebrewwingetscoop) | macOS、Linux | 公式已实现、待发布；存放它的 tap 仓库还没有建立 |
+| APT、YUM 软件源 | Linux | 已配置，待首次正式发布 |
+| [Homebrew](#homebrewwingetscoop) | macOS、Linux | tap 已创建，待正式发布 |
 | [MSI 安装包](#windows) | Windows | 实验性、待发布：没有代码签名；安装与卸载只在 GitHub 的 Windows 机器上跑过 |
 | [WinGet、Scoop](#homebrewwingetscoop) | Windows | 清单已写好、待发布，都没有提交 |
 
@@ -88,7 +88,7 @@ sudo whale --system login
 
 ### Homebrew、WinGet、Scoop
 
-**现在都不能用。** 发布脚本能生成 Homebrew 公式，预定的命令是 `brew install birditch/tap/whalebridge`，但 tap 仓库还不存在。WinGet（`Birditch.WhaleBridge`）和 Scoop 的清单已经写好，没有提交，也没有验证过。
+**等首个正式包上线后再用。** Homebrew 运行 `brew install birditch/tap/whalebridge`。Scoop 先运行 `scoop bucket add birditch https://github.com/Birditch/scoop-bucket`，再运行 `scoop install birditch/whalebridge`。WinGet 还要等微软合并清单，之后运行 `winget install --id Birditch.WhaleBridge -e`。
 
 ### Windows
 

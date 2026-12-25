@@ -24,8 +24,8 @@ Contents: [Installation](#installation) · [Logging in](#logging-in) · [Exposin
 | [Install script from GitHub, or download from a Release](#installing-from-github) | macOS, Linux | Implemented, awaiting release. Without `--version` you get the old v0.2.0; `--version v0.4.0-rc.1` installs the release candidate |
 | [PowerShell install script](#windows) | Windows | Experimental, awaiting release |
 | [deb and rpm packages](#deb-and-rpm-packages) | Linux | Implemented, awaiting release |
-| APT, YUM repositories | Linux | Planned; there is no usable repository address |
-| [Homebrew](#homebrew-winget-scoop) | macOS, Linux | Formula implemented, awaiting release; the tap repository that will hold it has not been created |
+| APT, YUM repositories | Linux | Configured, awaiting the first stable package |
+| [Homebrew](#homebrew-winget-scoop) | macOS, Linux | Tap created, awaiting stable release |
 | [MSI package](#windows) | Windows | Experimental, awaiting release: no code signature; installing and removing it has only been run on GitHub's Windows machine |
 | [WinGet, Scoop](#homebrew-winget-scoop) | Windows | Manifests written, awaiting release, neither has been submitted |
 
@@ -90,7 +90,7 @@ Installing does not enable the service by itself; it is enabled when you log in.
 
 ### Homebrew, WinGet, Scoop
 
-**None of these can be used now.** The release scripts can generate a Homebrew formula, and the intended command is `brew install birditch/tap/whalebridge`, but the tap repository does not exist yet. The WinGet (`Birditch.WhaleBridge`) and Scoop manifests are written. They have not been submitted and have not been verified.
+**Wait for the first stable packages.** With Homebrew run `brew install birditch/tap/whalebridge`. With Scoop run `scoop bucket add birditch https://github.com/Birditch/scoop-bucket` followed by `scoop install birditch/whalebridge`. After Microsoft merges the manifests, run `winget install --id Birditch.WhaleBridge -e` for WinGet.
 
 ### Windows
 
