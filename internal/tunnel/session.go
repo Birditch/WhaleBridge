@@ -8,7 +8,6 @@ import (
 	"os"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 )
 
@@ -247,9 +246,9 @@ func ending(err error) (code, text string, broken bool) {
 		return "stopped", "", false
 	case errors.Is(err, errStranded):
 		return "stream_stranded", "数据连接的对端不再应答，发出的数据一直没有被确认，已断开", true
-	case errors.Is(err, syscall.ECONNRESET), errors.Is(err, syscall.EPIPE), errors.Is(err, io.ErrUnexpectedEOF), errors.Is(err, net.ErrClosed):
+	case reset(err), errors.Is(err, io.ErrUnexpectedEOF), errors.Is(err, net.ErrClosed):
 		return "peer_reset", "数据连接被一端重置", false
-	case errors.Is(err, os.ErrDeadlineExceeded), errors.Is(err, syscall.ETIMEDOUT), errors.As(err, &ne) && ne.Timeout():
+	case errors.Is(err, os.ErrDeadlineExceeded), gaveUp(err), errors.As(err, &ne) && ne.Timeout():
 		return "stream_timeout", "数据连接对端失联，已在限期内断开", true
 	}
 	return "stream_broken", "数据连接异常中断", true
@@ -282,13 +281,13 @@ func lapse(e error) string {
 	switch {
 	case e == nil:
 		return "对端发来意外的控制字节"
-	case errors.Is(e, syscall.ETIMEDOUT):
+	case gaveUp(e):
 		return "对端不再应答"
 	case errors.Is(e, os.ErrDeadlineExceeded) || errors.As(e, &ne) && ne.Timeout():
 		return "心跳应答超时"
 	case errors.Is(e, io.EOF), errors.Is(e, io.ErrUnexpectedEOF):
 		return "对端关闭了连接"
-	case errors.Is(e, syscall.ECONNRESET), errors.Is(e, syscall.EPIPE):
+	case reset(e):
 		return "连接被重置"
 	case errors.Is(e, net.ErrClosed):
 		return "连接已被本端关闭"

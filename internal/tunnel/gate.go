@@ -8,7 +8,6 @@ import (
 	"math/rand/v2"
 	"net"
 	"sync"
-	"syscall"
 	"time"
 
 	"whalebridge/internal/wire"
@@ -119,7 +118,7 @@ func unheard(e error) bool {
 // is given by name. Retrying such an attempt costs a system call or a lookup.
 func offline(e error) bool {
 	var name *net.DNSError
-	return errors.Is(e, syscall.ENETUNREACH) || errors.Is(e, syscall.EHOSTUNREACH) || errors.Is(e, syscall.ENETDOWN) || errors.As(e, &name)
+	return noRoute(e) || errors.As(e, &name)
 }
 
 // cut reports whether a handshake ended because the connection did, as opposed
@@ -127,7 +126,7 @@ func offline(e error) bool {
 // the relay speak first, so a client handshake that ends this way has not seen
 // its first flight complete.
 func cut(e error) bool {
-	return errors.Is(e, io.EOF) || errors.Is(e, io.ErrUnexpectedEOF) || errors.Is(e, syscall.ECONNRESET) || errors.Is(e, syscall.EPIPE)
+	return errors.Is(e, io.EOF) || errors.Is(e, io.ErrUnexpectedEOF) || reset(e)
 }
 
 // enter blocks until the caller may dial. probe is true for the one caller
