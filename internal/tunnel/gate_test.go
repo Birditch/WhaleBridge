@@ -188,6 +188,35 @@ func TestConnectionCutBeforeTheHandshakeCountsAsNoAnswer(t *testing.T) {
 	}
 }
 
+// The same cut can come so soon that the system reports a connection that was
+// never made. It is still the cut: told apart from a port nobody listens on
+// and from a path that does not answer, and explained like the cut it is.
+func TestCutReportedAsAFailedDialIsStillACut(t *testing.T) {
+	dial := func(errno syscall.Errno) error {
+		return &net.OpError{Op: "dial", Net: "tcp", Err: os.NewSyscallError("connect", errno)}
+	}
+	g := &Engine{Settings: &Settings{}}
+	e := unmade(dial(syscall.ECONNRESET))
+	if !errors.Is(e, errSilent) || !unheard(e) || offline(e) {
+		t.Fatalf("刚建好就被重置的连接应当算作握手前被切断：%v", e)
+	}
+	if why := g.diagnose(0, e); !strings.Contains(why, "未等到握手应答") {
+		t.Fatalf("诊断是“%s”", why)
+	}
+	for _, errno := range []syscall.Errno{syscall.ECONNREFUSED, syscall.ETIMEDOUT, syscall.ENETUNREACH} {
+		e := unmade(dial(errno))
+		if errors.Is(e, errSilent) || !unheard(e) {
+			t.Errorf("%v 是没有连上，不是连上之后被切断", errno)
+		}
+		if why := g.diagnose(0, e); strings.Contains(why, "未等到握手应答") {
+			t.Errorf("%v：诊断是“%s”", errno, why)
+		}
+	}
+	if unmade(nil) != nil {
+		t.Error("没有出错的不应当变成出错")
+	}
+}
+
 // A 0.2.0 relay turns a new monitor connection down for as long as it believes
 // the previous one alive, which after a crash of the device is until its next
 // heartbeat, up to 15 seconds. It admits slots all the while. A device that
