@@ -126,7 +126,7 @@ and needs to be designed and verified platform by platform.
 Ordered by “making what already exists really usable”, not by new features:
 
 1. Verify the background service and the MSI on real Windows, and turn “experimental” into “done” or fix it until it works.
-2. Complete the final release of 0.4. The candidate `v0.4.0-rc.1` has been through the release pipeline with its signatures; what is left is the final version, and the first real publication on each channel. The channels are set up as described in [releasing.md](../releasing.md) (in Chinese); WinGet still has to be submitted to Microsoft for review by hand.
+2. Complete the final release of 0.4. The candidate `v0.4.0-rc.1` has been through the release pipeline with its signatures; what is left is the final version, and the first real publication on each channel. The channels are set up as described in [releasing.md](../releasing.md) (in Chinese).
 3. Upgrade the production hub from 0.3 to 0.4, and decide whether to provide a web domain (`tunnel.domain`). After the upgrade, go through the [checklist for real machines](../acceptance-0.4.md) (in Chinese) on two Macs: signing in with a real GitHub account, the login item, restarting and uninstalling have not been looked at on a real machine so far.
 4. Verify compatibility with real applications one by one and record it. So far only OpenSSH, nginx and PostgreSQL have been walked through over private access, in a container ([record, in Chinese](../results/v0.4.0/apps/README.md)); still missing are the `login`, `link` and `public` modes, common web applications, NAS administration pages, remote desktop and Orca, and real networks.
 5. A local API, so that a system-level service does not need elevation for every command.
