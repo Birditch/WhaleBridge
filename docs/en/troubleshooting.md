@@ -164,7 +164,7 @@ When a device has been offline for more than 30 seconds, new connections get 503
 |---|---|---|
 | 404 | 这个地址没有对应的服务，或者已经被更换。 (No service corresponds to this address, or it has been replaced.) | The service was deleted or changed to `private`, or the address was copied wrongly |
 | 404 | 没有这个服务，或者它不对你登录的账号开放。 (There is no such service, or it is not open to the account you are logged in to.) | The browser is not logged in to the account of the service's owner. Switch accounts at the hub |
-| 401 | 这个服务只对登录了它主人账号的浏览器开放。… (This service is only open to browsers logged in to its owner's account. …) | Scripts cannot use a `login` address; use `whale connect` instead. If it appears in a browser, open the service's home page directly once first |
+| 401 | 这个服务只有它的主人能用，要先登录。… (Only the owner of this service can use it, after logging in. …) | Scripts cannot use a `login` address; use `whale connect` instead. If it appears in a browser, open the service's home page directly once first |
 | 403 | 这个请求是别的网站的页面借这个浏览器发出的，没有转给服务。… (This request was made through this browser by a page of another website, and was not passed to the service. …) | Open the service's address directly, do not embed it in another web page |
 | 403 | 登录没有完成，或者已经过期。请重新打开这个地址。 (The login was not completed, or has expired. Please open this address again.) | Do as it says. If the browser has cookies disabled, it stays like this |
 | 502 | 设备上的这个服务没有给出有效的 HTTP 应答。 (This service on the device did not give a valid HTTP response.) | The target is not an HTTP service. If it is HTTPS itself, expose it with the `tcp` template instead |

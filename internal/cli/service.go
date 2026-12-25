@@ -183,7 +183,7 @@ func reaching(w io.Writer, s agent.ServiceSeen, t templates.Template, device str
 		}
 		_, _ = fmt.Fprintf(w, "在另一台登录了同一账号的设备上：\n  whale connect %s/%s --listen 127.0.0.1:<端口>\n", device, s.Name)
 	case "login":
-		_, _ = fmt.Fprintln(w, "用登录了你账号的浏览器打开这个地址。没有登录的访问者会被带去登录，不是你的账号进不来。")
+		_, _ = fmt.Fprintln(w, "只有你自己能打开：在别的电脑或手机的浏览器里打开这个地址，用你的 GitHub 账号登录。别人用自己的账号登录会被拒绝。")
 	case "link":
 		_, _ = fmt.Fprintln(w, "地址等同于密码：拿到它的人就能连上这个服务，请只交给你自己的设备。泄露了就换一个：whale service address "+s.Name+" --renew")
 		if t.Next != "" && t.Mode == "link" {
