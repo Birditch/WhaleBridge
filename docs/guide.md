@@ -24,7 +24,7 @@
 | [deb、rpm 安装包](#debrpm-安装包) | Linux | 已实现、待发布 |
 | APT、YUM 软件源 | Linux | 计划中，没有可用的仓库地址 |
 | [Homebrew](#homebrewwingetscoop) | macOS、Linux | 公式已实现、待发布；存放它的 tap 仓库还没有建立 |
-| [MSI 安装包](#windows) | Windows | 实验性、待发布：没有代码签名，没有在 Windows 上验证 |
+| [MSI 安装包](#windows) | Windows | 实验性、待发布：没有代码签名；安装与卸载只在 GitHub 的 Windows 机器上跑过 |
 | [WinGet、Scoop](#homebrewwingetscoop) | Windows | 清单已写好、待发布，都没有提交 |
 
 各渠道的准确进度见[发布说明](releasing.md)。

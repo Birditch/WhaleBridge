@@ -26,7 +26,7 @@ Contents: [Installation](#installation) · [Logging in](#logging-in) · [Exposin
 | [deb and rpm packages](#deb-and-rpm-packages) | Linux | Implemented, awaiting release |
 | APT, YUM repositories | Linux | Planned; there is no usable repository address |
 | [Homebrew](#homebrew-winget-scoop) | macOS, Linux | Formula implemented, awaiting release; the tap repository that will hold it has not been created |
-| [MSI package](#windows) | Windows | Experimental, awaiting release: no code signature, not verified on Windows |
+| [MSI package](#windows) | Windows | Experimental, awaiting release: no code signature; installing and removing it has only been run on GitHub's Windows machine |
 | [WinGet, Scoop](#homebrew-winget-scoop) | Windows | Manifests written, awaiting release, neither has been submitted |
 
 The exact progress of each channel is in the [release documentation](../releasing.md) (in Chinese).

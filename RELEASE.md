@@ -42,7 +42,7 @@ sudo whale --system login
 
 也可以从下面的资产里下载对应的程序，核对之后放进 `PATH`，命名为 `whale`。
 
-Windows 是**实验性**的：程序、安装脚本 `install.ps1` 和 MSI 都能生成，但后台服务和安装包没有在 Windows 上验证过，也没有代码签名。
+Windows 是**实验性**的：程序、安装脚本 `install.ps1` 和 MSI 都能生成，但后台服务和安装脚本没有在 Windows 上运行过，MSI 只在 GitHub 的 Windows 机器上安装、卸载过，也没有代码签名。
 
 Homebrew、APT 与 YUM 软件源、WinGet、Scoop 在这一版发布时都**没有上线**。它们各自上线之后，会写在 [README](README.md#安装) 的安装表里。
 
@@ -100,11 +100,11 @@ ssh-keygen -Y verify -f allowed_signers -I whalebridge-release \
 - **不是端到端加密。** 中继转发字节，技术上能读到应用自己没有加密的内容。需要中继也看不到时，用 SSH、HTTPS 这类自己加密的协议。
 - **没有 UDP、点对点直连和多中继。** TCP 服务只能私有访问。
 - **真实应用只验证了一小部分。** 自动化测试用的是模拟的服务。OpenSSH（含 scp、sftp、rsync、端口转发）、nginx 和 PostgreSQL 经私有访问在一个容器里走通过，见 [docs/results/v0.4.0/apps/](docs/results/v0.4.0/apps/README.md)；NAS、远程桌面、VNC，以及 `login`、`link`、`public` 方式下的真实应用都没有验证，也没有完整走通真实的 Orca 配对。
-- **Windows。** 后台服务和 MSI 没有在 Windows 上运行过。
+- **Windows。** 后台服务和安装脚本没有在 Windows 上运行过；MSI 只在 GitHub 的 Windows 机器上安装、卸载过；自动化测试在 Windows 上还有不通过的，没有逐个查清。
 - **macOS 登录项与 Linux systemd 用户服务在真机上的行为**：开机自启、休眠唤醒后的恢复，没有在真机上验证。
 - **用真实 GitHub 账号从登录到批准的完整过程**，以及门户的网页在 Chrome 以外的浏览器里的表现。
 - **对正式发布版本的自动更新**，包括预检和自动换回。要等下一个版本才走得到。
-- **数据库的转换没有在真实门户的数据上跑过。** 测试用的是构造的 0.3 数据库，在 SQLite 和 PostgreSQL 18 上各跑过。升级正式门户之前，先在数据库的副本上演练。
+- **数据库里行数据的转换没有在真实数据上验证过。** 测试用的是构造的 0.3 数据库，在 SQLite 和 PostgreSQL 18 上各跑过；结构的转换和退回在官方门户数据库的副本上演练过一次。升级自己的门户之前，先在数据库的副本上演练。
 - **24 小时以上的长时间运行。**
 
 性能数据和测量方法见 [docs/performance.md](docs/performance.md)。其中大部分是 0.3.0 的记录；这一版另外测了引擎和 0.3 末尾的逐轮对照、门户模式和手工模式的并排对照，都在模拟的网络上，没有在真实的公网上测过。不要把私钥、口令、`link` 地址或配对链接贴进 Issue。
@@ -114,7 +114,7 @@ ssh-keygen -Y verify -f allowed_signers -I whalebridge-release \
 
 本文件的全文会被 `scripts/package.py notes` 用作 GitHub Release 的正文，后面再接上 `CHANGELOG.md` 里对应版本的小节。所以它写给下载的人看，每个版本都要改，不留上一个版本的内容。
 
-发布当天再核对一遍上面与外部状态有关的几句：各个渠道有没有上线，资产的个数与名字，哪些仍然没有验证。写的时候（2026-12-24）0.4.0 没有发布，没有标签，没有向任何渠道提交过。
+发布当天再核对一遍上面与外部状态有关的几句：各个渠道有没有上线，资产的个数与名字，哪些仍然没有验证。写的时候（2026-12-25）只发布过候选版本 `v0.4.0-rc.1`，0.4.0 没有标签，没有向任何渠道提交过。
 
 怎样切一个版本、签名密钥怎样保管、各个渠道需要什么、出了问题怎样退回，都在 [docs/releasing.md](docs/releasing.md)。推送、打标签、创建 Release、部署官方门户、向任何渠道提交，每一次都要所有者当次明确授权。
 

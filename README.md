@@ -107,7 +107,7 @@ flowchart LR
 | Fedora、RHEL 系安装包 | `sudo dnf install ./whalebridge-0.4.0-1.x86_64.rpm` | 已实现、待发布 |
 | APT、YUM 软件源 | — | 计划中，没有可用的仓库 |
 | Homebrew | `brew install birditch/tap/whalebridge` | 公式已实现、待发布；tap 仓库还没有建立 |
-| Windows MSI | `whalebridge-0.4.0-x64.msi`、`-arm64.msi` | 实验性、待发布：未签名，未在 Windows 上验证 |
+| Windows MSI | `whalebridge-0.4.0-x64.msi`、`-arm64.msi` | 实验性、待发布：未签名；安装与卸载只在 GitHub 的 Windows 机器上跑过 |
 | WinGet | `winget install Birditch.WhaleBridge` | 清单已写好、待发布，没有提交 |
 | Scoop | — | 清单已写好、待发布，没有提交 |
 
@@ -127,9 +127,9 @@ go build -o whale ./cmd/whale && ./whale version
 |---|---|---|---|
 | macOS arm64 | 能编译 | 登录项（用户级） | 自动化测试在这个平台上运行过；测试里的 launchd 是替身 |
 | macOS amd64 | 能编译 | 同上 | 只交叉编译 |
-| Linux amd64 | 能编译 | systemd 用户服务；deb、rpm 另有系统服务 | CI 配置为在这个平台上运行全部测试，并作为门槛；系统服务的权限切换在 Debian 12 容器里实测过 |
-| Linux arm64 | 能编译 | 同上 | 交叉编译；CI 另外配置了安装包的演练，没有在这个平台上跑全部测试 |
-| Windows amd64 | 能编译 | 系统服务，**实验性** | CI 配置了测试，但不作为门槛；**Windows 服务从来没有运行过** |
+| Linux amd64 | 能编译 | systemd 用户服务；deb、rpm 另有系统服务 | CI 在这个平台上运行全部测试，并作为门槛；系统服务的权限切换在 Debian 12 容器里实测过 |
+| Linux arm64 | 能编译 | 同上 | CI 在这个平台上演练安装包；全部测试只在开发用的电脑上的容器里跑过，不在 CI 里 |
+| Windows amd64 | 能编译 | 系统服务，**实验性** | CI 运行测试但不作为门槛，还有不通过的；**Windows 服务从来没有运行过** |
 | Windows arm64 | 能编译 | 同上 | 只交叉编译 |
 
 访问 `login`、`link` 和 `public` 的一方不需要安装任何东西。

@@ -83,8 +83,8 @@
 
 - 不是端到端加密：中继在技术上能读到经过的、应用自己没有加密的内容。
 - 没有 UDP、点对点直连和多中继。TCP 服务只能私有访问。
-- 没有在 Windows 上验证后台服务和 MSI；没有代码签名；Homebrew、APT、YUM、WinGet 和 Scoop 都还没有上线。
-- 数据库转换用构造的 0.3 数据库在 SQLite 和 PostgreSQL 上测过，没有在真实门户的数据上跑过。
+- 没有在 Windows 上验证后台服务和安装脚本；MSI 只在 GitHub 的 Windows 机器上安装、卸载过；自动化测试在 Windows 上还有不通过的。没有代码签名；Homebrew、APT、YUM、WinGet 和 Scoop 都还没有上线。
+- 数据库转换用构造的 0.3 数据库在 SQLite 和 PostgreSQL 上测过，结构的转换和退回在官方门户数据库的副本上演练过一次；行数据的转换没有在真实数据上验证过。
 - 自动化测试用的是模拟的服务。真实的应用只验证了一小部分：OpenSSH、nginx 和 PostgreSQL 经私有访问在一个容器里走通过，记录在 `docs/results/v0.4.0/apps/`。NAS、远程桌面、VNC，以及 `login`、`link`、`public` 方式下的真实应用都没有验证，也没有完整走通真实的 Orca 配对。
 
 ## [0.3.0] - 未发布

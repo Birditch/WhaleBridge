@@ -34,10 +34,13 @@ What the statuses mean:
 | GitHub OAuth login, command line login, API keys | Done | |
 | Issuing, renewing, revoking and replacing device certificates | Done | |
 | Quotas, rate limits, limits on simultaneous connections, disabling accounts, audit log | Done | Quotas are settled about every 30 seconds |
-| Migration from the 0.3 database, compatibility API for 0.3 clients | Done | Verified with a hand-built 0.3 database, on SQLite and on PostgreSQL; not run on the data of a real hub |
+| Migration from the 0.3 database, compatibility API for 0.3 clients | Done | Verified with a hand-built 0.3 database, on SQLite and on PostgreSQL; converting the structure and going back was rehearsed on a copy of the official hub's database, converting rows of data has not been verified on real data |
 | User console and operator interface | Done | See the pages themselves; they only show real data returned by the API |
 | Control plane as a separate process | Planned | `directory` is the only interface between the engine and the control plane, see [architecture.md](../architecture.md) (in Chinese) |
 | Adjusting quotas per account, relay node registration and health-based scheduling | Planned | |
+| Paging and filtering the audit log | Planned | The API only has `limit` and gives at most the latest 500 entries; older ones have to be read from the database, see [operations.md](../operations.md) (in Chinese) |
+| An API that lists the templates | Planned | The templates are compiled into the command line program, and the hub has no API for them |
+| The approval page telling “already dealt with” from “invalid code” | Planned | The hub answers 404 in both cases and the page says the code is invalid or has expired. Telling them apart means the hub keeping a request for a while after it was decided |
 
 ### Background service and command line
 
@@ -123,7 +126,7 @@ and needs to be designed and verified platform by platform.
 Ordered by “making what already exists really usable”, not by new features:
 
 1. Verify the background service and the MSI on real Windows, and turn “experimental” into “done” or fix it until it works.
-2. Complete one real release of 0.4: signing, and configuring each channel one by one according to [releasing.md](../releasing.md) (in Chinese).
+2. Complete the final release of 0.4. The candidate `v0.4.0-rc.1` has been through the release pipeline with its signatures; what is left is the final version, and each channel, configured one by one according to [releasing.md](../releasing.md) (in Chinese).
 3. Upgrade the production hub from 0.3 to 0.4, and decide whether to provide a web domain (`tunnel.domain`).
 4. Verify compatibility with real applications one by one and record it. So far only OpenSSH, nginx and PostgreSQL have been walked through over private access, in a container ([record, in Chinese](../results/v0.4.0/apps/README.md)); still missing are the `login`, `link` and `public` modes, common web applications, NAS administration pages, remote desktop and Orca, and real networks.
 5. A local API, so that a system-level service does not need elevation for every command.

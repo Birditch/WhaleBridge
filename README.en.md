@@ -113,7 +113,7 @@ The full threat model and privacy notes are in [Security model](docs/en/security
 | Fedora, RHEL family package | `sudo dnf install ./whalebridge-0.4.0-1.x86_64.rpm` | Implemented, awaiting release |
 | APT, YUM repositories | — | Planned; there is no usable repository |
 | Homebrew | `brew install birditch/tap/whalebridge` | Formula implemented, awaiting release; the tap repository has not been created |
-| Windows MSI | `whalebridge-0.4.0-x64.msi`, `-arm64.msi` | Experimental, awaiting release: unsigned, not verified on Windows |
+| Windows MSI | `whalebridge-0.4.0-x64.msi`, `-arm64.msi` | Experimental, awaiting release: unsigned; installing and removing it has only been run on GitHub's Windows machine |
 | WinGet | `winget install Birditch.WhaleBridge` | Manifest written, awaiting release, not submitted |
 | Scoop | — | Manifest written, awaiting release, not submitted |
 
@@ -133,9 +133,9 @@ Details of each method are in the [user guide](docs/en/guide.md#installation).
 |---|---|---|---|
 | macOS arm64 | Compiles | Login item (user level) | The automated tests have been run on this platform; launchd is replaced by a stand-in in the tests |
 | macOS amd64 | Compiles | Same as above | Cross-compiled only |
-| Linux amd64 | Compiles | systemd user service; the deb and rpm also have a system service | CI is configured to run all tests on this platform, as a gate; the system service's privilege switch has been tested in a Debian 12 container |
-| Linux arm64 | Compiles | Same as above | Cross-compiled; CI is additionally configured with a rehearsal of the packages; the full tests have not been run on this platform |
-| Windows amd64 | Compiles | System service, **experimental** | CI is configured with tests, but not as a gate; **the Windows service has never been run** |
+| Linux amd64 | Compiles | systemd user service; the deb and rpm also have a system service | CI runs all tests on this platform, as a gate; the system service's privilege switch has been tested in a Debian 12 container |
+| Linux arm64 | Compiles | Same as above | CI rehearses the packages on this platform; the full tests have only been run in a container on the development computer, not in CI |
+| Windows amd64 | Compiles | System service, **experimental** | CI runs the tests without gating on them, and some still fail; **the Windows service has never been run** |
 | Windows arm64 | Compiles | Same as above | Cross-compiled only |
 
 Whoever visits a `login`, `link` or `public` service does not need to install anything.

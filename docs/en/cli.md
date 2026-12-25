@@ -24,7 +24,7 @@ These two options can only be written **before** the command, for example `sudo 
 |---|---|---|---|
 | macOS | Login item (LaunchAgent) | None; writing it exits with 2 | The user's |
 | Linux | systemd user service | systemd system service, provided by the deb or rpm package | The machine's when running as root with the system unit installed, otherwise the user's |
-| Windows (experimental, has never been run on Windows) | No automatic background service; run `whale daemon` yourself | Windows service | The machine's in an administrator terminal, otherwise the user's |
+| Windows (experimental, the background service has never been run on Windows) | No automatic background service; run `whale daemon` yourself | Windows service | The machine's in an administrator terminal, otherwise the user's |
 
 The environment variable `WHALE_SCOPE=system` or `user` does the same; what is written in the command takes precedence.
 

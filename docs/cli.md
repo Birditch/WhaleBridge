@@ -22,7 +22,7 @@
 |---|---|---|---|
 | macOS | 登录项（LaunchAgent） | 没有，写了会以 2 退出 | 用户的 |
 | Linux | systemd 用户服务 | systemd 系统服务，由 deb 或 rpm 包提供 | 以 root 运行、并且装有系统单元时是机器的，否则是用户的 |
-| Windows（实验性，未在 Windows 上运行过） | 没有自动的后台服务，自己运行 `whale daemon` | Windows 服务 | 在管理员终端里是机器的，否则是用户的 |
+| Windows（实验性，后台服务未在 Windows 上运行过） | 没有自动的后台服务，自己运行 `whale daemon` | Windows 服务 | 在管理员终端里是机器的，否则是用户的 |
 
 环境变量 `WHALE_SCOPE=system` 或 `user` 作用相同，写在命令里的优先。
 
