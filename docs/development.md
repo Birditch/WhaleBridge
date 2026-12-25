@@ -81,6 +81,8 @@ WHALE_HOME=$(mktemp -d) ./whale status
 
 CI（`.github/workflows/ci.yml`）在 PR 和 `main` 上运行同样的阶段，另外加两件事：在 macOS 与 Windows 上跑测试（`native`，目前允许失败）；按发布流程打一遍包，再在两种架构的 Linux 上安装它（`package`、`integration`）。
 
+作业在哪里运行：拉取请求和手工触发的，全部在 GitHub 托管的机器上。由推送触发的（推送到 `main`，或版本标签），`test`、`web`、`cross-build` 三个作业改用仓库变量 `LINUX_RUNNER` 指的自托管机器；这个变量不设，就仍然全部用托管的。只搬这三个，是因为它们只要 Go、Node、C 编译器和 Python 3.11，不会在一台长期存在的机器上留下东西。其余的各有留下的原因，写在 `ci.yml` 开头的注释里；要再搬一个过去，把它的 `runs-on` 换成同一个表达式，并先确认机器上有它要的东西。`release.yml` 自己的作业一律在托管的机器上：它们拿得到机密。
+
 ## 测试
 
 ```sh

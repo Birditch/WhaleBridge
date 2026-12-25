@@ -144,6 +144,7 @@ go run scripts/sign-release.go -new release.key
 | `WINGET_TOKEN` | 机密 | WinGet | 能派生 `microsoft/winget-pkgs`、写自己的派生仓库、并向上游提 PR 的令牌。需要的确切权限待确认；建议用专门的账号 |
 | `SCOOP_BUCKET_TOKEN` | 机密 | Scoop | 细粒度令牌，只选 bucket 仓库，权限 Contents: write |
 | `SCOOP_BUCKET` | 变量，可选 | Scoop | bucket 仓库，默认 `Birditch/scoop-bucket` |
+| `LINUX_RUNNER` | 变量，可选，仓库一级 | 不是渠道 | 自托管机器的标签。设了它，由推送触发的 `test`、`web`、`cross-build` 就在这些机器上运行，见[开发说明](development.md#检查)。拿得到机密的作业不受它影响 |
 
 工作流自己的 `github.token` 只有 `publish` 作业有写权限：`contents`（建 Release）、`id-token` 与 `attestations`（来源证明）。`publish` 不检出仓库，不运行仓库里的代码。
 
