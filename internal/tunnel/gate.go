@@ -405,7 +405,7 @@ func (g *Engine) dial(ctx context.Context, t *Tunnel, role byte, probe bool) (*t
 			first = append(first, wire.HelloBytes(wire.LocalHello(0))...)
 		}
 		if role == wire.RoleMonitor {
-			t.hailed = time.Now() // nothing the relay does in response can precede this
+			t.hailed = g.now() // nothing the relay does in response can precede this
 		}
 		_, e = c.Write(first)
 	}

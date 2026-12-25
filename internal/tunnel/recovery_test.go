@@ -366,8 +366,9 @@ func TestResumeReverifiesAtOnce(t *testing.T) {
 	w.audit(t, out)
 }
 
-// slots returns the device's idle slots and when the relay last pinged each.
-func (w *world) slots() map[net.Conn]time.Time {
+// slots returns the device's idle slots and when the relay last pinged each,
+// by the clock of the device's engine.
+func (w *world) slots() map[net.Conn]int64 {
 	t := w.device.current.ByRoute["orca"]
 	t.Mu.Lock()
 	defer t.Mu.Unlock()
@@ -417,7 +418,7 @@ func TestReconnectSortsLiveSlotsFromDead(t *testing.T) {
 			defer deliver()
 			admit := w.dev.queueDials()
 			defer admit()
-			mark := time.Now()
+			mark := w.device.current.now()
 			if tc.lost {
 				w.device.current.reverify()
 				within(t, 5*time.Second, "中继发现监测断开", func() bool { return !w.status().Online })
@@ -426,7 +427,7 @@ func TestReconnectSortsLiveSlotsFromDead(t *testing.T) {
 			within(t, 5*time.Second, "全部通道应答一次", func() bool {
 				w.relay.current.reverify()
 				for c := range before {
-					if !w.slots()[c].After(mark) {
+					if w.slots()[c] <= mark {
 						return false
 					}
 				}
@@ -436,7 +437,7 @@ func TestReconnectSortsLiveSlotsFromDead(t *testing.T) {
 				w.dev.freeze()
 			}
 			time.Sleep(tc.rest)
-			mark = time.Now()
+			mark = w.device.current.now()
 			if !tc.lost {
 				w.device.current.reverify()
 			}
@@ -469,7 +470,7 @@ func TestReconnectSortsLiveSlotsFromDead(t *testing.T) {
 					if !held {
 						t.Fatal("健康的空闲通道被误判失效")
 					}
-					asked = asked && at.After(mark)
+					asked = asked && at > mark
 				}
 				return asked
 			}
@@ -506,7 +507,7 @@ func TestSilentSlotsAreGivenUpTogether(t *testing.T) {
 		g.relaySpeaks(true)
 		rt := g.ByRoute["orca"]
 		rt.late.Store(int64(late))
-		rt.hailed = time.Now()
+		rt.hailed = g.now()
 		type end struct {
 			heard bool
 			took  time.Duration
@@ -520,7 +521,7 @@ func TestSilentSlotsAreGivenUpTogether(t *testing.T) {
 			defer far.Close()
 			slots = append(slots, near)
 			rt.Mu.Lock()
-			rt.holding[near] = begin.Add(-time.Second) // welcomed before the registration
+			rt.holding[near] = rt.hailed - int64(time.Second) // welcomed before the registration
 			rt.Mu.Unlock()
 			go func() {
 				_, _ = near.Read(make([]byte, 1))
@@ -531,7 +532,7 @@ func TestSilentSlotsAreGivenUpTogether(t *testing.T) {
 		// What hold does when a ping arrives.
 		for _, c := range slots[tc.silent:] {
 			rt.Mu.Lock()
-			rt.holding[c] = time.Now()
+			rt.holding[c] = g.now()
 			c.SetReadDeadline(time.Now().Add(time.Minute))
 			rt.Mu.Unlock()
 		}
@@ -582,7 +583,7 @@ func TestSlotWelcomedSinceRegistrationIsKept(t *testing.T) {
 		rt := g.ByRoute["orca"]
 		rt.late.Store(int64(late))
 		if since {
-			rt.hailed = time.Now()
+			rt.hailed = g.now()
 		}
 		c, e := g.connect(rt, wire.RoleWorker)
 		must(t, e)
@@ -602,7 +603,7 @@ func TestSlotWelcomedSinceRegistrationIsKept(t *testing.T) {
 		})
 		if !since {
 			time.Sleep(5 * time.Millisecond)
-			rt.hailed = time.Now()
+			rt.hailed = g.now()
 		}
 		begin := time.Now()
 		rt.distrust()
@@ -658,7 +659,10 @@ func TestJoiningDuringReverifyIsPinged(t *testing.T) {
 	at.Mu.Unlock()
 	sb := &standby{g: a, t: at, c: c, result: make(chan byte, 1)}
 	a.wg.Go(func() { sb.serve() })
-	within(t, 5*time.Second, "预热连接入池时被复核", func() bool { return at.Snapshot().RTTms > 0 })
+	// An answer shows as a heartbeat taken. How long the round trip was says
+	// nothing here, and over a path this short a clock that moves in steps
+	// reads it as no time at all.
+	within(t, 5*time.Second, "预热连接入池时被复核", func() bool { return !at.Snapshot().Beat.IsZero() })
 }
 
 // While the relay is unreachable a device makes one attempt per backoff
