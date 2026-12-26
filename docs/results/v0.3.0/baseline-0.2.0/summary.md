@@ -2,11 +2,11 @@
 
 2026-12-23T15:52:16+00:00 至 2026-12-23T15:58:31+00:00 · 精简档 · 每格 3 轮 · 每轮重启三端进程
 
-- 接入端：`WhaleBridge 0.2.0 linux arm64 go1.27.5`，SHA-256 `52fabf7f263ef983…`，不支持 `run -debug`
-- 中继：`WhaleBridge 0.2.0 linux arm64 go1.27.5`，SHA-256 `52fabf7f263ef983…`，不支持 `run -debug`
-- 设备端：`WhaleBridge 0.2.0 linux arm64 go1.27.5`，SHA-256 `52fabf7f263ef983…`，不支持 `run -debug`
-- Docker 29.5.2，内核 6.8.0-117-generic，8 核，拥塞控制 cubic。中继限制 cpus 0.7、内存 160m、pids 96
-- 宿主机 Darwin 27.2.0 arm64，Apple M6 12 核。测量期间宿主机 1 分钟负载 7.1（5.9–9.9），虚拟机 1 分钟负载 4.8（2.4–9.1），虚拟机内有任务等待 CPU 的时间占比 8.0%（3.0–59.9%）
+- 接入端：`WhaleBridge 0.2.0 linux arm64`，SHA-256 `52fabf7f263ef983…`，不支持 `run -debug`
+- 中继：`WhaleBridge 0.2.0 linux arm64`，SHA-256 `52fabf7f263ef983…`，不支持 `run -debug`
+- 设备端：`WhaleBridge 0.2.0 linux arm64`，SHA-256 `52fabf7f263ef983…`，不支持 `run -debug`
+- 容器环境 8 核，拥塞控制 cubic。中继限制 cpus 0.7、内存 160m、pids 96
+- 宿主机 Darwin arm64，12 核。
 - 中继配置 pool 8，burst_pool 16，burst_hold 45s，limit 256，queue 32，wait 12s，heartbeat 15s，pong 6s，retry_min 500ms，retry_max 30s
 
 并发扫描的格子三端另设 limit 1024、queue 512，其余格子使用上述配置。

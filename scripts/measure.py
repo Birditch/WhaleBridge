@@ -190,7 +190,7 @@ async def run(binary, old, idle, rate, pool):
         cleanup.callback(stop)
         for cmd in cmds:
             procs.append(subprocess.Popen([binary,*cmd],**args))
-        result = dict(product="revtcp orca-relay-1" if old else subprocess.check_output([binary,"version"],text=True).strip(),
+        result = dict(product="legacy-baseline" if old else subprocess.check_output([binary,"version"],text=True).strip(),
                       binary_sha256=hashlib.sha256(binary.read_bytes()).hexdigest(),
                       at=datetime.datetime.now(datetime.timezone.utc).isoformat(),
                       os=platform.system(),arch=platform.machine(),pool=pool,rate=None if old else int(re.search(r"(?m)^rate: ([0-9]+)$",config)[1]),samples={})

@@ -129,9 +129,9 @@ LANES=12 ROUNDS=4 OUT=/tmp/wbt12 ./run.sh calibrate
 
 | 项目 | 取值 |
 |---|---|
-| 宿主机 | Apple M6，12 核，Go 1.27.5 |
-| 虚拟机 | Colima，Ubuntu 24.04，内核 6.8.0-117-generic，aarch64，8 核，14 GB。同时运行着其他项目的容器 |
-| 容器 | alpine 3.24，iproute2 7.0.0，每个容器限 2 核。被测进程以 uid 65532 运行，没有任何特权 |
+| 宿主机 | arm64 开发环境 |
+| 容器环境 | Linux 容器虚拟机（aarch64），每个容器限 2 核 |
+| 容器镜像 | alpine，iproute2，被测进程以 uid 65532 运行，没有任何特权 |
 | TCP 拥塞控制 | `cubic`，另有 `reno` 可用。**BBR 不可用**：内核有这个模块但没有加载，加载会改变共用的虚拟机，所以没有测 |
 | QUIC | quic-go v0.67.0。稳定的拥塞控制只有 NewReno，没有 CUBIC 或 BBR |
 | 多路复用 | hashicorp/yamux v0.1.2，xtaci/smux v1.5.63 |

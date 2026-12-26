@@ -299,10 +299,9 @@ func (d *driver) ping(n Net, seed uint64) (p PingCheck, err error) {
 func environment() map[string]any {
 	read := func(path string) string { b, _ := os.ReadFile(path); return strings.TrimSpace(string(b)) }
 	env := map[string]any{
-		"exp": "env", "at": time.Now().UTC().Format(time.RFC3339), "go": runtime.Version(),
+		"exp": "env", "at": time.Now().UTC().Format(time.RFC3339),
 		"arch": runtime.GOOS + "/" + runtime.GOARCH, "gomaxprocs": runtime.GOMAXPROCS(0),
-		"kernel": read("/proc/version"), "loadavg": read("/proc/loadavg"),
-		"cpus_online": read("/sys/devices/system/cpu/online"), "carriers": carriers, "nets": matrixNets(),
+		"carriers": carriers, "nets": matrixNets(),
 	}
 	sysctl := map[string]string{}
 	for _, k := range []string{

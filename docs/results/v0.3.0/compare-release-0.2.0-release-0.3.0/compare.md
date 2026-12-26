@@ -1,7 +1,7 @@
 # 前后对照：release-0.2.0 → release-0.3.0
 
-- release-0.2.0：三端均为 `WhaleBridge 0.2.0 linux arm64 go1.27.5`，SHA-256 `52fabf7f263ef983…`。2026-12-24T06:09（UTC）开始，5 轮，宿主机 1 分钟负载 3.9（2.4–4.7），虚拟机 1 分钟负载 3.2（1.1–5.8），虚拟机内有任务等待 CPU 的时间占比 4.6%（2.9–16.9%）
-- release-0.3.0：三端均为 `WhaleBridge 0.3.0 (76af393bfb1f) linux arm64 go1.27.5`，SHA-256 `ddf13c373d38bf9f…`。2026-12-24T06:11（UTC）开始，5 轮，宿主机 1 分钟负载 3.8（2.3–4.7），虚拟机 1 分钟负载 3.0（1.1–6.8），虚拟机内有任务等待 CPU 的时间占比 4.6%（2.8–19.3%）
+- release-0.2.0：三端均为 `WhaleBridge 0.2.0 linux arm64`，SHA-256 `52fabf7f263ef983…`。2026-12-24T06:09（UTC）开始，5 轮
+- release-0.3.0：三端均为 `WhaleBridge 0.3.0 (76af393bfb1f) linux arm64`，SHA-256 `ddf13c373d38bf9f…`。2026-12-24T06:11（UTC）开始，5 轮
 - 接入端配置不同：retry_max 30s → 5s
 - 中继配置不同：retry_max 30s → 5s
 - 设备端配置不同：retry_max 30s → 5s
@@ -109,8 +109,8 @@
 
 # 恢复对照：release-0.2.0 → release-0.3.0
 
-- release-0.2.0：三端均为 `WhaleBridge 0.2.0 linux arm64 go1.27.5`，SHA-256 `52fabf7f263ef983…`。2026-12-24T04:56（UTC）开始，5 轮，宿主机 1 分钟负载 4.0（3.2–7.4），虚拟机 1 分钟负载 2.6（1.4–6.1），虚拟机内有任务等待 CPU 的时间占比 4.5%（3.4–5.3%）
-- release-0.3.0：三端均为 `WhaleBridge 0.3.0 (76af393bfb1f) linux arm64 go1.27.5`，SHA-256 `ddf13c373d38bf9f…`。2026-12-24T05:05（UTC）开始，5 轮，宿主机 1 分钟负载 4.4（3.0–7.4），虚拟机 1 分钟负载 2.7（0.7–7.1），虚拟机内有任务等待 CPU 的时间占比 4.5%（3.8–5.4%）
+- release-0.2.0：三端均为 `WhaleBridge 0.2.0 linux arm64`，SHA-256 `52fabf7f263ef983…`。2026-12-24T04:56（UTC）开始，5 轮
+- release-0.3.0：三端均为 `WhaleBridge 0.3.0 (76af393bfb1f) linux arm64`，SHA-256 `ddf13c373d38bf9f…`。2026-12-24T05:05（UTC）开始，5 轮
 - 接入端配置不同：retry_max 30s → 5s
 - 中继配置不同：retry_max 30s → 5s
 - 设备端配置不同：retry_max 30s → 5s

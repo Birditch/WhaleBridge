@@ -44,17 +44,17 @@
   "binaries": {
    "access": {
     "sha256": "3159fd0f3b9158ad50cdd4e354206a8aa58b82b7c0a7a57b012244dba8169638",
-    "version": "WhaleBridge 0.3.0 (2ca28b4af06e) linux arm64 go1.27.5",
+    "version": "WhaleBridge 0.3.0 (2ca28b4af06e) linux arm64",
     "debug_stats": false
    },
    "relay": {
     "sha256": "3159fd0f3b9158ad50cdd4e354206a8aa58b82b7c0a7a57b012244dba8169638",
-    "version": "WhaleBridge 0.3.0 (2ca28b4af06e) linux arm64 go1.27.5",
+    "version": "WhaleBridge 0.3.0 (2ca28b4af06e) linux arm64",
     "debug_stats": false
    },
    "device": {
     "sha256": "3159fd0f3b9158ad50cdd4e354206a8aa58b82b7c0a7a57b012244dba8169638",
-    "version": "WhaleBridge 0.3.0 (2ca28b4af06e) linux arm64 go1.27.5",
+    "version": "WhaleBridge 0.3.0 (2ca28b4af06e) linux arm64",
     "debug_stats": false
    }
   },
@@ -111,18 +111,12 @@
    }
   },
   "host": {
-   "os": "Darwin 27.2.0",
+   "os": "Darwin",
    "arch": "arm64",
-   "cpus": 12,
-   "python": "3.15.3",
-   "cpu": "Apple M6",
-   "memory_gib": 32.0
+   "cpus": 12
   },
   "docker": {
-   "server": "29.5.2",
-   "kernel": "6.8.0-117-generic",
    "cpus": 8,
-   "memory_gib": 13.6,
    "arch": "arm64",
    "cgroup": "2"
   },
@@ -144,18 +138,6 @@
    "slow_start_after_idle": "1"
   },
   "noise": {
-   "host_load": {
-    "median": 3.975,
-    "min": 3.36,
-    "max": 5.59,
-    "rounds": 66
-   },
-   "vm_load": {
-    "median": 1.59,
-    "min": 0.63,
-    "max": 5.14,
-    "rounds": 66
-   },
    "vm_cpu_wait_pct": {
     "median": 4.1,
     "min": 3.5,

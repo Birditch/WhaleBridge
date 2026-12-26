@@ -195,9 +195,9 @@ def environment(env):
         lines.append(f"- {ROLE_NAMES[role]}：`{b['version']}`，SHA-256 `{b['sha256'][:16]}…`，{'支持' if b['debug_stats'] else '不支持'} `run -debug`")
     if d := env.get("docker"):
         limits = env["relay_limits"]
-        lines.append(f"- Docker {d['server']}，内核 {d['kernel']}，{d['cpus']} 核，拥塞控制 {env['tcp']['congestion_control']}。中继限制 cpus {limits['cpus']}、内存 {limits['memory']}、pids {limits['pids']}")
+        lines.append(f"- 容器环境 {d.get('arch', '')}，{d.get('cpus', '?')} 核，拥塞控制 {env['tcp']['congestion_control']}。中继限制 cpus {limits['cpus']}、内存 {limits['memory']}、pids {limits['pids']}")
     h = env["host"]
-    lines.append(f"- 宿主机 {h['os']} {h['arch']}，{h.get('cpu', '')} {h['cpus']} 核。测量期间{noise(env)}")
+    lines.append(f"- 宿主机 {h.get('os', '')} {h.get('arch', '')}，{h.get('cpus', '?')} 核。测量期间{noise(env)}")
     keys = ("pool", "burst_pool", "burst_hold", "limit", "queue", "wait", "heartbeat", "pong", "retry_min", "retry_max")
     lines.append("- 中继配置 " + "，".join(f"{k} {env['config']['relay'][k]}" for k in keys if k in env["config"]["relay"]))
     return "\n".join(lines) + "\n"

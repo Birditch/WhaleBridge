@@ -346,7 +346,7 @@ class DockerLab(Lab):
         arch = core.ARCH.get(info["Architecture"])
         if not arch:
             raise BenchError("unsupported Docker architecture")
-        self.docker_facts = {"server": info["ServerVersion"], "kernel": info["KernelVersion"], "cpus": info["NCPU"], "memory_gib": round(info["MemTotal"] / 2**30, 1), "arch": arch, "cgroup": info.get("CgroupVersion")}
+        self.docker_facts = {"cpus": info["NCPU"], "arch": arch, "cgroup": info.get("CgroupVersion")}
         self.copy_binaries(core.build_tool("linux", arch))
 
         def execute(program, *args, check=True):

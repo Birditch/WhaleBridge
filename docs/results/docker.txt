@@ -21,7 +21,7 @@ routes[0] TCP 可达
  Network wbtest176de05c1723_default Removing
  Volume wbtest176de05c1723_relay-data Removed
  Network wbtest176de05c1723_default Removed
-Container healthy WhaleBridge 0.1.0 linux arm64 go1.27.5
+Container healthy WhaleBridge 0.1.0 linux arm64
 mTLS + native endpoints + container relay + half-close echo OK
 Unauthenticated host admin denied
 Disposable test project and volume removed.

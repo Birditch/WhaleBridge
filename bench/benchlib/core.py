@@ -267,11 +267,7 @@ def reconcile(lanes, ledger_run):
 # Results
 
 def host_facts():
-    facts = {"os": f"{platform.system()} {platform.release()}", "arch": platform.machine(), "cpus": os.cpu_count(), "python": platform.python_version()}
-    if platform.system() == "Darwin":
-        facts["cpu"] = call(["sysctl", "-n", "machdep.cpu.brand_string"], check=False).stdout.strip()
-        facts["memory_gib"] = round(int(call(["sysctl", "-n", "hw.memsize"]).stdout) / 2**30, 1)
-    return facts
+    return {"os": platform.system(), "arch": platform.machine(), "cpus": os.cpu_count()}
 
 
 def load_average():

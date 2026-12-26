@@ -4,11 +4,11 @@
 
 结论：未发现问题。资源趋势：未见持续上升趋势。
 
-- 接入端：`WhaleBridge 0.3.0 (3472c940b801) linux arm64 go1.27.5`，SHA-256 `f29d204c9c784cc7…`，不支持 `run -debug`
-- 中继：`WhaleBridge 0.3.0 (3472c940b801) linux arm64 go1.27.5`，SHA-256 `f29d204c9c784cc7…`，不支持 `run -debug`
-- 设备端：`WhaleBridge 0.3.0 (3472c940b801) linux arm64 go1.27.5`，SHA-256 `f29d204c9c784cc7…`，不支持 `run -debug`
-- Docker 29.5.2，内核 6.8.0-117-generic，8 核，拥塞控制 cubic。中继限制 cpus 0.7、内存 160m、pids 96
-- 宿主机 Darwin 27.2.0 arm64，Apple M6 12 核。测量期间宿主机 1 分钟负载 3.3（2.2–5.0），虚拟机 1 分钟负载 2.4（0.6–6.0），虚拟机内有任务等待 CPU 的时间占比 4.4%（4.0–4.8%）
+- 接入端：`WhaleBridge 0.3.0 (3472c940b801) linux arm64`，SHA-256 `f29d204c9c784cc7…`，不支持 `run -debug`
+- 中继：`WhaleBridge 0.3.0 (3472c940b801) linux arm64`，SHA-256 `f29d204c9c784cc7…`，不支持 `run -debug`
+- 设备端：`WhaleBridge 0.3.0 (3472c940b801) linux arm64`，SHA-256 `f29d204c9c784cc7…`，不支持 `run -debug`
+- 容器环境 8 核，拥塞控制 cubic。中继限制 cpus 0.7、内存 160m、pids 96
+- 宿主机 Darwin arm64，12 核。
 - 中继配置 pool 8，burst_pool 16，burst_hold 45s，limit 256，queue 32，wait 12s，heartbeat 15s，pong 6s，retry_min 500ms，retry_max 5s
 
 负载：4 个逐字符会话（每 200 ms 一键），4 个 WebSocket 会话（每 1000 ms 一条），每 2000 ms 一个短连接，每 300 秒一次 16 MiB 传输（下行、上行交替）。

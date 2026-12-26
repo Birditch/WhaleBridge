@@ -1,7 +1,7 @@
 # 恢复对照：mixrep-0.2.0 → mixrep-new-relay-76af393
 
-- mixrep-0.2.0：三端均为 `WhaleBridge 0.2.0 linux arm64 go1.27.5`，SHA-256 `52fabf7f263ef983…`。2026-12-24T09:08（UTC）开始，8 轮，宿主机 1 分钟负载 4.4（3.7–6.2），虚拟机 1 分钟负载 2.6（1.7–3.7），虚拟机内有任务等待 CPU 的时间占比 4.5%（4.0–5.0%）
-- mixrep-new-relay-76af393：接入端、设备端 `WhaleBridge 0.2.0 linux arm64 go1.27.5`，SHA-256 `52fabf7f263ef983…`；中继 `WhaleBridge 0.3.0 (76af393bfb1f) linux arm64 go1.27.5`，SHA-256 `ddf13c373d38bf9f…`。2026-12-24T09:09（UTC）开始，8 轮，宿主机 1 分钟负载 4.5（3.8–5.7），虚拟机 1 分钟负载 2.3（1.5–3.0），虚拟机内有任务等待 CPU 的时间占比 4.5%（4.0–5.3%）
+- mixrep-0.2.0：三端均为 `WhaleBridge 0.2.0 linux arm64`，SHA-256 `52fabf7f263ef983…`。2026-12-24T09:08（UTC）开始，8 轮
+- mixrep-new-relay-76af393：接入端、设备端 `WhaleBridge 0.2.0 linux arm64`，SHA-256 `52fabf7f263ef983…`；中继 `WhaleBridge 0.3.0 (76af393bfb1f) linux arm64`，SHA-256 `ddf13c373d38bf9f…`。2026-12-24T09:09（UTC）开始，8 轮
 - 中继配置不同：retry_max 30s → 5s
 
 单位秒，数值为各轮中位数，括号内为最小–最大。

@@ -72,7 +72,7 @@ DENY = tuple((re.compile(rule, re.I), reason) for rule, reason in (
     (r"^(?:revtcp-|private|\.omc)", "本机参考资料或智能体状态"),
     (r"^(?:dist|\.release|state|kit|lab)(?:/|$)", "构建产物或签发目录"),
     (r"^bench/(?:.*/)?(?:\.work|bin|raw|out|results?)/", "基准测试生成物"),
-    (r"(?:^|/)(?:offline|__pycache__|node_modules|\.git)(?:/|$)", "离线 CA、缓存或仓库元数据"),
+    (r"(?:^|/)(?:offline|__pycache__|node_modules|\.git|\.omc|\.claude|\.pytest_cache|\.ruff_cache)(?:/|$)", "离线 CA、缓存或仓库元数据"),
     (r"(?:^|/)(?:bridge\.yaml|\.env[^/]*|[^/]*\.local\.yaml|id_(?:rsa|dsa|ecdsa|ed25519)[^/]*)$", "部署配置或凭证"),
     (r"\.(?:key|crt|cer|der|pem|csr|p12|pfx|jks|token)$", "密钥、证书或口令"),
     (r"\.(?:db|sqlite)[^/]*$", "数据库"),
@@ -92,6 +92,10 @@ TRACES = tuple((re.compile(rule), reason) for rule, reason in (
     (r"(?i)[/\\-]users[/\\-]\w|/home/\w", "未脱敏，含有用户目录"),
     (r"-----BEGIN ", "未脱敏，含有 PEM 内容"),
     (r"[\w.+-]+@[\w-]+\.[a-z]{2,}", "未脱敏，含有邮箱"),
+    (r"\bApple M\d+\b", "未脱敏，含有开发机芯片型号"),
+    (r"\bDarwin \d+\.\d+", "未脱敏，含有宿主机系统版本"),
+    (r"\bLinux version \d+\.\d+", "未脱敏，含有宿主机内核构建指纹"),
+    (r'"(?:memory_gib|host_load|vm_load)"', "未脱敏，含有宿主机内存或负载信息"),
 ))
 # A named variable written without braces right in front of a character that is not ASCII. In
 # a UTF-8 locale, which is what people have, the /bin/sh of macOS (bash 3.2) takes the first

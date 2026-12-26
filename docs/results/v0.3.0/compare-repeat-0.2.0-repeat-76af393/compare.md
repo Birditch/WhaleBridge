@@ -1,7 +1,7 @@
 # 前后对照：repeat-0.2.0 → repeat-76af393
 
-- repeat-0.2.0：三端均为 `WhaleBridge 0.2.0 linux arm64 go1.27.5`，SHA-256 `52fabf7f263ef983…`。2026-12-24T08:55（UTC）开始，20 轮，宿主机 1 分钟负载 4.1（3.5–5.0），虚拟机 1 分钟负载 3.7（2.2–5.6），虚拟机内有任务等待 CPU 的时间占比 10.1%（3.1–18.7%）
-- repeat-76af393：三端均为 `WhaleBridge 0.3.0 (76af393bfb1f) linux arm64 go1.27.5`，SHA-256 `ddf13c373d38bf9f…`。2026-12-24T08:56（UTC）开始，20 轮，宿主机 1 分钟负载 4.4（3.6–5.3），虚拟机 1 分钟负载 3.4（2.5–6.0），虚拟机内有任务等待 CPU 的时间占比 10.7%（2.3–19.6%）
+- repeat-0.2.0：三端均为 `WhaleBridge 0.2.0 linux arm64`，SHA-256 `52fabf7f263ef983…`。2026-12-24T08:55（UTC）开始，20 轮
+- repeat-76af393：三端均为 `WhaleBridge 0.3.0 (76af393bfb1f) linux arm64`，SHA-256 `ddf13c373d38bf9f…`。2026-12-24T08:56（UTC）开始，20 轮
 - 接入端配置不同：retry_max 30s → 5s
 - 中继配置不同：retry_max 30s → 5s
 - 设备端配置不同：retry_max 30s → 5s

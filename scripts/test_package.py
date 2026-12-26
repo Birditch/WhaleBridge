@@ -233,6 +233,8 @@ class PackageTests(unittest.TestCase):
             "docs/results/c.txt": "peer 8.8.8.8.", "docs/results/d.txt": "tailnet 100.101.102.103",
             "docs/results/e.json": "{", "docs/results/f.txt": "-----BEGIN CERTIFICATE-----",
             "docs/results/g.md": "alice@example.com",
+            "docs/results/hw.json": '{"host": {"cpu": "Apple M6", "memory_gib": 32.0}}',
+            "docs/results/kern.json": '{"kernel": "Linux version 6.8.0-117-generic"}',
         }.items():
             with self.subTest(name=name):
                 self.assertIsNone(package.path_problem(name))
