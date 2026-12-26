@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { busiest, dayAfter, directly, marks, relayed, scale, stretchName, trafficPath, unfinished, unkept, utcDay } from '../src/lib/traffic.ts'
+import { busiest, dayAfter, directly, marks, partly, relayed, scale, stretchName, trafficPath, unfinished, unkept, utcDay } from '../src/lib/traffic.ts'
 import type { Traffic } from '../src/lib/types.ts'
 
 const HOUR = 3600_000
@@ -36,11 +36,22 @@ test('an hour is named by the clock of whoever looks', () => {
   assert.ok(name.includes(` ${String(h).padStart(2, '0')}:`))
 })
 
-test('before anything was kept a zero says nothing', () => {
-  const series = hours(5)
-  assert.equal(unkept({ series, kept: '2026-01-01T00:00:00Z' }), 0)
-  assert.equal(unkept({ series, kept: new Date(T0 + 2 * HOUR).toISOString() }), 2)
-  assert.equal(unkept({ series, kept: '2027-01-01T00:00:00Z' }), 5)
+test('before anything was written down a zero says nothing', () => {
+  const t = { series: hours(5), span: 'hour' as const }
+  const from = (ms: number) => unkept({ ...t, since: new Date(ms).toISOString() })
+  assert.equal(from(T0 - 90 * 24 * HOUR), 0)
+  assert.equal(from(T0), 0)
+  assert.equal(from(T0 + HOUR), 1, 'a stretch that ends when the records begin has none')
+  assert.equal(from(T0 + 2 * HOUR - 1), 1, 'one of which a moment was recorded counts')
+  assert.equal(from(T0 + 9 * HOUR), 5)
+  assert.equal(unkept({ series: days(3), span: 'day', since: '2026-11-28T15:20:00Z' }), 1)
+})
+
+test('the stretch in which the records begin is only partly known', () => {
+  const t = { span: 'hour' as const, since: new Date(T0 + HOUR / 2).toISOString() }
+  assert.deepEqual(hours(3).map((p) => partly(p.at, t)), [true, false, false])
+  assert.equal(partly(new Date(T0).toISOString(), { ...t, since: new Date(T0).toISOString() }), false, 'known from its first moment')
+  assert.equal(partly(new Date(T0).toISOString(), { ...t, since: new Date(T0 + HOUR).toISOString() }), false, 'not known at all')
 })
 
 test('the stretch that is going on is not over', () => {

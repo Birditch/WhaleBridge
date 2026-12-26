@@ -30,6 +30,7 @@ export interface InsightMessages {
   chartAria: (what: string) => string
   streamCount: (n: string, one: boolean) => string
   going: string
+  partly: string
   byHour: string
   notKept: string
   notKeptNote: (since: string) => string
@@ -115,9 +116,10 @@ export const INSIGHT_MESSAGES: Record<Locale, InsightMessages> = {
     chartAria: (what) => `${what}，按左右方向键一格一格地看`,
     streamCount: (n) => `${n} 次连接`,
     going: '还没结束',
+    partly: '只记了后面一段',
     byHour: '按小时看这一天',
     notKept: '没有记录',
-    notKeptNote: (since) => `${since} 以前的没有记录，不等于没有流量。`,
+    notKeptNote: (since) => `从 ${since} 开始才有记录。以前的不知道，不等于没有流量。`,
     nothing: '这段时间没有流量。',
     numbers: (span) => (span === 'day' ? '每天的数字' : '每小时的数字'),
     colWhen: '时间',
@@ -199,9 +201,10 @@ export const INSIGHT_MESSAGES: Record<Locale, InsightMessages> = {
     chartAria: (what) => `${what}. Use the left and right arrow keys to go through the columns`,
     streamCount: (n, one) => `${n} ${one ? 'connection' : 'connections'}`,
     going: 'not over yet',
+    partly: 'only the last part was recorded',
     byHour: 'See this day by the hour',
     notKept: 'Not recorded',
-    notKeptNote: (since) => `Nothing is recorded before ${since}. That does not mean there was no traffic.`,
+    notKeptNote: (since) => `Records begin on ${since}. What came before is not known, which does not mean there was no traffic.`,
     nothing: 'There was no traffic in this time.',
     numbers: (span) => (span === 'day' ? 'Numbers for each day' : 'Numbers for each hour'),
     colWhen: 'Time',

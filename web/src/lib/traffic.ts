@@ -42,12 +42,16 @@ export function stretchName(at: string, span: Traffic['span']): string {
   return `${date(t)} ${clock(t)}–${clock(new Date(t.getTime() + HOUR))}`
 }
 
-/** How many of the first stretches are from before anything was kept. */
-export function unkept(t: Pick<Traffic, 'series' | 'kept'>): number {
-  const since = stamp(t.kept)
-  const n = t.series.findIndex((p) => stamp(p.at) >= since)
+/** How many of the first stretches were over before anything was written down. */
+export function unkept(t: Pick<Traffic, 'series' | 'since' | 'span'>): number {
+  const since = stamp(t.since)
+  const n = t.series.findIndex((p) => stamp(p.at) + LONG[t.span] > since)
   return n < 0 ? t.series.length : n
 }
+
+/** Whether writing down began in the middle of a stretch, so that only the rest of it is known. */
+export const partly = (at: string, t: Pick<Traffic, 'since' | 'span'>): boolean =>
+  stamp(at) < stamp(t.since) && stamp(at) + LONG[t.span] > stamp(t.since)
 
 /** Whether a stretch is still going on. */
 export const unfinished = (at: string, span: Traffic['span'], now: number): boolean => stamp(at) + LONG[span] > now

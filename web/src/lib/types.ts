@@ -241,8 +241,8 @@ export interface Traffic {
   span: 'hour' | 'day'
   from: string
   to: string
-  /** Before this nothing is kept: a zero there says nothing. */
-  kept: string
+  /** The moment this hub began to write traffic down, or since when it still has it: a zero before that says nothing. */
+  since: string
   totals: Moved
   series: (Moved & { at: string })[]
   devices: (Named & Owned & Moved)[]

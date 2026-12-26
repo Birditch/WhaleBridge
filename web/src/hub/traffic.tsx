@@ -6,7 +6,7 @@ import { useMessages, useSharedI18n } from '@/i18n/use-i18n'
 import { now } from '@/lib/api'
 import { num, size, time } from '@/lib/format'
 import { toAccount, toDevice, toService, toTraffic, type Look } from '@/lib/routes'
-import { busiest, dayAfter, directly, relayed, stretchName, trafficPath, unkept, utcDay } from '@/lib/traffic'
+import { busiest, dayAfter, directly, partly, relayed, stretchName, trafficPath, unkept, utcDay } from '@/lib/traffic'
 import type { Moved, Traffic } from '@/lib/types'
 import { Chart } from './chart'
 import { Pending, Stale, Table, Title, type Row } from './pieces'
@@ -30,10 +30,11 @@ function usePicked({ series }: Traffic): (of: (m: Moved) => number) => { picked:
 function Remarks({ data }: { data: Traffic }) {
   const { t } = useMessages(INSIGHT_MESSAGES)
   const missing = unkept(data)
+  const first = data.series[0]
   return (
     <>
       {!relayed(data.totals) && missing < data.series.length && <p className="dim">{t.nothing}</p>}
-      {missing > 0 && <p className="dim">{t.notKeptNote(data.span === 'day' ? utcDay(data.kept) : time(data.kept))}</p>}
+      {first && (missing > 0 || partly(first.at, data)) && <p className="dim">{t.notKeptNote(time(data.since))}</p>}
     </>
   )
 }

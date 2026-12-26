@@ -6,7 +6,7 @@ import { INSIGHT_MESSAGES } from '@/i18n/insight'
 import { useMessages } from '@/i18n/use-i18n'
 import { now } from '@/lib/api'
 import { num, size } from '@/lib/format'
-import { directly, marks, relayed, scale, stretchName, unfinished, unkept } from '@/lib/traffic'
+import { directly, marks, partly, relayed, scale, stretchName, unfinished, unkept } from '@/lib/traffic'
 import type { Moved, Traffic } from '@/lib/types'
 
 export type Way = 'relay' | 'direct'
@@ -58,7 +58,7 @@ export function Chart({ data, way, picked, pick, children }: {
   const dark = unkept(data) * each
 
   const p = series[picked]!
-  const name = stretchName(p.at, span) + (unfinished(p.at, span, now()) ? ` · ${t.going}` : '')
+  const name = stretchName(p.at, span) + (partly(p.at, data) ? ` · ${t.partly}` : '') + (unfinished(p.at, span, now()) ? ` · ${t.going}` : '')
   const kept = picked >= unkept(data)
   const parts = [
     [t.toDevice, t.onTop, size(of.to(p)), 'to'],
