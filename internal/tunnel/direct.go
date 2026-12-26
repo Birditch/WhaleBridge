@@ -61,6 +61,8 @@ const (
 	// punchLimit is how long two ends probe each other. Routers that let a
 	// probe through at all do so within the first second.
 	punchLimit = 8 * time.Second
+	// punchSlack is how much longer than that the device waits: see meet.
+	punchSlack = 4 * time.Second
 	// directGrace is how long a local connection waits for a meeting under
 	// way, when Settings.DirectGrace does not say.
 	directGrace = 1200 * time.Millisecond
@@ -376,7 +378,10 @@ func (g *Engine) meet(t *Tunnel, c *tls.Conn) {
 		return
 	}
 	gone := g.leaseGone(c)
-	punch, done := context.WithTimeout(ctx, punchLimit)
+	// The access side is the one to say that no way was found, and it began
+	// later than this side did. Were this side to give up first, the other
+	// would see a meeting taken back and ask for the next at once.
+	punch, done := context.WithTimeout(ctx, punchLimit+punchSlack)
 	go func() {
 		select {
 		case <-gone:
