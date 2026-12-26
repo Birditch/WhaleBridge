@@ -203,7 +203,9 @@ func (g *Engine) incoming(raw net.Conn, from string) {
 	if v2 && (kind == wire.RoleMonitor || kind == wire.RolePresence) {
 		var e error
 		var odd byte
-		if remote, odd, e = wire.ReadHello(c); e != nil || odd != 0 || wire.WriteHello(c, wire.LocalHello(g.Heartbeat, g.caps()...)) != nil {
+		// Send only the heartbeat interval and what this relay can do to peers;
+		// never expose server OS/arch or version.
+		if remote, odd, e = wire.ReadHello(c); e != nil || odd != 0 || wire.WriteHello(c, wire.Hello{Heartbeat: g.Heartbeat.Milliseconds(), Caps: g.caps()}) != nil {
 			return
 		}
 	}
@@ -395,7 +397,7 @@ func (t *Tunnel) awayLocked(now time.Time) bool {
 
 // acquire hands out a usable slot, queueing in arrival order until deadline.
 // Nobody queues for a device that is away.
-func (t *Tunnel) acquire(deadline time.Time) (*worker, byte) {
+func (t *Tunnel) acquire(ctx context.Context, deadline time.Time) (*worker, byte) {
 	g := t.g
 	t.Mu.Lock()
 	if w := t.pickLocked(); w != nil {
@@ -403,10 +405,10 @@ func (t *Tunnel) acquire(deadline time.Time) (*worker, byte) {
 		return w, 0
 	}
 	wait := time.Until(deadline)
-	if wait <= 0 || g.ctx.Err() != nil {
+	if wait <= 0 || g.ctx.Err() != nil || ctx.Err() != nil {
 		online := t.Status.Online
 		t.Mu.Unlock()
-		if g.ctx.Err() != nil {
+		if g.ctx.Err() != nil || ctx.Err() != nil {
 			return nil, wire.WhyClosing
 		}
 		if online {
@@ -434,6 +436,8 @@ func (t *Tunnel) acquire(deadline time.Time) (*worker, byte) {
 	case w := <-q.slot:
 		return w, 0
 	case <-timer.C:
+	case <-ctx.Done():
+		why = wire.WhyClosing
 	case <-g.ctx.Done():
 		why = wire.WhyClosing
 	}
@@ -448,7 +452,12 @@ func (t *Tunnel) acquire(deadline time.Time) (*worker, byte) {
 		return nil, why
 	}
 	t.Mu.Unlock()
-	return <-q.slot, 0 // a slot was assigned while the timer fired
+	w := <-q.slot // a slot was assigned while the timer or context fired
+	if ctx.Err() != nil {
+		t.restore(w)
+		return nil, wire.WhyClosing
+	}
+	return w, 0
 }
 
 // suspectAll withholds every idle slot until it answers a fresh ping. It is
@@ -757,7 +766,7 @@ func (w *worker) cancel() bool {
 // With meet given, the slot is asked for a meeting instead, see direct.go: the
 // device confirms that it will take part, no target is connected, and nothing
 // about the outcome says anything of the target or counts as a request.
-func (g *Engine) claimSlot(t *Tunnel, probe bool, visitor net.Conn, told func() bool, meet []byte) (*worker, *claim, byte) {
+func (g *Engine) claimSlot(ctx context.Context, t *Tunnel, probe bool, visitor net.Conn, told func() bool, meet []byte) (*worker, *claim, byte) {
 	began := time.Now()
 	deadline := began.Add(g.Wait)
 	if meet != nil {
@@ -767,7 +776,7 @@ func (g *Engine) claimSlot(t *Tunnel, probe bool, visitor net.Conn, told func() 
 	}
 	why := byte(wire.WhyWait)
 	for attempt := 0; attempt < claimAttempts; attempt++ {
-		w, refused := t.acquire(deadline)
+		w, refused := t.acquire(ctx, deadline)
 		if w == nil {
 			if attempt == 0 {
 				why = refused
@@ -810,6 +819,15 @@ func (g *Engine) claimSlot(t *Tunnel, probe bool, visitor net.Conn, told func() 
 		case <-timer.C:
 			if late = w.cancel(); !late {
 				r = <-cl.result
+			}
+		case <-ctx.Done():
+			if closing = w.cancel(); !closing {
+				r = <-cl.result
+				if r == wire.CtlReady {
+					w.kill()
+					closing = true
+					r = 0
+				}
 			}
 		case <-g.ctx.Done():
 			if closing = w.cancel(); !closing {
@@ -892,7 +910,7 @@ func (g *Engine) serveVisitor(t *Tunnel, c *tls.Conn, probe bool) {
 			return told
 		}
 	}
-	w, cl, r := g.claimSlot(t, probe, c, early, nil)
+	w, cl, r := g.claimSlot(g.ctx, t, probe, c, early, nil)
 	if w == nil {
 		if !told {
 			refuse(c, r)
@@ -930,6 +948,12 @@ const LinkPeer = "@link"
 // once the stream has run. ready, when given, is called at the moment a slot
 // is confirmed and the stream begins.
 func (g *Engine) Carry(t *Tunnel, c net.Conn, limit int, still func() bool, ready func()) byte {
+	return g.CarryContext(g.ctx, t, c, limit, still, ready)
+}
+
+// CarryContext is Carry bounded by ctx while waiting for a device slot so a
+// disconnected HTTP caller releases queue and stream capacity immediately.
+func (g *Engine) CarryContext(ctx context.Context, t *Tunnel, c net.Conn, limit int, still func() bool, ready func()) byte {
 	if !acquire(g.visitors) {
 		t.fail("visitor_limit", "接入达到上限")
 		return wire.WhyFull
@@ -951,7 +975,7 @@ func (g *Engine) Carry(t *Tunnel, c net.Conn, limit int, still func() bool, read
 		}
 		t.rate.Store(g.dir.Rate(t.Name))
 	}
-	w, cl, why := g.claimSlot(t, false, c, nil, nil)
+	w, cl, why := g.claimSlot(ctx, t, false, c, nil, nil)
 	if w == nil {
 		return why
 	}
@@ -976,7 +1000,7 @@ func (g *Engine) Carry(t *Tunnel, c net.Conn, limit int, still func() bool, read
 func (g *Engine) RunSelfTest(t *Tunnel) Probe {
 	begin := time.Now()
 	p := Probe{State: "ok"}
-	if _, _, r := g.claimSlot(t, true, nil, nil, nil); r != wire.CtlReady {
+	if _, _, r := g.claimSlot(g.ctx, t, true, nil, nil, nil); r != wire.CtlReady {
 		p.State, p.Error = "fail", wire.Reason(r)
 	}
 	p.At, p.Ms = time.Now().UTC(), float64(time.Since(begin).Microseconds())/1000

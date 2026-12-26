@@ -131,6 +131,9 @@ func OpenCA(dir string) (*Authority, error) {
 	if !ok {
 		return nil, err
 	}
+	if pub, ok := cert.PublicKey.(ed25519.PublicKey); !ok || !priv.Public().(ed25519.PublicKey).Equal(pub) {
+		return nil, err
+	}
 	return &Authority{cert, priv}, nil
 }
 

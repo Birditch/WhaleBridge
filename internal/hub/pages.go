@@ -33,10 +33,19 @@ const unbuilt = `<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>鲸桥 WhaleBridge</title>
-<h1>这个程序里没有网页</h1>
-<p>门户在运行，命令行和 API 照常可用。只是编译这个程序的时候没有先构建网页，所以这里没有首页、控制台和批准设备登录的页面。</p>
-<p>请改用发布页上的程序；从源码构建的话，先在 <code>web/</code> 里运行 <code>npm ci &amp;&amp; npm run build</code>，再编译。</p>
+<h1>网页控制台暂不可用</h1>
+<p>服务正在运行，命令行和 API 照常可用。当前实例未启用内置网页资源。</p>
 <p>命令与 API 说明：<a href="/setup.md">/setup.md</a></p>
+`
+
+const adminForbidden = `<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>无权访问 · 鲸桥</title>
+<h1>无权访问</h1>
+<p>当前账号没有管理权限。</p>
+<p><a href="/app">返回控制台</a></p>
 `
 
 // document serves the page at an address of the site.
@@ -54,6 +63,54 @@ func (h *Hub) document(at string) http.HandlerFunc {
 	}
 }
 
+// adminDocument serves the administrator console only after verifying a valid
+// administrator session on the server. Unauthenticated browsers are redirected
+// to sign in; non-administrators receive 403 without ever receiving admin HTML.
+func (h *Hub) adminDocument(at string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		cfg := h.Cfg.Load()
+		secure(w, cfg)
+		w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+		c := &hubCall{h: h, w: w, r: r, cfg: cfg}
+		u, fail := h.sessionUser(r, cfg)
+		wantsHTML := strings.Contains(r.Header.Get("Accept"), "text/html")
+		switch {
+		case fail == errUnavailable:
+			c.fail(errUnavailable)
+			return
+		case fail != nil:
+			if wantsHTML && cfg.Secret != "" {
+				http.Redirect(w, r, "/auth/github?next="+at, http.StatusFound)
+				return
+			}
+			c.fail(errSignedOut)
+			return
+		case !cfg.admin(u):
+			if wantsHTML {
+				w.Header().Set("Content-Security-Policy", PlainPolicy)
+				w.Header().Set("Content-Type", "text/html; charset=utf-8")
+				w.WriteHeader(http.StatusForbidden)
+				w.Write([]byte(adminForbidden))
+				return
+			}
+			c.fail(refusal(403, "forbidden", "需要管理员权限。"))
+			return
+		}
+		if a := h.site.Find(at); a != nil {
+			a.ServePrivate(w, r, http.StatusOK)
+			return
+		}
+		w.Header().Set("Content-Security-Policy", PlainPolicy)
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		w.Write([]byte(unbuilt))
+	}
+}
+
+func isAdminAsset(path string) bool {
+	return path == "/admin.txt" || strings.HasPrefix(path, "/admin/")
+}
+
 // asset serves a file of the site that is not a page with an address of its
 // own: scripts, styles, and what Next.js fetches when it moves between pages.
 // It reports whether there was one.
@@ -65,7 +122,24 @@ func (h *Hub) asset(w http.ResponseWriter, r *http.Request) bool {
 	if a == nil {
 		return false
 	}
-	secure(w, h.Cfg.Load())
+	cfg := h.Cfg.Load()
+	secure(w, cfg)
+	if isAdminAsset(r.URL.Path) {
+		w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+		c := &hubCall{h: h, w: w, r: r, cfg: cfg}
+		u, fail := h.sessionUser(r, cfg)
+		switch {
+		case fail == errUnavailable:
+			c.fail(errUnavailable)
+		case fail != nil:
+			c.fail(errSignedOut)
+		case !cfg.admin(u):
+			c.fail(refusal(403, "forbidden", "需要管理员权限。"))
+		default:
+			a.ServePrivate(w, r, http.StatusOK)
+		}
+		return true
+	}
 	a.Serve(w, r, http.StatusOK)
 	return true
 }

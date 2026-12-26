@@ -22,13 +22,14 @@ func Digest(s string) string {
 }
 
 type hubCall struct {
-	h    *Hub
-	w    http.ResponseWriter
-	r    *http.Request
-	cfg  *hubSettings
-	user *hubUser
-	key  *hubKey // set when an API key authenticated the call
-	from string  // the caller's address
+	h      *Hub
+	w      http.ResponseWriter
+	r      *http.Request
+	cfg    *hubSettings
+	user   *hubUser
+	key    *hubKey // set when an API key authenticated the call
+	from   string  // the caller's exact address (for audit and same-origin display)
+	bucket string  // rate-limit bucket (IPv6 normalized to /64)
 	// ticket is set when a person approved this enrolment in their browser.
 	ticket *Ticket
 	// enrolled is set once the enrolment this call asked for went through.
@@ -76,14 +77,34 @@ func (s *hubSettings) Caller(r *http.Request) string {
 	if s.ProxyHeader == "" || ip == nil || !slices.ContainsFunc(s.proxies, func(n *net.IPNet) bool { return n.Contains(ip) }) {
 		return host
 	}
-	v := r.Header.Get(s.ProxyHeader)
-	if i := strings.LastIndexByte(v, ','); i >= 0 {
-		v = v[i+1:]
-	}
-	if fwd := net.ParseIP(strings.TrimSpace(v)); fwd != nil {
-		return fwd.String()
+	vals := r.Header.Values(s.ProxyHeader)
+	for i := len(vals) - 1; i >= 0; i-- {
+		v := strings.TrimSpace(vals[i])
+		if v == "" {
+			continue
+		}
+		if j := strings.LastIndexByte(v, ','); j >= 0 {
+			v = v[j+1:]
+		}
+		if fwd := net.ParseIP(strings.TrimSpace(v)); fwd != nil {
+			return fwd.String()
+		}
+		break
 	}
 	return host
+}
+
+// bucket normalizes an IPv6 address to its /64 prefix for rate limiting and
+// per-origin table caps so a single /64 allocation cannot bypass quotas.
+func bucket(from string) string {
+	ip := net.ParseIP(from)
+	if ip == nil {
+		return from
+	}
+	if v4 := ip.To4(); v4 != nil {
+		return v4.String()
+	}
+	return ip.Mask(net.CIDRMask(64, 128)).String()
 }
 
 func (s *hubSettings) cookie(name string) string {
@@ -121,8 +142,9 @@ func (h *Hub) wrap(need int, f func(*hubCall)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		cfg := h.Cfg.Load()
 		secure(w, cfg)
-		c := &hubCall{h: h, w: w, r: r, cfg: cfg, from: cfg.Caller(r)}
-		if !h.Meter.Allow("ip/"+c.from, 900, time.Minute) {
+		from := cfg.Caller(r)
+		c := &hubCall{h: h, w: w, r: r, cfg: cfg, from: from, bucket: bucket(from)}
+		if !h.Meter.Allow("ip/"+c.bucket, 900, time.Minute) {
 			c.fail(refusal(429, "rate_limited", "请求过于频繁，请稍后再试。"))
 			return
 		}
@@ -136,7 +158,7 @@ func (h *Hub) wrap(need int, f func(*hubCall)) http.HandlerFunc {
 				}
 				break
 			}
-			if !h.Meter.Allow("try/"+c.from, 60, time.Minute) {
+			if !h.Meter.Allow("try/"+c.bucket, 60, time.Minute) {
 				c.fail(refusal(429, "rate_limited", "请求过于频繁，请稍后再试。"))
 				return
 			}
@@ -180,8 +202,9 @@ func (h *Hub) wrap(need int, f func(*hubCall)) http.HandlerFunc {
 			}
 			c.user = u
 			if u != nil && r.Method != http.MethodGet && r.Method != http.MethodHead {
-				// A cross-site page can neither set this header nor read our answer.
-				if r.Header.Get("X-Whale-Hub") != "1" || r.Header.Get("Sec-Fetch-Site") == "cross-site" || r.Header.Get("Origin") != "" && r.Header.Get("Origin") != cfg.Origin {
+				// A cross-site or same-site page can neither set this header nor read our answer.
+				sfs := r.Header.Get("Sec-Fetch-Site")
+				if r.Header.Get("X-Whale-Hub") != "1" || (sfs != "" && sfs != "same-origin" && sfs != "none") || r.Header.Get("Origin") != "" && r.Header.Get("Origin") != cfg.Origin {
 					c.fail(refusal(403, "csrf", "请求缺少 X-Whale-Hub 请求头，或来自别的站点。"))
 					return
 				}
@@ -214,10 +237,14 @@ func (h *Hub) sessionUser(r *http.Request, cfg *hubSettings) (*hubUser, *hubErro
 		return nil, errSignedOut
 	}
 	h.Mu.RLock()
-	u := h.Users[uid]
-	gone := u == nil || u.Disabled
+	orig := h.Users[uid]
+	var snap hubUser
+	allowed := false
+	if orig != nil && !orig.Disabled && cfg.Welcome(orig.Login, orig.ID) {
+		snap, allowed = *orig, true
+	}
 	h.Mu.RUnlock()
-	if gone || !cfg.Welcome(u.Login, u.ID) {
+	if !allowed {
 		return nil, errSignedOut
 	}
 	if now.Unix()-seen > 300 {
@@ -226,8 +253,10 @@ func (h *Hub) sessionUser(r *http.Request, cfg *hubSettings) (*hubUser, *hubErro
 		_ = h.Store.Exec("UPDATE wb_sessions SET seen = ? WHERE hash = ?", now.Unix(), hash)
 		_ = h.Store.Exec("UPDATE wb_users SET seen = ? WHERE id = ?", now.Unix(), uid)
 		h.Mu.Lock()
-		u.Seen = now.UTC()
+		if cur := h.Users[uid]; cur != nil {
+			cur.Seen = now.UTC()
+		}
 		h.Mu.Unlock()
 	}
-	return u, nil
+	return &snap, nil
 }

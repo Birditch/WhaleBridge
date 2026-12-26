@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"flag"
@@ -228,7 +229,11 @@ func cmdLogs(ctx context.Context, args []string) error {
 		if *follow {
 			argv = append(argv, "-f")
 		}
-		cmd := exec.CommandContext(ctx, "journalctl", argv...) //nolint:gosec // G204: the system's journal reader, by name, with arguments this program composes
+		journalBin := "journalctl"
+		if platform.Elevate != nil {
+			journalBin = platform.SystemBin("journalctl")
+		}
+		cmd := exec.CommandContext(ctx, journalBin, argv...) //nolint:gosec // G204: the system's journal reader, resolved from fixed system paths when elevated, with arguments this program composes
 		if platform.Elevate != nil {
 			platform.Elevate(cmd)
 		}
@@ -277,16 +282,27 @@ func tail(file *os.File, w io.Writer, n int) error {
 	if e != nil {
 		return e
 	}
+	if n == 0 {
+		_, e = file.Seek(0, io.SeekEnd)
+		return e
+	}
 	const chunk = 64 << 10
-	var buf []byte
-	for at := st.Size(); at > 0 && strings.Count(string(buf), "\n") <= n; {
+	var parts [][]byte
+	lineCount, total := 0, 0
+	for at := st.Size(); at > 0 && lineCount <= n; {
 		step := min(int64(chunk), at)
 		at -= step
 		part := make([]byte, step)
 		if _, e = file.ReadAt(part, at); e != nil && !errors.Is(e, io.EOF) {
 			return e
 		}
-		buf = append(part, buf...)
+		lineCount += bytes.Count(part, []byte{'\n'})
+		total += len(part)
+		parts = append(parts, part)
+	}
+	buf := make([]byte, 0, total)
+	for i := len(parts) - 1; i >= 0; i-- {
+		buf = append(buf, parts[i]...)
 	}
 	lines := strings.SplitAfter(string(buf), "\n")
 	if len(lines) > 0 && lines[len(lines)-1] == "" {

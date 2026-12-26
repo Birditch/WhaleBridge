@@ -51,6 +51,19 @@ func (h *Hub) Apply(read any) error {
 		h.cut(func(route, _ string) bool { return routes[route] })
 		h.svc.Journal.Add("warn", "", "", "accounts_barred", fmt.Sprintf("hub.yaml 的名单变化后，有账号不再被允许使用：已断开它们的 %d 条线路，登记保留", len(routes)))
 	}
+	if old.Tunnel.Domain != next.Tunnel.Domain && h.svc != nil {
+		h.Mu.RLock()
+		webRoutes := map[string]bool{}
+		for _, s := range h.Services {
+			if s.Proto == "http" && (s.Mode == "login" || s.Mode == "public") {
+				webRoutes[s.ID] = true
+			}
+		}
+		h.Mu.RUnlock()
+		if len(webRoutes) > 0 {
+			h.cut(func(route, identity string) bool { return webRoutes[route] && identity == tunnel.LinkPeer })
+		}
+	}
 	return nil
 }
 
@@ -131,9 +144,11 @@ func (h *Hub) Streams(string) int { return h.Cfg.Load().Limits.Streams }
 func (h *Hub) Rate(string) int64 { return h.Cfg.Load().Limits.Rate }
 
 // cut closes the relay connections of the selected routes or identities.
+// Uses svc.Kick directly without acquiring svc.mu so it cannot deadlock when
+// invoked from Hub.Apply during Service.Reload.
 func (h *Hub) cut(match func(route, identity string) bool) {
-	if g := h.svc.Engine(); g != nil && g.Management != nil {
-		g.Management.Kick(match)
+	if h.svc != nil {
+		h.svc.Kick(match)
 	}
 }
 

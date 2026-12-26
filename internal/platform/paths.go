@@ -5,12 +5,20 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"testing"
 )
 
 // StateDir is where this computer keeps what it was enrolled with. It is
 // apart from the directories of hand-made configurations, so removing it
 // never touches those.
 func StateDir() (string, error) {
+	// Never trust WHALE_HOME when running elevated as root in system scope so
+	// sudo -E cannot redirect privileged chown/chmod/rmdir to an arbitrary path.
+	if SystemScope() && os.Geteuid() == 0 && !testing.Testing() {
+		if d := SystemHome(); d != "" {
+			return d, nil
+		}
+	}
 	if d := os.Getenv("WHALE_HOME"); d != "" {
 		return filepath.Abs(d)
 	}

@@ -4,7 +4,6 @@ import (
 	"crypto/ed25519"
 	"crypto/x509"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -15,7 +14,6 @@ import (
 
 	"whalebridge/internal/hubapi"
 	"whalebridge/internal/tunnel"
-	"whalebridge/internal/version"
 )
 
 // An enrolled machine speaks for itself. It proves who it is with the key it
@@ -58,10 +56,11 @@ func (h *Hub) signed(f func(*deviceCall)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		cfg := h.Cfg.Load()
 		secure(w, cfg)
-		c := &hubCall{h: h, w: w, r: r, cfg: cfg, from: cfg.Caller(r)}
+		from := cfg.Caller(r)
+		c := &hubCall{h: h, w: w, r: r, cfg: cfg, from: from, bucket: bucket(from)}
 		// Counted apart from the guesses at keys and addresses: a machine
 		// asking after itself does not use up what those are allowed.
-		if !h.Meter.Allow("ip/"+c.from, 900, time.Minute) || !h.Meter.Allow("sig/"+c.from, 240, time.Minute) {
+		if !h.Meter.Allow("ip/"+c.bucket, 900, time.Minute) || !h.Meter.Allow("sig/"+c.bucket, 240, time.Minute) {
 			c.fail(refusal(429, "rate_limited", "请求过于频繁，请稍后再试。"))
 			return
 		}
@@ -84,11 +83,17 @@ func (h *Hub) signed(f func(*deviceCall)) http.HandlerFunc {
 			return
 		}
 		// First that the request is what it claims to be: signed by the key of
-		// a certificate this hub issued under that name. The certificate may
-		// have expired; a machine that was away for long renews it this way.
+		// a certificate this hub issued under that name. Expired certificates
+		// are admitted only to renew themselves or check status.
 		cert, e := x509.ParseCertificate(der)
 		if e != nil || cert.Subject.CommonName != name || cert.CheckSignatureFrom(h.CA.Cert) != nil {
 			c.fail(errUnproven)
+			return
+		}
+		allowsExpired := r.URL.Path == "/api/v1/device/renew" || r.URL.Path == "/api/v1/machine/renew" ||
+			r.URL.Path == "/api/v1/device/status" || r.URL.Path == "/api/v1/machine/status"
+		if !allowsExpired && now.After(cert.NotAfter) {
+			c.fail(refusal(401, "expired", "这台设备的证书已过期，请先续期或重新运行 whale login。"))
 			return
 		}
 		pub, ok := cert.PublicKey.(ed25519.PublicKey)
@@ -96,21 +101,26 @@ func (h *Hub) signed(f func(*deviceCall)) http.HandlerFunc {
 			c.fail(errUnproven)
 			return
 		}
-		// Then what the hub knows about it today.
+		// Then what the hub knows about it today. Snapshot the owner inside
+		// the lock so concurrent profile/status edits cannot race.
 		h.Mu.RLock()
 		d := h.Devices[name]
-		var owner *hubUser
-		held := false
+		var owner hubUser
+		hasOwner, held, barred := false, false, false
 		if d != nil {
-			owner, held = h.Users[d.User], d.Holds(tunnel.Pin(cert), tunnel.KeyPin(cert))
+			if orig := h.Users[d.User]; orig != nil {
+				owner, hasOwner = *orig, true
+				held = d.Holds(tunnel.Pin(cert), tunnel.KeyPin(cert))
+				barred = orig.Disabled || !cfg.Welcome(orig.Login, orig.ID)
+			}
 		}
 		h.Mu.RUnlock()
 		old := strings.HasPrefix(r.URL.Path, "/api/v1/machine/")
 		switch {
-		case (d == nil || owner == nil || !held) && old:
+		case (d == nil || !hasOwner || !held) && old:
 			c.fail(errMachineGone)
 			return
-		case d == nil || owner == nil:
+		case d == nil || !hasOwner:
 			c.fail(errDeviceGone)
 			return
 		case !held:
@@ -118,18 +128,28 @@ func (h *Hub) signed(f func(*deviceCall)) http.HandlerFunc {
 			// device's key now. Whoever holds it learns that much and no more.
 			c.fail(errDeviceRevoked)
 			return
-		case owner.Disabled || !cfg.Welcome(owner.Login, owner.ID):
+		case barred:
 			c.fail(errDeviceBarred)
+			return
+		}
+		// Enforce per-device rate limit BEFORE inserting into h.Replays so one
+		// device cannot flood the global replay table.
+		if !h.Meter.Allow("machine/"+name, 240, time.Minute) {
+			c.fail(refusal(429, "rate_limited", "请求过于频繁，请稍后再试。"))
 			return
 		}
 		// A request is good once. Whoever recorded it cannot send it again.
 		// When no more can be remembered, none is let through.
-		mark := hex.EncodeToString(sig)
+		mark := Digest(string(sig))
+		stamp := time.Unix(sec, 0)
+		if stamp.After(now) {
+			stamp = now
+		}
 		h.Fmu.Lock()
 		_, again := h.Replays[mark]
 		full := !again && len(h.Replays) >= ReplayLimit
 		if !again && !full {
-			h.Replays[mark] = time.Unix(sec, 0).Add(clockSkew + time.Minute)
+			h.Replays[mark] = stamp.Add(clockSkew + time.Minute)
 		}
 		h.Fmu.Unlock()
 		if full {
@@ -140,12 +160,8 @@ func (h *Hub) signed(f func(*deviceCall)) http.HandlerFunc {
 			c.fail(errUnproven)
 			return
 		}
-		if !h.Meter.Allow("machine/"+name, 240, time.Minute) {
-			c.fail(refusal(429, "rate_limited", "请求过于频繁，请稍后再试。"))
-			return
-		}
-		c.user = owner
-		f(&deviceCall{hubCall: c, device: name, owner: owner, body: body, cert: cert})
+		c.user = &owner
+		f(&deviceCall{hubCall: c, device: name, owner: &owner, body: body, cert: cert})
 	}
 }
 
@@ -302,7 +318,11 @@ func (m *deviceCall) rename() {
 		m.fail(e)
 		return
 	}
-	cp, _ := m.snapshot()
+	cp, ok := m.snapshot()
+	if !ok {
+		m.fail(errDeviceGone)
+		return
+	}
 	m.json(200, cp.view(false, true))
 }
 
@@ -516,10 +536,10 @@ func (m *deviceCall) probe() {
 
 func (m *deviceCall) relays() { m.json(200, map[string]any{"relays": m.h.nodes(m.cfg)}) }
 
-// nodes lists the relays this hub hands its devices to. There is one: the
-// relay the hub runs in. The list is the shape more of them would be told in.
+// nodes lists the relays this hub hands its devices to. Process start time
+// and software version are omitted to avoid disclosing server internals.
 func (h *Hub) nodes(cfg *hubSettings) []any {
-	node := map[string]any{"id": "default", "address": cfg.Relay, "region": nil, "version": version.Current, "since": tunnel.Stamp(h.since), "default": true}
+	node := map[string]any{"id": "default", "address": cfg.Relay, "region": nil, "default": true}
 	if cfg.Region != "" {
 		node["region"] = cfg.Region
 	}

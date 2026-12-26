@@ -47,6 +47,48 @@ func scanKey(scan func(...any) error) (*hubKey, string, error) {
 
 const keyColumns = "id, uid, name, hash, scopes, created, expires, used, used_count"
 
+type keyHit struct {
+	used  int64
+	count int64
+}
+
+func (h *Hub) noteKeyUse(id string, at int64) {
+	h.keyMu.Lock()
+	if h.keyHits == nil {
+		h.keyHits = map[string]keyHit{}
+	}
+	v := h.keyHits[id]
+	if at > v.used {
+		v.used = at
+	}
+	v.count++
+	h.keyHits[id] = v
+	h.keyMu.Unlock()
+}
+
+func (h *Hub) flushKeys() {
+	h.keyMu.Lock()
+	if len(h.keyHits) == 0 {
+		h.keyMu.Unlock()
+		return
+	}
+	pending := h.keyHits
+	h.keyHits = map[string]keyHit{}
+	h.keyMu.Unlock()
+	for id, v := range pending {
+		if h.Store.Exec("UPDATE wb_keys SET used = CASE WHEN used < ? THEN ? ELSE used END, used_count = used_count + ? WHERE id = ?", v.used, v.used, v.count, id) != nil {
+			h.keyMu.Lock()
+			cur := h.keyHits[id]
+			if v.used > cur.used {
+				cur.used = v.used
+			}
+			cur.count += v.count
+			h.keyHits[id] = cur
+			h.keyMu.Unlock()
+		}
+	}
+}
+
 func (h *Hub) keyOwner(secret string) (*hubUser, *hubKey, *hubError) {
 	bad := refusal(401, "unauthenticated", "API 密钥无效、已过期或已被吊销。")
 	m := hubapi.ValidKey.FindStringSubmatch(secret)
@@ -69,15 +111,20 @@ func (h *Hub) keyOwner(secret string) (*hubUser, *hubKey, *hubError) {
 	case !k.Expires.IsZero() && time.Now().After(k.Expires):
 		return nil, nil, bad
 	}
+	cfg := h.Cfg.Load()
 	h.Mu.RLock()
-	u := h.Users[k.User]
-	gone := u == nil || u.Disabled
+	orig := h.Users[k.User]
+	var snap hubUser
+	allowed := false
+	if orig != nil && !orig.Disabled && cfg.Welcome(orig.Login, orig.ID) {
+		snap, allowed = *orig, true
+	}
 	h.Mu.RUnlock()
-	if gone || !h.Cfg.Load().Welcome(u.Login, u.ID) {
+	if !allowed {
 		return nil, nil, bad
 	}
-	_ = h.Store.Exec("UPDATE wb_keys SET used = ?, used_count = used_count + 1 WHERE id = ?", time.Now().Unix(), k.ID) // for display, as above
-	return u, k, nil
+	h.noteKeyUse(k.ID, time.Now().Unix())
+	return &snap, k, nil
 }
 
 func keyView(k *hubKey) map[string]any {
@@ -98,6 +145,7 @@ func (h *Hub) keysOf(uid int64) ([]*hubKey, error) {
 }
 
 func (c *hubCall) listKeys() {
+	c.h.flushKeys()
 	keys, e := c.h.keysOf(c.user.ID)
 	if e != nil {
 		c.fail(errUnavailable)

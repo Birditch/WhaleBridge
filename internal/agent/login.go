@@ -8,9 +8,11 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -132,6 +134,8 @@ var ComputerName = func() string {
 	return "我的电脑"
 }
 
+var validShownCode = regexp.MustCompile(`^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$`)
+
 // signIn has the person in front of this computer approve it in a browser and
 // returns the ticket that enrols it.
 func signIn(ctx context.Context, p *Portal, name, resume string, replace, named bool, say func(string, ...any)) (ticket string, err error) {
@@ -144,14 +148,16 @@ func signIn(ctx context.Context, p *Portal, name, resume string, replace, named 
 	if e := p.Ask(ctx, "/api/v1/cli/start", nil, body, &start); e != nil {
 		return "", e
 	}
-	if !hubapi.ValidPoll.MatchString(start.Secret) || !strings.HasPrefix(start.URL, p.Base+"/") || start.Code == "" {
+	wantURL := p.Base + "/link?code=" + start.Code
+	parsed, perr := url.Parse(start.URL)
+	if !hubapi.ValidPoll.MatchString(start.Secret) || !validShownCode.MatchString(start.Code) || perr != nil || start.URL != wantURL || parsed.Scheme != "https" && parsed.Scheme != "http" || strings.ContainsAny(start.URL, " \t\r\n\"'<>\\") {
 		return "", errors.New("门户的回答格式不对，请确认两边版本一致")
 	}
 	how := "请在浏览器里打开下面的地址（用哪台设备都行），用 GitHub 登录并确认这台电脑："
 	if Browse(start.URL) {
 		how = "已为你打开浏览器，请用 GitHub 登录并确认这台电脑。没有弹出的话，手动打开："
 	}
-	say("%s\n\n  %s\n\n验证码  %s\n\n等待确认…（Ctrl-C 取消）", how, start.URL, start.Code)
+	say("%s\n\n  %s\n\n验证码  %s\n\n等待确认…（Ctrl-C 取消）", how, platform.Plain(start.URL), platform.Plain(start.Code))
 	wait := time.Duration(min(max(start.Interval, 1), 10)) * time.Second
 	if v := os.Getenv("WHALE_POLL_MS"); v != "" { // tests do not wait whole seconds
 		if ms, e := strconv.Atoi(v); e == nil && ms > 0 {

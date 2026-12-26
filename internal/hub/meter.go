@@ -29,9 +29,19 @@ func (m *meter) Allow(key string, limit int, per time.Duration) bool {
 		m.Hits = map[string]*meterWindow{}
 	}
 	w := m.Hits[key]
+	if w == nil && len(m.Hits) >= meterKeys {
+		// Reclaim expired windows lazily before refusing new keys so stale
+		// entries cannot cause a global lockout between scheduled sweeps.
+		for k, v := range m.Hits {
+			if now.Sub(v.from) >= v.per {
+				delete(m.Hits, k)
+			}
+		}
+		if len(m.Hits) >= meterKeys {
+			return false
+		}
+	}
 	switch {
-	case w == nil && len(m.Hits) >= meterKeys:
-		return false
 	case w == nil:
 		w = &meterWindow{from: now, per: per}
 		m.Hits[key] = w

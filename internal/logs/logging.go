@@ -37,16 +37,18 @@ var sink = &writer{to: os.Stderr, least: levelInfo}
 // not refuse to start over how it logs.
 func Setup() {
 	level, format := strings.ToLower(os.Getenv("WHALE_LOG_LEVEL")), strings.ToLower(os.Getenv("WHALE_LOG_FORMAT"))
-	sink.least, sink.asJSON = levelInfo, format == "json"
+	least := levelInfo
 	known := level == ""
 	for i, name := range levelNames {
 		if level == name {
-			sink.least, known = i, true
+			least, known = i, true
 		}
 	}
+	sink.mu.Lock()
+	sink.least, sink.asJSON, sink.ready = least, format == "json", true
+	sink.mu.Unlock()
 	log.SetFlags(0)
 	log.SetOutput(sink)
-	sink.ready = true
 	if !known {
 		log.Print("[warn] 环境变量 WHALE_LOG_LEVEL 请填 debug、info、warn 或 error，现在按 info 处理")
 	}
@@ -59,8 +61,9 @@ func Setup() {
 func SendTo(w io.Writer) {
 	sink.mu.Lock()
 	sink.to = w
+	ready := sink.ready
 	sink.mu.Unlock()
-	if !sink.ready {
+	if !ready {
 		log.SetOutput(w)
 	}
 }
@@ -87,11 +90,14 @@ func (w *writer) Write(p []byte) (int, error) {
 // put writes one line. In text it reads as it always has: the time, the level
 // where the line named one, and what is said.
 func (w *writer) put(at time.Time, level int, text string, e *Event) {
-	if level < w.least {
+	w.mu.Lock()
+	least, asJSON := w.least, w.asJSON
+	w.mu.Unlock()
+	if level < least {
 		return
 	}
 	var line []byte
-	if w.asJSON {
+	if asJSON {
 		record := struct {
 			Time  string `json:"time"`
 			Level string `json:"level"`
@@ -125,8 +131,11 @@ func (w *writer) event(e Event, skipped int) {
 			level = i
 		}
 	}
+	w.mu.Lock()
+	asJSON, ready := w.asJSON, w.ready
+	w.mu.Unlock()
 	text := e.Text
-	if w.asJSON {
+	if asJSON {
 		if skipped > 0 {
 			text += "（此前 " + strconv.Itoa(skipped) + " 条同类已省略）"
 		}
@@ -145,7 +154,7 @@ func (w *writer) event(e Event, skipped int) {
 	} else {
 		text += " (" + e.Code + ")"
 	}
-	if !w.ready {
+	if !ready {
 		// Nothing was set up, as in a test: the standard logger says it, the
 		// way it would have.
 		log.Printf("[%s] %s", levelNames[level], text)
@@ -156,7 +165,10 @@ func (w *writer) event(e Event, skipped int) {
 
 // Debugf says what only somebody looking for a fault wants to read.
 func Debugf(format string, a ...any) {
-	if sink.least <= levelDebug {
+	sink.mu.Lock()
+	debug := sink.least <= levelDebug
+	sink.mu.Unlock()
+	if debug {
 		log.Printf("[debug] "+format, a...)
 	}
 }

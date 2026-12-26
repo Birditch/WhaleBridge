@@ -105,6 +105,8 @@ func (w *webRig) answer(rw http.ResponseWriter, q *http.Request) {
 	rw.Header().Set("Alt-Svc", `h3=":443"`)
 	rw.Header().Set("Cache-Control", "max-age=60")
 	rw.Header().Add("Set-Cookie", "app=1; Path=/")
+	rw.Header().Add("Set-Cookie", "wb_pass=forged; Path=/")
+	rw.Header().Add("Set-Cookie", "__Host-wb_pass=forged; Path=/; Secure")
 	rw.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(rw).Encode(siteSaw{Method: q.Method, Host: q.Host, Path: q.URL.RequestURI(), Cookie: q.Header.Values("Cookie"), Header: q.Header, Bytes: len(raw), Sum: hex.EncodeToString(sum[:])})
 }
@@ -363,8 +365,17 @@ func TestWebServiceTakesItsOwnerOnly(t *testing.T) {
 	if res, _ := w.ask(b, "GET", at+"/", nil); res.StatusCode != 302 || !strings.HasPrefix(res.Header.Get("Location"), w.base+"/auth/pass?") {
 		t.Fatalf("门户退出登录之后，服务还开着：%d", res.StatusCode)
 	}
-	if res, _ := w.ask(bob, "GET", theirs+"/", nil); res.StatusCode != 200 {
-		t.Fatalf("一个人退出登录，另一个人的通行证也没了：%d", res.StatusCode)
+	// Disabling an account invalidates its wb_pass cookies even if re-enabled.
+	captain := browser()
+	w.signIn(captain, 1001, "captain", "")
+	if code := w.do(captain, "PATCH", "/api/v1/admin/users/3002", map[string]any{"disabled": true}, nil); code != 200 {
+		t.Fatalf("停用 bob 失败：%d", code)
+	}
+	if code := w.do(captain, "PATCH", "/api/v1/admin/users/3002", map[string]any{"disabled": false}, nil); code != 200 {
+		t.Fatalf("恢复 bob 失败：%d", code)
+	}
+	if res, _ := w.ask(bob, "GET", theirs+"/", nil); res.StatusCode != 302 {
+		t.Fatalf("停用并恢复账号后旧的 wb_pass 不应继续有效：%d", res.StatusCode)
 	}
 }
 
@@ -471,7 +482,7 @@ func TestWebServiceCarriesHTTP(t *testing.T) {
 			t.Fatalf("请求里自称的 %s 被转给了服务：%q", name, h.Get(name))
 		}
 	}
-	if res.Header.Get("Alt-Svc") != "" || res.Header.Get("Cache-Control") != "max-age=60" || res.Header.Get("Set-Cookie") != "app=1; Path=/" || res.Header.Get("X-Frame-Options") != "" {
+	if res.Header.Get("Alt-Svc") != "" || res.Header.Get("Cache-Control") != "max-age=60" || strings.Join(res.Header.Values("Set-Cookie"), "; ") != "app=1; Path=/" || res.Header.Get("X-Frame-Options") != "" {
 		t.Fatalf("应答头不对：%v", res.Header)
 	}
 

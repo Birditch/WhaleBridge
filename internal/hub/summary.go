@@ -98,8 +98,27 @@ func (h *Hub) Summarize(cfg *hubSettings) *hubBrief {
 	return b
 }
 
+// publicBrief is what unauthenticated visitors need for the landing page:
+// sign-in capabilities only, with zero operational telemetry, device counts,
+// traffic totals, uptime, region, or version disclosure.
+type publicBrief struct {
+	Signup string `json:"signup"`
+	Login  bool   `json:"login"`
+	Signed bool   `json:"signedIn"`
+	Repo   string `json:"repo"`
+	Web    bool   `json:"web"`
+}
+
 func (c *hubCall) summary() {
-	b := *c.h.Summarize(c.cfg)
-	b.Signed = c.user != nil
-	c.json(200, b)
+	signup := "open"
+	if len(c.cfg.Allow) > 0 {
+		signup = "invite"
+	}
+	c.json(200, publicBrief{
+		Signup: signup,
+		Login:  c.cfg.Secret != "",
+		Signed: c.user != nil,
+		Repo:   c.cfg.Repo,
+		Web:    c.cfg.Tunnel.Domain != "",
+	})
 }

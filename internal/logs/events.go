@@ -54,6 +54,7 @@ func (j *Journal) Add(level, route, peer, code, text string) {
 		j.logged[key] = now
 		if len(j.logged) > 4096 {
 			clear(j.logged)
+			clear(j.skipped)
 		}
 	}
 	j.mu.Unlock()

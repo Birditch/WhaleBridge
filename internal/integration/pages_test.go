@@ -36,6 +36,7 @@ func stagePages() fstest.MapFS {
 		"admin.html":                   page("中继管理"),
 		"404.html":                     page("找不到这个页面"),
 		"app.txt":                      {Data: []byte("1:\"$Sreact.fragment\"\n")},
+		"admin.txt":                    {Data: []byte("1:\"$Sreact.fragment\"\n")},
 		"_next/static/chunks/stage.js": {Data: stageChunk},
 	}
 }

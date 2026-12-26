@@ -61,7 +61,8 @@ func (h *Hub) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	from := cfg.Caller(r)
-	if !h.Meter.Allow("login/"+from, 30, time.Minute) {
+	key := bucket(from)
+	if !h.Meter.Allow("login/"+key, 30, time.Minute) {
 		http.Error(w, "请求过于频繁，请稍后再试。", http.StatusTooManyRequests)
 		return
 	}
@@ -72,7 +73,7 @@ func (h *Hub) login(w http.ResponseWriter, r *http.Request) {
 	// table for everybody else.
 	held, oldest := 0, ""
 	for k, f := range h.Flows {
-		if f.from == from {
+		if f.from == key {
 			if held++; oldest == "" || f.expires.Before(h.Flows[oldest].expires) {
 				oldest = k
 			}
@@ -86,7 +87,7 @@ func (h *Hub) login(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "登录请求过多，请稍后再试。", http.StatusServiceUnavailable)
 		return
 	}
-	h.Flows[state] = hubFlow{verifier: verifier, next: SafeNext(r.URL.Query().Get("next")), from: from, expires: time.Now().Add(flowLife)}
+	h.Flows[state] = hubFlow{verifier: verifier, next: SafeNext(r.URL.Query().Get("next")), from: key, expires: time.Now().Add(flowLife)}
 	h.Fmu.Unlock()
 	// The state also travels in a cookie: only the browser that started a
 	// sign-in can finish it.
@@ -105,7 +106,7 @@ func (h *Hub) callback(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/?login="+why, http.StatusFound)
 	}
 	from := cfg.Caller(r)
-	if !h.Meter.Allow("login/"+from, 30, time.Minute) {
+	if !h.Meter.Allow("login/"+bucket(from), 30, time.Minute) {
 		back("failed")
 		return
 	}
@@ -150,6 +151,10 @@ func (h *Hub) callback(w http.ResponseWriter, r *http.Request) {
 	if known != nil {
 		created = known.Created
 	}
+	var priorSession string
+	if prev, e := r.Cookie(cfg.cookie("wb_session")); e == nil && len(prev.Value) >= 40 && len(prev.Value) <= 64 {
+		priorSession = Digest(prev.Value)
+	}
 	secret := hubapi.Token(32)
 	e = h.Store.tx(func(run func(string, ...any) error) error {
 		if e := run(`INSERT INTO wb_users (id, login, name, avatar, created, seen, disabled) VALUES (?, ?, ?, ?, ?, ?, 0)
@@ -157,9 +162,17 @@ func (h *Hub) callback(w http.ResponseWriter, r *http.Request) {
 			account.ID, account.Login, account.Name, account.Avatar, created.Unix(), now.Unix()); e != nil {
 			return e
 		}
+		if priorSession != "" {
+			if e := run("DELETE FROM wb_sessions WHERE hash = ?", priorSession); e != nil {
+				return e
+			}
+		}
 		return run("INSERT INTO wb_sessions (hash, uid, created, expires, seen) VALUES (?, ?, ?, ?, ?)", Digest(secret), account.ID, now.Unix(), now.Add(sessionLife).Unix(), now.Unix())
 	})
 	if e == nil {
+		if priorSession != "" {
+			h.unpass(priorSession)
+		}
 		h.Mu.Lock()
 		if known == nil {
 			known = &hubUser{ID: account.ID, Created: created}

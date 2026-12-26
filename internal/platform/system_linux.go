@@ -85,6 +85,9 @@ func StepDown(uid, gid int) error {
 	if e != nil {
 		return e
 	}
+	if st, e := os.Lstat(dir); e == nil && st.Mode()&os.ModeSymlink != 0 {
+		return errors.New("状态目录不能是符号链接：" + dir)
+	}
 	// systemd makes the place when the service first starts. A machine that is
 	// being signed in has not started it yet.
 	if os.MkdirAll(dir, 0700) != nil || os.Chown(dir, uid, gid) != nil || os.Chmod(dir, 0700) != nil { //nolint:gosec // G302: a directory, which its owner has to be able to enter
@@ -99,6 +102,9 @@ func StepDown(uid, gid int) error {
 	}
 	Elevate = func(cmd *exec.Cmd) {
 		cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: 0, Gid: 0, NoSetGroups: true}}
+	}
+	DropPrivilege = func(cmd *exec.Cmd) {
+		cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: uint32(uid), Gid: uint32(gid), Groups: []uint32{}}} //nolint:gosec // G115: uid and gid were validated non-zero positive Linux IDs
 	}
 	return nil
 }

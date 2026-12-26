@@ -201,6 +201,9 @@ func Examine(ctx context.Context, path, dir string) (stage, reason string) {
 	check, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(check, path, "daemon", "--check")
+	if platform.DropPrivilege != nil {
+		platform.DropPrivilege(cmd)
+	}
 	cmd.Env = append(os.Environ(), "WHALE_HOME="+dir)
 	out, e := cmd.Output()
 	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
@@ -396,7 +399,30 @@ func putBack(previous, exe string) error {
 // a new version still to prove itself, whether the program was just put back,
 // in which case this process, which is the one that failed, has to end, and a
 // line for the log.
+const updateLock = "update.lock"
+
+// holdUpdate serialises update state transitions and binary swaps between the
+// background daemon (Refresh/SettleUpdate) and interactive `whale update`.
+func holdUpdate(dir string) (func(), bool) {
+	if dir == "" || !platform.Exists(dir) {
+		return func() {}, true
+	}
+	give, ok, e := platform.Take(filepath.Join(dir, updateLock))
+	if e != nil {
+		return func() {}, true
+	}
+	if !ok {
+		return func() {}, false
+	}
+	return func() { give(true) }, true
+}
+
 func SettleUpdate(dir, exe, running string) (proving, reverted bool, note string) {
+	unlock, ok := holdUpdate(dir)
+	if !ok {
+		return false, false, ""
+	}
+	defer unlock()
 	st, previous := ReadUpdate(dir), PreviousOf(exe)
 	p := st.Pending
 	switch {
@@ -432,6 +458,11 @@ func SettleUpdate(dir, exe, running string) (proving, reverted bool, note string
 // confirmUpdate ends the trial of a new version that has reached the relay.
 // The program it replaced is no longer needed. It returns the version.
 func confirmUpdate(dir, exe string) string {
+	unlock, ok := holdUpdate(dir)
+	if !ok {
+		return ""
+	}
+	defer unlock()
 	st := ReadUpdate(dir)
 	if st.Pending == nil {
 		return ""
@@ -465,6 +496,11 @@ func UncountStart(dir string) {
 // the caller is the service updating itself. note is something the person
 // who asked should be told when the update went ahead.
 func Upgrade(ctx context.Context, p *Portal, r *hubapi.Manifest, exe, dir string, auto bool) (note string, err error) {
+	unlock, ok := holdUpdate(dir)
+	if !ok {
+		return "", errors.New("另一个更新进程正在运行，请稍后再试")
+	}
+	defer unlock()
 	f, ok := r.Files[AssetName()]
 	want, e := hex.DecodeString(f.SHA256)
 	if !ok || e != nil || len(want) != sha256.Size || f.Size < 1 || f.Size > 256<<20 {
@@ -496,7 +532,11 @@ func Upgrade(ctx context.Context, p *Portal, r *hubapi.Manifest, exe, dir string
 		return "", e
 	}
 	check, cancel := context.WithTimeout(ctx, 20*time.Second)
-	out, e := exec.CommandContext(check, staged, "version").Output() //nolint:gosec // G204: the program just downloaded, whose digest the signed manifest vouches for
+	vcmd := exec.CommandContext(check, staged, "version") //nolint:gosec // G204: the program just downloaded, whose digest the signed manifest vouches for
+	if platform.DropPrivilege != nil {
+		platform.DropPrivilege(vcmd)
+	}
+	out, e := vcmd.Output()
 	cancel()
 	if e != nil || !strings.HasPrefix(string(out), "WhaleBridge "+r.Version+" ") {
 		return "", errors.New("新版本的程序在这台电脑上不能运行，已丢弃")

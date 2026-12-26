@@ -269,11 +269,11 @@ func (w *webRig) publicly() {
 	if code := w.do(nil, "GET", "/api/v1/public/summary", nil, &sum); code != 200 {
 		w.t.Fatalf("公开汇总返回 %d", code)
 	}
-	open := []string{"bytesTotal", "devices", "devicesOnline", "login", "region", "repo", "services", "servicesReady", "signedIn", "signup", "since", "streamsActive", "streamsTotal", "version", "web"}
+	open := []string{"login", "repo", "signedIn", "signup", "web"}
 	if got := slices.Sorted(maps.Keys(sum)); !slices.Equal(got, open) {
-		w.t.Fatalf("公开汇总里的内容变了，确认新的一项不涉及某个账号：%v", got)
+		w.t.Fatalf("公开汇总里的内容变了，确认不暴露机器/运行数据：%v", got)
 	}
-	for _, path := range []string{"/api/v1/me", "/api/v1/admin/users", "/api/v1/admin/overview", "/api/v1/devices"} {
+	for _, path := range []string{"/api/v1/me", "/api/v1/admin/users", "/api/v1/admin/devices", "/api/v1/admin/overview", "/api/v1/devices"} {
 		if code := w.do(nil, "GET", path, nil, nil); code != 401 {
 			w.t.Fatalf("匿名读取 %s 应为 401，得到 %d", path, code)
 		}

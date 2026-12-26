@@ -27,8 +27,27 @@ const (
 	ServiceUnit  = "whalebridge.service"
 )
 
+// SystemBin resolves an elevated system tool from fixed trusted system
+// directories rather than $PATH so root elevation can never run a hijacked
+// binary from a user-writable PATH entry.
+func SystemBin(name string) string {
+	if filepath.IsAbs(name) {
+		return name
+	}
+	for _, dir := range []string{"/usr/bin", "/bin", "/usr/sbin", "/sbin"} {
+		full := filepath.Join(dir, name)
+		if st, e := os.Stat(full); e == nil && !st.IsDir() {
+			return full
+		}
+	}
+	return name
+}
+
 // Tool runs a system command and returns what it printed. Tests replace it.
 var Tool = func(name string, args ...string) (string, error) {
+	if Elevate != nil {
+		name = SystemBin(name)
+	}
 	cmd := exec.Command(name, args...) //nolint:gosec // G204: the service manager of the system, by its fixed name, with arguments this program composes; no shell reads them
 	if Elevate != nil {
 		Elevate(cmd)
@@ -39,8 +58,12 @@ var Tool = func(name string, args ...string) (string, error) {
 
 // Elevate, where set, gives a tool of the system the rights this command was
 // started with, after the command itself gave them up. Only the machine's
-// service on Linux sets it, see stepDown.
+// service on Linux sets it, see StepDown.
 var Elevate func(*exec.Cmd)
+
+// DropPrivilege, where set, permanently strips real/saved UID 0 and
+// supplementary groups from non-elevated child processes spawned after StepDown.
+var DropPrivilege func(*exec.Cmd)
 
 // Executable is the path of the running program. Tests replace it.
 var Executable = os.Executable

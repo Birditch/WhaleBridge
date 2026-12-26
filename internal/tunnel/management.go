@@ -1,18 +1,23 @@
 package tunnel
 
 import (
+	"crypto/sha256"
 	"database/sql"
 	_ "embed"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	_ "modernc.org/sqlite"
@@ -22,6 +27,28 @@ import (
 
 //go:embed console.html
 var console []byte
+
+var (
+	consoleStyleTag  = regexp.MustCompile(`(?is)<style[^>]*>(.*?)</style\s*>`)
+	consoleScriptTag = regexp.MustCompile(`(?is)<script[^>]*>(.*?)</script\s*>`)
+)
+
+func consolePolicy() string {
+	hashes := func(re *regexp.Regexp) string {
+		var out []string
+		for _, m := range re.FindAllSubmatch(console, -1) {
+			sum := sha256.Sum256(m[1])
+			out = append(out, "'sha256-"+base64.StdEncoding.EncodeToString(sum[:])+"'")
+		}
+		if len(out) == 0 {
+			return "'none'"
+		}
+		return strings.Join(out, " ")
+	}
+	return "default-src 'none'; script-src " + hashes(consoleScriptTag) + "; style-src " + hashes(consoleStyleTag) + "; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+}
+
+var consoleCSP = consolePolicy()
 
 type Rule struct {
 	Key    string
@@ -189,8 +216,10 @@ func (m *management) leave(c net.Conn) {
 	defer m.Mu.Unlock()
 	p, ok := m.peers[c]
 	delete(m.peers, c)
-	if p.visitor {
-		m.visits[p.route]--
+	if ok && p.visitor {
+		if m.visits[p.route]--; m.visits[p.route] <= 0 {
+			delete(m.visits, p.route)
+		}
 	}
 	if ok && p.ready {
 		m.release(p.route)
@@ -209,8 +238,17 @@ func (m *management) list(c Config) map[string]Rule {
 	}
 	return out
 }
+func badAlias(s string) bool {
+	if utf8.RuneCountInString(s) > 48 {
+		return true
+	}
+	return strings.ContainsFunc(s, func(r rune) bool {
+		return unicode.IsControl(r) || unicode.Is(unicode.Cf, r)
+	})
+}
+
 func (m *management) edit(c Config, r Rule) int {
-	if _, ok := m.list(c)[r.Key]; !ok || r.Cap < 0 || r.Cap > c.Limit || strings.HasPrefix(r.Key, "peer/") && r.Cap != 0 || utf8.RuneCountInString(r.Alias) > 48 || strings.ContainsAny(r.Alias, "\n\r\x00") {
+	if _, ok := m.list(c)[r.Key]; !ok || r.Cap < 0 || r.Cap > c.Limit || strings.HasPrefix(r.Key, "peer/") && r.Cap != 0 || badAlias(r.Alias) {
 		return 400
 	}
 	m.Mu.Lock()
@@ -233,14 +271,27 @@ func (m *management) edit(c Config, r Rule) int {
 	}
 	return 204
 }
+func sameAdminOrigin(r *http.Request) bool {
+	if sfs := r.Header.Get("Sec-Fetch-Site"); sfs != "" && sfs != "same-origin" && sfs != "none" {
+		return false
+	}
+	if orig := r.Header.Get("Origin"); orig != "" {
+		u, e := url.Parse(orig)
+		if e != nil || !strings.EqualFold(u.Host, r.Host) {
+			return false
+		}
+	}
+	return true
+}
+
 func (s *Service) admin(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
 	case "/":
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
+		w.Header().Set("Content-Security-Policy", consoleCSP)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Write(console)
 	case "/rule":
-		if r.Method != "POST" || r.Header.Get("X-Whale-Admin") != "edit" || r.Header.Get("Content-Type") != "application/json" || r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+		if r.Method != "POST" || r.Header.Get("X-Whale-Admin") != "edit" || !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") || !sameAdminOrigin(r) {
 			w.WriteHeader(403)
 			return
 		}

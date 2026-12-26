@@ -36,6 +36,51 @@ type Service struct {
 	management *management
 	Journal    *logs.Journal
 	Hub        Control
+	authMu     sync.Mutex
+	authFails  map[string]authWindow
+}
+
+type authWindow struct {
+	from time.Time
+	n    int
+}
+
+func (s *Service) allowAdminAuth(host string) bool {
+	if host == "" {
+		return true
+	}
+	s.authMu.Lock()
+	defer s.authMu.Unlock()
+	w, ok := s.authFails[host]
+	if !ok || time.Since(w.from) >= time.Minute {
+		return true
+	}
+	return w.n < 30
+}
+
+func (s *Service) recordAdminFail(host string) {
+	if host == "" {
+		return
+	}
+	now := time.Now()
+	s.authMu.Lock()
+	defer s.authMu.Unlock()
+	if s.authFails == nil {
+		s.authFails = map[string]authWindow{}
+	}
+	if len(s.authFails) > 1024 {
+		for k, v := range s.authFails {
+			if now.Sub(v.from) >= time.Minute {
+				delete(s.authFails, k)
+			}
+		}
+	}
+	w := s.authFails[host]
+	if now.Sub(w.from) >= time.Minute {
+		w = authWindow{from: now}
+	}
+	w.n++
+	s.authFails[host] = w
 }
 
 // Control is the hub a relay runs beside itself: the part that knows
@@ -73,6 +118,14 @@ func (s *Service) Engine() *Engine {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.current
+}
+
+// Kick closes every admitted connection the predicate selects without taking
+// s.mu, so it is safe to call from Hub.Apply while Service.Reload holds s.mu.
+func (s *Service) Kick(match func(route, identity string) bool) {
+	if s.management != nil {
+		s.management.Kick(match)
+	}
 }
 
 type report struct {
@@ -113,6 +166,9 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("X-Frame-Options", "DENY")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("Cross-Origin-Opener-Policy", "same-origin")
+	w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
 	s.mu.RLock()
 	if s.current == nil {
 		s.mu.RUnlock()
@@ -121,24 +177,34 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	token := s.current.Token
 	s.mu.RUnlock()
+	host, _, _ := net.SplitHostPort(r.RemoteAddr)
+	if !s.allowAdminAuth(host) {
+		w.WriteHeader(http.StatusTooManyRequests)
+		return
+	}
 	u, p, ok := r.BasicAuth()
 	if !ok || u != "admin" || subtle.ConstantTimeCompare([]byte(token), []byte(p)) != 1 {
+		s.recordAdminFail(host)
 		w.Header().Set("WWW-Authenticate", `Basic realm="WhaleBridge"`)
 		w.WriteHeader(401)
+		return
+	}
+	if r.URL.Path != "/rule" && r.Method != http.MethodGet && r.Method != http.MethodHead {
+		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
 	switch r.URL.Path {
 	case "/health":
 		w.Write([]byte("ok\n"))
 	case "/diagnose":
-		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		json.NewEncoder(w).Encode(s.report())
 	case "/metrics":
 		w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
 		s.Vitals().exposition(w)
 	case "/vitals":
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(s.Vitals())
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		json.NewEncoder(w).Encode(s.Vitals().Operational())
 	default:
 		s.admin(w, r)
 	}
@@ -160,9 +226,13 @@ func (s *Service) Close() {
 	old := s.current
 	s.current = nil
 	s.mu.Unlock()
-	old.Stop(true)
+	if old != nil {
+		old.Stop(true)
+	}
 	if s.Hub != nil {
-		s.Hub.Settle(old, true)
+		if old != nil {
+			s.Hub.Settle(old, true)
+		}
 		s.Hub.Close()
 	}
 	if s.management != nil {

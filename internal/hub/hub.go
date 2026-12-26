@@ -131,6 +131,11 @@ type Hub struct {
 	passes   map[string]*hubPass  // browsers let in to services that ask for a sign-in
 	probing  map[string]bool
 	Meter    meter
+	keyMu    sync.Mutex
+	keyHits  map[string]keyHit
+	dlMu     sync.Mutex
+	dlTotal  int
+	dlByIP   map[string]int
 	stop     chan struct{}
 	done     sync.WaitGroup
 	Brief    atomic.Pointer[hubBrief]
@@ -200,7 +205,8 @@ func openHub(cfg *hubSettings, relay *tunnel.Settings, dir string, svc *tunnel.S
 		totals: map[string]hubCount{}, marks: map[*tunnel.Tunnel]hubCount{}, dirty: map[string]bool{},
 		Usage: map[int64]int64{}, Owed: map[int64]bool{}, capped: map[int64]bool{},
 		Flows: map[string]hubFlow{}, Grants: map[string]*hubGrant{}, Polls: map[string]*hubGrant{}, Tickets: map[string]*Ticket{},
-		Replays: map[string]time.Time{}, passes: map[string]*hubPass{}, probing: map[string]bool{}, stop: make(chan struct{}),
+		Replays: map[string]time.Time{}, passes: map[string]*hubPass{}, probing: map[string]bool{},
+		keyHits: map[string]keyHit{}, dlByIP: map[string]int{}, stop: make(chan struct{}),
 		since: time.Now().UTC()}
 	h.Cfg.Store(cfg)
 	h.caution(cfg)
@@ -355,6 +361,7 @@ func (h *Hub) Sweep(now time.Time) {
 	h.expire(now)
 	h.Fmu.Unlock()
 	h.Meter.Sweep(now)
+	h.flushKeys()
 }
 
 func (h *Hub) Close() {
@@ -366,12 +373,14 @@ func (h *Hub) Close() {
 		h.web.Close()
 	}
 	h.done.Wait()
+	h.flushKeys()
 	h.Store.DB.Close()
 }
 
 // caution says what in a configuration is allowed but unwise. A GitHub login
 // can be changed, and the name its owner gave up is free for anyone to take, so
-// an administrator written by login is whoever holds that name today.
+// an administrator or blocked account written by login follows the name rather
+// than the person.
 func (h *Hub) caution(cfg *hubSettings) {
 	if h.svc == nil {
 		return
@@ -379,6 +388,10 @@ func (h *Hub) caution(cfg *hubSettings) {
 	if names := cfg.renamable(); len(names) > 0 {
 		h.svc.Journal.Add("warn", "", "", "admin_by_name", "hub.yaml 的 admins 按用户名写了 "+strings.Join(names, "、")+
 			"：GitHub 用户名可以更改，原来的名字随后谁都能注册，拿到它的人就成了管理员。请换成不会变的数字 ID（https://api.github.com/users/<用户名> 返回的 id）")
+	}
+	if names := renamableIn(cfg.Block); len(names) > 0 {
+		h.svc.Journal.Add("warn", "", "", "block_by_name", "hub.yaml 的 block 按用户名写了 "+strings.Join(names, "、")+
+			"：被封禁账号改名后可能绕过限制。建议改用不会变的 GitHub 数字 ID")
 	}
 	if cfg.Limits.Quota == 0 && len(cfg.Allow) == 0 {
 		h.svc.Journal.Add("warn", "", "", "no_quota", "hub.yaml 没有设置 limits.quota，而任何 GitHub 账号都可以登录：每个账号能经过这台服务器的流量没有上限。按流量计费的主机请设一个每月额度")

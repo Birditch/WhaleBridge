@@ -123,11 +123,15 @@ func Load(dir string) (*hubSettings, error) {
 	if e != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || strings.Trim(u.Path, "/") != "" {
 		return nil, errors.New("hub.yaml url 请填写门户的访问地址，例如 https://bridge.example.com")
 	}
-	local := net.ParseIP(u.Hostname()).IsLoopback() || u.Hostname() == "localhost"
+	hostLow := strings.ToLower(u.Hostname())
+	local := net.ParseIP(hostLow).IsLoopback() || hostLow == "localhost"
+	if !local && net.ParseIP(hostLow) == nil && !validDomain.MatchString(hostLow) {
+		return nil, errors.New("hub.yaml url 请填写合法的域名或 IP 地址")
+	}
 	if u.Scheme != "https" && (u.Scheme != "http" || !local) {
 		return nil, errors.New("hub.yaml url 必须是 https 地址，只有本机调试才可以用 http")
 	}
-	s.Origin, s.Secure, s.host = u.Scheme+"://"+u.Host, u.Scheme == "https", strings.ToLower(u.Hostname())
+	s.Origin, s.Secure, s.host = u.Scheme+"://"+u.Host, u.Scheme == "https", hostLow
 	if !tunnel.Addr(s.Listen, true) {
 		return nil, errors.New("hub.yaml listen 请使用 127.0.0.1:端口，公网的 HTTPS 交给反向代理")
 	}
@@ -161,7 +165,7 @@ func Load(dir string) (*hubSettings, error) {
 	if utf8.RuneCountInString(s.Region) > 32 || strings.ContainsFunc(s.Region, unicode.IsControl) {
 		return nil, errors.New("hub.yaml region 最多 32 个字符")
 	}
-	if r, e := url.Parse(s.Repo); e != nil || r.Scheme != "https" || r.Host == "" {
+	if r, e := url.Parse(s.Repo); e != nil || r.Scheme != "https" || r.Host == "" || r.User != nil || r.RawQuery != "" || r.Fragment != "" || !validDomain.MatchString(strings.ToLower(r.Hostname())) {
 		return nil, errors.New("hub.yaml repo 请填写 https 地址")
 	}
 	if s.ProxyHeader != "" && !validHeader.MatchString(s.ProxyHeader) {
@@ -258,16 +262,19 @@ func byID(entry string) bool {
 	return entry != "" && strings.Trim(entry, "0123456789") == ""
 }
 
-// renamable lists the administrators named by login. A login can be given
-// up and taken by somebody else, an id cannot.
-func (s *hubSettings) renamable() (logins []string) {
-	for _, v := range s.Admins {
+// renamableIn lists entries named by login rather than immutable numeric ID.
+func renamableIn(list []string) (logins []string) {
+	for _, v := range list {
 		if !byID(v) {
 			logins = append(logins, v)
 		}
 	}
 	return logins
 }
+
+// renamable lists the administrators named by login. A login can be given
+// up and taken by somebody else, an id cannot.
+func (s *hubSettings) renamable() []string { return renamableIn(s.Admins) }
 
 func (s *hubSettings) admin(u *hubUser) bool { return Listed(s.Admins, u.Login, u.ID) }
 

@@ -103,14 +103,14 @@ func TestHubEndToEnd(t *testing.T) {
 	if n := r.relay.Journal.Count("admin_by_name"); n != 1 {
 		t.Fatalf("按用户名写的管理员在启动时应有一条提醒，记了 %d 条", n)
 	}
-	var sum struct {
-		Signup                                          string
-		SignedIn, Login                                 bool
-		Devices, DevicesOnline, Services, ServicesReady int
-		StreamsTotal, BytesTotal                        int64
-	}
-	if code := r.do(nil, "GET", "/api/v1/public/summary", nil, &sum); code != 200 || sum.Signup != "open" || sum.SignedIn || !sum.Login || sum.Devices != 0 || sum.Services != 0 {
+	var sum map[string]any
+	if code := r.do(nil, "GET", "/api/v1/public/summary", nil, &sum); code != 200 || sum["signup"] != "open" || sum["signedIn"] != false || sum["login"] != true {
 		t.Fatalf("匿名汇总不对：%d %+v", code, sum)
+	}
+	for _, hidden := range []string{"devices", "devicesOnline", "services", "servicesReady", "streamsActive", "streamsTotal", "bytesTotal", "since", "version", "region"} {
+		if _, leaked := sum[hidden]; leaked {
+			t.Fatalf("公开汇总不应暴露 %q：%+v", hidden, sum)
+		}
 	}
 	if code := r.do(nil, "GET", "/api/v1/me", nil, nil); code != 401 {
 		t.Fatalf("未登录读取 me 应为 401，得到 %d", code)
@@ -180,13 +180,17 @@ func TestHubEndToEnd(t *testing.T) {
 		t.Fatalf("端到端检查没有通过：%d %+v", code, probe)
 	}
 	// The pool is still filling right after start, so readiness may lag the
-	// first requests by a moment.
+	// first requests by a moment. Internal summary tracks totals accurately while
+	// the public endpoint only reports sign-in capability.
 	eventually(t, func() bool {
 		r.hub.Brief.Store(nil)
-		return r.do(b, "GET", "/api/v1/public/summary", nil, &sum) == 200 && sum.ServicesReady == 1
+		return r.hub.Summarize(r.hub.Cfg.Load()).Ready == 1
 	})
-	if !sum.SignedIn || sum.Devices != 2 || sum.DevicesOnline != 2 || sum.Services != 1 || sum.BytesTotal < int64(2*len(payload)) {
-		t.Fatalf("汇总不对：%+v", sum)
+	if brief := r.hub.Summarize(r.hub.Cfg.Load()); brief.Devices != 2 || brief.Online != 2 || brief.Services != 1 || brief.Bytes < int64(2*len(payload)) {
+		t.Fatalf("内部汇总不对：%+v", brief)
+	}
+	if code := r.do(b, "GET", "/api/v1/public/summary", nil, &sum); code != 200 || sum["signedIn"] != true {
+		t.Fatalf("已登录公开汇总不对：%d %+v", code, sum)
 	}
 
 	// Totals survive what is written down, and keep counting.
@@ -328,8 +332,13 @@ func TestHubIsolation(t *testing.T) {
 	if code := r.do(bob, "DELETE", "/api/v1/keys/"+aliceKey[4:12], nil, nil); code != 404 {
 		t.Fatalf("吊销别人的密钥应为 404，得到 %d", code)
 	}
-	if code := r.do(bob, "GET", "/api/v1/devices?all=1", nil, nil); code != 403 {
+	if code := r.do(bob, "GET", "/api/v1/admin/devices", nil, nil); code != 403 {
 		t.Fatalf("普通账号查看全部设备应为 403，得到 %d", code)
+	}
+	// Passing ?all=1 to the user endpoint never leaks other accounts' devices.
+	var bobOnly struct{ Devices []ownedDevice }
+	if code := r.do(bob, "GET", "/api/v1/devices?all=1", nil, &bobOnly); code != 200 || len(bobOnly.Devices) != 0 {
+		t.Fatalf("/api/v1/devices?all=1 不应泄露别人设备：%d %+v", code, bobOnly)
 	}
 	if code := r.do(bob, "GET", "/api/v1/admin/users", nil, nil); code != 403 {
 		t.Fatalf("普通账号读取用户列表应为 403，得到 %d", code)
@@ -385,14 +394,23 @@ func TestHubIsolation(t *testing.T) {
 	}
 	must(t, call(local, []byte("still mine")))
 
-	// The administrator sees every device with its owner, and can switch an
-	// account off, which closes its services and its sessions.
+	// The administrator sees every device with its owner via the dedicated
+	// /api/v1/admin/devices endpoint, and can switch an account off.
 	captain := browser()
 	r.signIn(captain, 1001, "captain", "")
 	var all struct{ Devices []ownedDevice }
-	r.do(captain, "GET", "/api/v1/devices?all=1", nil, &all)
-	if len(all.Devices) != 5 || slices.ContainsFunc(all.Devices, func(d ownedDevice) bool { return d.Owner == nil }) {
-		t.Fatalf("管理员应看到 5 台带所有者的设备：%+v", all)
+	if code := r.do(captain, "GET", "/api/v1/admin/devices", nil, &all); code != 200 || len(all.Devices) != 5 || slices.ContainsFunc(all.Devices, func(d ownedDevice) bool { return d.Owner == nil }) {
+		t.Fatalf("管理员应看到 5 台带所有者的设备：%d %+v", code, all)
+	}
+	// Admin overview exposes relay operational metrics only, never host OS/Go/RAM/CPU/FD internals.
+	var ov map[string]any
+	if code := r.do(captain, "GET", "/api/v1/admin/overview", nil, &ov); code != 200 {
+		t.Fatalf("管理员读取概览失败：%d", code)
+	}
+	for _, hidden := range []string{"platform", "go", "memoryBytes", "heapBytes", "cpuSeconds", "goroutines", "openFiles", "fileLimit", "version"} {
+		if _, leaked := ov[hidden]; leaked {
+			t.Fatalf("管理员概览不应暴露宿主机信息 %q：%+v", hidden, ov)
+		}
 	}
 	var user struct {
 		Disabled          bool
@@ -1074,5 +1092,52 @@ func TestAccountListKeepsItsOrder(t *testing.T) {
 		if !slices.IsSortedFunc(list.Users, func(a, b struct{ ID int64 }) int { return cmp.Compare(a.ID, b.ID) }) {
 			t.Fatalf("同一时刻注册的账号应当按编号排列，第 %d 次读到：%+v", round+1, list.Users)
 		}
+	}
+}
+
+// TestHubReloadBarringUserDoesNotDeadlock exercises Service.Reload while
+// hub.yaml newly bars an active account (regression test for C-2 deadlock).
+func TestHubReloadBarringUserDoesNotDeadlock(t *testing.T) {
+	r := hubStage(t, nil)
+	alice := browser()
+	r.signIn(alice, 2001, "alice", "")
+	m, e := r.device(r.newKey(alice), "mini", false)
+	must(t, e)
+	r.run(m)
+	eventually(t, func() bool {
+		got, _ := r.deviceOf(alice, m.State.Device.ID)
+		return got.Online
+	})
+	dir := filepath.Join(r.root, "kit", "relay")
+	raw, e := os.ReadFile(filepath.Join(dir, "hub.yaml"))
+	must(t, e)
+	var c hub.Config
+	must(t, yaml.Unmarshal(raw, &c))
+	c.Block = []string{"2001"}
+	raw, e = yaml.Marshal(c)
+	must(t, e)
+	must(t, os.WriteFile(filepath.Join(dir, "hub.yaml"), raw, 0600))
+	done := make(chan error, 1)
+	go func() { done <- r.relay.Reload(filepath.Join(dir, "bridge.yaml")) }()
+	select {
+	case e := <-done:
+		must(t, e)
+	case <-time.After(5 * time.Second):
+		t.Fatal("Service.Reload 在封禁活跃账号时发生死锁")
+	}
+	if code := r.do(alice, "GET", "/api/v1/me", nil, nil); code != 401 {
+		t.Fatalf("被封禁账号应当无法访问 API，得到 %d", code)
+	}
+}
+
+// TestHubAdminCannotDisableAnotherAdmin ensures one admin cannot lock out
+// another configured administrator via PATCH /api/v1/admin/users/{id}.
+func TestHubAdminCannotDisableAnotherAdmin(t *testing.T) {
+	r := hubStage(t, func(c *hub.Config) { c.Admins = []string{"1001", "1002"} })
+	a1, a2 := browser(), browser()
+	r.signIn(a1, 1001, "adm1", "")
+	r.signIn(a2, 1002, "adm2", "")
+	if code := r.do(a1, "PATCH", "/api/v1/admin/users/1002", map[string]any{"disabled": true}, nil); code != 409 {
+		t.Fatalf("管理员不应能停用另一名管理员，得到 %d", code)
 	}
 }

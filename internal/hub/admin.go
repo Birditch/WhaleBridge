@@ -132,10 +132,33 @@ func (c *hubCall) listAudit() {
 	c.json(200, map[string]any{"entries": entries})
 }
 
-// overview tells whoever runs the hub how the relay itself is doing.
+// listAllDevices returns every enrolled device with its owner for the
+// administrator console, omitting service addresses (which belong only to owners).
+func (c *hubCall) listAllDevices() {
+	if !c.admin() {
+		return
+	}
+	h := c.h
+	g := h.svc.Engine()
+	h.Mu.RLock()
+	list := make([]deviceCopy, 0, len(h.Devices))
+	for _, d := range h.Devices {
+		list = append(list, h.copyDevice(g, d))
+	}
+	h.Mu.RUnlock()
+	sortDevices(list)
+	views := make([]any, 0, len(list))
+	for i := range list {
+		views = append(views, list[i].view(true, false))
+	}
+	c.json(200, map[string]any{"devices": views})
+}
+
+// overview tells whoever runs the hub how the relay is performing operationally,
+// without exposing host OS, Go runtime, memory, CPU, or file-descriptor internals.
 func (c *hubCall) overview() {
 	if !c.admin() {
 		return
 	}
-	c.json(200, c.h.svc.Vitals())
+	c.json(200, c.h.svc.Vitals().Operational())
 }

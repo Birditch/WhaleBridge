@@ -204,6 +204,28 @@ func (s *Site) Pages() []string {
 	return list
 }
 
+// ServePrivate sends the file with Cache-Control: no-store and skips 304 ETag
+// revalidation so privileged pages and assets are never cached.
+func (a *Asset) ServePrivate(w http.ResponseWriter, r *http.Request, status int) {
+	head := w.Header()
+	head.Set("Content-Type", a.Type)
+	head.Set("Vary", "Accept-Encoding")
+	head.Set("Cache-Control", "no-store")
+	if a.Policy != "" {
+		head.Set("Content-Security-Policy", a.Policy)
+	}
+	body := a.Body
+	if a.Packed != nil && accepts(r.Header.Get("Accept-Encoding")) {
+		body = a.Packed
+		head.Set("Content-Encoding", "gzip")
+	}
+	head.Set("Content-Length", strconv.Itoa(len(body)))
+	w.WriteHeader(status)
+	if r.Method != http.MethodHead {
+		_, _ = w.Write(body)
+	}
+}
+
 // Serve sends the file with the status given. Whatever headers apply to
 // every answer of the server are set before; this sets the ones that depend
 // on the file.

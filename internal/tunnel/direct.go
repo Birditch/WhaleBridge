@@ -233,7 +233,7 @@ func (g *Engine) serveMeet(t *Tunnel, c *tls.Conn, name, key string) {
 		refuse(c, wire.WhyNoMeet)
 		return
 	}
-	w, cl, why := g.claimSlot(t, false, c, nil, append([]byte{wire.CtlMeet}, wire.Vouch(name, key)...))
+	w, cl, why := g.claimSlot(g.ctx, t, false, c, nil, append([]byte{wire.CtlMeet}, wire.Vouch(name, key)...))
 	if w == nil {
 		refuse(c, why)
 		return

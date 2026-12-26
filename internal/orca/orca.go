@@ -77,6 +77,9 @@ func OwnAddress(hub, address string) bool {
 // computer's Orca service. The computer is only asked about: its background
 // service is left as the person left it.
 func Pair(ctx context.Context, mobile bool, extra []string) error {
+	if platform.SystemScope() {
+		return errors.New("whale pair 仅用于当前用户的桌面环境，不能在 --system 系统级模式下运行")
+	}
 	say := func(format string, args ...any) { fmt.Printf(format+"\n", args...) }
 	dir, e := platform.StateDir()
 	if e != nil {

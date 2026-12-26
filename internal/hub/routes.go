@@ -8,8 +8,6 @@ import (
 	"net/http"
 	"strings"
 	"time"
-
-	"whalebridge/internal/version"
 )
 
 // handler is every address the hub answers at: the pages, the API of a
@@ -20,13 +18,13 @@ func (h *Hub) handler() http.Handler {
 	mux.HandleFunc("GET /{$}", h.document("/"))
 	mux.HandleFunc("GET /app", h.document("/app"))
 	mux.HandleFunc("GET /link", h.document("/link"))
-	mux.HandleFunc("GET /admin", h.document("/admin"))
+	mux.HandleFunc("GET /admin", h.adminDocument("/admin"))
 	mux.HandleFunc("GET /setup.md", func(w http.ResponseWriter, r *http.Request) {
 		cfg := h.Cfg.Load()
 		secure(w, cfg)
 		w.Header().Set("Content-Security-Policy", PlainPolicy)
 		w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
-		w.Write([]byte(strings.NewReplacer("{{HUB}}", cfg.Origin, "{{RELAY}}", cfg.Relay, "{{REPO}}", cfg.Repo, "{{VERSION}}", version.Current).Replace(hubGuide)))
+		w.Write([]byte(strings.NewReplacer("{{HUB}}", cfg.Origin, "{{REPO}}", cfg.Repo).Replace(hubGuide)))
 	})
 	mux.HandleFunc("GET /install.sh", h.installer)
 	mux.HandleFunc("GET /dl/{name}", h.download)
@@ -36,7 +34,7 @@ func (h *Hub) handler() http.Handler {
 	})
 	mux.HandleFunc("GET /robots.txt", func(w http.ResponseWriter, r *http.Request) {
 		secure(w, h.Cfg.Load())
-		w.Write([]byte("User-agent: *\nDisallow: /app\nDisallow: /admin\nDisallow: /link\nDisallow: /api/\nDisallow: /auth/\nDisallow: /t/\n"))
+		w.Write([]byte("User-agent: *\nDisallow: /app\nDisallow: /link\nDisallow: /api/\nDisallow: /auth/\nDisallow: /t/\n"))
 	})
 	mux.HandleFunc("GET /auth/github", h.login)
 	mux.HandleFunc("GET /auth/github/callback", h.callback)
@@ -82,6 +80,7 @@ func (h *Hub) handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/machine/leave", h.signed((*deviceCall).leave))
 	mux.HandleFunc("GET /api/v1/admin/users", h.wrap(needSession, (*hubCall).listUsers))
 	mux.HandleFunc("PATCH /api/v1/admin/users/{id}", h.wrap(needSession, (*hubCall).editUser))
+	mux.HandleFunc("GET /api/v1/admin/devices", h.wrap(needSession, (*hubCall).listAllDevices))
 	mux.HandleFunc("GET /api/v1/admin/audit", h.wrap(needSession, (*hubCall).listAudit))
 	mux.HandleFunc("GET /api/v1/admin/overview", h.wrap(needSession, (*hubCall).overview))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

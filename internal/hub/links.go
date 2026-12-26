@@ -67,27 +67,63 @@ const answerLimit = 16 << 10
 
 var errAnswer = errors.New("the service's answer is not HTTP")
 
+// statusCode parses the 3-digit HTTP response code from a status line.
+func statusCode(line string) int {
+	proto, rest, ok := strings.Cut(line, " ")
+	if !ok || !strings.HasPrefix(proto, "HTTP/1.") {
+		return 0
+	}
+	rest = strings.TrimLeft(rest, " ")
+	if len(rest) < 3 || rest[0] < '0' || rest[0] > '9' || rest[1] < '0' || rest[1] > '9' || rest[2] < '0' || rest[2] > '9' {
+		return 0
+	}
+	if len(rest) > 3 && rest[3] != ' ' && rest[3] != '\t' {
+		return 0
+	}
+	return int(rest[0]-'0')*100 + int(rest[1]-'0')*10 + int(rest[2]-'0')
+}
+
 func (c *linkConn) Write(p []byte) (int, error) {
 	if c.passed {
 		return c.TCPConn.Write(p)
 	}
 	c.answer = append(c.answer, p...)
-	end, skip := bytes.Index(c.answer, []byte("\r\n\r\n")), 4
-	if bare := bytes.Index(c.answer, []byte("\n\n")); bare >= 0 && (end < 0 || bare < end) {
-		end, skip = bare, 2
-	}
-	if end < 0 {
-		if len(c.answer) > answerLimit {
+	for {
+		end, skip := bytes.Index(c.answer, []byte("\r\n\r\n")), 4
+		if bare := bytes.Index(c.answer, []byte("\n\n")); bare >= 0 && (end < 0 || bare < end) {
+			end, skip = bare, 2
+		}
+		if end < 0 {
+			if len(c.answer) > answerLimit {
+				return 0, errAnswer
+			}
+			return len(p), nil
+		}
+		head, rest := c.answer[:end], c.answer[end+skip:]
+		first, _, _ := strings.Cut(string(head), "\n")
+		code := statusCode(strings.TrimRight(first, "\r"))
+		if code >= 100 && code < 200 && code != http.StatusSwitchingProtocols {
+			// Discard non-101 interim responses (e.g. 100 Continue, 103 Early Hints)
+			// so they can never terminate response-header sanitization early.
+			c.answer = rest
+			continue
+		}
+		if code != http.StatusSwitchingProtocols {
+			// A /t/{link} endpoint lives on the hub's own origin and carries
+			// upgraded WebSockets only. Non-101 backend responses are refused.
+			const body = "设备上的这个服务没有接受 WebSocket 握手。\n"
+			c.answer = nil
+			_ = c.SetWriteDeadline(time.Now().Add(5 * time.Second))
+			_, _ = fmt.Fprintf(c.TCPConn, "HTTP/1.1 502 Bad Gateway\r\nContent-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s", len(body), body)
 			return 0, errAnswer
+		}
+		out := append(Cleaned(head), rest...)
+		c.passed, c.answer = true, nil
+		if _, e := c.TCPConn.Write(out); e != nil {
+			return 0, e
 		}
 		return len(p), nil
 	}
-	out := append(Cleaned(c.answer[:end]), c.answer[end+skip:]...)
-	c.passed, c.answer = true, nil
-	if _, e := c.TCPConn.Write(out); e != nil {
-		return 0, e
-	}
-	return len(p), nil
 }
 
 // A head that never completed is not passed on.
@@ -96,37 +132,36 @@ func (c *linkConn) CloseWrite() error {
 	return c.TCPConn.CloseWrite()
 }
 
-// kept reports whether a header of the service's answer reaches the client.
-// The ones held back act on the host they arrive from, and that host is the
-// hub's: a cookie set here would be sent to the hub with the next request.
+// kept reports whether a response header of a WebSocket 101 handshake reaches
+// the client. Because /t/{link} shares the hub's origin, only headers defined
+// for the WebSocket upgrade handshake are forwarded (strict allowlist).
 func kept(name string) bool {
 	switch strings.ToLower(name) {
-	case "set-cookie", "set-cookie2", "clear-site-data", "service-worker-allowed", "strict-transport-security", "public-key-pins", "alt-svc", "nel", "report-to", "reporting-endpoints":
-		return false
+	case "upgrade", "connection", "sec-websocket-accept", "sec-websocket-protocol", "sec-websocket-extensions":
+		return true
 	}
-	return true
+	return false
 }
 
-// Cleaned renders the head of the service's answer without the headers that
-// are not kept. Lines that are no header at all go with them.
+// Cleaned renders the head of a WebSocket handshake response keeping only
+// allowlisted upgrade headers. Obsolete folded lines and malformed headers are
+// dropped.
 func Cleaned(head []byte) []byte {
 	var b bytes.Buffer
-	keep := false
 	for i, line := range strings.Split(string(head), "\n") {
 		line = strings.TrimRight(line, "\r")
-		switch name, _, found := strings.Cut(line, ":"); {
-		case i == 0:
-			keep = true
-		case line == "":
+		if i == 0 {
+			b.WriteString(line + "\r\n")
 			continue
-		case line[0] == ' ' || line[0] == '\t':
-			// A folded line belongs to the header before it.
-		case !found || strings.TrimSpace(name) == "" || strings.ContainsFunc(name, func(r rune) bool { return r < '!' && r != ' ' && r != '\t' || r > '~' }):
-			keep = false
-		default:
-			keep = kept(strings.TrimSpace(name))
 		}
-		if keep {
+		if line == "" || line[0] == ' ' || line[0] == '\t' {
+			continue
+		}
+		name, _, found := strings.Cut(line, ":")
+		if !found || strings.TrimSpace(name) == "" || strings.ContainsFunc(name, func(r rune) bool { return r < '!' && r != ' ' && r != '\t' || r > '~' }) {
+			continue
+		}
+		if kept(strings.TrimSpace(name)) {
 			b.WriteString(line + "\r\n")
 		}
 	}
@@ -159,11 +194,14 @@ func upgrading(r *http.Request) bool {
 }
 
 // forwarded renders the request for the service behind the address. The
-// secret in the path stays here: the service sees the path below it.
-func forwarded(r *http.Request, link, header string) []byte {
-	target := strings.TrimPrefix(r.URL.EscapedPath(), "/t/"+link)
-	if target == "" {
-		target = "/"
+// secret segment after /t/ is always stripped structurally so percent-encoded
+// link tokens can never leak to the backend service.
+func forwarded(r *http.Request, _ string, header string) []byte {
+	target := "/"
+	if rest, ok := strings.CutPrefix(r.URL.EscapedPath(), "/t/"); ok {
+		if i := strings.IndexByte(rest, '/'); i >= 0 && i < len(rest) {
+			target = rest[i:]
+		}
 	}
 	if r.URL.RawQuery != "" {
 		target += "?" + r.URL.RawQuery
@@ -206,7 +244,7 @@ func declined(why byte) (int, string) {
 // enter serves the address of a service that is reached by link.
 func (h *Hub) enter(w http.ResponseWriter, r *http.Request) {
 	cfg := h.Cfg.Load()
-	from := cfg.Caller(r)
+	from := bucket(cfg.Caller(r))
 	deny := func(status int, text string) {
 		secure(w, cfg)
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")

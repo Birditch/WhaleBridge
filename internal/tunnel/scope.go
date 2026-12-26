@@ -30,6 +30,23 @@ var errOutOfScope = errors.New("目标地址超出了这个服务被允许的范
 // overlay networks hand out behind their own translation.
 var carrierGrade = &net.IPNet{IP: net.IPv4(100, 64, 0, 0), Mask: net.CIDRMask(10, 32)}
 
+// cloudMetadata lists well-known cloud instance metadata endpoints that reside
+// inside private/RFC-6598 ranges and must never be reached even with --allow-lan.
+var cloudMetadata = []net.IP{
+	net.IPv4(100, 100, 100, 200), // Alibaba Cloud IMDS
+	net.IPv4(192, 0, 0, 192),     // Oracle / shared metadata
+	net.ParseIP("fd00:ec2::254"), // AWS IPv6 IMDS
+}
+
+func isMetadataIP(ip net.IP) bool {
+	for _, m := range cloudMetadata {
+		if m != nil && ip.Equal(m) {
+			return true
+		}
+	}
+	return false
+}
+
 // inScope reports whether an address a connection is about to be opened to is
 // one the scope lets a route lead to. Link-local addresses are in no scope:
 // nothing a person offers lives there, and the metadata services of cloud
@@ -38,7 +55,7 @@ func inScope(ip net.IP, scope int) bool {
 	switch {
 	case scope == scopeAny:
 		return true
-	case ip == nil || ip.IsUnspecified() || ip.IsMulticast() || ip.IsLinkLocalUnicast() || ip.Equal(net.IPv4bcast):
+	case ip == nil || ip.IsUnspecified() || ip.IsMulticast() || ip.IsLinkLocalUnicast() || ip.Equal(net.IPv4bcast) || isMetadataIP(ip):
 		return false
 	case ip.IsLoopback():
 		return true

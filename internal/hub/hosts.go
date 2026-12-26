@@ -132,11 +132,12 @@ func (h *Hub) served(label string) (id, mode string, owner int64) {
 }
 
 type routeKey struct{}
+type controllerKey struct{}
 
 // host serves a name under the tunnel domain.
 func (h *Hub) host(w http.ResponseWriter, r *http.Request, label string) {
 	cfg := h.Cfg.Load()
-	from := cfg.Caller(r)
+	from := bucket(cfg.Caller(r))
 	if !h.Meter.Allow("web/"+from, 2400, time.Minute) {
 		plainly(w, cfg, 429, "请求过于频繁，请稍后再试。")
 		return
@@ -183,16 +184,14 @@ func (h *Hub) host(w http.ResponseWriter, r *http.Request, label string) {
 	}
 	// The limits the hub's own pages are served under would cut a download or
 	// an upload off after seconds. A request to a service may take as long as
-	// it keeps moving.
+	// it keeps moving. Deadlines are cleared only after the backend actually
+	// responds 101 Switching Protocols (in ModifyResponse), never on request
+	// headers alone.
 	rc := http.NewResponseController(w)
-	r = r.WithContext(context.WithValue(r.Context(), routeKey{}, id))
-	if upgrading(r) {
-		// From the switch on, the stream is watched by the relay like any other.
-		_ = rc.SetReadDeadline(time.Time{})
-		_ = rc.SetWriteDeadline(time.Time{})
-		h.proxy.ServeHTTP(w, r)
-		return
-	}
+	_ = rc.SetWriteDeadline(time.Now().Add(headerWait + stallLimit))
+	ctx := context.WithValue(r.Context(), routeKey{}, id)
+	ctx = context.WithValue(ctx, controllerKey{}, rc)
+	r = r.WithContext(ctx)
 	if r.Body != nil {
 		r.Body = &pacedBody{r.Body, rc}
 	}
@@ -227,6 +226,11 @@ type paced struct {
 	rc *http.ResponseController
 }
 
+func (p *paced) WriteHeader(code int) {
+	_ = p.rc.SetWriteDeadline(time.Now().Add(stallLimit))
+	p.ResponseWriter.WriteHeader(code)
+}
+
 func (p *paced) Write(b []byte) (int, error) {
 	_ = p.rc.SetWriteDeadline(time.Now().Add(stallLimit)) // a server without deadlines serves without them
 	return p.ResponseWriter.Write(b)
@@ -252,7 +256,7 @@ func (p *pacedBody) Read(b []byte) (int, error) {
 // an answer that is good once, within a minute, on that one host.
 func (h *Hub) pass(w http.ResponseWriter, r *http.Request) {
 	cfg := h.Cfg.Load()
-	from := cfg.Caller(r)
+	from := bucket(cfg.Caller(r))
 	if !h.Meter.Allow("ip/"+from, 900, time.Minute) {
 		plainly(w, cfg, 429, "请求过于频繁，请稍后再试。")
 		return
@@ -361,6 +365,17 @@ func (h *Hub) unpass(session string) {
 	h.Fmu.Unlock()
 }
 
+// unpassUser ends every pass belonging to uid when the account is disabled.
+func (h *Hub) unpassUser(uid int64) {
+	h.Fmu.Lock()
+	for k, p := range h.passes {
+		if p.user == uid {
+			delete(h.passes, k)
+		}
+	}
+	h.Fmu.Unlock()
+}
+
 // --- passing requests on -----------------------------------------------------------
 
 // declinedError is a stream the relay did not open, with its reason.
@@ -421,6 +436,31 @@ func (h *Hub) newProxy() *httputil.ReverseProxy {
 		ModifyResponse: func(res *http.Response) error {
 			// The name is served from here and from nowhere else.
 			res.Header.Del("Alt-Svc")
+			// Never let a backend service overwrite or shadow the hub pass cookie.
+			if cookies := res.Header.Values("Set-Cookie"); len(cookies) > 0 {
+				keptCookies := cookies[:0]
+				for _, c := range cookies {
+					name, _, _ := strings.Cut(strings.TrimSpace(c), "=")
+					low := strings.ToLower(strings.TrimSpace(name))
+					if low == "wb_pass" || low == "__host-wb_pass" {
+						continue
+					}
+					keptCookies = append(keptCookies, c)
+				}
+				if len(keptCookies) == 0 {
+					res.Header.Del("Set-Cookie")
+				} else {
+					res.Header["Set-Cookie"] = keptCookies
+				}
+			}
+			// Clear HTTP stall deadlines only once the backend truly switches
+			// protocols (101); from here on the relay tracks the stream's idle limit.
+			if res.StatusCode == http.StatusSwitchingProtocols && res.Request != nil {
+				if rc, ok := res.Request.Context().Value(controllerKey{}).(*http.ResponseController); ok {
+					_ = rc.SetReadDeadline(time.Time{})
+					_ = rc.SetWriteDeadline(time.Time{})
+				}
+			}
 			return nil
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, e error) {
@@ -468,7 +508,7 @@ func (h *Hub) dialService(ctx context.Context, _, address string) (net.Conn, err
 	outcome := make(chan byte, 1)
 	go func() {
 		defer far.Close()
-		if why := g.Carry(t, far, h.Cfg.Load().Limits.Streams, still, func() { outcome <- 0 }); why != 0 {
+		if why := g.CarryContext(ctx, t, far, h.Cfg.Load().Limits.Streams, still, func() { outcome <- 0 }); why != 0 {
 			outcome <- why // nothing was carried: ready was never called
 		}
 	}()

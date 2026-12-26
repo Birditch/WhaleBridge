@@ -314,6 +314,9 @@ func (h *Hub) disable(admin *hubUser, uid int64, off bool, origin string) (*hubU
 	if off && uid == admin.ID {
 		return nil, refusal(409, "conflict", "不能停用自己的账号。")
 	}
+	if off && h.Cfg.Load().admin(u) {
+		return nil, refusal(409, "conflict", "不能停用管理员账号。")
+	}
 	flag := 0
 	if off {
 		flag = 1
@@ -342,6 +345,7 @@ func (h *Hub) disable(admin *hubUser, uid int64, off bool, origin string) (*hubU
 	}
 	h.Mu.Unlock()
 	if off {
+		h.unpassUser(uid)
 		h.cut(func(route, _ string) bool { return routes[route] })
 		h.Audit(admin.ID, "user.disable", strconv.FormatInt(uid, 10), origin)
 	} else {

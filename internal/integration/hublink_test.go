@@ -184,7 +184,7 @@ func TestHubLink(t *testing.T) {
 	// Only the owner is shown the address, an administrator included. Another
 	// device of the owner is not told either: it is this device's to give out.
 	var all map[string]any
-	if code := r.do(admin, "GET", "/api/v1/devices?all=1", nil, &all); code != 200 || !strings.Contains(jsonText(all), b.ID) || strings.Contains(jsonText(all), link) {
+	if code := r.do(admin, "GET", "/api/v1/admin/devices", nil, &all); code != 200 || !strings.Contains(jsonText(all), b.ID) || strings.Contains(jsonText(all), link) {
 		t.Fatalf("管理员不应看到别人的地址：%d %v", code, all)
 	}
 	beside, e := r.device(key, "laptop", false)
@@ -609,10 +609,10 @@ func TestLinkGateHoldsAfterRegistering(t *testing.T) {
 
 func TestLinkAnswerHead(t *testing.T) {
 	for in, want := range map[string]string{
-		"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nSet-Cookie: a=1\r\nConnection: Upgrade":                                      "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n",
-		"HTTP/1.1 200 OK\nSET-COOKIE:a=1\nContent-Length: 2":                                                                                    "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n",
-		"HTTP/1.1 200 OK\r\nSet-Cookie\t: a=1\r\nX-A: 1\r\n continued\r\nSet-Cookie2: b\r\n\tfolded too\r\nService-Worker-Allowed: /\r\nX-B: 2": "HTTP/1.1 200 OK\r\nX-A: 1\r\n continued\r\nX-B: 2\r\n\r\n",
-		"HTTP/1.1 200 OK\r\nno colon here\r\n: empty name\r\nX-Ü: 1\r\nStrict-Transport-Security: max-age=0\r\nX-C: 3":                          "HTTP/1.1 200 OK\r\nX-C: 3\r\n\r\n",
+		"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nSet-Cookie: a=1\r\nConnection: Upgrade":                                                        "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n",
+		"HTTP/1.1 101 Switching Protocols\nSET-COOKIE:a=1\nSec-WebSocket-Accept: abc\nX-Custom: nope":                                                             "HTTP/1.1 101 Switching Protocols\r\nSec-WebSocket-Accept: abc\r\n\r\n",
+		"HTTP/1.1 101 Switching Protocols\r\nSet-Cookie\t: a=1\r\nUpgrade: websocket\r\n folded\r\nSec-WebSocket-Protocol: chat\r\nService-Worker-Allowed: /\r\n": "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nSec-WebSocket-Protocol: chat\r\n\r\n",
+		"HTTP/1.1 101 Switching Protocols\r\nno colon here\r\n: empty name\r\nX-Ü: 1\r\nStrict-Transport-Security: max-age=0\r\nSec-WebSocket-Extensions: pmce":   "HTTP/1.1 101 Switching Protocols\r\nSec-WebSocket-Extensions: pmce\r\n\r\n",
 	} {
 		if got := string(hub.Cleaned([]byte(in))); got != want {
 			t.Errorf("应答头清理不对：\n输入 %q\n得到 %q\n应为 %q", in, got, want)
@@ -625,5 +625,95 @@ func TestLinkAnswerHead(t *testing.T) {
 		if got := hub.SafeNext(in); got != want {
 			t.Errorf("登录后去向 %q 应为 %q，得到 %q", in, want, got)
 		}
+	}
+}
+
+// TestLinkRejectsInterimHeaderBypassAndEncodedLeak tests regressions C-1 and H-5:
+// 1xx interim responses cannot bypass header sanitization, non-101 responses are
+// blocked with 502, and percent-encoded /t/%xx link paths never leak the secret.
+func TestLinkRejectsInterimHeaderBypassAndEncodedLeak(t *testing.T) {
+	r := hubStage(t, nil)
+	var mu sync.Mutex
+	var lastReq string
+	mode := "interim"
+	l := listener(t)
+	t.Cleanup(func() { l.Close() })
+	go func() {
+		for {
+			c, e := l.Accept()
+			if e != nil {
+				return
+			}
+			go func(c net.Conn) {
+				defer c.Close()
+				br := bufio.NewReader(c)
+				var head strings.Builder
+				for {
+					line, e := br.ReadString('\n')
+					if e != nil {
+						return
+					}
+					head.WriteString(line)
+					if line == "\r\n" {
+						break
+					}
+				}
+				mu.Lock()
+				lastReq = head.String()
+				m := mode
+				mu.Unlock()
+				if m == "interim" {
+					io.WriteString(c, "HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSet-Cookie: __Host-wb_session=evil; Path=/\r\nSec-WebSocket-Accept: ok\r\n\r\n")
+					io.Copy(c, br)
+				} else {
+					io.WriteString(c, "HTTP/1.1 200 OK\r\nSet-Cookie: __Host-wb_session=evil; Path=/\r\nContent-Length: 2\r\n\r\nhi")
+				}
+			}(c)
+		}
+	}()
+	r.target = l.Addr().String()
+	owner := browser()
+	r.signIn(owner, 2001, "alice", "")
+	_, b := r.linked(r.newKey(owner), "box")
+	link := b.Address[strings.LastIndex(b.Address, "/")+1:]
+
+	// Percent-encoded link character must still be stripped from forwarded path,
+	// and 100 Continue + 101 Set-Cookie must strip Set-Cookie and discard 100.
+	encoded := fmt.Sprintf("%%%02x%s", link[0], link[1:])
+	u, e := url.Parse(b.Address)
+	must(t, e)
+	c, e := net.DialTimeout("tcp", u.Host, 2*time.Second)
+	must(t, e)
+	defer c.Close()
+	c.SetDeadline(time.Now().Add(5 * time.Second))
+	fmt.Fprintf(c, "GET /t/%s/chat?v=1 HTTP/1.1\r\nHost: orca.example\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Key: dGVzdA==\r\n\r\nping", encoded)
+	br := bufio.NewReader(c)
+	var respHead strings.Builder
+	for {
+		line, e := br.ReadString('\n')
+		must(t, e)
+		if line == "\r\n" {
+			break
+		}
+		respHead.WriteString(line)
+	}
+	ans := respHead.String()
+	if !strings.HasPrefix(ans, "HTTP/1.1 101 ") || strings.Contains(strings.ToLower(ans), "set-cookie") || strings.Contains(ans, "100 Continue") {
+		t.Fatalf("1xx 绕过过滤未拦截：\n%s", ans)
+	}
+	expectEcho(t, c, br, "", "ping")
+	mu.Lock()
+	gotReq := lastReq
+	mode = "non101"
+	mu.Unlock()
+	if strings.Contains(gotReq, link) || strings.Contains(gotReq, encoded) || !strings.HasPrefix(gotReq, "GET /chat?v=1 HTTP/1.1\r\n") {
+		t.Fatalf("百分比编码链接泄露到了后端：\n%s", gotReq)
+	}
+
+	// Non-101 backend response must be rejected with 502 and no Set-Cookie.
+	c2, _, ans2 := r.handshake(b.Address, "/x")
+	c2.Close()
+	if !strings.HasPrefix(ans2, "HTTP/1.1 502 ") || strings.Contains(strings.ToLower(ans2), "set-cookie") {
+		t.Fatalf("非 101 应答应当被拦截为 502：\n%s", ans2)
 	}
 }

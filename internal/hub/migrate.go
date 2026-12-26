@@ -51,7 +51,7 @@ func (s *hubStore) migrate1() error {
 		bridges = append(bridges, b)
 		return e
 	}, "SELECT id, uid, name, created, paused, link FROM wb_bridges ORDER BY created, id"); e != nil {
-		if !s.Missing("wb_bridges") {
+		if !s.missing("wb_bridges") {
 			return e
 		}
 		bridges = nil
@@ -62,7 +62,7 @@ func (s *hubStore) migrate1() error {
 		identities = append(identities, i)
 		return e
 	}, "SELECT id, bridge, role, label, fingerprint, created, expires FROM wb_identities ORDER BY created, id"); e != nil {
-		if !s.Missing("wb_identities") {
+		if !s.missing("wb_identities") {
 			return e
 		}
 		identities = nil
@@ -143,8 +143,8 @@ func (s *hubStore) migrate1() error {
 	})
 }
 
-// Missing reports whether a table is not there.
-func (s *hubStore) Missing(table string) bool {
+// missing reports whether a table is not there.
+func (s *hubStore) missing(table string) bool {
 	var n int
 	return s.Row([]any{&n}, "SELECT COUNT(*) FROM "+table+" WHERE 1 = 0") != nil
 }

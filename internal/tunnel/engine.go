@@ -797,4 +797,7 @@ func (g *Engine) peer(name string, f func(*PeerState)) {
 		g.peers[name] = p
 	}
 	f(p)
+	if p.Conns <= 0 && p.presence <= 0 {
+		delete(g.peers, name)
+	}
 }

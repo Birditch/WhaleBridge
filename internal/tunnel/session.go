@@ -223,7 +223,11 @@ func (s *session) pump(dst, src net.Conn, bytes *atomic.Int64) {
 		}
 		if e != nil {
 			if e == io.EOF { //nolint:errorlint // only the plain end of input closes a direction cleanly; anything wrapping it is a failure
-				if e = dst.(interface{ CloseWrite() error }).CloseWrite(); e == nil {
+				if cw, ok := dst.(interface{ CloseWrite() error }); ok {
+					if e = cw.CloseWrite(); e == nil {
+						return
+					}
+				} else {
 					return
 				}
 			}

@@ -15,8 +15,6 @@ type relaySeen struct {
 	ID      string  `json:"id"`
 	Address string  `json:"address"`
 	Region  *string `json:"region"`
-	Version string  `json:"version"`
-	Since   string  `json:"since"`
 	Default bool    `json:"default"`
 }
 
@@ -53,7 +51,7 @@ func cmdRelayList(ctx context.Context, args []string) error {
 		if r.Address == m.State.Relay {
 			mark = "  ← 这台设备在用"
 		}
-		fmt.Printf("%s  %s  %s  whale %s%s\n", r.ID, r.Address, region, platform.Plain(r.Version), mark)
+		fmt.Printf("%s  %s  %s%s\n", r.ID, r.Address, region, mark)
 	}
 	return nil
 }

@@ -58,7 +58,8 @@ var ErrOutdated = refusal(426, "upgrade_required", "这个版本的 whale 太旧
 type hubGrant struct {
 	code, poll              string // what the person confirms, and the digest of what the command line asks with
 	name, platform, version string
-	From                    string
+	From                    string // exact IP shown to the user approving the device
+	bucket                  string // normalized rate-limit bucket (IPv6 /64)
 	resume                  string // the device this machine was before its key was taken away
 	replace, named          bool
 	Expires                 time.Time
@@ -156,7 +157,7 @@ func (c *hubCall) cliStart() {
 		c.fail(refusal(503, "unavailable", "这个门户还没有配置 GitHub 登录。"))
 		return
 	}
-	if !h.Meter.Allow("cli/"+c.from, 20, 10*time.Minute) {
+	if !h.Meter.Allow("cli/"+c.bucket, 20, 10*time.Minute) {
 		c.fail(refusal(429, "rate_limited", "登录请求过于频繁，请稍后再试。"))
 		return
 	}
@@ -172,7 +173,7 @@ func (c *hubCall) cliStart() {
 		in.Version = ""
 	}
 	secret := "wbd_" + hubapi.Token(32)
-	g := &hubGrant{poll: Digest(secret), name: name, platform: in.Platform, version: in.Version, From: c.from,
+	g := &hubGrant{poll: Digest(secret), name: name, platform: in.Platform, version: in.Version, From: c.from, bucket: c.bucket,
 		resume: in.Resume, replace: in.Replace, named: in.Named, Expires: time.Now().Add(grantLife)}
 	h.Fmu.Lock()
 	// One origin holds a few sign-ins at a time. Starting another gives up the
@@ -181,7 +182,7 @@ func (c *hubCall) cliStart() {
 	var oldest *hubGrant
 	held := 0
 	for _, other := range h.Grants {
-		if other.From == g.From && other.state == 0 {
+		if other.bucket == g.bucket && other.state == 0 {
 			if held++; oldest == nil || other.Expires.Before(oldest.Expires) {
 				oldest = other
 			}
@@ -220,7 +221,7 @@ func (c *hubCall) cliPoll() {
 	}
 	// Being asked too often is not the same as having nothing to say: the
 	// machine keeps waiting.
-	if !h.Meter.Allow("poll/"+c.from, 600, time.Minute) {
+	if !h.Meter.Allow("poll/"+c.bucket, 600, time.Minute) {
 		c.fail(refusal(429, "rate_limited", "请求过于频繁，请稍后再试。"))
 		return
 	}
@@ -467,15 +468,20 @@ func (h *Hub) TicketOwner(secret string) (*hubUser, *Ticket, *hubError) {
 	if t == nil {
 		return nil, nil, bad
 	}
+	cfg := h.Cfg.Load()
 	h.Mu.RLock()
-	u := h.Users[t.user]
-	gone := u == nil || u.Disabled
+	orig := h.Users[t.user]
+	var snap hubUser
+	allowed := false
+	if orig != nil && !orig.Disabled && cfg.Welcome(orig.Login, orig.ID) {
+		snap, allowed = *orig, true
+	}
 	h.Mu.RUnlock()
-	if gone || !h.Cfg.Load().Welcome(u.Login, u.ID) {
+	if !allowed {
 		h.Spend(t, false)
 		return nil, nil, bad
 	}
-	return u, t, nil
+	return &snap, t, nil
 }
 
 // Spend retires a ticket once it has enrolled its machine. When the attempt

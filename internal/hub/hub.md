@@ -6,10 +6,9 @@
 
 - 门户：{{HUB}}
 - 控制台：{{HUB}}/app
-- 门户版本：{{VERSION}}
 - 源代码：{{REPO}}
 
-设备需要能访问 {{HUB}} 和 {{RELAY}}（TCP，只出站）。
+设备只需要能主动向外连接门户及登录后下发的中继地址（TCP，只出站）。
 
 ## 概念
 
@@ -169,7 +168,7 @@ curl -fsS -H "Authorization: Bearer $WHALE_KEY" {{HUB}}/api/v1/me
 
 | 方法与路径 | 权限 | 说明 |
 |---|---|---|
-| `GET /public/summary` | 无 | 门户的公开数字 |
+| `GET /public/summary` | 无 | 门户的公开能力与登录状态 |
 | `GET /me` | read | 账号、上限和本月用量 |
 | `GET /devices` | read | `{"devices":[…]}`，每台设备带着它的服务 |
 | `GET /devices/{id}` | read | 一台设备 |
@@ -182,7 +181,7 @@ curl -fsS -H "Authorization: Bearer $WHALE_KEY" {{HUB}}/api/v1/me
 | `POST /services/{id}/probe` | read | 立刻探测一次：`{"state","at","ms","error"}` |
 | `POST /services/{id}/address` | manage | 更换地址，旧地址立即失效。`private` 服务返回 409 |
 | `DELETE /services/{id}` | manage | 删除服务 |
-| `GET /relays` | read | `{"relays":[{"id","address","region","version","since","default"}]}` |
+| `GET /relays` | read | `{"relays":[{"id","address","region","default"}]}` |
 | `POST /enroll` | enroll | 登记设备，见下文 |
 
 `allow` 是设备 id 或名字的数组，空数组表示账号里的全部设备。`mode` 和 `allow` 只能收紧，放宽返回 403。
@@ -270,7 +269,7 @@ curl -fsS -X PATCH -H "Authorization: Bearer $WHALE_KEY" \
 | `门户拒绝了登记：这个名字已经登记了一台设备` | 是同一台设备重装就加 `--replace`，否则用 `--name` 换个名字 |
 | 状态是“目标没有在运行” | 启动那个程序，或用 `whale service update 服务 --target 端口` 改端口 |
 | 状态是“设备不在线” | 在那台设备上运行 `whale status`；后台服务没有运行就 `whale start` |
-| 连不上中继 | 运行 `whale netcheck`，确认网络允许访问 {{RELAY}} |
+| 连不上中继 | 运行 `whale netcheck`，确认网络允许向外连接中继端口 |
 | 登记已失效 | 设备被移除、吊销或接替了。重新运行 `whale login` |
 | 账号已被停用 | 登记仍然保留。联系门户的管理员，不要重新登记 |
 | 其他 | 运行 `whale doctor`，再看 `whale logs` |

@@ -115,6 +115,47 @@ func (s *Service) Vitals() vitals {
 	return v
 }
 
+// OperationalVitals is the relay's operational health and traffic summary
+// without host OS, Go runtime, memory, CPU, or file-descriptor internals.
+type OperationalVitals struct {
+	Since         any     `json:"since"`
+	Limit         int     `json:"limit"`
+	Slots         int     `json:"slots"`
+	Visitors      int     `json:"visitors"`
+	Waiting       int     `json:"waiting"`
+	Handshakes    int     `json:"handshaking"`
+	Standby       int     `json:"standby"`
+	Routes        int     `json:"routes"`
+	Online        int     `json:"routesOnline"`
+	Ready         int     `json:"routesReady"`
+	Active        int     `json:"streamsActive"`
+	Streams       int64   `json:"streamsTotal"`
+	Up            int64   `json:"bytesUp"`
+	Down          int64   `json:"bytesDown"`
+	Accepted      int64   `json:"handshakesTotal"`
+	Resumed       int64   `json:"handshakesResumed"`
+	Reconnects    int64   `json:"reconnectsTotal"`
+	Anomalies     int64   `json:"anomaliesTotal"`
+	Failovers     int64   `json:"failoversTotal"`
+	QueueTimeouts int64   `json:"queueTimeoutsTotal"`
+	Setups        int64   `json:"setupsTotal"`
+	SetupSeconds  float64 `json:"setupSecondsTotal"`
+	RTT           float64 `json:"rttSecondsMean"`
+	Devices       int     `json:"devices"`
+}
+
+// Operational strips host/process internals so web consoles show only relay
+// capacity, traffic, and stability metrics.
+func (v vitals) Operational() OperationalVitals {
+	return OperationalVitals{
+		Since: v.Since, Limit: v.Limit, Slots: v.Slots, Visitors: v.Visitors, Waiting: v.Waiting,
+		Handshakes: v.Handshakes, Standby: v.Standby, Routes: v.Routes, Online: v.Online, Ready: v.Ready,
+		Active: v.Active, Streams: v.Streams, Up: v.Up, Down: v.Down, Accepted: v.Accepted, Resumed: v.Resumed,
+		Reconnects: v.Reconnects, Anomalies: v.Anomalies, Failovers: v.Failovers, QueueTimeouts: v.QueueTimeouts,
+		Setups: v.Setups, SetupSeconds: v.SetupSeconds, RTT: v.RTT, Devices: v.Devices,
+	}
+}
+
 // exposition renders a reading in the text format Prometheus collects.
 func (v vitals) exposition(w io.Writer) {
 	type sample struct {
@@ -122,7 +163,7 @@ func (v vitals) exposition(w io.Writer) {
 		value                    float64
 	}
 	list := []sample{
-		{"whalebridge_build_info", "gauge", "Version of the running program.", fmt.Sprintf(`version=%q,platform=%q,go=%q`, v.Version, v.Platform, v.Go), 1},
+		{"whalebridge_build_info", "gauge", "Version of the running program.", fmt.Sprintf(`version=%q`, v.Version), 1},
 		{"whalebridge_uptime_seconds", "gauge", "Seconds since the process started.", "", v.Uptime},
 		{"whalebridge_cpu_seconds_total", "counter", "Processor time used by the process.", "", v.CPU},
 		{"whalebridge_memory_bytes", "gauge", "Memory obtained from the system.", "", float64(v.Memory)},

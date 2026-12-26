@@ -2,109 +2,472 @@
 <html lang="zh-CN">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>鲸桥 · 中继管理</title>
+<title>鲸桥 · 中继本地控制台</title>
 <style>
-:root{color-scheme:light dark;--bg:#f5f7f7;--paper:#fff;--ink:#152024;--sub:#4d5b61;--line:#d9e0e2;--edge:#7d8b91;--accent:#0a5a6e;--on:#fff;--ok:#14663c;--soft:#e6f3eb;--warn:#855000;--sand:#fbf0dc}
-@media(prefers-color-scheme:dark){:root{--bg:#0f1415;--paper:#161d1f;--ink:#e5ebec;--sub:#a5b3b8;--line:#2a3437;--edge:#6f7f85;--accent:#7ccbdc;--on:#062028;--ok:#6fca97;--soft:#13301f;--warn:#e6b25f;--sand:#322710}}
-[hidden]{display:none!important}:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 system-ui,"PingFang SC",sans-serif}header{background:var(--paper);border-bottom:1px solid var(--line)}main,header>div{max-width:1100px;margin:auto;padding:0 26px}header>div,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}header>div{padding-block:12px}h1,h2,h3,p{margin:0}h1{display:flex;align-items:center;gap:12px;font-size:21px}h1 span{font-size:13px;color:var(--sub);font-weight:450}main{padding-bottom:60px}h2{font-size:19px;margin:30px 0 13px}h3{font-size:18px;overflow-wrap:anywhere}small,p,label{color:var(--sub);font-size:13px}button,a,input{font:inherit;border-radius:6px;border:1px solid var(--edge);color:var(--ink);background:var(--paper);padding:7px 13px}button,a{cursor:pointer;font-size:13px;font-weight:600;text-decoration:none}button:hover,a:hover{border-color:var(--accent);color:var(--accent)}article,section{border:1px solid var(--line);border-radius:8px;background:var(--paper);padding:20px 22px;margin-top:12px}#summary{margin:26px 0 6px;font-size:clamp(21px,4vw,28px);letter-spacing:-.6px;font-weight:650}b{font-variant-numeric:tabular-nums}em{font-style:normal;font-size:12px;font-weight:600;display:inline-block;padding:4px 10px;border-radius:20px;background:var(--soft);color:var(--ok)}.warn{background:var(--sand);color:var(--warn)}.metrics{margin:18px 0;display:grid;grid-template-columns:repeat(6,1fr);gap:12px}.metrics b{display:block;margin-top:3px;font-size:17px}.detail{border-top:1px solid var(--line);padding-top:13px;display:flex;gap:6px 24px;flex-wrap:wrap}#peers section{margin:0;border-radius:0;border-bottom:0}#peers section:first-child{border-radius:8px 8px 0 0}#peers section:last-child{border-bottom:1px solid var(--line);border-radius:0 0 8px 8px}#notice:not(:empty){padding:12px;margin-top:16px;border-radius:9px}dialog{background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:10px;max-width:min(400px,94vw);padding:24px}dialog::backdrop{background:#06263480}label,input{display:block;width:100%;margin:12px 0}input{font-size:16px}form>.row{margin-top:22px}#save{background:var(--accent);color:var(--on);border-color:var(--accent)}#failure{color:var(--warn)}#peers h3{font-size:16px}.muted{opacity:.64}footer{margin-top:25px}
-@media(max-width:800px){.metrics{grid-template-columns:repeat(3,1fr)}}
-@media(max-width:560px){main,header>div{padding-inline:15px}article,section{padding:16px}.metrics{grid-template-columns:repeat(2,1fr)}.metrics b{font-size:16px}h1 span{display:none}button{min-height:40px}#summary{font-size:22px}}
+:root{
+  color-scheme:light dark;
+  --bg:light-dark(#f4f7f9,#070c11);
+  --paper:light-dark(#ffffff,#0e1720);
+  --sunk:light-dark(#eef3f6,#0a1118);
+  --glass:light-dark(rgba(255,255,255,.86),rgba(10,17,24,.84));
+  --ink:light-dark(#0d1b24,#edf3f7);
+  --sub:light-dark(#425563,#9bb0bf);
+  --line:light-dark(rgba(13,35,50,.1),rgba(148,198,224,.13));
+  --edge:light-dark(rgba(13,35,50,.22),rgba(148,198,224,.26));
+  --accent:light-dark(#076478,#38bdf8);
+  --accent2:light-dark(#097990,#2dd4bf);
+  --accw:light-dark(#e3f4f8,rgba(56,189,248,.13));
+  --acc-border:light-dark(rgba(7,100,120,.28),rgba(56,189,248,.34));
+  --on:light-dark(#ffffff,#041720);
+  --ok:light-dark(#0b7344,#34d399);
+  --soft:light-dark(#e5f7ee,rgba(52,211,153,.13));
+  --ok-b:light-dark(rgba(11,115,68,.26),rgba(52,211,153,.3));
+  --warn:light-dark(#9a5404,#fbbf24);
+  --sand:light-dark(#fef5e4,rgba(251,191,36,.13));
+  --warn-b:light-dark(rgba(154,84,4,.28),rgba(251,191,36,.32));
+  --sh-1:light-dark(rgba(10,26,38,.06),rgba(0,0,0,.38));
+  --sh-2:light-dark(rgba(10,26,38,.11),rgba(0,0,0,.55));
+  --shadow-sm:0 1px 2px var(--sh-1);
+  --shadow-md:0 8px 24px -6px var(--sh-2),0 2px 6px var(--sh-1);
+}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+[hidden]{display:none!important}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+*{box-sizing:border-box}
+body{
+  margin:0;background:var(--bg);color:var(--ink);
+  font:15px/1.6 -apple-system,BlinkMacSystemFont,"SF Pro Text","Inter","PingFang SC","Noto Sans SC","Microsoft YaHei",system-ui,sans-serif;
+  -webkit-font-smoothing:antialiased;min-height:100vh;display:flex;flex-direction:column;
+}
+header{
+  position:sticky;top:0;z-index:20;
+  background:var(--glass);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+  border-top:3px solid var(--accent);
+  border-bottom:1px solid var(--line);
+}
+main,header>div{max-width:1120px;width:100%;margin:auto;padding:0 24px}
+header>div,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header>div{min-height:62px;padding-block:8px}
+h1,h2,h3,p{margin:0}
+h1{display:flex;align-items:center;gap:10px;font-size:18px;font-weight:720;letter-spacing:-.02em}
+.mark{
+  display:inline-flex;align-items:center;justify-content:center;
+  width:36px;height:36px;border-radius:10px;
+  background:var(--accw);border:1px solid var(--acc-border);flex:none;
+}
+.badge{
+  display:inline-flex;align-items:center;padding:2px 9px;border-radius:999px;
+  font-size:11.5px;font-weight:660;background:var(--accw);color:var(--accent);border:1px solid var(--acc-border);
+}
+.tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.seg{display:inline-flex;padding:2px;border-radius:999px;background:var(--sunk);border:1px solid var(--line);gap:2px}
+.seg button{
+  border:0;background:transparent;box-shadow:none;padding:4px 10px;min-height:28px;
+  border-radius:999px;font-size:12px;font-weight:620;color:var(--sub);
+}
+.seg button[aria-pressed=true]{background:var(--paper);color:var(--accent);box-shadow:var(--shadow-sm)}
+main{padding-bottom:64px;flex:1}
+h2{font-size:18px;font-weight:700;letter-spacing:-.015em;margin:30px 0 12px}
+h3{font-size:17px;font-weight:660;overflow-wrap:anywhere}
+small,p,label{color:var(--sub);font-size:13.5px}
+button,a,input{
+  font:inherit;border-radius:8px;border:1px solid var(--edge);
+  color:var(--ink);background:var(--paper);padding:7px 14px;
+  transition:border-color .15s ease,color .15s ease,background-color .15s ease;
+}
+button,a{cursor:pointer;font-size:13.5px;font-weight:600;text-decoration:none;display:inline-flex;align-items:center;gap:6px;box-shadow:var(--shadow-sm)}
+button:hover:not(:disabled),a:hover{border-color:var(--accent);color:var(--accent)}
+button:disabled{opacity:.52;cursor:not-allowed}
+article,section{
+  border:1px solid var(--line);border-radius:12px;background:var(--paper);
+  padding:20px 22px;margin-top:14px;box-shadow:var(--shadow-sm);
+}
+#summary{margin:28px 0 6px;font-size:clamp(22px,4vw,30px);letter-spacing:-.025em;font-weight:740}
+b{font-variant-numeric:tabular-nums}
+em{
+  font-style:normal;font-size:12.5px;font-weight:620;display:inline-flex;
+  padding:3px 11px;border-radius:999px;background:var(--soft);color:var(--ok);border:1px solid var(--ok-b);
+}
+.warn{background:var(--sand);color:var(--warn);border:1px solid var(--warn-b)}
+.metrics{margin:16px 0;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px}
+.metrics>div{padding:10px 12px;border-radius:8px;background:var(--sunk);border:1px solid var(--line)}
+.metrics b{display:block;margin-top:4px;font-size:16.5px;color:var(--ink)}
+.detail{border-top:1px solid var(--line);padding-top:13px;display:flex;gap:8px 22px;flex-wrap:wrap}
+#peers section{margin:0;border-radius:0;border-bottom:0;box-shadow:none}
+#peers section:first-child{border-radius:12px 12px 0 0}
+#peers section:last-child{border-bottom:1px solid var(--line);border-radius:0 0 12px 12px}
+#notice:not(:empty){padding:12px 16px;margin-top:18px;border-radius:10px;font-size:14px;font-weight:520}
+dialog{
+  background:var(--paper);color:var(--ink);border:1px solid var(--edge);
+  border-radius:16px;width:min(440px,94vw);padding:24px 26px;box-shadow:var(--shadow-md);
+}
+dialog::backdrop{background:rgba(5,12,18,.6);backdrop-filter:blur(4px)}
+label,input{display:block;width:100%;margin:12px 0}
+input{font-size:15px}
+.chk{display:flex;align-items:center;gap:8px;margin:14px 0}
+.chk input{width:18px;height:18px;margin:0;accent-color:var(--accent)}
+.chk label{margin:0;width:auto;color:var(--ink);font-weight:560}
+form>.row{margin-top:22px;padding-top:16px;border-top:1px solid var(--line);justify-content:flex-end}
+#save{background:linear-gradient(135deg,var(--accent),var(--accent2));color:var(--on);border-color:transparent}
+#failure{color:var(--warn);font-weight:560}
+#peers h3{font-size:16px}
+footer{margin-top:32px;padding-top:16px;border-top:1px solid var(--line)}
+footer p+p{margin-top:4px}
+@media(max-width:860px){.metrics{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:560px){
+  main,header>div{padding-inline:16px}
+  article,section{padding:16px}
+  .metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+  button{min-height:38px}
+  #summary{font-size:22px}
+}
 </style>
-<header><div><h1><svg aria-hidden="true" width="42" height="34" viewBox="0 0 48 38"><path fill="var(--accent)" d="M3 23Q19 4 33 21Q35 15 31 10Q38 9 40 15Q43 10 48 11Q47 19 40 21Q36 34 18 33Q7 32 3 23"/><g fill="none" stroke-width="2.4" stroke-linecap="round"><path stroke="var(--paper)" d="M4 25Q12 33 26 27"/><path stroke="var(--accent)" d="M21 9Q21 4 16 4M24 9Q24 3 29 2"/></g><circle cx="12" cy="21" r="1.8" fill="var(--paper)"/></svg>鲸桥 <span>WhaleBridge</span></h1><a download="whalebridge.json" href="/diagnose">导出诊断 ↓</a></div></header>
+<header>
+  <div>
+    <h1>
+      <span class="mark">
+        <svg aria-hidden="true" width="24" height="20" viewBox="0 0 48 38">
+          <path fill="var(--accent)" d="M3 23Q19 4 33 21Q35 15 31 10Q38 9 40 15Q43 10 48 11Q47 19 40 21Q36 34 18 33Q7 32 3 23"/>
+          <g fill="none" stroke-width="2.4" stroke-linecap="round">
+            <path stroke="var(--paper)" d="M4 25Q12 33 26 27"/>
+            <path stroke="var(--accent2)" d="M21 9Q21 4 16 4M24 9Q24 3 29 2"/>
+          </g>
+          <circle cx="12" cy="21" r="1.9" fill="var(--paper)"/>
+        </svg>
+      </span>
+      <b id="brandMain">鲸桥</b>
+      <span class="badge" id="brandBadge">中继本地控制台</span>
+    </h1>
+    <div class="tools">
+      <div class="seg" role="group" id="langGroup" aria-label="切换语言">
+        <button type="button" data-lang="zh" aria-pressed="true">中文</button>
+        <button type="button" data-lang="en" aria-pressed="false">EN</button>
+      </div>
+      <button type="button" id="themeBtn" aria-label="切换主题"></button>
+      <a download="whalebridge-relay.json" href="/diagnose" id="exportBtn">导出诊断 ↓</a>
+    </div>
+  </div>
+</header>
 <main>
-<div id="notice" role="alert" class="warn"></div>
-<div id="summary">正在读取连接状态…</div><div class="row"><p id="hint"></p><small id="clock"></small></div>
-<h2>整个中继</h2><section><div id="all" class="metrics"></div><p>通过门户登录的设备（编号 d-…）和它们的服务（编号 s-…）只计入这里的合计。请在门户的控制台里管理它们。</p></section>
-<h2>配置文件里的线路</h2><p id="none" hidden>bridge.yaml 里没有写线路。</p><div id="routes"></div>
-<div id="certs"><h2>配置文件里的身份</h2><div id="peers"></div></div>
-<footer><p>每 5 秒刷新。目标探测只验证能否建立 TCP 连接，不代表程序本身工作正常。</p><p>“正在直连”是中继安排好、此刻还连着的两台电脑：它们之间的数据不经过中继，不在连接数和流量里。</p><p>线路的授权和目标由配置文件决定。诊断里有设备标识和别名，分享前请检查。</p></footer>
+  <div id="notice" role="alert" class="warn"></div>
+  <div id="summary">正在读取连接状态…</div>
+  <div class="row"><p id="hint"></p><small id="clock"></small></div>
+  <h2 id="hRelay">整个中继</h2>
+  <section>
+    <div id="all" class="metrics"></div>
+    <p id="hubNote">通过门户登录的设备（编号 d-…）和它们的服务（编号 s-…）只计入这里的合计。请在门户的控制台里管理它们。</p>
+  </section>
+  <h2 id="hRoutes">配置文件里的线路</h2>
+  <p id="none" hidden>bridge.yaml 里没有写线路。</p>
+  <div id="routes"></div>
+  <div id="certs">
+    <h2 id="hCerts">配置文件里的身份</h2>
+    <div id="peers"></div>
+  </div>
+  <footer>
+    <p id="f1">每 5 秒刷新（页面隐藏时自动暂停）。目标探测只验证能否建立 TCP 连接，不代表程序本身工作正常。“正在直连”是中继安排好、此刻还连着的两台电脑：它们之间的数据不经过中继，不在连接数和流量里。</p>
+    <p id="f2">本页仅用于本地中继运维；线路授权和目标由配置文件决定。诊断快照包含设备标识与别名，分享前请检查。</p>
+  </footer>
 </main>
-<dialog id="editor"><form id="form">
-<h3 id="editName"></h3>
-<label>显示名称<input id="alias" maxlength="48" autocomplete="off"></label>
-<label id="capBox">并发上限，含排队请求。0 表示沿用全局限制<input id="cap" type="number" min="0" required></label>
-<p><input id="pause" type="checkbox" style="width:auto;display:inline;margin:0 8px 0 0"><label for="pause" style="display:inline">暂停并断开相关连接</label></p>
-<p id="failure" role="alert"></p>
-<div class="row"><button id="cancel" type="button">取消</button><button id="save">保存更改</button></div>
-</form></dialog>
+<dialog id="editor" aria-labelledby="editName">
+  <form id="form">
+    <h3 id="editName"></h3>
+    <label><span id="lblAlias">显示名称</span><input id="alias" maxlength="48" autocomplete="off"></label>
+    <label id="capBox"><span id="lblCap">并发上限，含排队请求。0 表示沿用全局限制</span><input id="cap" type="number" min="0" step="1"></label>
+    <div class="chk"><input id="pause" type="checkbox"><label for="pause" id="lblPause">暂停并断开相关连接</label></div>
+    <p id="failure" role="alert"></p>
+    <div class="row"><button id="cancel" type="button">取消</button><button id="save">保存更改</button></div>
+  </form>
+</dialog>
 <script>
-const by=id=>document.getElementById(id)
-const el=(tag,value,style)=>{const node=document.createElement(tag);node.textContent=value??'';if(style)node.className=style;return node}
-const box=(style,...nodes)=>{const n=el('div','',style);n.append(...nodes);return n}
-const date=v=>!v||v.startsWith('0001')?'暂无':new Date(v).toLocaleString('zh-CN',{hour12:false})
-const expiry=v=>!v?'证书待连接后读取':(Date.parse(v)-Date.now()<30*86400000?'⚠ 证书即将或已经到期 · ':'证书到期 ')+date(v)
-const amount=v=>{let i=0;while(v>=1024&&i<4){v/=1024;i++}return(i?v.toFixed(1):v)+' '+['B','KiB','MiB','GiB','TiB'][i]}
-let current
-function edit(rule,limit){
- const btn=el('button','编辑')
- btn.onclick=()=>{
- current=rule
- by('editName').textContent=rule.Key
- by('failure').textContent=''
- by('alias').value=rule.Alias
- by('capBox').hidden=rule.Key.startsWith('peer/')
- by('capBox').style.display=by('capBox').hidden?'none':'block'
- by('cap').max=limit
- by('cap').value=rule.Cap
- by('pause').checked=rule.Paused
- by('editor').showModal()
- }
- return btn
+const I18N = {
+  zh: {
+    docTitle: '鲸桥 · 中继本地控制台',
+    brandMain: '鲸桥',
+    brandBadge: '中继本地控制台',
+    langAria: '切换语言',
+    themeAria: '切换外观主题',
+    exportBtn: '导出诊断 ↓',
+    theme: { '': '外观: 自动', light: '外观: 浅色', dark: '外观: 深色' },
+    loading: '正在读取连接状态…',
+    hRelay: '整个中继',
+    hubNote: '通过门户登录的设备（编号 d-…）和它们的服务（编号 s-…）只计入这里的合计。请在门户的控制台里管理它们。',
+    hRoutes: '配置文件里的线路',
+    noRoutes: 'bridge.yaml 里没有写线路。',
+    hCerts: '配置文件里的身份',
+    f1: '每 5 秒刷新（页面隐藏时自动暂停）。目标探测只验证能否建立 TCP 连接，不代表程序本身工作正常。“正在直连”是中继安排好、此刻还连着的两台电脑：它们之间的数据不经过中继，不在连接数和流量里。',
+    f2: '本页仅用于本地中继运维；线路授权和目标由配置文件决定。诊断快照包含设备标识与别名，分享前请检查。',
+    lblAlias: '显示名称',
+    lblCap: '并发上限，含排队请求。0 表示沿用全局限制',
+    lblPause: '暂停并断开相关连接',
+    cancel: '取消',
+    save: '保存更改',
+    edit: '编辑',
+    conflict: '该项已有新版本，请关闭后重试。',
+    invalidCap: '并发上限必须是不超过全局限制的非负整数。',
+    saveErr: '保存失败，请检查字段和管理库。',
+    reloadFail: '配置更新失败，仍使用上一份有效配置。请运行 check。',
+    fetchFail: '无法读取中继状态，请检查登录和管理端口。下方数据可能已过期。',
+    unknownStatus: '状态未知',
+    summary: (devs, ready, total) => devs + ' 台门户设备在线' + (total ? '，' + ready + ' / ' + total + ' 条配置线路就绪' : ''),
+    relayHint: (limit, exp) => '单线并发上限 ' + limit + ' · ' + exp,
+    updatedAt: t => '更新于 ' + t,
+    noneDate: '暂无',
+    certWait: '证书待连接后读取',
+    certSoon: d => '⚠ 证书即将或已经到期 · ' + d,
+    certExp: d => '证书到期 ' + d,
+    allLabels: ['已连上的服务与线路', '其中可以访问', '活动 / 上限通道', '排队 / 累计连接', '正在直连', '启动以来的流量', '启动时间'],
+    states: { paused: '已暂停', ready: '通道就绪', offline: '设备离线', target: t => '目标' + t, noslot: '暂无可用通道' },
+    targets: { '可达': '可达', '不可达': '不可达', '未测': '未测', '未知': '未知' },
+    metrics: ['设备', '目标 TCP', '活动 / 空闲 / 排队', '正在直连', '双向流量', '心跳往返', '异常次数'],
+    online: '在线',
+    offline: '离线',
+    detail: (r, d) => [
+      '接入预热 ' + (r.Warm || 0) + ' · 弹性空闲 ' + (r.Extra || 0) + ' · TLS 恢复 ' + (r.Resumed || 0),
+      '最近探测 ' + d(r.Checked),
+      '成功转发 ' + d(r.LastOK),
+      '监测重连 ' + (r.Reconnects || 0) + ' 次 · ' + (r.ReconnectReason || '无中断记录'),
+      '最近异常 ' + (r.LastError ? r.LastError + ' · ' + d(r.ErrorAt) : '无'),
+    ],
+    roleDevice: '设备端',
+    roleAccess: '接入端',
+    authOk: '已授权',
+    sep: '、',
+    locale: 'zh-CN',
+  },
+  en: {
+    docTitle: 'WhaleBridge · Relay Local Console',
+    brandMain: 'WhaleBridge',
+    brandBadge: 'Relay Local Console',
+    langAria: 'Switch language',
+    themeAria: 'Switch color theme',
+    exportBtn: 'Export diagnostics ↓',
+    theme: { '': 'Theme: Auto', light: 'Theme: Light', dark: 'Theme: Dark' },
+    loading: 'Loading relay status…',
+    hRelay: 'Relay overview',
+    hubNote: 'Hub-enrolled devices (d-…) and services (s-…) are counted in the totals above. Manage them in the hub web console.',
+    hRoutes: 'Configured routes',
+    noRoutes: 'No static routes configured in bridge.yaml.',
+    hCerts: 'Configured identities',
+    f1: 'Refreshes every 5 seconds (pauses while tab is hidden). Target probes check TCP reachability only, not application health. “Direct” counts pairs of computers the relay has introduced and that are still connected: their data does not pass through the relay and is in none of the connection or traffic figures.',
+    f2: 'Local relay operator console; route permissions and targets come from config files. Diagnostic exports contain device IDs and aliases—review before sharing.',
+    lblAlias: 'Display name',
+    lblCap: 'Concurrency cap (including queued). 0 uses global limit',
+    lblPause: 'Pause and disconnect active streams',
+    cancel: 'Cancel',
+    save: 'Save changes',
+    edit: 'Edit',
+    conflict: 'This entry was modified elsewhere. Close and try again.',
+    invalidCap: 'Concurrency cap must be a non-negative integer within the global limit.',
+    saveErr: 'Save failed. Check the fields and management database.',
+    reloadFail: 'Config reload failed; still running previous valid config. Run check.',
+    fetchFail: 'Unable to read relay status. Check credentials and admin port—data below may be stale.',
+    unknownStatus: 'Status unknown',
+    summary: (devs, ready, total) => devs + ' hub device(s) online' + (total ? ' · ' + ready + ' / ' + total + ' static route(s) ready' : ''),
+    relayHint: (limit, exp) => 'Per-route limit ' + limit + ' · ' + exp,
+    updatedAt: t => 'Updated ' + t,
+    noneDate: 'N/A',
+    certWait: 'Certificate pending connection',
+    certSoon: d => '⚠ Cert expiring/expired · ' + d,
+    certExp: d => 'Cert expires ' + d,
+    allLabels: ['Connected routes', 'Reachable', 'Active / Limit', 'Queued / Total', 'Direct connections', 'Total traffic', 'Started at'],
+    states: { paused: 'Paused', ready: 'Ready', offline: 'Device offline', target: t => 'Target: ' + t, noslot: 'No idle slots' },
+    targets: { '可达': 'Reachable', '不可达': 'Unreachable', '未测': 'Untested', '未知': 'Unknown' },
+    metrics: ['Device', 'Target TCP', 'Active / Idle / Queued', 'Direct', 'Traffic', 'Heartbeat RTT', 'Retries'],
+    online: 'Online',
+    offline: 'Offline',
+    detail: (r, d) => [
+      'Warm ' + (r.Warm || 0) + ' · Extra idle ' + (r.Extra || 0) + ' · TLS resumed ' + (r.Resumed || 0),
+      'Last probe ' + d(r.Checked),
+      'Last OK ' + d(r.LastOK),
+      'Reconnects ' + (r.Reconnects || 0) + ' · ' + (r.ReconnectReason || 'No drops'),
+      'Last error ' + (r.LastError ? r.LastError + ' · ' + d(r.ErrorAt) : 'None'),
+    ],
+    roleDevice: 'Device',
+    roleAccess: 'Access',
+    authOk: 'Authorized',
+    sep: ', ',
+    locale: 'en-US',
+  },
 }
-by('cancel').onclick=()=>by('editor').close()
-by('form').onsubmit=async e=>{
- e.preventDefault()
- by('save').disabled=true
- try{
- const res=await fetch('/rule',{method:'POST',headers:{'Content-Type':'application/json','X-Whale-Admin':'edit'},body:JSON.stringify({...current,Alias:by('alias').value,Cap:Number(by('cap').value),Paused:by('pause').checked})})
- if(!res.ok)throw Error(res.status===409?'该项已有新版本，请关闭后重试。':'保存失败，请检查字段和管理库。')
- by('editor').close()
- await refresh()
- }catch(err){by('failure').textContent=err.message}
- finally{by('save').disabled=false}
+
+const by = id => document.getElementById(id)
+const el = (tag, value, cls) => { const n = document.createElement(tag); n.textContent = value ?? ''; if (cls) n.className = cls; return n }
+const box = (cls, ...nodes) => { const n = el('div', '', cls); n.append(...nodes); return n }
+const amount = v => {
+  let n = Number.isFinite(v) && v >= 0 ? v : 0
+  let i = 0
+  while (n >= 1024 && i < 4) { n /= 1024; i++ }
+  return (i ? n.toFixed(1) : n) + ' ' + ['B', 'KiB', 'MiB', 'GiB', 'TiB'][i]
 }
-function render(data,v){
- // A relay whose devices all come from the hub has no routes of its own, and says null.
- const routes=data.Routes||[],rules=data.Rules||{}
- by('notice').textContent=data.ReloadFailed?'配置更新失败，仍使用上一份有效配置。请运行 check。':''
- by('summary').textContent=v.devices+' 台门户设备在线'+(routes.length?'，'+routes.filter(r=>r.Ready).length+' / '+routes.length+' 条配置线路就绪':'')
- by('all').replaceChildren(...[['已连上的服务与线路',v.routesOnline+' / '+v.routes],['其中可以访问',v.routesReady],['进行中的连接',v.streamsActive],['正在直连',v.direct||0],['启动以来的连接',v.streamsTotal],['启动以来的流量',amount(v.bytesUp+v.bytesDown)],['启动时间',date(v.since)]].map(([k,x])=>box('',el('small',k),el('b',x))))
- by('none').hidden=routes.length>0
- by('hint').textContent='中继 v'+data.Version+' · '+expiry(data.Expires)
- by('clock').textContent='更新于 '+new Date().toLocaleTimeString()
- const certificates={}
- const cards=routes.map(r=>{
- const rule=rules['route/'+r.Name],node=el('article')
- Object.assign(certificates,r.Expires)
- const state=rule.Paused?'已暂停':r.Ready?'通道就绪':!r.Online?'设备离线':r.Target!=='可达'?'目标'+r.Target:'暂无可用通道'
- node.append(box('row',box('',el('h3',rule.Alias||r.Name),el('small',r.Name+' · '+r.Device+' → '+r.Access.join('、'))),box('row',el('em',state,r.Ready?'':'warn'),edit(rule,data.Limit))))
- const metrics=[['设备',r.Online?'在线':'离线'],['目标 TCP',r.Target],['活动 / 空闲 / 排队',[r.Active,r.Spare,r.Waiting].join(' / ')],['正在直连',r.Direct||0],['双向流量',amount(r.Bytes)],['心跳往返',r.Online?r.RTTms.toFixed(1)+' ms':'—'],['异常次数',r.Retries]]
- node.append(box('metrics',...metrics.map(([k,v])=>box('',el('small',k),el('b',v)))))
- node.append(box('detail',el('small','接入预热 '+r.Warm+' · 弹性空闲 '+r.Extra+' · TLS 恢复 '+r.Resumed),el('small','最近探测 '+date(r.Checked)),el('small','成功转发 '+date(r.LastOK)),el('small','监测重连 '+r.Reconnects+' 次 · '+(r.ReconnectReason||'无中断记录')),el('small','最近异常 '+(r.LastError?r.LastError+' · '+date(r.ErrorAt):'无'))))
- return node
- })
- by('routes').replaceChildren(...cards)
- by('certs').hidden=!Object.keys(rules).some(k=>k.startsWith('peer/'))
- by('peers').replaceChildren(...Object.values(rules).filter(r=>r.Key.startsWith('peer/')).map(rule=>{
- const id=rule.Key.slice(5),node=el('section','','row')
- const role=routes.some(r=>r.Device===id)?'设备端':'接入端'
- node.append(box('',el('h3',rule.Alias||id),el('small',role+' · '+id+' · '+expiry(certificates[id]))),box('row',el('em',rule.Paused?'已暂停':'已授权',rule.Paused?'warn':''),edit(rule,data.Limit)))
- return node
- }))
+
+let lang = 'zh'
+try {
+  const s = localStorage.getItem('wb-lang') || navigator.language || ''
+  if (/^en(?:[-_]|$)/i.test(s)) lang = 'en'
+} catch {}
+
+let theme = ''
+try {
+  theme = localStorage.getItem('wb-theme') || ''
+  if (theme) document.documentElement.dataset.theme = theme
+} catch {}
+
+let lastData = null, lastVitals = null, current = null, currentLimit = 0
+const T = () => I18N[lang]
+const date = v => !v || v.startsWith('0001') ? T().noneDate : new Date(v).toLocaleString(T().locale, { hour12: false })
+const expiry = v => !v ? T().certWait : (Date.parse(v) - Date.now() < 30 * 86400000 ? T().certSoon(date(v)) : T().certExp(date(v)))
+const mapTarget = v => T().targets[v] || v || T().targets['未知']
+const targetOK = v => v === '可达' || v === 'ok'
+
+function applyStatic() {
+  const t = T()
+  document.documentElement.lang = lang === 'en' ? 'en' : 'zh-CN'
+  document.title = t.docTitle
+  for (const id of ['brandMain', 'brandBadge', 'exportBtn', 'hRelay', 'hubNote', 'hRoutes', 'hCerts', 'f1', 'f2', 'lblAlias', 'lblCap', 'lblPause', 'cancel', 'save']) {
+    by(id).textContent = t[id]
+  }
+  by('langGroup').setAttribute('aria-label', t.langAria)
+  by('themeBtn').setAttribute('aria-label', t.themeAria)
+  by('none').textContent = t.noRoutes
+  by('themeBtn').textContent = t.theme[theme] || t.theme['']
+  for (const btn of by('langGroup').querySelectorAll('button')) {
+    btn.setAttribute('aria-pressed', String(btn.dataset.lang === lang))
+  }
+  if (lastData && lastVitals) render(lastData, lastVitals)
+  else by('summary').textContent = t.loading
 }
-let generation=0
-async function refresh(){
- const seq=++generation
- try{const [data,v]=await Promise.all(['/diagnose','/vitals'].map(async p=>{
- const response=await fetch(p,{cache:'no-store',signal:AbortSignal.timeout(4500)})
- if(!response.ok)throw Error()
- return response.json()
- }))
- if(seq===generation)render(data,v)
- }catch{if(seq===generation){by('notice').textContent='无法读取中继状态，请检查登录和管理端口。下方数据可能已过期。';by('summary').textContent='状态未知'}}
+
+for (const btn of by('langGroup').querySelectorAll('button')) {
+  btn.onclick = () => {
+    lang = btn.dataset.lang === 'en' ? 'en' : 'zh'
+    try { localStorage.setItem('wb-lang', lang) } catch {}
+    applyStatic()
+  }
 }
+
+by('themeBtn').onclick = () => {
+  theme = theme === '' ? 'light' : theme === 'light' ? 'dark' : ''
+  if (theme) document.documentElement.dataset.theme = theme
+  else delete document.documentElement.dataset.theme
+  try { localStorage.setItem('wb-theme', theme) } catch {}
+  applyStatic()
+}
+
+function edit(rule, limit) {
+  const btn = el('button', T().edit)
+  btn.type = 'button'
+  btn.onclick = () => {
+    current = rule
+    currentLimit = Number(limit) || 0
+    const isPeer = rule.Key.startsWith('peer/')
+    by('editName').textContent = rule.Key
+    by('failure').textContent = ''
+    by('alias').value = rule.Alias || ''
+    by('capBox').hidden = isPeer
+    by('cap').disabled = isPeer
+    by('cap').required = !isPeer
+    by('cap').max = String(currentLimit)
+    by('cap').value = String(Number(rule.Cap) || 0)
+    by('pause').checked = !!rule.Paused
+    by('editor').showModal()
+  }
+  return btn
+}
+
+by('cancel').onclick = () => by('editor').close()
+by('form').onsubmit = async e => {
+  e.preventDefault()
+  if (!current) return
+  const isPeer = current.Key.startsWith('peer/')
+  const capVal = isPeer ? 0 : Number(by('cap').value)
+  if (!isPeer && (!Number.isInteger(capVal) || capVal < 0 || (currentLimit > 0 && capVal > currentLimit))) {
+    by('failure').textContent = T().invalidCap
+    return
+  }
+  by('save').disabled = true
+  try {
+    const res = await fetch('/rule', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Whale-Admin': 'edit' },
+      body: JSON.stringify({ ...current, Alias: by('alias').value, Cap: capVal, Paused: by('pause').checked }),
+    })
+    if (!res.ok) throw Error(res.status === 409 ? T().conflict : T().saveErr)
+    by('editor').close()
+    await refresh()
+  } catch (err) {
+    by('failure').textContent = err.message
+  } finally {
+    by('save').disabled = false
+  }
+}
+
+function render(data, v) {
+  const t = T()
+  const routes = data.Routes || [], rules = data.Rules || {}
+  by('notice').textContent = data.ReloadFailed ? t.reloadFail : ''
+  by('summary').textContent = t.summary(v.devices || 0, routes.filter(r => r.Ready).length, routes.length)
+  const slotsStr = (v.streamsActive || 0) + ' / ' + (v.limit || data.Limit || 0)
+  const queueStr = (v.waiting || 0) + ' / ' + (v.streamsTotal || 0)
+  const allVals = [
+    (v.routesOnline || 0) + ' / ' + (v.routes || 0),
+    v.routesReady || 0,
+    slotsStr,
+    queueStr,
+    v.direct || 0,
+    amount((v.bytesUp || 0) + (v.bytesDown || 0)),
+    date(v.since),
+  ]
+  by('all').replaceChildren(...t.allLabels.map((k, i) => box('', el('small', k), el('b', allVals[i]))))
+  by('none').hidden = routes.length > 0
+  by('hint').textContent = t.relayHint(data.Limit || v.limit || 0, expiry(data.Expires))
+  by('clock').textContent = t.updatedAt(new Date().toLocaleTimeString(t.locale))
+  const certificates = {}
+  const cards = routes.map(r => {
+    const rule = rules['route/' + r.Name] || { Key: 'route/' + r.Name, Alias: '', Cap: 0, Paused: false }
+    const node = el('article')
+    if (r.Expires) Object.assign(certificates, r.Expires)
+    const state = rule.Paused ? t.states.paused : r.Ready ? t.states.ready : !r.Online ? t.states.offline : !targetOK(r.Target) ? t.states.target(mapTarget(r.Target)) : t.states.noslot
+    node.append(box('row', box('', el('h3', rule.Alias || r.Name), el('small', r.Name + ' · ' + r.Device + ' → ' + (r.Access || []).join(t.sep))), box('row', el('em', state, r.Ready ? '' : 'warn'), edit(rule, data.Limit))))
+    const rtt = r.Online && Number.isFinite(r.RTTms) ? r.RTTms.toFixed(1) + ' ms' : '—'
+    const vals = [r.Online ? t.online : t.offline, mapTarget(r.Target), [r.Active || 0, r.Spare || 0, r.Waiting || 0].join(' / '), r.Direct || 0, amount(r.Bytes || 0), rtt, r.Retries || 0]
+    node.append(box('metrics', ...t.metrics.map((k, i) => box('', el('small', k), el('b', vals[i])))))
+    node.append(box('detail', ...t.detail(r, date).map(s => el('small', s))))
+    return node
+  })
+  by('routes').replaceChildren(...cards)
+  by('certs').hidden = !Object.keys(rules).some(k => k.startsWith('peer/'))
+  by('peers').replaceChildren(...Object.values(rules).filter(r => r && r.Key && r.Key.startsWith('peer/')).map(rule => {
+    const id = rule.Key.slice(5), node = el('section', '', 'row')
+    const role = routes.some(r => r.Device === id) ? t.roleDevice : t.roleAccess
+    node.append(box('', el('h3', rule.Alias || id), el('small', role + ' · ' + id + ' · ' + expiry(certificates[id]))), box('row', el('em', rule.Paused ? t.states.paused : t.authOk, rule.Paused ? 'warn' : ''), edit(rule, data.Limit)))
+    return node
+  }))
+}
+
+let generation = 0
+async function refresh() {
+  if (document.hidden) return
+  const seq = ++generation
+  try {
+    const [data, v] = await Promise.all(['/diagnose', '/vitals'].map(async p => {
+      const response = await fetch(p, { cache: 'no-store', signal: AbortSignal.timeout(4500) })
+      if (!response.ok) throw Error()
+      return response.json()
+    }))
+    if (seq === generation) { lastData = data; lastVitals = v; render(data, v) }
+  } catch {
+    if (seq === generation) { by('notice').textContent = T().fetchFail; by('summary').textContent = T().unknownStatus }
+  }
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) refresh()
+})
+
+applyStatic()
 refresh()
-setInterval(refresh,5000)
+setInterval(refresh, 5000)
 </script>
 </html>

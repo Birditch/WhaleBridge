@@ -43,16 +43,12 @@ func (c *hubCall) me() {
 }
 
 func (c *hubCall) listDevices() {
-	h, all := c.h, c.r.URL.Query().Get("all") == "1"
-	if all && (c.key != nil || !c.cfg.admin(c.user)) {
-		c.fail(refusal(403, "forbidden", "只有管理员可以查看全部设备。"))
-		return
-	}
+	h := c.h
 	g := h.svc.Engine()
 	h.Mu.RLock()
 	var list []deviceCopy
 	for _, d := range h.Devices {
-		if all || d.User == c.user.ID {
+		if d.User == c.user.ID {
 			list = append(list, h.copyDevice(g, d))
 		}
 	}
@@ -60,9 +56,7 @@ func (c *hubCall) listDevices() {
 	sortDevices(list)
 	views := []any{}
 	for i := range list {
-		// An administrator sees whose it is, and not its addresses: those are
-		// the keys to what it offers.
-		views = append(views, list[i].view(all, !all))
+		views = append(views, list[i].view(false, true))
 	}
 	c.json(200, map[string]any{"devices": views})
 }

@@ -65,16 +65,46 @@ func (s *shelf) offered() string {
 // A shelf that holds a version answers for that version: a file it lacks
 // comes from the release page of the same one. The newest release may be
 // another, and its files would not go with the ones handed out here.
+const (
+	maxConcurrentDownloads = 64
+	maxDownloadsPerBucket  = 4
+)
+
+func (h *Hub) enterDownload(key string) bool {
+	h.dlMu.Lock()
+	defer h.dlMu.Unlock()
+	if h.dlByIP == nil {
+		h.dlByIP = map[string]int{}
+	}
+	if h.dlTotal >= maxConcurrentDownloads || h.dlByIP[key] >= maxDownloadsPerBucket {
+		return false
+	}
+	h.dlTotal++
+	h.dlByIP[key]++
+	return true
+}
+
+func (h *Hub) leaveDownload(key string) {
+	h.dlMu.Lock()
+	h.dlTotal--
+	if h.dlByIP[key]--; h.dlByIP[key] <= 0 {
+		delete(h.dlByIP, key)
+	}
+	h.dlMu.Unlock()
+}
+
 func (h *Hub) download(w http.ResponseWriter, r *http.Request) {
 	cfg := h.Cfg.Load()
 	secure(w, cfg)
-	c := &hubCall{h: h, w: w, r: r, cfg: cfg, from: cfg.Caller(r)}
+	from := cfg.Caller(r)
+	key := bucket(from)
+	c := &hubCall{h: h, w: w, r: r, cfg: cfg, from: from, bucket: key}
 	name, want := r.PathValue("name"), r.URL.Query().Get("v")
 	if !validDownload.MatchString(name) || want != "" && !version.Valid.MatchString(want) {
 		c.fail(refusal(404, "not_found", "没有这个文件。"))
 		return
 	}
-	if !h.Meter.Allow("dl/"+c.from, 120, time.Minute) {
+	if !h.Meter.Allow("dl/"+key, 120, time.Minute) {
 		c.fail(refusal(429, "rate_limited", "请求过于频繁，请稍后再试。"))
 		return
 	}
@@ -83,11 +113,19 @@ func (h *Hub) download(w http.ResponseWriter, r *http.Request) {
 		if f, e := os.Open(filepath.Join(h.Shelf.Dir, name)); e == nil {
 			defer f.Close()
 			if st, e := f.Stat(); e == nil && st.Mode().IsRegular() {
-				// A large file to a slow reader outlives the limit set for API answers.
-				_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(30 * time.Minute)) // without it the shorter limit applies
+				if !h.enterDownload(key) {
+					c.fail(refusal(429, "rate_limited", "同时下载的连接过多，请稍后再试。"))
+					return
+				}
+				defer h.leaveDownload(key)
+				// Pace write deadlines per chunk rather than holding a 30-minute
+				// flat deadline open for stalled readers, and omit file mtime so
+				// server filesystem timestamps are not disclosed.
+				rc := http.NewResponseController(w)
+				_ = rc.SetWriteDeadline(time.Now().Add(stallLimit))
 				w.Header().Set("Content-Type", "application/octet-stream")
 				w.Header().Set("Cache-Control", "no-cache")
-				http.ServeContent(w, r, "", st.ModTime(), f)
+				http.ServeContent(&paced{w, rc}, r, "", time.Time{}, f)
 				return
 			}
 		}

@@ -61,7 +61,7 @@ func (s *hubSettings) offers(proto, mode string) *hubError {
 	case mode == "link":
 		return refusal(422, "unsupported", "网页服务没有 link 方式：用 login（只有你自己能打开，要先登录）或 public（任何人都能打开）。")
 	case s.Tunnel.Domain == "":
-		return refusal(422, "unsupported", "这台中继没有配置给网页服务用的域名（hub.yaml 的 tunnel.domain），这个服务只能用 private 方式访问。")
+		return refusal(422, "unsupported", "当前门户暂未启用网页访问域名，这个服务只能用 private 方式访问。")
 	}
 	return nil
 }
@@ -136,16 +136,27 @@ func (h *Hub) AddService(u *hubUser, device string, ask ServiceAsk, origin strin
 }
 
 // readdressed gives a service the secret or the name its mode calls for, and
-// takes away the one it does not. A secret or name it has is kept.
+// takes away the one it does not. A secret or name it has is kept. The caller
+// holds Wmu.
 func (h *Hub) readdressed(s *Service) {
 	switch s.Mode {
 	case "link":
-		if s.Host = ""; s.Link == "" {
-			s.Link = randomID("", LinkLength)
+		s.Host = ""
+		if s.Link == "" {
+			h.Mu.RLock()
+			for s.Link == "" || h.links[s.Link] != "" {
+				s.Link = randomID("", LinkLength)
+			}
+			h.Mu.RUnlock()
 		}
 	case "login", "public":
-		if s.Link = ""; s.Host == "" {
-			s.Host = s.Name + "-" + randomID("", 8)
+		s.Link = ""
+		if s.Host == "" {
+			h.Mu.RLock()
+			for s.Host == "" || h.hosts[s.Host] != "" {
+				s.Host = s.Name + "-" + randomID("", 8)
+			}
+			h.Mu.RUnlock()
 		}
 	default:
 		s.Link, s.Host = "", ""
@@ -199,6 +210,11 @@ func (h *Hub) editService(u *hubUser, id, device string, edit serviceEdit, origi
 		}
 		if device == "" && exposure(*edit.mode) > exposure(s.Mode) {
 			return refusal(403, "forbidden", onDevice)
+		}
+		// Narrowing from public to login rotates the hostname so any Service
+		// Worker or cache planted while the origin was public cannot linger.
+		if s.Mode == "public" && *edit.mode == "login" {
+			next.Host = ""
 		}
 		next.Mode = *edit.mode
 		h.readdressed(&next)
