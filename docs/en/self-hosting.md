@@ -86,7 +86,8 @@ whale check -config kit/relay/bridge.yaml
 Upload `dist/`, `kit/relay/` and `deploy/whalebridge@.service`. On the server:
 
 ```sh
-sudo useradd --system --home-dir /etc/whalebridge --shell /usr/sbin/nologin whalebridge
+sudo groupadd --system whalebridge 2>/dev/null || true
+sudo useradd --system --gid whalebridge --home-dir /etc/whalebridge --shell /usr/sbin/nologin whalebridge
 sudo install -m 0755 dist/whalebridge-linux-amd64 /usr/local/bin/whalebridge
 sudo mkdir -p /etc/whalebridge
 sudo cp -R kit/relay /etc/whalebridge/relay
@@ -101,7 +102,7 @@ sudo journalctl -u whalebridge@relay -n 20
 curl -fsS http://127.0.0.1:19480/healthz      # ok
 ```
 
-`downloads/` lets other devices install the program from your hub. Without these files, downloads are redirected to the latest Release on GitHub.
+`downloads/` lets other devices install the program from your hub. Without these files, downloads are redirected to the Release on GitHub: the latest one unless a version was asked for.
 
 ### 4. HTTPS
 

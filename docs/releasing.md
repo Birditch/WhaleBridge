@@ -133,7 +133,7 @@ go run scripts/sign-release.go -new release.key
 
 正式版由 GitHub Actions 自动分发。Homebrew 和 Scoop 各用一把独立的部署密钥更新各自仓库的 `main` 分支。如果某个渠道同时配置了令牌和部署密钥，工作流优先使用令牌。APT 和 YUM/DNF 共用一套签名和上传流程。
 
-软件源地址为 `https://bridge.birditch.net/packages/whalebridge`。[仓库公钥](https://bridge.birditch.net/packages/whalebridge/whalebridge.asc)指纹为 `3693 89D3 D580 0B02 A34D 4267 0244 8534 EA84 5C7C`。上传账号通过 `rrsync -wo -no-del -munge` 限定在软件源目录，目标路径用 `.`。门户同域下的这个目录只提供静态下载，强制附件、禁用类型嗅探和符号链接。
+软件源地址为 `https://bridge.birditch.net/packages/whalebridge`。[仓库公钥](https://bridge.birditch.net/packages/whalebridge/whalebridge.asc)指纹为 `3693 89D3 D580 0B02 A34D 4267 0244 8534 EA84 5C7C`。上传账号受最小权限限制，仅允许向软件源目录只写上传、不可删除或访问其他路径。门户同域下的这个目录只提供静态下载，强制附件、禁用类型嗅探和符号链接。
 
 | 名称 | 类型 | 渠道 | 内容与最小权限 |
 |---|---|---|---|

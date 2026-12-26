@@ -23,7 +23,7 @@ The Chinese documentation in [`docs/`](../) is the reference, and the documents 
 | [Releasing](../releasing.md) | For maintainers: cutting a version, keeping the signing key, the state of each distribution channel, and rolling back |
 | [Development](../development.md) | Environment, building, checks, tests, where the code is, and adding a service template |
 | [Notes on the 0.4 rework](../productization.md) | For reviewers of the 0.4 branch: what there was before, what was done and what was not, the decisions taken along the way, and what the owner has to decide or provide |
-| [Performance](../performance.md) | Measurements of 0.3.0, compared with 0.2.0 and the older revtcp, and what was measured again for 0.4.0: the engine against the last 0.3 build, and portal mode against manual mode. 0.4.0 has not been measured on the real internet |
+| [Performance](../performance.md) | Measurements of 0.3.0, compared with 0.2.0 and an earlier baseline, and what was measured again for 0.4.0: the engine against the last 0.3 build, and portal mode against manual mode. 0.4.0 has not been measured on the real internet |
 | [Optimization report](../optimization-report.md) | What the review between 0.2.0 and 0.3.0 found, what was changed, how it was verified and what was not done |
 | [Acceptance record](../acceptance.md) | The acceptance checks of the 0.3.0 candidate version and what was not verified |
 | [Checklist for 0.4 on real Macs](../acceptance-0.4.md) | What to do on two real Macs, from installing to uninstalling, and what should be seen at each step. A checklist: nobody has gone through it yet |
@@ -42,4 +42,4 @@ The Chinese documentation in [`docs/`](../) is the reference, and the documents 
 
 [packaging/README.md](../../packaging/README.md), on packages and distribution channels, was written in English.
 
-The command line and the web console are in Chinese only.
+The web console supports Chinese and English (toggle in the header or footer). The command line is currently in Chinese only.

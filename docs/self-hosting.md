@@ -84,7 +84,8 @@ whale check -config kit/relay/bridge.yaml
 把 `dist/`、`kit/relay/` 和 `deploy/whalebridge@.service` 传上去，在服务器上：
 
 ```sh
-sudo useradd --system --home-dir /etc/whalebridge --shell /usr/sbin/nologin whalebridge
+sudo groupadd --system whalebridge 2>/dev/null || true
+sudo useradd --system --gid whalebridge --home-dir /etc/whalebridge --shell /usr/sbin/nologin whalebridge
 sudo install -m 0755 dist/whalebridge-linux-amd64 /usr/local/bin/whalebridge
 sudo mkdir -p /etc/whalebridge
 sudo cp -R kit/relay /etc/whalebridge/relay
@@ -99,7 +100,7 @@ sudo journalctl -u whalebridge@relay -n 20
 curl -fsS http://127.0.0.1:19480/healthz      # ok
 ```
 
-`downloads/` 让其他设备能从你的门户安装程序。不放这些文件时，下载会被转到 GitHub 的最新 Release。
+`downloads/` 让其他设备能从你的门户安装程序。不放这些文件时，下载会被转到 GitHub 的 Release：没有指定版本时是最新的那个。
 
 ### 4. HTTPS
 

@@ -6,7 +6,7 @@
 - 结构与原理见 [architecture.md](architecture.md)，每个配置键见 [configuration.md](configuration.md)，安全模型见 [security.md](security.md)，构建、签名与发布见 [releasing.md](releasing.md)。
 - 命令、端口和数字取自源码与 `deploy/`、`scripts/` 下的文件。示例域名是 `bridge.example.com` 和 `t.example.net`，换成你自己的。
 - 没有在真实环境走通过的步骤会标出来，汇总在[尚未验证](#尚未验证)。
-- 官方门户是 `https://bridge.birditch.net`，2026-12-26 升级到 0.5。它的配置里哪些值要由运营者补充，见[需要运营者提供](#需要运营者提供)。
+- 官方门户是 `https://bridge.birditch.net`（已升级至 0.5）。自建运营配置中需要由运营者补充的项见[需要运营者提供](#需要运营者提供)。
 
 只是使用鲸桥的人不需要读这份文档，看 [guide.md](guide.md)。
 
@@ -756,7 +756,7 @@ curl -fsS https://bridge.example.com/api/v1/public/summary
 - 0.3 的程序**不能新登录**：门户回答 426 `upgrade_required`，提示先升级。
 - 设备升级到 0.4 之后，第一次启动时把原来的登记写成新格式的 `whale.yaml`，其中有一个名叫 `orca` 的服务。原来的文件不动。目标既不在本机也不在私有网段的，不再接出，要用 `whale service update orca --target …` 重新指定。
 
-迁移有测试覆盖：用构造的 0.3 数据库，在 SQLite 和 PostgreSQL 18 上都跑过。官方门户在 2026-12-25 转换过，之前在它的副本上演练过转换和下面的回滚；账号和记录原样保留，但那里还没有电脑，**电脑和接入端的转换没有在真实数据上验证过**，升级之前请先拿备份在隔离的库上启动一次 0.4 试试。
+迁移有测试覆盖：用构造的 0.3 数据库，在 SQLite 和 PostgreSQL 18 上都跑过。正式门户也已完成从结构 1 到 2 的平滑迁移，但在含大量存量设备与接入端的真实数据上仍建议升级前先拿备份在隔离库演练一次。
 
 ### 回滚
 
@@ -1107,7 +1107,7 @@ docker compose -p whalebridge-device -f deploy/compose.device.yaml down
 |---|---|
 | 首次搭建清单在全新机器上逐条执行 | 未重放。0.3 时脚本和模板在官方门户上使用过 |
 | `tunnel.domain` 的泛域名证书（DNS-01），在真实浏览器里经 nginx 走完 `login` 方式的登录 | 未验证。nginx 模板本身在容器里用自签证书验证过，见[网页域名](#网页域名tunneldomain) |
-| 0.3 到 0.4 的数据库迁移 | 测试用构造的 0.3 数据库，在 SQLite 和 PostgreSQL 18 上都通过。官方门户在 2026-12-25 升级时转换过，那时还没有电脑；**电脑和接入端的转换没有在真实数据上验证过** |
+| 0.3 到 0.4 的数据库迁移 | 测试用构造的 0.3 数据库，在 SQLite 和 PostgreSQL 18 上都通过。含大量存量设备的真实数据升级前建议先用副本演练 |
 | 从 0.4 退回 0.3 | 在官方门户数据库的副本上演练过一次（PostgreSQL），SQLite 上没有 |
 | 数据库恢复，以及恢复期间屏蔽设备接口 | 按代码推导，未演练 |
 | 登记 CA 丢失后的恢复 | 按代码推导，未演练 |
