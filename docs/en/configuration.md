@@ -225,6 +225,7 @@ tunnel:
 | Key | Default | Values | Description |
 |---|---|---|---|
 | `url` | Required | `https://domain`, without a path | The hub's address, also the prefix for access by link. Only loopback addresses may use `http` |
+| `aliases` | Empty | A list of addresses, at most 8, written the way `url` is | Addresses this hub had before, for when it moves to another domain. At these addresses computers that logged in earlier are still recognized and are told the address the hub has now; pages people open are sent on to `url`; the API, access by link, downloads and the install script answer where they are. The steps are in [operations.md (in Chinese)](../operations.md#更换门户的域名) |
 | `listen` | Required | Loopback IP and port | The hub's HTTP listener; public HTTPS is left to the reverse proxy |
 | `relay` | Required | `host:port` | The relay address devices dial. The host part must be in the relay certificate |
 | `database` | Empty | `postgres://user@host:port/database` | Empty means the built-in SQLite (`data/hub.db`). **Writing a password here is refused**; the password goes in `database.secret`. Query parameters are allowed; `connect_timeout=5` and `application_name=whalebridge` are added automatically when absent |
@@ -257,6 +258,8 @@ Refused at load (startup fails; when already running, the old configuration stay
 | Case | Error |
 |---|---|
 | `url` is neither https nor loopback | `hub.yaml url 必须是 https 地址，只有本机调试才可以用 http` (hub.yaml url must be an https address; http is allowed only for debugging on the local machine) |
+| An entry of `aliases` is not a valid hub address, or there are more than 8 | `hub.yaml aliases 请填写这个门户以前用过的地址，最多 8 个，写法和 url 一样，例如 https://old.example.com` (list the addresses this hub had before, at most 8, written the way url is) |
+| An entry of `aliases` equals `url`, or appears twice | `hub.yaml aliases 里的地址不能和 url 相同，也不能重复` (an address in aliases must differ from url and must not repeat) |
 | The management interface is not on loopback | `admin 请使用 127.0.0.1:端口` (for admin, use 127.0.0.1:port) (`bridge.yaml`) |
 | `listen` is not loopback | `hub.yaml listen 请使用 127.0.0.1:端口，公网的 HTTPS 交给反向代理` (for hub.yaml listen, use 127.0.0.1:port and leave public HTTPS to the reverse proxy) |
 | There is a password in `database` | `hub.yaml database 不要写口令，口令请放进同目录的 database.secret` (do not write a password in hub.yaml database; put it in database.secret in the same directory) |
@@ -335,7 +338,7 @@ The hub looks at the files every 3 seconds.
 
 | Change | How it takes effect |
 |---|---|
-| `admins`, `allow`, `block`, `limits`, `region`, `repo`, `proxies`, `proxy_header`, `relay`, `tunnel.domain`, `github.client_id`, `github.secret` | Within 3 seconds, without touching the data plane. Only accounts newly shut out by the lists are disconnected |
+| `admins`, `allow`, `block`, `limits`, `region`, `repo`, `proxies`, `proxy_header`, `relay`, `aliases`, `tunnel.domain`, `github.client_id`, `github.secret` | Within 3 seconds, without touching the data plane. Only accounts newly shut out by the lists are disconnected |
 | `url`, `listen`, `database`, `database.secret` | Requires a restart. Until then the error `hub.yaml 的 url、listen 或 database 变化，请重新启动` (url, listen or database in hub.yaml changed, please restart) is logged and the old configuration stays in use |
 | Adding or removing `hub.yaml` | Requires a restart |
 
