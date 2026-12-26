@@ -202,7 +202,7 @@ func (c *hubCall) cliStart() {
 	}
 	h.Grants[g.code], h.Polls[g.poll] = g, g
 	h.Fmu.Unlock()
-	c.json(201, map[string]any{"secret": secret, "code": shown(g.code), "url": c.cfg.Origin + "/link?code=" + shown(g.code),
+	c.json(201, map[string]any{"secret": secret, "code": shown(g.code), "url": c.cfg.spoken(c.r) + "/link?code=" + shown(g.code),
 		"interval": 2, "expires": tunnel.Stamp(g.Expires)})
 }
 

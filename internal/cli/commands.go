@@ -14,6 +14,7 @@ import (
 	"whalebridge/internal/agent"
 	"whalebridge/internal/exit"
 	"whalebridge/internal/platform"
+	"whalebridge/internal/term"
 )
 
 // scan reads the options of a command wherever they stand among its
@@ -52,6 +53,12 @@ func scan(f *flag.FlagSet, args []string) ([]string, error) {
 	return rest, nil
 }
 
+// say tells the person something on standard output: what it says first in a
+// style, and the commands it goes on to name as what there is to type.
+func say(s term.Style, format string, a ...any) {
+	fmt.Println(term.For(os.Stdout).Lead(s, fmt.Sprintf(format, a...)))
+}
+
 // emit prints one JSON document.
 func emit(v any) error { return json.NewEncoder(os.Stdout).Encode(v) }
 
@@ -62,7 +69,8 @@ func confirm(question string) bool {
 	if !agent.Interactive() {
 		return false
 	}
-	fmt.Print(question + " [y/N] ")
+	p := term.For(os.Stdout)
+	fmt.Print(p.Bold(question) + " " + p.Accent("[y/N]") + " ")
 	answer, _ := bufio.NewReader(os.Stdin).ReadString('\n')
 	a := strings.ToLower(strings.TrimSpace(answer))
 	return a == "y" || a == "yes"
@@ -134,7 +142,7 @@ func command(args []string) error {
 	cmd, rest, table := args[0], args[1:], verbs()
 	if cmd == "device" || cmd == "service" || cmd == "relay" {
 		if len(rest) == 0 || rest[0] == "-h" || rest[0] == "--help" || rest[0] == "help" {
-			fmt.Println(groupText(cmd))
+			fmt.Println(groupText(term.For(os.Stdout), cmd))
 			if len(rest) == 0 {
 				return exit.Misuse("请写明要做什么，例如 whale %s list", cmd)
 			}
@@ -142,14 +150,14 @@ func command(args []string) error {
 		}
 		run := table[cmd+" "+rest[0]]
 		if run == nil {
-			return exit.Misuse("没有 whale %s %s 这个命令。\n\n%s", cmd, platform.Plain(rest[0]), groupText(cmd))
+			return &misread{"没有 whale " + cmd + " " + platform.Plain(rest[0]) + " 这个命令。", func(p term.Paint) string { return groupText(p, cmd) }}
 		}
 		return run(ctx, rest[1:])
 	}
 	if run := table[cmd]; run != nil {
 		return run(ctx, rest)
 	}
-	return exit.Misuse("没有 %s 这个命令。\n\n%s", platform.Plain(cmd), usageText())
+	return &misread{"没有 " + platform.Plain(cmd) + " 这个命令。", usageText}
 }
 
 // noArgs is for a command that takes no arguments: it says so when there are

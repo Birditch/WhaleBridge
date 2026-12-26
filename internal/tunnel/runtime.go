@@ -22,6 +22,7 @@ import (
 	"whalebridge/internal/datagram"
 	"whalebridge/internal/direct"
 	"whalebridge/internal/logs"
+	"whalebridge/internal/power"
 	"whalebridge/internal/version"
 )
 
@@ -449,10 +450,21 @@ func Run(ctx context.Context, cfg *Settings, path string, container bool) error 
 	}
 	defer svc.Close()
 	log.Printf("WhaleBridge %s 已启动，角色 %s", version.Current, cfg.Role)
-	if cfg.Role == "device" && !cfg.AllowSleep {
-		if release, ok := keepAwake(); ok {
-			defer release()
-			log.Print("已请求系统在本进程运行期间不进入空闲睡眠；如需允许睡眠，设置 allow_sleep: true")
+	// A device run by hand is kept from idle sleep for as long as it runs,
+	// except on battery with the lid closed or the battery nearly empty:
+	// there it sleeps as it would without this program.
+	vigil := power.Vigil{On: power.Idle}
+	defer vigil.Rest()
+	awake := func() {
+		if cfg.Role == "device" {
+			if note := vigil.Keep(time.Now(), cfg.AllowSleep, true, false); note != "" {
+				log.Print(note)
+			}
+		}
+	}
+	if awake(); cfg.Role == "device" && !cfg.AllowSleep {
+		if mains, battery := vigil.Holding(); mains || battery {
+			log.Print("已请求系统在本进程运行期间不进入空闲睡眠（用电池并且合上盖子、或电量不足时除外）；如需允许睡眠，设置 allow_sleep: true")
 		}
 	}
 	tick := time.NewTicker(3 * time.Second)
@@ -463,6 +475,7 @@ func Run(ctx context.Context, cfg *Settings, path string, container bool) error 
 		case <-ctx.Done():
 			return nil
 		case <-tick.C:
+			awake()
 			e := svc.Reload(path)
 			if e != nil && !failed {
 				log.Print("更新失败，保留上一份配置，请执行 check")

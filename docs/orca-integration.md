@@ -39,6 +39,7 @@ whale pair --mobile   # 生成二维码，给手机
 | 核对日期 | 2026-12-23 |
 | 本机版本 | Orca 1.4.319，macOS arm64 |
 | 官方最新版本 | [1.4.321](https://github.com/stablyai/orca/releases/tag/v1.4.321)，核对当天发布。从 1.4.320 和 1.4.321 的更新标题里没有看到远程配对、传输或重连的变化，没有逐行比对代码 |
+| 补充核对 | 2026-12-26，只看源码：`orca pair` 的 JSON 回答、浏览器链接、二维码的画法和两处地址列表。这几处在 `v1.4.323` 里和 `v1.4.319` 一样 |
 | 没有做的操作 | 没有运行真实的配对、启动和服务器列表命令，没有连接 6768 端口，没有读取 Orca 的配置、日志和钥匙串 |
 
 每条结论都标了出处，可靠程度不同。
@@ -56,11 +57,11 @@ whale pair --mobile   # 生成二维码，给手机
 
 | 问题 | 已核实的事实 | 仍需真机确认 |
 |---|---|---|
-| 1. 自定义地址 | `orca serve` 用 `--bind <ip>` 指定监听地址，用 `--pairing-address <host>` 指定链接里通告的地址，端口默认 6768（[帮助][h-serve]）。已经在运行的 Orca 用 `orca pair --address <host>` 指定通告地址（[帮助][h-pair]） | 带路径的 `wss://` 地址交给 `--address` 后，是否原样写进链接 |
+| 1. 自定义地址 | `orca serve` 用 `--bind <ip>` 指定监听地址，用 `--pairing-address <host>` 指定链接里通告的地址，端口默认 6768（[帮助][h-serve]）。已经在运行的 Orca 用 `orca pair --address <host>` 指定通告地址（[帮助][h-pair]）。带路径的 `wss://` 地址交给 `--address`，路径会留在链接里（[源码][s-url]） | 无 |
 | 2. WS 和 WSS | 客户端只接受 `ws://` 和 `wss://`，地址可以带端口和路径（[源码][s-url]）。帮助里有 `wss://` 示例（[帮助][h-serve]）。Orca 服务端自己不提供 TLS，WSS 要由前面的代理处理（[源码][s-ws]） | 具体域名、端口和证书链是否被接受 |
 | 3. 反向代理和隧道 | 文档支持 SSH 隧道和反向代理，要求服务端只监听本机地址，并要求不要把 Orca 端口直接转发到公网（[文档][d-remote]）。Host、路径、Upgrade 和超时：未找到官方说明 | 经过门户和反向代理时的实际表现 |
 | 4. 添加服务器 | 桌面端在 **Settings → Remote Orca Servers → Add server** 粘贴访问链接（[文档][d-remote]）。链接是回环地址时必须勾选隧道选项（[源码][s-form]）。命令行是 `orca environment add --name <name> --pairing-code <code>`（[帮助][h-env-add]） | 添加公开地址的链接时界面的实际表现 |
-| 5. 配对 | 命令是 `orca pair [--mobile [--relay]] [--address <host>] [--grant-desktop-control] [--rotate] [--json]`（[帮助][h-pair]）。`--allow-public` 是 `serve` 的选项，`pair` 没有这个选项（[帮助][h-serve]）。链接里有地址、访问令牌和服务器公钥（[源码][s-offer]），要当密码保管（[文档][d-remote]） | 生成后核对实际通告的地址 |
+| 5. 配对 | 命令是 `orca pair [--mobile [--relay]] [--address <host>] [--grant-desktop-control] [--rotate] [--json]`（[帮助][h-pair]）。`--allow-public` 是 `serve` 的选项，`pair` 没有这个选项（[帮助][h-serve]）。链接里有地址、访问令牌和服务器公钥（[源码][s-offer]），要当密码保管（[文档][d-remote]） | 真实的回答和源码所写是否一致 |
 | 6. 命令行能做什么 | 生成、列出和撤销配对，增加、查看和删除服务器条目，启动服务端，都有命令。勾选隧道、连接、断开、设为默认服务器，只在桌面界面里找到。见[分工表](#命令行和桌面界面的分工) | 无 |
 | 7. 已保存的服务器 | 再次添加同一台服务器会原地更新，名称和 ID 不变（[帮助][h-env-add]）。桌面界面没有编辑地址的入口（[源码][s-rowmenu]） | 现有条目保存的是哪个地址 |
 | 8. 断线重连 | 客户端断开后智能体继续运行，重连后回到原来的工作区、标签和窗格（[文档][d-remote]）。重连节奏、心跳和未完成的请求：未找到官方说明，源码里的数值见[断线后的三层恢复](#断线后的三层恢复) | 经鲸桥断开后的实际恢复时间 |
@@ -119,11 +120,11 @@ lsof -nP -iTCP:6768 -sTCP:LISTEN
    whale pair
    ```
 
-   它执行的是 `orca pair --address <公开地址>`。命令和参数名**已由本机帮助核实**；把带路径的 `wss://` 地址交给 `--address`，依据是[源码][s-endpoint]；之后在另一台设备上添加和连接，**没有验证过**。
+   它执行的是 `orca pair --address <公开地址> --json`。命令和参数名**已由本机帮助核实**；把带路径的 `wss://` 地址交给 `--address`，依据是[源码][s-endpoint]；之后在另一台设备上添加和连接，**没有验证过**。
 
-   输出末尾应有一行 `The client will connect to <地址>.`（[源码][s-pair-out]），地址应当和 `whale status` 显示的一致。不一致就不要使用这条链接。这一行会把地址显示在终端里，注意别被人看到。
+   它显示一条 `orca://` 开头的链接，和粘贴到哪里。如果提醒“这条链接指向别的地址”，就不要用这条链接，它不经过鲸桥。各种情况下显示什么，见[whale pair 显示什么](#whale-pair-显示什么)。
 
-   找不到 Orca 的命令行时，`whale pair` 改为显示界面里的步骤：打开 **Settings → Remote Orca Servers**，在 **This computer** 下点 **Share**，已有链接时按钮显示为 **Manage**。在 **Who will open the link** 里选 **Custom address（自定义地址）**，填入公开地址，点 **Create link**，复制生成的链接。界面流程见[文档][d-remote]，自定义地址这个选项文档没有写，来自[源码][s-custom]。
+   找不到 Orca 的命令行时，`whale pair` 改为显示界面里的步骤：打开 **Settings → Remote Orca Servers**，在 **This computer** 下点 **Share**，已有链接时按钮显示为 **Manage**。在 **Who will open the link** 里选 **Custom address（自定义地址）**，填入公开地址，点 **Create link**，复制 **Access link（访问链接）**。旁边的 **Browser link（浏览器链接）** 不要用，它经过鲸桥打不开，见[配对链接](#配对链接)。界面流程见[文档][d-remote]，自定义地址这个选项文档没有写，来自[源码][s-custom]。
 
 2. **连接的设备：添加服务器。** 打开 **Settings → Remote Orca Servers → Add server**，粘贴链接，点添加。条目显示 **Disconnected** 时点 **Connect**（[文档][d-remote]）。
 
@@ -142,11 +143,22 @@ Orca 按服务器公钥识别同一台服务器（[源码][s-keymatch]）。再�
 
 ### 手机
 
-`whale pair --mobile` 执行的是 `orca pair --mobile --address <公开地址>`，由 Orca 显示二维码。
+`whale pair --mobile` 执行的是 `orca pair --mobile --address <公开地址> --json`。二维码由 Orca 生成，`whale` 原样显示，下面附上同一条链接，扫不了时可以粘贴。
 
 帮助原文说，手机配对默认只在局域网或同一个 tailnet 内可用，除非加上 `--relay`；Orca 只听回环时，手机只能经 `--relay`，或者一个能转发到它的 `--address` 配对（[帮助][h-pair]）。公开地址属于后一种。手机经公开地址能否配对和连接，**没有验证**。
 
 `--relay` 是 Orca 官方的中继，需要这台电脑的 Orca 登录官方账号（[帮助][h-pair]），与鲸桥无关。
+
+### Orca 的地址列表里不会自己出现鲸桥的地址
+
+Orca 有两处让你选地址：**Share** 窗口，和手机配对的窗口。列表里只有这台电脑的网络接口（[源码][s-nics]）和你自己在 Orca 里加过的地址（[源码][s-custom-saved]）。Orca 没有给别的程序留下往里面加地址的办法：命令、环境变量、链接格式和插件里都没有找到。所以鲸桥做不到让自己的地址自动出现在那里。
+
+可以这样做：
+
+- **用 `whale pair` 或 `whale pair --mobile`。** 地址由它直接交给 Orca，不经过这两个列表。
+- **想在 Orca 的界面里操作，就自己填一次。** 地址从 `whale status` 复制。在 **Share** 窗口里选 **Custom address（自定义地址）**；手机配对选 **配对手机 → 添加自定义地址…**。
+
+手机配对的窗口会记住填过的地址，以后可以直接选（设置项 `mobilePairingCustomAddresses`，[源码][s-custom-saved]）。Share 窗口只在 Orca 开着的时候记得，Orca 重启之后要重新填（[源码][s-share-cache]）。鲸桥的地址换过以后，两处都要填新的。
 
 ### 把监听固定在回环（可选）
 
@@ -341,20 +353,36 @@ whale connect 设备名/orca --listen 127.0.0.1:17681
 
 | 选项 | 作用 | 建议 |
 |---|---|---|
-| `--address <host>` | 链接里通告的地址 | `whale pair` 会填上公开地址。生成后核对输出末尾的地址 |
+| `--address <host>` | 链接里通告的地址 | `whale pair` 会填上公开地址，并核对 Orca 回答的地址是不是它 |
 | `--rotate` | 换一条新链接，还没使用的旧链接作废。已经配对的客户端不受影响（[帮助][h-pair]） | 平时不需要。怀疑未使用的链接外泄时应该用：`whale pair -- --rotate` |
 | `--mobile`、`--relay` | 给手机生成配对，`--relay` 经官方中继连接（[帮助][h-pair]） | `whale pair --mobile` 会带上 `--mobile`。`--relay` 与鲸桥无关 |
 | `--grant-desktop-control` | 允许 Orca 替配对的客户端操作这台机器的桌面（[帮助][h-pair]） | 不需要就不加 |
-| `--json` | 机器可读的输出 | 输出同样包含链接，不要写入日志 |
+| `--json` | 机器可读的输出 | `whale pair` 自己会加上，再用中文说出结果。想要 Orca 的原文：`whale pair -- --json`。原文同样包含链接，不要写入日志 |
 
 `--allow-public` 和 `--refuse-public` 只属于 `serve`，决定是否接受公网来源（[帮助][h-serve]）。源码里这层来源过滤只在 `serve` 模式启用，桌面应用监听所有接口时没有这层过滤，只靠令牌和加密（[源码][s-launch]）。
 
 ### 配对链接
 
-- **内容。** 地址、访问令牌、服务器公钥、设备 ID 和权限范围（[源码][s-offer]）。`orca pair` 的输出里除了 `orca://` 链接，还可能有一个带配对信息的浏览器地址（[源码][s-pair-out]），同样要保密。
+- **内容。** 地址、访问令牌、服务器公钥、设备 ID 和权限范围（[源码][s-offer]）。
+- **浏览器链接经过鲸桥打不开。** 有的 Orca 版本带着给浏览器用的页面，这时 `orca pair` 和 Share 窗口除了 `orca://` 链接，还会给出一条浏览器链接：把地址的 `wss://` 换成 `https://`，后面接上 `/web-index.html`（[源码][s-web-link]）。门户在 `/t/` 下面只接受 WebSocket 握手，网页请求一律回答 426，所以这条链接打不开。这是有意的：`/t/` 和门户是同一个网站，在那里显示别人电脑上的网页，那个网页就能冒用你在门户上的登录。`whale pair` 不显示它。在 Orca 里看到它时不要用，请用 `orca://` 开头的那一条。它同样带着配对信息，也要保密。
 - **有效期。** 桌面界面生成的链接 1 小时后过期（[文档][d-mobile]）。`orca pair` 生成的链接没有过期时间（[源码][s-ttl]），没用上就要用 `--rotate` 换掉，或者撤销。
 - **使用次数。** 源码里客户端第一次连上后会换成自己的令牌，原链接随后失效（[源码][s-ticket]）。官方提醒不要假定每条链接都只能用一次（[文档][d-mobile]），所以用过的链接也要保密。
 - **撤销。** 桌面界面在 **Share this computer** 的 **Active links** 里点 **Revoke**，或者在被连接的电脑上运行 `orca pair devices` 查到 ID，再运行 `orca pair revoke <id>`。撤销会立即断开该设备，并撤销它创建的链接（[帮助][h-revoke]）。
+
+### whale pair 显示什么
+
+`whale pair` 让 Orca 用 JSON 回答，再自己说出结果。Orca 的回答只留在内存里，不写进文件和日志。
+
+| 情况 | 显示什么 |
+|---|---|
+| `whale pair` | 粘贴到哪里，和单独一行的 `orca://` 链接。这条链接要粘贴，在电脑上点它不会有反应 |
+| `whale pair --mobile` | Orca 画的二维码，用哪个应用扫，和同一条链接 |
+| 链接指向的不是交给 Orca 的地址 | 链接照样显示，另外提醒它不经过鲸桥，并写出两个地址。只是大小写不同，或者省略了默认端口，不算不一样 |
+| Orca 没有生成链接 | Orca 说的原因，以失败退出 |
+| 旧版 Orca 不认识 `--json`，或者回答看不懂 | Orca 的原话，去掉浏览器链接那一段，并说明浏览器链接用不了。不会再运行一次 Orca，因为带着 `--rotate` 时那样会把刚生成的链接换掉 |
+| `whale pair -- --json` | 标准输出上只有 Orca 的原文。里面的 `webClientUrl` 就是那条打不开的浏览器链接 |
+
+JSON 回答的格式依据[源码][s-offer-json]，没有见过真实的回答。
 
 ### 命令行和桌面界面的分工
 
@@ -415,12 +443,14 @@ whale connect 设备名/orca --listen 127.0.0.1:17681
 
 ## 仍未核实
 
-- 带路径的 `wss://` 地址交给 `orca pair --address` 以后，是否原样写进链接。
+带路径的 `wss://` 地址交给 `orca pair --address` 以后，路径会不会留在链接里，已经从源码里弄清：会留下（[源码][s-url]）。下面这些还没有核实。
+
+- `orca pair --json` 的真实回答是否和源码所写一致。
 - 连接的设备添加公开地址的链接时，界面的实际表现。
 - 经公开地址添加、断线重连、长时间空闲和大量输出是否都正常。
 - 手机经公开地址能否配对和连接。
 - Orca 收到门户的 503、502 这类回答时怎样表现、怎样重试。
-- Linux 上的 `orca-ide` 和 Windows 上的 `orca`，经 `whale pair` 调用时的表现。
+- Linux 上的 `orca-ide` 和 Windows 上的 `orca`，经 `whale pair` 调用时的表现，包括二维码在 Windows 的控制台里能不能扫。
 - 回环入口：勾选隧道选项后，经鲸桥添加、断线重连和长时间空闲是否都正常；能否不重新配对、直接换掉原来的入口。
 - 断线后的真实恢复时间，以及断线期间的键入是否按源码所写补发。
 - 真实会话中同时存在的连接数量。
@@ -781,6 +811,9 @@ If a launch reply is lost, use the returned `operationId` to re-issue the exact 
 [s-ca]: https://github.com/stablyai/orca/blob/v1.4.319/src/main/network/node-system-ca.ts#L98
 [s-form]: https://github.com/stablyai/orca/blob/v1.4.319/src/renderer/src/components/runtime-access/RuntimeHostAccessForm.tsx#L129-L180
 [s-custom]: https://github.com/stablyai/orca/blob/v1.4.319/src/renderer/src/components/settings/runtime-environments/pairing/RuntimePairingGeneratorForm.tsx#L94
+[s-custom-saved]: https://github.com/stablyai/orca/blob/v1.4.319/src/shared/remote-runtime/pairing/mobile-pairing-custom-address.ts
+[s-share-cache]: https://github.com/stablyai/orca/blob/v1.4.319/src/renderer/src/components/settings/runtime-environments/pairing/runtime-pairing-link-state.ts#L57-L78
+[s-nics]: https://github.com/stablyai/orca/blob/v1.4.319/src/main/runtime/rpc/server/pairing/network/pairing-network-interfaces.ts
 [s-tunnel]: https://github.com/stablyai/orca/blob/v1.4.319/src/main/managed-server/lifecycle/orcad-managed-tunnel-manager.ts#L86-L96
 [s-offer]: https://github.com/stablyai/orca/blob/v1.4.319/src/shared/remote-runtime/pairing/mobile-relay-pairing-offer.ts
 [s-offer-req]: https://github.com/stablyai/orca/blob/v1.4.319/src/main/runtime/rpc/server/pairing/pairing-offer-requests.ts#L139-L151
@@ -788,6 +821,8 @@ If a launch reply is lost, use the returned `operationId` to re-issue the exact 
 [s-bindhost]: https://github.com/stablyai/orca/blob/v1.4.319/src/main/runtime/rpc/server/runtime-rpc-lifecycle.ts#L163-L176
 [s-launch]: https://github.com/stablyai/orca/blob/v1.4.319/src/main/startup/runtime-startup/main-process-runtime-launch.ts#L65-L86
 [s-pair-out]: https://github.com/stablyai/orca/blob/v1.4.319/src/cli/server/pair.ts#L35-L60
+[s-offer-json]: https://github.com/stablyai/orca/blob/v1.4.319/src/shared/remote-runtime/pairing/pairing-create-offer-contract.ts
+[s-web-link]: https://github.com/stablyai/orca/blob/v1.4.319/src/main/runtime/rpc/server/runtime-rpc-pairing-types.ts#L169-L184
 [s-ttl]: https://github.com/stablyai/orca/blob/v1.4.319/src/main/runtime/rpc/server/pairing/pairing-offer-expiry.ts#L13-L15
 [s-ticket]: https://github.com/stablyai/orca/blob/v1.4.319/src/main/runtime/rpc/server/pairing/pairing-ticket-exchange.ts#L13-L20
 [s-keymatch]: https://github.com/stablyai/orca/blob/v1.4.319/src/shared/remote-runtime/host-catalog/runtime-environment-host-key-match.ts

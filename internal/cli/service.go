@@ -15,6 +15,7 @@ import (
 	"whalebridge/internal/exit"
 	"whalebridge/internal/platform"
 	"whalebridge/internal/templates"
+	"whalebridge/internal/term"
 	"whalebridge/internal/tunnel"
 )
 
@@ -85,7 +86,7 @@ func consent(yes bool) error {
 	if !agent.Interactive() {
 		return exit.Misuse("%s\n确认要公开，请加 --yes", publicWarning)
 	}
-	fmt.Println(publicWarning)
+	say(term.Warn, "%s", publicWarning)
 	if !confirm("确认公开吗？") {
 		return errors.New("已取消，什么都没有改动")
 	}
@@ -172,25 +173,26 @@ func AddService(ctx context.Context, m *agent.Machine, o AddOptions) (*Addition,
 // reaching says how a service is reached, for whoever has just made or
 // changed it.
 func reaching(w io.Writer, s agent.ServiceSeen, t templates.Template, device string) {
+	p := term.For(w)
 	if s.Address != "" {
-		_, _ = fmt.Fprintf(w, "  地址  %s\n", platform.Plain(s.Address))
+		_, _ = fmt.Fprintf(w, "  %s  %s\n", p.Dim("地址"), p.Accent(platform.Plain(s.Address)))
 	}
 	switch s.Mode {
 	case "private":
 		if t.Next != "" && t.Mode == "private" {
-			_, _ = fmt.Fprintln(w, t.Hint(s.Name, device))
+			_, _ = fmt.Fprintln(w, p.Prose(t.Hint(s.Name, device)))
 			return
 		}
-		_, _ = fmt.Fprintf(w, "在另一台登录了同一账号的设备上：\n  whale connect %s/%s --listen 127.0.0.1:<端口>\n", device, s.Name)
+		_, _ = fmt.Fprintln(w, p.Prose(fmt.Sprintf("在另一台登录了同一账号的设备上：\n  whale connect %s/%s --listen 127.0.0.1:<端口>", device, s.Name)))
 	case "login":
 		_, _ = fmt.Fprintln(w, "只有你自己能打开：在别的电脑或手机的浏览器里打开这个地址，用你的 GitHub 账号登录。别人用自己的账号登录会被拒绝。")
 	case "link":
-		_, _ = fmt.Fprintln(w, "地址等同于密码：拿到它的人就能连上这个服务，请只交给你自己的设备。泄露了就换一个：whale service address "+s.Name+" --renew")
+		_, _ = fmt.Fprintln(w, p.Lead(term.Warn, "地址等同于密码：拿到它的人就能连上这个服务，请只交给你自己的设备。泄露了就换一个：whale service address "+s.Name+" --renew"))
 		if t.Next != "" && t.Mode == "link" {
-			_, _ = fmt.Fprintln(w, t.Hint(s.Name, device))
+			_, _ = fmt.Fprintln(w, p.Prose(t.Hint(s.Name, device)))
 		}
 	case "public":
-		_, _ = fmt.Fprintln(w, "任何人都能打开这个地址。随时可以收回：whale service update "+s.Name+" --mode private")
+		_, _ = fmt.Fprintln(w, p.Lead(term.Warn, "任何人都能打开这个地址。随时可以收回：whale service update "+s.Name+" --mode private"))
 	}
 }
 
@@ -199,16 +201,17 @@ func (a *Addition) print(w io.Writer) {
 	if a.lan {
 		to += "（局域网目标）"
 	}
-	_, _ = fmt.Fprintf(w, "已接出服务 %s（%s，%s）→ %s\n", a.Seen.Name, a.Seen.Proto, agent.ModeText(a.Seen.Mode), to)
+	p := term.For(w)
+	_, _ = fmt.Fprintf(w, "%s（%s，%s）→ %s\n", p.OK("已接出服务 "+a.Seen.Name), a.Seen.Proto, agent.ModeText(a.Seen.Mode), to)
 	if a.note != "" {
-		_, _ = fmt.Fprintln(w, a.note)
+		_, _ = fmt.Fprintln(w, p.Lead(term.Warn, a.note))
 	}
 	reaching(w, a.Seen, a.tmpl, a.device)
 	switch a.State {
 	case "not_served":
-		_, _ = fmt.Fprintln(w, "\n注意：后台服务还没有把它接上。稍后用 whale service list 查看；一直没有接上的话，运行 whale doctor")
+		_, _ = fmt.Fprintln(w, "\n"+p.Lead(term.Warn, "注意：后台服务还没有把它接上。稍后用 whale service list 查看；一直没有接上的话，运行 whale doctor"))
 	case "target_down":
-		_, _ = fmt.Fprintf(w, "\n注意：目标 %s 现在连不上。启动那个程序之后这个服务才通\n", a.target)
+		_, _ = fmt.Fprintln(w, "\n"+p.Lead(term.Warn, "注意：目标 "+a.target+" 现在连不上。启动那个程序之后这个服务才通"))
 	}
 }
 
@@ -252,7 +255,8 @@ func cmdServiceAdd(ctx context.Context, args []string) error {
 	}
 	added.print(os.Stdout)
 	if !working {
-		fmt.Println("\n注意：后台服务没有在运行，这个服务现在还接不上。运行 whale start")
+		fmt.Println()
+		say(term.Warn, "注意：后台服务没有在运行，这个服务现在还接不上。运行 whale start")
 	}
 	return nil
 }
@@ -346,10 +350,10 @@ func cmdServiceList(ctx context.Context, args []string) error {
 			return emit(map[string]any{"device": map[string]string{"id": now.ID, "name": now.Name}, "services": now.Services})
 		}
 		if now.Problem != "" {
-			fmt.Fprintln(os.Stderr, "门户没有回答（"+now.Problem+"），下面只有本机记着的部分。")
+			fmt.Fprintln(os.Stderr, term.For(os.Stderr).Lead(term.Warn, "门户没有回答（"+now.Problem+"），下面只有本机记着的部分。"))
 		}
 		if len(now.Services) == 0 {
-			fmt.Println("这台设备还没有提供服务。添加一个：whale service add <模板> [端口]")
+			say(term.Plain, "这台设备还没有提供服务。添加一个：whale service add <模板> [端口]")
 			return nil
 		}
 		// Asked only when there is a list to read out. Without an answer the
@@ -370,15 +374,16 @@ func cmdServiceList(ctx context.Context, args []string) error {
 	if *asJSON {
 		return emit(map[string]any{"devices": list})
 	}
+	p := term.For(os.Stdout)
 	for _, d := range list {
-		fmt.Println(deviceLine(d))
+		fmt.Println(deviceLine(p, d))
 		if len(d.Services) == 0 {
-			fmt.Println("    （没有服务）")
+			fmt.Println("    " + p.Dim("（没有服务）"))
 		}
 		for _, s := range d.Services {
-			line := fmt.Sprintf("    %-14s %-5s %s，%s", s.Name, s.Proto, modeWord(s.Mode), stateWord(s.State))
+			line := "    " + p.Bold(fmt.Sprintf("%-14s", s.Name)) + fmt.Sprintf(" %-5s %s，", s.Proto, modeWord(s.Mode)) + stateSeen(p, s.State)
 			if s.Address != "" {
-				line += "\n      " + platform.Plain(s.Address)
+				line += "\n      " + p.Accent(platform.Plain(s.Address))
 			}
 			fmt.Println(line)
 		}
@@ -435,6 +440,11 @@ func stateWord(state string) string {
 	return state
 }
 
+// stateSeen is stateWord with the style of the state.
+func stateSeen(p term.Paint, state string) string {
+	return p.In(agent.StateStyle(agent.Offered{State: state}), stateWord(state))
+}
+
 // allowed names the devices that may reach a service of this computer the
 // way the person named them, in the order of the names. The hub keeps them by
 // id, and an id it says nothing more about stays as it is. This computer
@@ -454,25 +464,28 @@ func allowed(ids []string, known []agent.DeviceSeen) string {
 }
 
 func printOffered(w io.Writer, v agent.Offered, known []agent.DeviceSeen) {
-	_, _ = fmt.Fprintf(w, "%s（%s，%s）\n  状态  %s\n", v.Name, v.Proto, agent.ModeText(v.Mode), agent.StateText(v))
+	p := term.For(w)
+	line := func(k, v string) { _, _ = fmt.Fprintf(w, "  %s  %s\n", p.Dim(k), v) }
+	_, _ = fmt.Fprintf(w, "%s（%s，%s）\n", p.Bold(v.Name), v.Proto, agent.ModeText(v.Mode))
+	line("状态", p.Lead(agent.StateStyle(v), agent.StateText(v)))
 	if v.Target != "" {
 		to := v.Target
 		if v.AllowLAN {
 			to += "（局域网目标）"
 		}
-		_, _ = fmt.Fprintf(w, "  目标  %s\n", to)
+		line("目标", to)
 	}
 	if v.Address != "" {
-		_, _ = fmt.Fprintf(w, "  地址  %s\n", platform.Plain(v.Address))
+		line("地址", p.Accent(platform.Plain(v.Address)))
 	}
 	if len(v.Allow) > 0 {
-		_, _ = fmt.Fprintf(w, "  允许  %s\n", allowed(v.Allow, known))
+		line("允许", allowed(v.Allow, known))
 	}
 	if v.Trouble != "" {
-		_, _ = fmt.Fprintf(w, "  最近  %s\n", v.Trouble)
+		line("最近", v.Trouble)
 	}
 	if v.Streams > 0 || v.Up+v.Down > 0 {
-		_, _ = fmt.Fprintf(w, "  流量  收 %s，发 %s，共 %d 次连接\n", agent.Size(v.Up), agent.Size(v.Down), v.Streams)
+		line("流量", fmt.Sprintf("收 %s，发 %s，共 %d 次连接", agent.Size(v.Up), agent.Size(v.Down), v.Streams))
 	}
 }
 
@@ -515,10 +528,11 @@ func cmdServiceInfo(ctx context.Context, args []string) error {
 	if *asJSON {
 		return emit(s)
 	}
-	fmt.Printf("%s/%s（%s，%s）\n  状态  %s\n", d.Name, s.Name, s.Proto, agent.ModeText(s.Mode), stateWord(s.State))
+	p := term.For(os.Stdout)
+	fmt.Printf("%s（%s，%s）\n  %s  %s\n", p.Bold(d.Name+"/"+s.Name), s.Proto, agent.ModeText(s.Mode), p.Dim("状态"), stateSeen(p, s.State))
 	fmt.Println("  它由另一台设备提供：接到哪里、地址是什么，只有那台设备知道。")
 	if s.Mode == "private" {
-		fmt.Printf("  从这台电脑访问：whale connect %s/%s\n", d.Name, s.Name)
+		fmt.Printf("  从这台电脑访问：%s\n", p.Accent("whale connect "+d.Name+"/"+s.Name))
 	}
 	return nil
 }
@@ -540,14 +554,15 @@ func cmdServiceTemplates(_ context.Context, args []string) error {
 		}
 		return emit(map[string]any{"templates": out})
 	}
-	fmt.Println("模板只是一组默认值：协议、常用端口、默认的访问方式。用法：whale service add <模板> [端口|主机:端口]")
+	p := term.For(os.Stdout)
+	fmt.Println(p.Prose("模板只是一组默认值：协议、常用端口、默认的访问方式。用法：whale service add <模板> [端口|主机:端口]"))
 	fmt.Println()
 	for _, t := range templates.All {
 		port := "需要写明端口"
 		if t.Port != 0 {
 			port = fmt.Sprintf("默认 127.0.0.1:%d", t.Port)
 		}
-		fmt.Printf("  %-6s %s\n         %s，%s，%s\n", t.Name, t.About, t.Proto, modeWord(t.Mode), port)
+		fmt.Printf("  %s %s\n         %s\n", p.Bold(fmt.Sprintf("%-6s", t.Name)), t.About, p.Dim(t.Proto+"，"+modeWord(t.Mode)+"，"+port))
 	}
 	return nil
 }
@@ -680,17 +695,18 @@ func cmdServiceUpdate(ctx context.Context, args []string) error {
 		return emit(map[string]any{"id": seen.ID, "name": seen.Name, "proto": seen.Proto, "mode": seen.Mode, "paused": seen.Paused,
 			"address": seen.Address, "allow": seen.Allow, "target": next.Target, "allowLan": next.LAN})
 	}
-	fmt.Printf("已更新服务 %s（%s，%s）", seen.Name, seen.Proto, agent.ModeText(seen.Mode))
+	p := term.For(os.Stdout)
+	fmt.Printf("%s（%s，%s）", p.OK("已更新服务 "+seen.Name), seen.Proto, agent.ModeText(seen.Mode))
 	if next.Target != "" {
 		fmt.Printf(" → %s", next.Target)
 	}
 	fmt.Println()
 	if given["allow"] {
-		if len(seen.Allow) == 0 {
-			fmt.Println("  允许  账号里的全部设备")
-		} else {
-			fmt.Println("  允许  " + allowed(seen.Allow, known))
+		who := "账号里的全部设备"
+		if len(seen.Allow) > 0 {
+			who = allowed(seen.Allow, known)
 		}
+		fmt.Printf("  %s  %s\n", p.Dim("允许"), who)
 	}
 	if given["mode"] || given["name"] {
 		reaching(os.Stdout, seen, templates.Of(next.Template), m.State.Device.Name)
@@ -724,9 +740,9 @@ func cmdServicePause(ctx context.Context, cmd string, args []string, paused bool
 		return e
 	}
 	if paused {
-		fmt.Printf("已暂停服务 %s：进行中的连接已经断开，地址保留。恢复：whale service enable %s\n", seen.Name, seen.Name)
+		say(term.OK, "已暂停服务 %s：进行中的连接已经断开，地址保留。恢复：whale service enable %s", seen.Name, seen.Name)
 	} else {
-		fmt.Printf("已恢复服务 %s，后台服务一分钟内把它重新接上。\n", seen.Name)
+		say(term.OK, "已恢复服务 %s，后台服务一分钟内把它重新接上。", seen.Name)
 	}
 	return nil
 }
@@ -769,7 +785,7 @@ func cmdServiceRemove(ctx context.Context, args []string) error {
 	if e != nil {
 		return fmt.Errorf("服务已经从账号里移除，但本机的记录没能更新（%w）。后台服务下次和门户对账时会自己清掉", e)
 	}
-	fmt.Printf("已移除服务 %s。\n", s.Name)
+	say(term.OK, "已移除服务 %s。", s.Name)
 	return nil
 }
 
@@ -815,9 +831,11 @@ func cmdServiceAddress(ctx context.Context, args []string) error {
 		return emit(map[string]any{"id": seen.ID, "name": seen.Name, "mode": seen.Mode, "address": seen.Address})
 	}
 	if seen.Address == "" {
-		fmt.Printf("服务 %s 是私有的，没有地址。同账号的设备这样访问：\n  whale connect %s/%s\n", seen.Name, m.State.Device.Name, seen.Name)
+		say(term.Plain, "服务 %s 是私有的，没有地址。同账号的设备这样访问：\n  whale connect %s/%s", seen.Name, m.State.Device.Name, seen.Name)
 		return nil
 	}
+	// The address and nothing else, which is how scripts take it: it has no
+	// style, whatever was asked for.
 	fmt.Println(platform.Plain(seen.Address))
 	return nil
 }

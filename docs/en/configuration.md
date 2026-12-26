@@ -78,7 +78,7 @@ services:
 | `pool` | The hub | The number of idle channels the relay keeps for each service; it is the upper limit of `services[].pool` below |
 | `at` | The program | Time of enrolment |
 | `update` | This machine | `off` turns automatic updates off (`whale update --auto off`). Without this key they are on. On Windows, where the program is not run by the system service, there are no automatic updates whatever this says |
-| `allow_sleep` | This machine | macOS: allow idle sleep even when connected to power |
+| `allow_sleep` | This machine | macOS: allow idle sleep even when connected to power. Without it, a computer on battery with its lid closed, or with its battery below 20%, is still free to sleep |
 | `direct` | This machine | Since 0.5.0. With `off`, all data between this computer and other computers goes through the relay and there are no [direct connections](guide.md#direct-connections), whether this computer is the side that provides a service or the side that accesses one. Without this key, it connects directly whenever that is possible. After changing it, run `whale restart` |
 | `services[].id` | The hub | The service id, which is also the route name |
 | `services[].name`, `proto` | The hub | Updated at reconciliation. `proto` is `tcp`, `http`, `ws`, or, since 0.5.0, `udp` |
@@ -159,11 +159,12 @@ When a log written to a file exceeds 4 MiB, its last 512 KiB are saved as `whale
 | Variable | Effect |
 |---|---|
 | `WHALE_KEY` | API key `wbk_…`. `login` and `up` use it to skip the browser (needs `enroll`); `device revoke` uses it when revoking another device (needs `manage`). Do not write it in command-line arguments |
-| `WHALE_HUB` | Hub address. Lower priority than `--hub`, higher than the built-in `https://bridge.birditch.net` |
+| `WHALE_HUB` | Hub address. Lower priority than `--hub`, higher than the built-in `https://whalebridge.dev` |
 | `WHALE_HOME` | State directory |
 | `WHALE_SCOPE` | `system` or `user`, see the previous section |
 | `WHALE_LOG_LEVEL` | `debug`, `info` (default), `warn`, `error`. Also applies to `whale run` |
 | `WHALE_LOG_FORMAT` | `text` (default) or `json`. json writes one object per line with the fields `time`, `level`, `msg`; connection events also have `code`, `route`, `peer` |
+| `WHALE_COLOR` | `auto` (default), `always` or `never`: whether output has colour, see the [command-line reference](cli.md#colour) |
 | `WHALE_NO_BROWSER` | When not empty, the browser is not opened and only the address is printed |
 | `WHALE_ORCA` | Path of the Orca command-line program used by `whale pair` |
 | `WHALE_POLL_MS` | Interval of login polling, for tests only |
@@ -224,6 +225,7 @@ tunnel:
 | Key | Default | Values | Description |
 |---|---|---|---|
 | `url` | Required | `https://domain`, without a path | The hub's address, also the prefix for access by link. Only loopback addresses may use `http` |
+| `aliases` | Empty | A list of addresses, at most 8, written the way `url` is | Addresses this hub had before, for when it moves to another domain. At these addresses computers that logged in earlier are still recognized and are told the address the hub has now; pages people open are sent on to `url`; the API, access by link, downloads and the install script answer where they are. The steps are in [operations.md (in Chinese)](../operations.md#更换门户的域名) |
 | `listen` | Required | Loopback IP and port | The hub's HTTP listener; public HTTPS is left to the reverse proxy |
 | `relay` | Required | `host:port` | The relay address devices dial. The host part must be in the relay certificate |
 | `database` | Empty | `postgres://user@host:port/database` | Empty means the built-in SQLite (`data/hub.db`). **Writing a password here is refused**; the password goes in `database.secret`. Query parameters are allowed; `connect_timeout=5` and `application_name=whalebridge` are added automatically when absent |
@@ -249,6 +251,47 @@ How the lists are matched: an entry of digits only is treated only as a numeric 
 
 `allow` and `block` decide whether an account can use this hub at all. The moment an account is shut out, the connections of its devices are dropped immediately. The effect is the same as an administrator disabling it: the enrolments are kept, and everything recovers automatically once the account is let in again.
 
+### Plans, traffic packs and payment: billing
+
+The whole section can be left out. The hub then sells nothing and every account is counted by `limits`. How to decide on plans, how to connect a payment platform, and how money and goods are matched are in [operations.md (in Chinese)](../operations.md#套餐流量包与收款).
+
+```yaml
+billing:
+  plans:
+    - id: plus
+      name: 进阶版
+      note: 10 台设备，每月 200 GiB
+      price: 9.90
+      limits:
+        devices: 10
+        quota: 214748364800
+  packs:
+    - id: p50
+      name: 50 GiB 流量包
+      price: 5.00
+      bytes: 53687091200
+      days: 90
+  epay:
+    url: https://pay.example.com/
+    pid: "1001"
+    channels: [alipay, wxpay]
+```
+
+| Key | Default | Values | Description |
+|---|---|---|---|
+| `billing.plans[].id`, `billing.packs[].id` | Required | Lower-case letters, digits and hyphens, starting with a letter or digit, at most 24 | Plans and packs together must not share an id. It is what orders and accounts record, so do not change it after something was sold |
+| `….name` | Required | At most 40 characters | The name shown on the pages |
+| `….note` | Empty | At most 120 characters | One line of explanation under the name |
+| `….price` | Required | 0.01 to 99999.99, at most two decimals | Chinese yuan. For a plan it is the price per month, for a pack the price once |
+| `billing.plans[].limits` | Required, at least one entry | As in `limits` above: `devices`, `services`, `keys`, `streams`, `quota`, `rate` | While an account holds the plan, these numbers replace those of `limits`; what is not written follows `limits`. `quota: 0` means unlimited traffic |
+| `billing.packs[].bytes` | Required | At least 1048576 (1 MiB), in bytes | How much traffic the pack holds |
+| `billing.packs[].days` | Required | 1 to 3650 | For how many days it is valid after it was bought |
+| `billing.epay.url` | Empty | An `https://` address | The address of the epay (易支付) platform. Only a stand-in for debugging on the local machine may be `http` on a loopback address. `url` and `pid` are either both written or both left out |
+| `billing.epay.pid` | Empty | The merchant ID the platform gave you | When written, the two files `epay.key` and `epay.pub` are required; see [Side files](#side-files) |
+| `billing.epay.channels` | `[alipay, wxpay]` | Letters and digits starting with a lower-case letter, 2 to 16 characters, no repeats | The payment methods people can choose from. Write the ones the platform has opened for you |
+
+With `plans` and `packs` but without `epay`, the pages show what there is, but nothing can be bought: administrators give them to accounts.
+
 ### Unsafe settings and warnings
 
 Refused at load (startup fails; when already running, the old configuration stays in use):
@@ -256,12 +299,23 @@ Refused at load (startup fails; when already running, the old configuration stay
 | Case | Error |
 |---|---|
 | `url` is neither https nor loopback | `hub.yaml url 必须是 https 地址，只有本机调试才可以用 http` (hub.yaml url must be an https address; http is allowed only for debugging on the local machine) |
+| An entry of `aliases` is not a valid hub address, or there are more than 8 | `hub.yaml aliases 请填写这个门户以前用过的地址，最多 8 个，写法和 url 一样，例如 https://old.example.com` (list the addresses this hub had before, at most 8, written the way url is) |
+| An entry of `aliases` equals `url`, or appears twice | `hub.yaml aliases 里的地址不能和 url 相同，也不能重复` (an address in aliases must differ from url and must not repeat) |
 | The management interface is not on loopback | `admin 请使用 127.0.0.1:端口` (for admin, use 127.0.0.1:port) (`bridge.yaml`) |
 | `listen` is not loopback | `hub.yaml listen 请使用 127.0.0.1:端口，公网的 HTTPS 交给反向代理` (for hub.yaml listen, use 127.0.0.1:port and leave public HTTPS to the reverse proxy) |
 | There is a password in `database` | `hub.yaml database 不要写口令，口令请放进同目录的 database.secret` (do not write a password in hub.yaml database; put it in database.secret in the same directory) |
 | `limits` out of range | `hub.yaml limits 需要 devices 1..1000、services 1..64、keys 1..100、streams 1..4096` (hub.yaml limits needs devices 1..1000, services 1..64, keys 1..100, streams 1..4096) |
 | `quota` or `rate` is wrong | `hub.yaml limits 的 quota 是每个账号每月可以经过的字节数，rate 是每条连接每秒的字节数（至少 4096），0 表示不限` (in hub.yaml limits, quota is the number of bytes each account may move per month and rate is the bytes per second of each connection (at least 4096); 0 means no limit) |
 | `tunnel.domain` overlaps with the hub | `hub.yaml tunnel.domain 不能是门户自己的域名，也不能是它的上级域名：服务的页面要和门户分开` (hub.yaml tunnel.domain can be neither the hub's own domain nor a parent domain of it: the pages of services must be separate from the hub) |
+| The `id` of a plan or pack is wrong or repeated | `hub.yaml billing 里每个套餐和流量包要有一个不重复的 id：小写字母、数字和连字符，最多 24 个` (every plan and pack in hub.yaml billing needs an id of its own: lower-case letters, digits and hyphens, at most 24) |
+| `name` is missing, or `name` or `note` is too long | `hub.yaml billing 的 <id> 请填写 name（最多 40 个字），note 最多 120 个字` (for <id> in hub.yaml billing, fill in name, at most 40 characters; note is at most 120) |
+| `price` is wrong | `hub.yaml billing 的 <id> 请填写 price：以元为单位，最多两位小数，例如 9.90` (for <id> in hub.yaml billing, fill in price in yuan with at most two decimals, for example 9.90) |
+| The `limits` of a plan are empty or out of range | `hub.yaml billing 的套餐 <id> 请在 limits 里写它改变的额度：…` (for the plan <id> in hub.yaml billing, write the limits it changes) |
+| The `bytes` or `days` of a pack are wrong | `hub.yaml billing 的流量包 <id> 请填写 bytes（字节数，至少 1 MiB）和 days（有效天数，1..3650）` (for the pack <id> in hub.yaml billing, fill in bytes, at least 1 MiB, and days, 1..3650) |
+| `channels` is malformed or repeats an entry | `hub.yaml billing.epay.channels 请填写支付平台开通的支付方式，例如 alipay、wxpay` (in hub.yaml billing.epay.channels, write the payment methods the platform has opened, for example alipay, wxpay) |
+| `epay.url` is not https | `hub.yaml billing.epay.url 请填写支付平台的 https 地址，例如 https://pay.example.com/` (in hub.yaml billing.epay.url, write the https address of the payment platform) |
+| `epay` is written and a key file is missing | `epay.key 请检查文件和读权限` (check the file epay.key and its read permission), or the same for `epay.pub` |
+| A key file does not hold a key, or `pid` is missing | `hub.yaml billing.epay：…（商户私钥放在同目录的 epay.key，平台公钥放在 epay.pub）` (the merchant private key goes in epay.key in the same directory, the platform public key in epay.pub). The error does not contain what is in the file |
 
 Runs as usual but logs an event, once at startup and once whenever the content changes:
 
@@ -275,12 +329,14 @@ Runs as usual but logs an event, once at startup and once whenever the content c
 
 ### Side files
 
-Passwords do not go into the YAML. Each goes in its own file containing a single line, with permissions 0600.
+Passwords and keys do not go into the YAML. Each goes in its own file, with permissions 0600. A password file contains a single line.
 
 | File | When it is needed | Requirements |
 |---|---|---|
 | `github.secret` | `github.client_id` is filled in | Client secret, 16 to 256 characters, no whitespace |
 | `database.secret` | The database needs a password | Missing or empty means no password |
+| `epay.key` | `billing.epay` is written | The **merchant private key** (RSA) of the epay platform. A PEM file, or the long base64 string from the platform's back office page; either works. It may span several lines |
+| `epay.pub` | `billing.epay` is written | The **platform public key** of the epay platform. As above |
 
 The callback URL of the OAuth App is `<url>/auth/github/callback`. The database driver is `lib/pq`. This project has only connected to a database on the same machine with `sslmode=disable`; connections across hosts and other values have not been verified, so follow the driver's documentation.
 
@@ -334,7 +390,7 @@ The hub looks at the files every 3 seconds.
 
 | Change | How it takes effect |
 |---|---|
-| `admins`, `allow`, `block`, `limits`, `region`, `repo`, `proxies`, `proxy_header`, `relay`, `tunnel.domain`, `github.client_id`, `github.secret` | Within 3 seconds, without touching the data plane. Only accounts newly shut out by the lists are disconnected |
+| `admins`, `allow`, `block`, `limits`, `billing`, `region`, `repo`, `proxies`, `proxy_header`, `relay`, `aliases`, `tunnel.domain`, `github.client_id`, `github.secret`, `epay.key`, `epay.pub` | Within 3 seconds, without touching the data plane. Only accounts newly shut out by the lists are disconnected |
 | `url`, `listen`, `database`, `database.secret` | Requires a restart. Until then the error `hub.yaml 的 url、listen 或 database 变化，请重新启动` (url, listen or database in hub.yaml changed, please restart) is logged and the old configuration stays in use |
 | Adding or removing `hub.yaml` | Requires a restart |
 
@@ -421,7 +477,7 @@ Keys that a role does not use must also pass the range check.
 |---|---|---|---|---|
 | `keepalive` | 30s | 0, or 3s to 10m | All | How long a peer can be out of contact before the connection counts as broken. Idle connections: the first probe after half the time, 3 probes in total, at intervals of one sixth of the budget. Streams with data in flight: on Linux they are inspected every `max(keepalive ÷ 6, 1 second)`, and are cut (`stream_stranded`) when data has been retransmitted repeatedly without acknowledgement and the silence has lasted this long; on macOS the system cuts them with the same time limit; Windows keeps the system's retransmission limit. The device side's monitoring connection and the access side's presence connection are probed more densely: starting after `keepalive ÷ 15` of silence, every `keepalive ÷ 30` (not less than 1 second), and rebuilt after 5 probes in a row without a response, 7 seconds in total by default. 0 means the system defaults are used, and the inspection, the re-check and this denser probing are turned off as well. See [architecture.md (in Chinese)](../architecture.md#失联的流怎样发现) |
 | `selftest` | 1m | 0, or 5s to 24h | Relay | Interval at which the device is made to dial the fixed target without using it; no application data is sent. Skipped when there was a successful stream recently. 0 turns it off |
-| `allow_sleep` | false | Boolean | Device side | macOS: allow the computer to go to idle sleep as usual. Logged-in devices have a key of the same name in `whale.yaml`. Refused when written for another role |
+| `allow_sleep` | false | Boolean | Device side | macOS: allow the computer to go to idle sleep as usual. Without it the program prevents idle sleep, except on battery with the lid closed or with the battery below 20%. Logged-in devices have a key of the same name in `whale.yaml`. Refused when written for another role |
 
 ### Keys added in 0.5.0
 

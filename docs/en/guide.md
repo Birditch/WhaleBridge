@@ -10,7 +10,7 @@ A few words:
 
 - **Device**: a computer on which `whale` is logged in.
 - **Service**: an entry point to a program on a device, for example SSH on port 22. Others can only connect to the ones you name and expose.
-- **Hub**: the website that manages accounts, devices and services. It also provides the console. The official hub is at `https://bridge.birditch.net`; you can also [run your own](self-hosting.md).
+- **Hub**: the website that manages accounts, devices and services. It also provides the console. The official hub is at `https://whalebridge.dev`; you can also [run your own](self-hosting.md).
 - **Relay**: the server that forwards traffic. At present it is on the same machine as the hub.
 
 Contents: [Installation](#installation) · [Logging in](#logging-in) · [Exposing services](#exposing-services) · [Choosing a way of access](#choosing-a-way-of-access) · [Accessing services](#accessing-services) · [Managing devices and services](#managing-devices-and-services) · [Background service](#background-service) · [Checking the status](#checking-the-status) · [Updating](#updating) · [Logging out and uninstalling](#logging-out-and-uninstalling) · [File locations](#file-locations) · [Privacy](#privacy)
@@ -48,8 +48,8 @@ A program built this way does not include the hub's web pages. Logging in, expos
 ### Installing from a hub
 
 ```sh
-curl -fsSL https://bridge.birditch.net/install.sh | sh                 # install only
-curl -fsSL https://bridge.birditch.net/install.sh | sh -s -- login     # install, then log in
+curl -fsSL https://whalebridge.dev/install.sh | sh                 # install only
+curl -fsSL https://whalebridge.dev/install.sh | sh -s -- login     # install, then log in
 ```
 
 For a hub of your own, use its address. The script downloads the program for your system, checks its SHA-256 and installs it to `~/.local/bin/whale`. It does not need administrator rights. If that directory is not in `PATH`, the script adds a small marked section to your shell's configuration file. It takes effect in newly opened terminals and is removed when you uninstall.
@@ -93,13 +93,13 @@ The same packages as above, updated together with your system from then on.
 ```sh
 # Debian, Ubuntu
 sudo install -d -m 0755 /etc/apt/keyrings
-sudo curl -fsSL -o /etc/apt/keyrings/whalebridge.asc https://bridge.birditch.net/packages/whalebridge/whalebridge.asc
-sudo curl -fsSL -o /etc/apt/sources.list.d/whalebridge.list https://bridge.birditch.net/packages/whalebridge/whalebridge.list
+sudo curl -fsSL -o /etc/apt/keyrings/whalebridge.asc https://whalebridge.dev/packages/whalebridge/whalebridge.asc
+sudo curl -fsSL -o /etc/apt/sources.list.d/whalebridge.list https://whalebridge.dev/packages/whalebridge/whalebridge.list
 sudo apt-get update && sudo apt-get install whalebridge
 
 # Fedora, RHEL family
-sudo curl -fsSL -o /etc/pki/rpm-gpg/RPM-GPG-KEY-whalebridge https://bridge.birditch.net/packages/whalebridge/whalebridge.asc
-sudo curl -fsSL -o /etc/yum.repos.d/whalebridge.repo https://bridge.birditch.net/packages/whalebridge/whalebridge.repo
+sudo curl -fsSL -o /etc/pki/rpm-gpg/RPM-GPG-KEY-whalebridge https://whalebridge.dev/packages/whalebridge/whalebridge.asc
+sudo curl -fsSL -o /etc/yum.repos.d/whalebridge.repo https://whalebridge.dev/packages/whalebridge/whalebridge.repo
 sudo dnf install whalebridge
 ```
 
@@ -413,7 +413,7 @@ sudo loginctl enable-linger "$USER"
 
 In environments without a systemd user session (most containers, for example) the background service cannot be installed. Keep `whale daemon` running yourself.
 
-**Sleep.** A sleeping computer cannot be reached; it recovers by itself after waking. On macOS, while on mains power, the background service prevents idle sleep. On battery it only keeps the computer awake while someone is connected. Closing the lid still puts it to sleep. If you do not want this: `whale login --allow-sleep`; to change it back, add `=false`. On Linux and Windows it does not interfere with sleep.
+**Sleep.** A sleeping computer cannot be reached; it recovers by itself after waking. On macOS, while on mains power, the background service prevents idle sleep. On battery it only keeps the computer awake while its lid is open and someone is connected. **On battery with the lid closed it holds nothing back, whoever is connected, and the computer sleeps as usual**: a closed laptop is most likely in a bag and must not keep running. The same goes for a battery below 20%. If you do not want it to hold back sleep on mains power either: `whale login --allow-sleep`; to change it back, add `=false`. On Linux and Windows it does not interfere with sleep; what happens when the lid is closed is up to the system's own settings.
 
 ## Checking the status
 
@@ -429,6 +429,21 @@ In environments without a systemd user session (most containers, for example) th
 When a service cannot be reached, first run `whale ping` on the device you access from. If that fails, run `whale doctor` on the device that provides the service, and act on the line that did not pass.
 
 In `whale status`, a service is only ready when its “状态” (“Status”) line says “可以访问” (“Accessible”). “目标没有在运行” (“The target is not running”) means that WhaleBridge is fine, and that the program has not been started or the port is wrong.
+
+## Quotas, plans and traffic packs
+
+The hub's operator decides how much each account may use: how many devices, how many services per device, how much traffic may pass through the relay each month. The numbers differ from hub to hub, and the operator can set them for one account alone.
+
+| What you want to know | Where to look |
+|---|---|
+| How much was used this month and how much is left | The “额度” (quota) line of `whale status`, or the “Plan & Usage” page of the console. Traffic is counted by UTC month, up and down together |
+| Which plan you have and until when | The “套餐” (plan) line of `whale status`, and the same page |
+| What this hub sells | The “Plan & Usage” page. If nothing is listed, this hub sells nothing |
+
+- **Once the month's traffic is used up**, connections are closed, direct ones too, and new ones are refused until the next month (UTC). Devices and services stay registered. Only data that passes through the relay counts as traffic; data on direct connections does not, see [Direct connections](#direct-connections).
+- **A traffic pack** is used after the month's quota is used up. What is left of it carries over to the next month, until it expires.
+- **A plan** is counted by the month and replaces the limits with a larger set while you hold it. Nothing is charged automatically when it ends; after that the account is back to the limits everybody has, and the devices that are logged in stay.
+- **How to buy**: where the hub is connected to a payment platform, choose on the “Plan & Usage” page and pay; it takes effect as soon as the payment is confirmed. On a hub without one, the operator gives them to accounts.
 
 ## Updating
 

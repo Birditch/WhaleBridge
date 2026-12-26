@@ -4,12 +4,14 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
 	"whalebridge/internal/agent"
 	"whalebridge/internal/exit"
 	"whalebridge/internal/platform"
+	"whalebridge/internal/term"
 	"whalebridge/internal/version"
 )
 
@@ -164,20 +166,21 @@ func cmdDoctor(ctx context.Context, args []string) error {
 			return e
 		}
 	} else {
+		p := term.For(os.Stdout)
 		for _, x := range list {
-			mark := "✓"
+			mark := p.OK("✓")
 			if !x.OK {
-				mark = "✗"
+				mark = p.Bad("✗")
 			}
-			fmt.Printf("%s %s：%s\n", mark, x.Check, x.Detail)
+			fmt.Printf("%s %s：%s\n", mark, p.Bold(x.Check), p.Prose(x.Detail))
 			if x.Fix != "" {
-				fmt.Printf("    → %s\n", x.Fix)
+				fmt.Printf("    %s %s\n", p.Accent("→"), p.Prose(x.Fix))
 			}
 		}
 		if bad == 0 {
-			fmt.Println("\n全部通过。")
+			fmt.Println("\n" + p.OK("全部通过") + "。")
 		} else {
-			fmt.Printf("\n有 %d 项没有通过。\n", bad)
+			fmt.Println("\n" + p.Bad(fmt.Sprintf("有 %d 项没有通过", bad)) + "。")
 		}
 	}
 	if bad > 0 {

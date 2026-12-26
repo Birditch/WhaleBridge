@@ -8,7 +8,7 @@
 
 - **设备**：登录了 `whale` 的电脑。
 - **服务**：设备上的一个程序入口，例如 22 端口的 SSH。你点名接出哪个，别人才能连哪个。
-- **门户**：管理账号、设备和服务的网站，也提供控制台。官方门户的地址是 `https://bridge.birditch.net`，也可以[自建](self-hosting.md)。
+- **门户**：管理账号、设备和服务的网站，也提供控制台。官方门户的地址是 `https://whalebridge.dev`，也可以[自建](self-hosting.md)。
 - **中继**：转发流量的服务器。现在它和门户在同一台机器上。
 
 目录：[安装](#安装) · [登录](#登录) · [接出服务](#接出服务) · [选择访问方式](#选择访问方式) · [访问服务](#访问服务) · [管理设备和服务](#管理设备和服务) · [后台服务](#后台服务) · [检查状态](#检查状态) · [更新](#更新) · [退出登录与卸载](#退出登录与卸载) · [文件位置](#文件位置) · [隐私](#隐私)
@@ -46,8 +46,8 @@ mkdir -p ~/.local/bin && mv whale ~/.local/bin/whale
 ### 从门户安装
 
 ```sh
-curl -fsSL https://bridge.birditch.net/install.sh | sh                 # 只安装
-curl -fsSL https://bridge.birditch.net/install.sh | sh -s -- login     # 安装后接着登录
+curl -fsSL https://whalebridge.dev/install.sh | sh                 # 只安装
+curl -fsSL https://whalebridge.dev/install.sh | sh -s -- login     # 安装后接着登录
 ```
 
 自建的门户换成它的地址。脚本下载对应系统的程序，核对 SHA-256，装到 `~/.local/bin/whale`，不需要管理员权限。这个目录不在 `PATH` 里时，它在你的 shell 配置文件里加一小段带标记的设置，新开的终端里生效，卸载时会去掉。
@@ -91,13 +91,13 @@ sudo whale --system login
 ```sh
 # Debian、Ubuntu
 sudo install -d -m 0755 /etc/apt/keyrings
-sudo curl -fsSL -o /etc/apt/keyrings/whalebridge.asc https://bridge.birditch.net/packages/whalebridge/whalebridge.asc
-sudo curl -fsSL -o /etc/apt/sources.list.d/whalebridge.list https://bridge.birditch.net/packages/whalebridge/whalebridge.list
+sudo curl -fsSL -o /etc/apt/keyrings/whalebridge.asc https://whalebridge.dev/packages/whalebridge/whalebridge.asc
+sudo curl -fsSL -o /etc/apt/sources.list.d/whalebridge.list https://whalebridge.dev/packages/whalebridge/whalebridge.list
 sudo apt-get update && sudo apt-get install whalebridge
 
 # Fedora、RHEL 系
-sudo curl -fsSL -o /etc/pki/rpm-gpg/RPM-GPG-KEY-whalebridge https://bridge.birditch.net/packages/whalebridge/whalebridge.asc
-sudo curl -fsSL -o /etc/yum.repos.d/whalebridge.repo https://bridge.birditch.net/packages/whalebridge/whalebridge.repo
+sudo curl -fsSL -o /etc/pki/rpm-gpg/RPM-GPG-KEY-whalebridge https://whalebridge.dev/packages/whalebridge/whalebridge.asc
+sudo curl -fsSL -o /etc/yum.repos.d/whalebridge.repo https://whalebridge.dev/packages/whalebridge/whalebridge.repo
 sudo dnf install whalebridge
 ```
 
@@ -409,7 +409,7 @@ sudo loginctl enable-linger "$USER"
 
 没有 systemd 用户会话的环境（例如多数容器）装不了后台服务，请自己保持 `whale daemon` 运行。
 
-**睡眠。** 睡着的电脑连不上，唤醒后自己恢复。macOS 接着电源时，后台服务阻止闲置睡眠；用电池时只在有人连接期间保持唤醒；合上盖子仍然会睡。不想让它这样做：`whale login --allow-sleep`，改回来加 `=false`。Linux 和 Windows 上它不干预睡眠。
+**睡眠。** 睡着的电脑连不上，唤醒后自己恢复。macOS 接着电源时，后台服务阻止闲置睡眠；用电池时只在开着盖子、有人连接的时候保持唤醒。**用电池并且合上盖子时，不管有没有人连着，它什么都不拦，电脑照常睡眠**：合着盖子的笔记本多半在包里，不能让它一直运转。电量不到 20% 时也一样。接着电源时也不想让它拦：`whale login --allow-sleep`，改回来加 `=false`。Linux 和 Windows 上它不干预睡眠，合盖之后怎样由系统自己的设置决定。
 
 ## 检查状态
 
@@ -425,6 +425,21 @@ sudo loginctl enable-linger "$USER"
 服务连不上时，先在访问的设备上 `whale ping`。不通，再到提供服务的设备上 `whale doctor`，照着没通过的那一行处理。
 
 `whale status` 里服务的“状态”一行是“可以访问”才算就绪。“目标没有在运行”说明鲸桥正常，是那个程序没有启动或者端口不对。
+
+## 额度、套餐与流量包
+
+门户的运营者给每个账号定了能用多少：几台设备、每台设备几个服务、每个月能经过中继的流量。这些数字每个门户不一样，运营者也可以给某个账号单独调。
+
+| 想知道 | 在哪里看 |
+|---|---|
+| 这个月用了多少、还剩多少 | `whale status` 的“额度”一行，或控制台的「套餐与用量」页。流量按 UTC 的月份算，收发合在一起 |
+| 现在是什么套餐、到哪天 | `whale status` 的“套餐”一行，同一页 |
+| 这个门户卖什么 | 「套餐与用量」页。没有列出东西，就是这个门户不卖 |
+
+- **本月流量用完之后**，连接被断开，直连的也一样；新的连不上，到下个月（UTC）恢复。设备和服务的登记都留着。算进流量的只有经过中继的数据，直连上的不算，见[直连](#直连)。
+- **流量包**在本月的额度用完之后接着用。这个月没用完的，下个月还在，到期为止。
+- **套餐**按月算，持有期间换成一组更大的额度。到期不会自动扣款；到期后回到每个账号都有的额度，已经登录的设备都留着。
+- **怎么买**：门户接了支付平台时，在「套餐与用量」页里选好、付款，确认后马上生效。没有接的门户，由运营者发给账号。
 
 ## 更新
 

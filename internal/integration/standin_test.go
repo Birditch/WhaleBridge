@@ -20,7 +20,7 @@ import (
 type act struct {
 	Args   []string // the arguments it has to be started with, from the first on
 	Home   string   // the WHALE_HOME it has to be started with, where this is set
-	Record string   // a file the arguments are written to, one on a line
+	Record string   // a file the arguments are added to, one on a line, each time it is started
 	Say    string   // what it prints
 	Code   int      // the status it ends with
 	Dies   bool     // it is ended by force, in place of ending itself
@@ -48,7 +48,7 @@ func standIn(acts ...act) string {
 		}
 		fmt.Fprintf(&s, "if %s; then\n", strings.Join(when, " && "))
 		if a.Record != "" {
-			fmt.Fprintf(&s, "  printf '%%s\\n' \"$@\" > %s\n", quoted(a.Record))
+			fmt.Fprintf(&s, "  printf '%%s\\n' \"$@\" >> %s\n", quoted(a.Record))
 		}
 		fmt.Fprintf(&s, "  printf '%%s' %s\n", quoted(a.Say))
 		if a.Dies {
@@ -130,6 +130,9 @@ func TestStandIn(t *testing.T) {
 	}
 	if out, code := run("record", "a b", "", "$HOME"); out != "" || code != 0 || content(seen) != "record\na b\n\n$HOME\n" {
 		t.Fatalf("参数应当原样记下：%q %d %q", out, code, content(seen))
+	}
+	if run("record", "again"); content(seen) != "record\na b\n\n$HOME\nrecord\nagain\n" {
+		t.Fatalf("每次启动都应当记下，后一次不盖掉前一次：%q", content(seen))
 	}
 	if out, code := run("fail", "now"); out != "it's\n\x1b[31mred\n" || code != 7 {
 		t.Fatalf("应当照样说话并以 7 结束：%q %d", out, code)

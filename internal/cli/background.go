@@ -18,6 +18,7 @@ import (
 	"whalebridge/internal/exit"
 	"whalebridge/internal/platform"
 	"whalebridge/internal/templates"
+	"whalebridge/internal/term"
 )
 
 // cmdSetup walks somebody through signing in and offering a first service.
@@ -34,10 +35,11 @@ func cmdSetup(ctx context.Context, args []string) error {
 	if !agent.Interactive() {
 		return exit.Misuse("whale setup 需要在终端里一步一步回答。脚本里请直接用 whale login 和 whale service add")
 	}
-	in := bufio.NewReader(os.Stdin)
+	in, p := bufio.NewReader(os.Stdin), term.For(os.Stdout)
+	step := func(n, what string) { fmt.Println(p.Bold(n) + "：" + p.Prose(what)) }
 	ask := func(question, fallback string) string {
 		if fallback != "" {
-			fmt.Printf("%s [%s] ", question, fallback)
+			fmt.Printf("%s %s ", question, p.Accent("["+fallback+"]"))
 		} else {
 			fmt.Print(question + " ")
 		}
@@ -51,24 +53,27 @@ func cmdSetup(ctx context.Context, args []string) error {
 	if e != nil {
 		return e
 	}
-	fmt.Println("第 1 步：登录这台电脑。")
+	step("第 1 步", "登录这台电脑。")
 	if _, e = agent.OpenMachine(dir); e != nil {
 		if !errors.Is(e, agent.ErrNotEnrolled) && !errors.Is(e, agent.ErrLoggedOut) {
 			return e
 		}
-		if _, e = agent.Login(ctx, agent.LoginOptions{Say: func(format string, a ...any) { fmt.Printf(format+"\n", a...) }}); e != nil {
+		var o agent.LoginOptions
+		telling(&o, os.Stdout)
+		if _, e = agent.Login(ctx, o); e != nil {
 			return e
 		}
 	} else {
-		fmt.Println("  已经登录，跳过。")
+		fmt.Println("  " + p.OK("已经登录") + "，跳过。")
 	}
-	fmt.Println("\n第 2 步：把这台电脑上的一个服务接出去。可用的模板：")
+	fmt.Println()
+	step("第 2 步", "把这台电脑上的一个服务接出去。可用的模板：")
 	for _, t := range templates.All {
-		fmt.Printf("  %-6s %s\n", t.Name, t.About)
+		fmt.Printf("  %s %s\n", p.Bold(fmt.Sprintf("%-6s", t.Name)), t.About)
 	}
 	name := ask("\n要接出哪一种？直接回车跳过：", "")
 	if name == "" {
-		fmt.Println("没有添加服务。之后随时可以运行 whale service add <模板>。")
+		say(term.Plain, "没有添加服务。之后随时可以运行 whale service add <模板>。")
 		return nil
 	}
 	if !templates.Known(name) {
@@ -91,7 +96,8 @@ func cmdSetup(ctx context.Context, args []string) error {
 	added.Await(ctx, m)
 	fmt.Println()
 	added.print(os.Stdout)
-	fmt.Println("\n第 3 步：检查。运行 whale status 看状态，whale doctor 逐层检查。")
+	fmt.Println()
+	step("第 3 步", "检查。运行 whale status 看状态，whale doctor 逐层检查。")
 	return nil
 }
 
@@ -107,7 +113,7 @@ func cmdStart(ctx context.Context, args []string) error {
 	if e != nil {
 		return e
 	}
-	if e = agent.Certified(ctx, m, func(format string, a ...any) { fmt.Printf(format+"\n", a...) }); e != nil {
+	if e = agent.Certified(ctx, m, term.For(os.Stdout), func(format string, a ...any) { fmt.Printf(format+"\n", a...) }); e != nil {
 		return e
 	}
 	b, e := platform.NewBackground()
@@ -121,7 +127,7 @@ func cmdStart(ctx context.Context, args []string) error {
 		}
 		return e
 	}
-	fmt.Println("后台服务已经在运行，" + startsWhen(b) + "自动启动。")
+	say(term.OK, "后台服务已经在运行，%s自动启动。", startsWhen(b))
 	return nil
 }
 
@@ -169,16 +175,16 @@ func cmdStop(_ context.Context, args []string) error {
 			return errors.New("这台电脑没有装后台服务，没有需要停止的。" + byHand)
 		}
 		if !signedInHere() {
-			fmt.Println("后台服务本来就没有安装，没有需要停止的。")
+			say(term.Plain, "后台服务本来就没有安装，没有需要停止的。")
 			if note := platform.MachineNote(); note != "" {
-				fmt.Println(note)
+				say(term.Plain, "%s", note)
 			}
 			return nil
 		}
-		fmt.Println("后台服务本来就没有安装，没有需要停止的。登录还在，whale start 随时恢复。")
+		say(term.Plain, "后台服务本来就没有安装，没有需要停止的。登录还在，whale start 随时恢复。")
 		return nil
 	}
-	fmt.Println("已停止后台服务，" + startsWhen(b) + "也不再自动启动。登录还在，whale start 随时恢复。")
+	say(term.OK, "已停止后台服务，%s也不再自动启动。登录还在，whale start 随时恢复。", startsWhen(b))
 	if agent.Working(dir) {
 		return errors.New(byHand)
 	}
@@ -201,7 +207,7 @@ func cmdRestart(ctx context.Context, args []string) error {
 	}
 	dir, _ := platform.StateDir()
 	agent.Park(dir, "")
-	fmt.Println("后台服务已经重新启动。")
+	say(term.OK, "后台服务已经重新启动。")
 	return nil
 }
 
