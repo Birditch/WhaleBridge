@@ -65,7 +65,7 @@ export interface InsightMessages {
   colWhat: string
   colDetail: string
   colOrigin: string
-  inLog: (words: string) => string
+  asRecorded: (words: string) => string
   colTime: string
   showRest: (all: string) => string
   loadMost: string
@@ -150,7 +150,7 @@ export const INSIGHT_MESSAGES: Record<Locale, InsightMessages> = {
     colWhat: '事情',
     colDetail: '说明',
     colOrigin: '来源 IP',
-    inLog: (words) => `中继的日志里写作“${words}”`,
+    asRecorded: (words) => `记录里的原话：${words}`,
     colTime: '时间',
     showRest: (all) => `显示全部 ${all} 条`,
     loadMost: '加载最近 500 条',
@@ -234,7 +234,7 @@ export const INSIGHT_MESSAGES: Record<Locale, InsightMessages> = {
     colWhat: 'Event',
     colDetail: 'Details',
     colOrigin: 'Source IP',
-    inLog: (words) => `In the log of the relay: ${words}`,
+    asRecorded: (words) => `As recorded: ${words}`,
     colTime: 'Time',
     showRest: (all) => `Show all ${all}`,
     loadMost: 'Load the latest 500',

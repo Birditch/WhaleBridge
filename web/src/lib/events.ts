@@ -7,7 +7,7 @@ export interface Told {
   tone: Tone
   label: string
   text: string
-  /** The hub's own words, where they say more precisely what the relay saw. The log of the relay has the same. */
+  /** The hub's own words, where they say more precisely what the relay saw. The manual explains them. */
   raw?: string
 }
 
