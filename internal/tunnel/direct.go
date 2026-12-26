@@ -274,7 +274,7 @@ type directLink struct {
 // a handful at once, and a network that stalls for half a second would
 // otherwise cost every stream that is running on a path which is about to
 // carry on. What counts is a stream begun after another was given up, with
-// nothing at all heard from the other end in between: not even the
+// nothing at all heard from the other end between the two: not even the
 // acknowledgements a path that works sends back for what this end writes.
 // A device that acknowledges and stays silent is not on a dead path, and
 // is given up all the same when it has done so several times more.
@@ -282,7 +282,7 @@ type strikes struct {
 	sync.Mutex
 	n     int       // one after the other, since the last stream that was heard
 	at    time.Time // when the latest of them was given up
-	heard uint64    // packets the connection had received when the first was
+	heard uint64    // packets the connection had received by then
 }
 
 // unheard notes a stream that was begun at began and given up at now, heard
@@ -294,11 +294,9 @@ func (s *strikes) unheard(began, now time.Time, heard uint64) (gone bool) {
 	if s.n > 0 && !began.After(s.at) {
 		return false
 	}
-	if s.n == 0 {
-		s.heard = heard
-	}
-	s.n, s.at = s.n+1, now
-	return s.n >= directStrikes && heard == s.heard || s.n >= 2*directStrikes
+	silent := s.n > 0 && heard == s.heard
+	s.n, s.at, s.heard = s.n+1, now, heard
+	return silent && s.n >= directStrikes || s.n >= 2*directStrikes
 }
 
 // answered notes a stream the device said it heard.

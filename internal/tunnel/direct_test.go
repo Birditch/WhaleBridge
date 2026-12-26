@@ -404,6 +404,16 @@ func TestStrikes(t *testing.T) {
 	if !s.unheard(later(1100*time.Millisecond), later(2100*time.Millisecond), 10) {
 		t.Fatal("先后两条没有应答、其间什么也没收到，应当放弃直连")
 	}
+	// A packet that was late and the last: the two streams after it have
+	// nothing between them, and that is what counts, not what came before.
+	s = strikes{}
+	s.unheard(at, later(time.Second), 10)
+	if s.unheard(later(2*time.Second), later(3*time.Second), 11) {
+		t.Fatal("两条之间收到过东西，还不能放弃")
+	}
+	if !s.unheard(later(4*time.Second), later(5*time.Second), 11) {
+		t.Fatal("之后的两条之间什么也没收到，应当放弃直连")
+	}
 	// A path that still acknowledges takes twice as many.
 	s = strikes{}
 	for i := range 2 * directStrikes {
