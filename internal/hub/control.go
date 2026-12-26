@@ -171,9 +171,11 @@ func (h *Hub) Settle(g *tunnel.Engine, final bool) {
 		id, platform, version string
 	}
 	var online []glimpse
-	now := time.Now().UTC()
-	cfg, at := h.Cfg.Load(), now
 	h.Mu.Lock()
+	// Read with the lock held, as everybody who counts does: a clock read
+	// before waiting for it could be of the month before.
+	now, cfg := time.Now().UTC(), h.Cfg.Load()
+	at := now
 	h.turn(now)
 	for _, t := range g.Tunnels() {
 		now, mark := counters(t), h.marks[t]
@@ -326,9 +328,12 @@ func keepRows[K comparable, V any](h *Hub, r *round, into, then string, due map[
 	}
 }
 
-// turn begins a new month's count when one has begun. The caller holds mu.
+// turn begins a new month's count when one has begun. It never goes back to a
+// month that is over, whatever the clock says: what that month had counted is
+// no longer in memory, and the next few bytes would be written down as all of
+// it. The caller holds mu.
 func (h *Hub) turn(now time.Time) {
-	if period := now.UTC().Format("2006-01"); period != h.Period {
+	if period := now.UTC().Format("2006-01"); period > h.Period {
 		h.Period, h.Usage, h.Owed, h.capped = period, map[int64]int64{}, map[int64]bool{}, map[int64]bool{}
 	}
 }

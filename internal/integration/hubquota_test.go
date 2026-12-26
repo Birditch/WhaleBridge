@@ -384,6 +384,40 @@ func TestQuotaOutlivesARestart(t *testing.T) {
 	eventually(t, func() bool { return call(local, []byte("open")) == nil })
 }
 
+// TestMonthsOnlyGoForward: a clock that is set back, or was read before the
+// month ended and used after it, does not bring the old month back with
+// nothing counted in it.
+func TestMonthsOnlyGoForward(t *testing.T) {
+	const later = "9999-12"
+	r := hubStage(t, nil)
+	alice := browser()
+	r.signIn(alice, 2001, "alice", "")
+	home, e := r.device(r.newKey(alice, "enroll"), "home", false)
+	must(t, e)
+	a, e := r.offer(home, "tcp", "echo", "")
+	must(t, e)
+	g := r.relay.Engine()
+	r.hub.Mu.Lock()
+	r.hub.Period, r.hub.Usage[2001] = later, 500
+	r.hub.Mu.Unlock()
+	expect := func(when string, want int64) {
+		t.Helper()
+		r.hub.Settle(g, false)
+		var stored int64
+		must(t, r.hub.Store.Row([]any{&stored}, "SELECT bytes FROM wb_usage WHERE uid = 2001 AND period = ?", later))
+		if n := r.usage(2001); n != want || stored != want {
+			t.Fatalf("%s：月份不应倒退，用量应为 %d，得到 %d，记下的是 %d", when, want, n, stored)
+		}
+	}
+	g.Adopt(a.Seen.ID, false).Up.Add(10)
+	expect("一轮统计", 510)
+	g.Adopt(a.Seen.ID, false).Up.Add(20)
+	if code := r.do(alice, "DELETE", "/api/v1/services/"+a.Seen.ID, nil, nil); code != 204 {
+		t.Fatalf("移除服务返回 %d", code)
+	}
+	expect("移除服务", 530)
+}
+
 // TestQuotaCountsWhatIsRemoved: removing a service or a device does not take
 // back what it moved since the last count, which would be a way around the
 // limit.
