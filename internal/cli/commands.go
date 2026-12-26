@@ -14,6 +14,7 @@ import (
 	"whalebridge/internal/agent"
 	"whalebridge/internal/exit"
 	"whalebridge/internal/platform"
+	"whalebridge/internal/term"
 )
 
 // scan reads the options of a command wherever they stand among its
@@ -134,7 +135,7 @@ func command(args []string) error {
 	cmd, rest, table := args[0], args[1:], verbs()
 	if cmd == "device" || cmd == "service" || cmd == "relay" {
 		if len(rest) == 0 || rest[0] == "-h" || rest[0] == "--help" || rest[0] == "help" {
-			fmt.Println(groupText(cmd))
+			fmt.Println(groupText(term.For(os.Stdout), cmd))
 			if len(rest) == 0 {
 				return exit.Misuse("请写明要做什么，例如 whale %s list", cmd)
 			}
@@ -142,14 +143,14 @@ func command(args []string) error {
 		}
 		run := table[cmd+" "+rest[0]]
 		if run == nil {
-			return exit.Misuse("没有 whale %s %s 这个命令。\n\n%s", cmd, platform.Plain(rest[0]), groupText(cmd))
+			return &misread{"没有 whale " + cmd + " " + platform.Plain(rest[0]) + " 这个命令。", func(p term.Paint) string { return groupText(p, cmd) }}
 		}
 		return run(ctx, rest[1:])
 	}
 	if run := table[cmd]; run != nil {
 		return run(ctx, rest)
 	}
-	return exit.Misuse("没有 %s 这个命令。\n\n%s", platform.Plain(cmd), usageText())
+	return &misread{"没有 " + platform.Plain(cmd) + " 这个命令。", usageText}
 }
 
 // noArgs is for a command that takes no arguments: it says so when there are

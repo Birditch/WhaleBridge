@@ -3,6 +3,8 @@ package cli
 import (
 	"fmt"
 	"strings"
+
+	"whalebridge/internal/term"
 )
 
 // guide is what a command says about itself when asked.
@@ -67,19 +69,44 @@ var groups = []struct {
 	{"维护", []string{"update", "uninstall", "version"}},
 }
 
-func usageText() string {
+func usageText(p term.Paint) string {
 	var b strings.Builder
-	b.WriteString("鲸桥 WhaleBridge：把一台电脑上的服务安全地接给你的其他设备。\n\n用法：whale <命令> [参数]\n")
+	b.WriteString(p.Bold("鲸桥 WhaleBridge") + "：把一台电脑上的服务安全地接给你的其他设备。\n\n" + usage(p, "<命令> [参数]") + "\n")
 	for _, g := range groups {
-		b.WriteString("\n" + g.title + "\n")
+		b.WriteString("\n" + p.Bold(g.title) + "\n")
 		for _, n := range g.names {
-			fmt.Fprintf(&b, "  whale %-22s %s\n", strings.Fields(guides[n].use)[0]+subOf(n), guides[n].about)
+			b.WriteString(entry(p, strings.Fields(guides[n].use)[0]+subOf(n), n))
 		}
 	}
 	b.WriteString("\n每条命令都可以加 -h 查看用法，多数可以加 --json 输出给程序读。\n")
+	b.WriteString("不要颜色：" + p.Accent("whale --color=never <命令>") + "，或者设环境变量 NO_COLOR=1。\n")
 	b.WriteString("自建中继与手工配置：whale init | issue | run | check | health | diagnose | probe（见文档）。\n")
-	b.WriteString("文档：https://github.com/Birditch/WhaleBridge")
+	b.WriteString("文档：" + p.Accent("https://github.com/Birditch/WhaleBridge"))
 	return b.String()
+}
+
+// usage is the line that says how a command is written.
+func usage(p term.Paint, use string) string { return p.Bold("用法") + "：" + p.Accent("whale "+use) }
+
+// entry is one command in a list of them: how it is called, in a column of
+// its own, and what it does.
+func entry(p term.Paint, called, name string) string {
+	return "  " + p.Accent(fmt.Sprintf("whale %-22s", called)) + " " + guides[name].about + "\n"
+}
+
+// options styles the list of options the flag package lays out: the option
+// is what there is to type, and what follows it says what it is for.
+func options(p term.Paint, list string) string {
+	lines := strings.Split(list, "\n")
+	for i, line := range lines {
+		if name, ok := strings.CutPrefix(line, "  -"); ok {
+			name, about, tab := strings.Cut(name, "\t")
+			if lines[i] = "  " + p.Accent("-"+name); tab {
+				lines[i] += "\t" + about
+			}
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 func subOf(name string) string {
@@ -89,13 +116,13 @@ func subOf(name string) string {
 	return ""
 }
 
-func groupText(group string) string {
+func groupText(p term.Paint, group string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "用法：whale %s\n%s\n\n", guides[group].use, guides[group].about)
+	b.WriteString(usage(p, guides[group].use) + "\n" + guides[group].about + "\n\n")
 	for _, g := range groups {
 		for _, n := range g.names {
 			if strings.HasPrefix(n, group+" ") {
-				fmt.Fprintf(&b, "  whale %-22s %s\n", n, guides[n].about)
+				b.WriteString(entry(p, n, n))
 			}
 		}
 	}

@@ -1,11 +1,13 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"os"
 	"os/signal"
@@ -17,12 +19,16 @@ import (
 	"whalebridge/internal/hub"
 	"whalebridge/internal/logs"
 	"whalebridge/internal/platform"
+	"whalebridge/internal/term"
 	"whalebridge/internal/tunnel"
 	"whalebridge/internal/version"
 )
 
 func Main() {
 	logs.Setup()
+	if !term.Known(os.Getenv("WHALE_COLOR")) {
+		log.Print("[warn] 环境变量 WHALE_COLOR 请填 auto、always 或 never，现在按 auto 处理")
+	}
 	os.Exit(Finish(Execute(os.Args[1:]), os.Stderr))
 }
 
@@ -30,6 +36,8 @@ func Main() {
 // Asking for help is not a failure. What the status means is in exit.go.
 func Finish(e error, w io.Writer) int {
 	var told *exit.Said
+	var lost *misread
+	p := term.For(w)
 	switch {
 	case e == nil, errors.Is(e, flag.ErrHelp):
 		return 0
@@ -37,14 +45,33 @@ func Finish(e error, w io.Writer) int {
 		return exit.Failed
 	case errors.As(e, &told):
 		return told.Status
+	case errors.As(e, &lost):
+		_, _ = fmt.Fprintln(w, lost.text(p))
+	default:
+		_, _ = fmt.Fprintln(w, p.Lead(term.Bad, e.Error()))
 	}
-	_, _ = fmt.Fprintln(w, e)
 	// A command that finds nobody signed in may have been meant for the
 	// machine's service, and run without the rights that takes.
 	if note := platform.MachineNote(); note != "" && errors.Is(e, agent.ErrNotEnrolled) {
-		_, _ = fmt.Fprintln(w, note)
+		_, _ = fmt.Fprintln(w, p.Prose(note))
 	}
 	return ExitStatus(e)
+}
+
+// misread is a command there is none of, answered with those there are. The
+// list is laid out for the stream it goes to, which Finish knows.
+type misread struct {
+	what string // what was wrong, "" when nothing was written at all
+	list func(term.Paint) string
+}
+
+func (e *misread) Error() string { return e.text(term.Paint{}) }
+
+func (e *misread) text(p term.Paint) string {
+	if e.what == "" {
+		return e.list(p)
+	}
+	return p.Lead(term.Bad, e.what) + "\n\n" + e.list(p)
 }
 
 // parse reads the options of a command. Asked for help it prints what the
@@ -55,20 +82,19 @@ func parse(f *flag.FlagSet, args []string) error {
 	e := f.Parse(args)
 	switch {
 	case errors.Is(e, flag.ErrHelp):
-		f.SetOutput(os.Stdout)
+		p := term.For(os.Stdout)
 		if g, ok := guides[f.Name()]; ok {
-			fmt.Printf("用法：whale %s\n\n%s。\n", g.use, g.about)
+			fmt.Printf("%s\n\n%s。\n", usage(p, g.use), g.about)
 			if g.more != "" {
-				fmt.Println(g.more)
+				fmt.Println(p.Prose(g.more))
 			}
 		} else {
-			fmt.Printf("用法：whale %s [选项]\n", f.Name())
+			fmt.Println(usage(p, f.Name()+" [选项]"))
 		}
-		any := false
-		f.VisitAll(func(*flag.Flag) { any = true })
-		if any {
-			fmt.Println("\n选项：")
-			f.PrintDefaults()
+		var list bytes.Buffer
+		f.SetOutput(&list)
+		if f.PrintDefaults(); list.Len() > 0 {
+			fmt.Printf("\n%s：\n%s", p.Bold("选项"), options(p, list.String()))
 		}
 		return flag.ErrHelp
 	case e != nil:
@@ -77,9 +103,29 @@ func parse(f *flag.FlagSet, args []string) error {
 	return nil
 }
 
+// leading reads the options that stand in front of the command, in any order.
+func leading(args []string) ([]string, error) {
+	for {
+		rest, e := term.Take(platform.TakeScope(args))
+		if e != nil || len(rest) == len(args) {
+			return rest, e
+		}
+		args = rest
+	}
+}
+
 func Execute(args []string) error {
-	if args = platform.TakeScope(args); len(args) == 0 {
-		return exit.Misuse("%s", usageText())
+	args, e := leading(args)
+	if e != nil {
+		return e
+	}
+	if len(args) == 0 {
+		return &misread{"", usageText}
+	}
+	// What these two say goes into a log sooner or later, whatever the
+	// environment they are started in asks of programs people look at.
+	if args[0] == "daemon" || args[0] == "run" {
+		term.Asked = term.Never
 	}
 	switch cmd := args[0]; {
 	case cmd == "--version" || cmd == "-v":
@@ -101,7 +147,7 @@ func Execute(args []string) error {
 			// "whale help service add" is "whale service add -h".
 			return Execute(append(slices.Clone(args[1:]), "-h"))
 		}
-		fmt.Println(usageText())
+		fmt.Println(usageText(term.For(os.Stdout)))
 		return nil
 	case cmd == "doctor" || managed(cmd):
 		// Asking for help changes nothing and is allowed to everybody.
@@ -168,7 +214,7 @@ func byHand(args []string) error {
 		return e
 	}
 	if !slices.Contains([]string{"doctor", "probe", "check", "health", "diagnose", "run"}, cmd) {
-		return exit.Misuse("没有 %s 这个命令。\n\n%s", platform.Plain(cmd), usageText())
+		return &misread{"没有 " + platform.Plain(cmd) + " 这个命令。", usageText}
 	}
 	path := f.String("config", "bridge.yaml", "配置文件")
 	container := f.Bool("container", false, "仅限专用 Docker bridge 网络的中继")
@@ -195,11 +241,11 @@ func byHand(args []string) error {
 				return fmt.Errorf("routes[%d].target 不可达，请检查服务、端口和网络命名空间", i)
 			}
 			c.Close()
-			fmt.Printf("routes[%d] TCP 可达\n", i)
+			fmt.Printf("routes[%d] %s\n", i, term.For(os.Stdout).OK("TCP 可达"))
 		}
 		return nil
 	case "check":
-		fmt.Printf("配置有效，角色 %s，隧道 %d，证书到期 %s\n", s.Role, len(s.Routes), s.Leaf.NotAfter.Format("2006-01-02"))
+		fmt.Printf("%s，角色 %s，隧道 %d，证书到期 %s\n", term.For(os.Stdout).OK("配置有效"), s.Role, len(s.Routes), s.Leaf.NotAfter.Format("2006-01-02"))
 		if p := hub.SettingsOf(s); p != nil {
 			sign, store := "未配置（填好 github.client_id 和 github.secret 后才能登录）", "自带 SQLite"
 			if p.Secret != "" {
@@ -218,13 +264,14 @@ func byHand(args []string) error {
 		defer stop()
 		return tunnel.Run(ctx, s, *path, *container)
 	}
-	return exit.Misuse("%s", usageText())
+	return &misread{"", usageText}
 }
 
 // ExitStatus turns the outcome of a command into the exit status of the
 // process. Asking for help is not a failure.
 func ExitStatus(e error) int {
 	var use *exit.UsageError
+	var lost *misread
 	var fail *agent.APIError
 	var off *agent.OfflineError
 	var denied *platform.DeniedError
@@ -234,7 +281,7 @@ func ExitStatus(e error) int {
 		return 0
 	case errors.As(e, &own):
 		return own.Status
-	case errors.As(e, &use):
+	case errors.As(e, &use), errors.As(e, &lost):
 		return exit.Usage
 	case errors.As(e, &denied):
 		return exit.Denied
