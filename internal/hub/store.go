@@ -169,9 +169,9 @@ func OpenStore(dsn, dir string) (*hubStore, error) {
 	return s, nil
 }
 
-// widen adds to the audit records of a hub from before them the names of what
-// the records are about. It looks first: PostgreSQL would wait for everybody
-// who reads the table, a backup for one, even with nothing left to add.
+// widen gives the audit records of an older hub the column that names what each
+// is about. It looks first whether that is there: PostgreSQL would wait for
+// everybody who reads the table, a backup for one, even with nothing to add.
 func (s *hubStore) widen() error {
 	have := "SELECT COUNT(*) FROM pragma_table_info('wb_audit') WHERE name = 'name'"
 	if s.pg {
