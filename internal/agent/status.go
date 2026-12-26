@@ -42,6 +42,7 @@ type Offered struct {
 	Up       int64    `json:"up"`
 	Down     int64    `json:"down"`
 	Streams  int64    `json:"streams"`
+	Direct   int      `json:"direct,omitempty"`  // computers connected to it without the relay in between, whose traffic is not in the above
 	Trouble  string   `json:"trouble,omitempty"` // the last thing that went wrong with it
 }
 
@@ -67,6 +68,7 @@ type Standing struct {
 	Problem     string        `json:"problem,omitempty"`
 	Reason      string        `json:"reason,omitempty"` // why the hub gave no status: unreachable, device_removed, device_revoked, account_disabled, unverified, clock, …
 	Awake       string        `json:"awake,omitempty"`  // macOS: when the service keeps the computer from idle sleep: mains (and while someone is connected) or never
+	Direct      string        `json:"direct,omitempty"` // "off": whale.yaml keeps this computer from connecting to others without the relay in between
 	Tunnel      string        `json:"tunnel,omitempty"` // the domain the hub gives web services names under, when it has one
 	Usage       *usageSeen    `json:"usage,omitempty"`
 	Log         string        `json:"-" yaml:"-"` // where the log of the service is read, when one is installed
@@ -136,6 +138,9 @@ func Survey(ctx context.Context, dir string) *Standing {
 		o.Stopped = true
 	}
 	o.AutoUpdate, o.Skipped = s.Update != "off" && !brewed && platform.Supervised(), ReadUpdate(dir).Skip
+	if s.Direct == "off" {
+		o.Direct = "off"
+	}
 	if runtime.GOOS == "darwin" {
 		if o.Awake = "mains"; s.AllowSleep {
 			o.Awake = "never"
@@ -171,7 +176,7 @@ func Survey(ctx context.Context, dir string) *Standing {
 			item.Name, item.Proto = r.Name, r.Proto
 		}
 		item.Mode, item.State, item.Paused, item.Address, item.Allow = r.Mode, r.State, r.Paused, r.Address, r.Allow
-		item.Up, item.Down, item.Streams = r.Traffic.Up, r.Traffic.Down, r.Traffic.Streams
+		item.Up, item.Down, item.Streams, item.Direct = r.Traffic.Up, r.Traffic.Down, r.Traffic.Streams, r.Direct
 		if r.LastError != nil && r.State != "ready" {
 			item.Trouble = platform.Plain(r.LastError.Text)
 		}
@@ -348,6 +353,12 @@ func (o *Standing) Print(w io.Writer) {
 		if v.Streams > 0 || v.Up+v.Down > 0 {
 			line("        ", fmt.Sprintf("流量  收 %s，发 %s，共 %d 次连接", Size(v.Up), Size(v.Down), v.Streams))
 		}
+		if v.Direct > 0 {
+			line("        ", fmt.Sprintf("直连  有 %d 台电脑正和它直连，它们之间的数据不经过中继，也不计入上面的流量和额度", v.Direct))
+		}
+	}
+	if o.Direct == "off" && !o.SignedOut {
+		line("直连    ", "已关闭：whale.yaml 里写了 direct: off，这台电脑和别的电脑之间的数据都经中继")
 	}
 	if u := o.Usage; u != nil && u.Quota > 0 {
 		line("额度    ", fmt.Sprintf("%s 已用 %s，共 %s", u.Period, Size(u.Bytes), Size(u.Quota)))

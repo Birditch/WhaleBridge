@@ -519,7 +519,11 @@ func (s *serviceCopy) view(withAddress bool) map[string]any {
 		"online": st.Online, "since": tunnel.Stamp(st.Since), "target": target, "allow": allow,
 		"pool":    map[string]int{"idle": st.Spare, "unverified": st.Unverified, "active": st.Active, "waiting": st.Waiting},
 		"traffic": map[string]int64{"up": s.traffic.up, "down": s.traffic.down, "streams": s.traffic.streams},
-		"probe":   probeView(st.Probe), "lastError": nil}
+		// Connections between two computers that the relay arranged and
+		// keeps: what they carry does not pass through it and is not in
+		// the traffic above.
+		"direct": st.Direct,
+		"probe":  probeView(st.Probe), "lastError": nil}
 	if !st.ErrorAt.IsZero() {
 		out["lastError"] = map[string]any{"code": st.ErrorCode, "text": st.LastError, "at": tunnel.Stamp(st.ErrorAt)}
 	}

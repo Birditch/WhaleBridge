@@ -2,8 +2,11 @@ package integration
 
 import (
 	"bytes"
+	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"whalebridge/internal/agent"
@@ -324,5 +327,94 @@ func TestDirectCanBeTurnedOffOnOneComputer(t *testing.T) {
 	through(laptop, "off")
 	if n := r.arranged(id); n != 0 {
 		t.Fatalf("被连接的电脑不接受直连，中继上却有 %d 条", n)
+	}
+}
+
+// What is connected directly is seen where somebody looks: on the computer
+// that offers the service, at the hub, in the relay's own readings. And a
+// computer can ask whether the relay would help it to such a connection.
+func TestDirectIsShownWhereOneLooks(t *testing.T) {
+	r := hubStage(t, nil)
+	_, dir, desk := enrolDesk(t, r, "home")
+	alice := browser()
+	r.signIn(alice, 2001, "alice", "")
+	office, e := r.device(r.newKey(alice, "enroll"), "office", false)
+	must(t, e)
+	t.Setenv("WHALE_KEY", "")
+	added, e := cli.AddService(context.Background(), desk, cli.AddOptions{Template: "tcp", Name: "echo", Target: r.echo.Addr().String(), Yes: true})
+	must(t, e)
+	id := added.Seen.ID
+	meets(t)
+	r.run(mustOpen(t, dir))
+	r.ready(desk, "echo")
+
+	shown := func() (n int) {
+		for _, v := range agent.Survey(context.Background(), dir).Services {
+			if v.ID == id {
+				n = v.Direct
+			}
+		}
+		return n
+	}
+	if _, out, _ := typed(t, "status"); shown() != 0 || strings.Contains(out, "直连") || r.relay.Vitals().Direct != 0 {
+		t.Fatalf("还没有人直连，不该提到直连：%q", out)
+	}
+	local, e := r.reach(office, "home/echo")
+	must(t, e)
+	eventually(t, directNow(r.way()))
+	held(t, local)
+	eventually(t, func() bool { return shown() == 1 })
+	if _, out, _ := typed(t, "status"); !strings.Contains(out, "直连  有 1 台电脑正和它直连") {
+		t.Fatalf("whale status 应当说有一台电脑在直连：%q", out)
+	}
+	if s, code := r.serviceOf(alice, id); code != 200 || s.Direct != 1 || s.Traffic.Streams != 0 {
+		t.Fatalf("门户应当知道这个服务上有 1 条直连，而且没有记流量：%d %+v", code, s)
+	}
+	if v := r.relay.Vitals(); v.Direct != 1 || v.Active != 0 {
+		t.Fatalf("中继的读数里应当有 1 条直连、没有它在转发的连接：%+v", v)
+	}
+
+	// The relay answers on UDP, at the port it listens on: that is what a
+	// direct connection between two networks begins with.
+	type seen struct {
+		Direct *struct {
+			OK, Off, Same bool
+			Seen          []string
+		}
+	}
+	ask := func() (out string, got seen) {
+		t.Helper()
+		code, out, said := typed(t, "netcheck")
+		if code != 0 || said != "" {
+			t.Fatalf("whale netcheck 应当通过，直连成不成都不是故障：%d %q %q", code, out, said)
+		}
+		_, raw, _ := typed(t, "netcheck", "--json")
+		must(t, json.Unmarshal([]byte(raw), &got))
+		if got.Direct == nil {
+			t.Fatalf("whale netcheck --json 里应当有直连这一项：%s", raw)
+		}
+		return out, got
+	}
+	if out, got := ask(); !got.Direct.OK || !got.Direct.Same || len(got.Direct.Seen) != 1 || !strings.HasPrefix(got.Direct.Seen[0], "127.0.0.1:") ||
+		!strings.Contains(out, "中继有回应，它看到这台电脑的地址是 127.0.0.1:") {
+		t.Fatalf("中继在 UDP 上应当有回应：%+v\n%s", got.Direct, out)
+	}
+	// A relay that arranges no direct connections does not answer there
+	// either, and says nothing is wrong with that.
+	r.restart(func(c *tunnel.Config) { c.Direct = "off" })
+	if out, got := ask(); got.Direct.OK || got.Direct.Off || !strings.Contains(out, "中继没有回应") || !strings.Contains(out, "不影响使用") {
+		t.Fatalf("中继不安排直连时应当照实说：%+v\n%s", got.Direct, out)
+	}
+	// And a computer that was told to keep to the relay says that, wherever
+	// it is asked.
+	path := filepath.Join(dir, "whale.yaml")
+	raw, e := os.ReadFile(path)
+	must(t, e)
+	must(t, os.WriteFile(path, append(raw, "direct: off\n"...), 0600))
+	if out, got := ask(); !got.Direct.Off || got.Direct.OK || !strings.Contains(out, "已关闭  whale.yaml 里写了 direct: off") {
+		t.Fatalf("写了 direct: off 的电脑应当照实说：%+v\n%s", got.Direct, out)
+	}
+	if _, out, _ := typed(t, "status"); !strings.Contains(out, "直连      已关闭：whale.yaml 里写了 direct: off") {
+		t.Fatalf("whale status 应当说直连已经关闭：%q", out)
 	}
 }

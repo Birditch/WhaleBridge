@@ -87,7 +87,8 @@ func TestMetricsPage(t *testing.T) {
 		}
 	}
 	for _, name := range []string{"whalebridge_build_info", "whalebridge_streams_total", "whalebridge_bytes_total", "whalebridge_connections",
-		"whalebridge_stream_setup_seconds_sum", "whalebridge_stream_setup_seconds_count", "whalebridge_goroutines", "whalebridge_open_files"} {
+		"whalebridge_stream_setup_seconds_sum", "whalebridge_stream_setup_seconds_count", "whalebridge_goroutines", "whalebridge_open_files",
+		"whalebridge_direct_connections"} {
 		if !seen[name] {
 			t.Fatalf("指标页缺少 %s", name)
 		}

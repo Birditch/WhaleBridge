@@ -125,6 +125,7 @@ type ServiceSeen struct {
 		Down    int64 `json:"down"`
 		Streams int64 `json:"streams"`
 	} `json:"traffic"`
+	Direct    int       `json:"direct"` // connections to this service that do not pass through the relay
 	Probe     ProbeSeen `json:"probe"`
 	LastError *struct {
 		Code string    `json:"code"`

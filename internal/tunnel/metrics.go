@@ -39,6 +39,7 @@ type vitals struct {
 	Waiting    int `json:"waiting"`     // of those, waiting for a slot
 	Handshakes int `json:"handshaking"` // connections that have not shown a certificate yet
 	Standby    int `json:"standby"`     // warm connections of access sides
+	Direct     int `json:"direct"`      // connections between two computers it arranged and keeps: their data does not pass through it
 
 	Routes  int   `json:"routes"`
 	Online  int   `json:"routesOnline"` // routes whose device is connected
@@ -95,6 +96,7 @@ func (s *Service) Vitals() vitals {
 			v.Ready++
 		}
 		v.Active += st.Active
+		v.Direct += st.Direct
 		v.Streams += st.Streams
 		v.Up += st.Up
 		v.Down += st.Down
@@ -135,6 +137,7 @@ func (v vitals) exposition(w io.Writer) {
 		{"whalebridge_connections", "", "", `kind="handshaking"`, float64(v.Handshakes)},
 		{"whalebridge_connections", "", "", `kind="standby"`, float64(v.Standby)},
 		{"whalebridge_devices_online", "gauge", "Hub devices with a presence connection.", "", float64(v.Devices)},
+		{"whalebridge_direct_connections", "gauge", "Connections between two computers that the relay arranged and whose data does not pass through it.", "", float64(v.Direct)},
 		{"whalebridge_routes", "gauge", "Routes the relay holds state for.", `state="known"`, float64(v.Routes)},
 		{"whalebridge_routes", "", "", `state="online"`, float64(v.Online)},
 		{"whalebridge_routes", "", "", `state="ready"`, float64(v.Ready)},
