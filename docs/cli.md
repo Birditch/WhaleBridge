@@ -73,7 +73,7 @@ Windows 的控制台太旧、显示不了颜色时，不会有颜色，也不会
 
 ### 需要什么权限
 
-除了 `login`、`up`、`setup`、`status`、`doctor`、`netcheck`、`logs`、`stop`、`update`、`uninstall`、`version` 和 `service templates`，其余日常命令都要求这台电脑已经登录，否则以 3 退出。下文的“权限”只写额外的要求。操作系统级的安装时，每条命令都需要管理员权限（Linux 上加 `sudo`）。
+除了 `login`、`up`、`setup`、`status`、`doctor`、`netcheck`、`facts`、`logs`、`stop`、`update`、`uninstall`、`version` 和 `service templates`，其余日常命令都要求这台电脑已经登录，否则以 3 退出。下文的“权限”只写额外的要求。操作系统级的安装时，每条命令都需要管理员权限（Linux 上加 `sudo`）。
 
 ## 登录与退出
 
