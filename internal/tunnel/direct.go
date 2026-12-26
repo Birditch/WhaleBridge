@@ -74,6 +74,12 @@ const (
 	// directGrace is how long a local connection waits for a meeting under
 	// way, when Settings.DirectGrace does not say.
 	directGrace = 1200 * time.Millisecond
+	// directYoung is how soon after it came about a direct connection that
+	// falls silent counts as one that never worked, and shunFor how long the
+	// address it was made to is left out once that has happened twice. See
+	// shunned.
+	directYoung = time.Minute
+	shunFor     = 30 * time.Minute
 	// directStrikes is how many streams, one after the other, the device may
 	// leave unheard before the access side gives up a direct connection on
 	// which nothing else arrived either. It takes twice as many where the
@@ -480,7 +486,65 @@ func (g *Engine) params(t *Tunnel, secret []byte, remote []netip.AddrPort, name,
 	if t.Datagrams() {
 		with.Restless = directSilence
 	}
+	with.Avoid = t.shunned.now()
 	return with
+}
+
+// shunned is the addresses of the device at which a direct connection came
+// about and fell silent while it was young. Probes got through to them and
+// were answered, and what was then sent that way arrived nowhere. A path
+// through something that passes little is one such. Another is the service
+// itself: where a route carries a VPN, the device's address inside that VPN
+// answers probes too, through the route, and a connection made to it would
+// carry the route inside itself.
+//
+// Once may be chance. An address at which it happens twice is left out of
+// the meetings that follow, for shunFor or until the network changes, and
+// the two ends meet at another address or go on through the relay. Only the
+// loop that keeps the direct connection uses it.
+type shunned map[netip.Addr]*struct {
+	deaths int
+	until  time.Time
+}
+
+// died notes a connection to an address that fell silent while young, and
+// reports whether the address is left out from now on.
+func (s *shunned) died(at netip.Addr) (out bool) {
+	if *s == nil {
+		*s = shunned{}
+	}
+	if len(*s) >= 64 {
+		clear(*s)
+	}
+	e := (*s)[at]
+	if e == nil {
+		e = new(struct {
+			deaths int
+			until  time.Time
+		})
+		(*s)[at] = e
+	}
+	if e.deaths++; e.deaths >= 2 {
+		e.until = time.Now().Add(shunFor)
+	}
+	return !e.until.IsZero()
+}
+
+// lived notes a connection to an address that lasted.
+func (s shunned) lived(at netip.Addr) { delete(s, at) }
+
+// now is the addresses to leave out at present.
+func (s shunned) now() (out []netip.Addr) {
+	for at, e := range s {
+		switch {
+		case e.until.IsZero():
+		case time.Now().After(e.until):
+			delete(s, at)
+		default:
+			out = append(out, at)
+		}
+	}
+	return out
 }
 
 func where(near bool) string {
@@ -645,6 +709,7 @@ type meetEnd int
 
 const (
 	meetOver    meetEnd = iota // a direct connection was up and has ended
+	meetDied                   // one came about and fell silent while it was young
 	meetNoPath                 // no probe got through
 	meetRefused                // the relay or the device declined
 	meetFailed                 // the relay could not be reached, or the exchange broke
@@ -720,7 +785,7 @@ func (g *Engine) awaitRelay(t *Tunnel) bool {
 // of network starts over.
 func (g *Engine) keepDirect(t *Tunnel) {
 	say := func(state, note string) { t.update(func(s *Status) { s.DirectState, s.DirectNote = state, note }) }
-	for misses := 0; ; {
+	for misses, flaps := 0, 0; ; {
 		if !g.awaitRelay(t) {
 			return
 		}
@@ -731,8 +796,15 @@ func (g *Engine) keepDirect(t *Tunnel) {
 		var rest time.Duration
 		switch end {
 		case meetOver:
-			misses, again = 0, true
+			misses, flaps, again = 0, 0, true
 			rest = g.RetryMin
+			say("trying", "")
+		case meetDied:
+			// It answered and then carried nothing. Tried again soon the
+			// first time and less often after, and nobody waits for it: the
+			// connections of the moment go through the relay.
+			flaps++
+			rest = min(g.RetryMin<<min(flaps, 12), 15*time.Minute)
 			say("trying", "")
 		case meetNoPath:
 			rest = min(30*time.Second<<min(misses, 5), 15*time.Minute)
@@ -770,8 +842,11 @@ func (g *Engine) keepDirect(t *Tunnel) {
 			return
 		case <-timer.C:
 		case <-t.redial:
+			// Another network: what was found out about the last one is
+			// forgotten.
 			timer.Stop()
-			misses, again = 0, true
+			misses, flaps, again = 0, 0, true
+			clear(t.shunned)
 		case <-back:
 			// The relay has just been reached anew: whatever stood in the
 			// way of the last attempt may have gone with the old connection.
@@ -864,7 +939,7 @@ func (g *Engine) meetOnce(t *Tunnel) (meetEnd, byte) {
 	}
 	l := &directLink{t: t, s: s, out: &t.directUp}
 	t.direct.Store(l)
-	near := s.Near()
+	up, near := time.Now(), s.Near()
 	t.update(func(st *Status) { st.Direct, st.DirectState, st.DirectNote, st.DirectNear = 1, "up", "", near })
 	t.announce()
 	t.note("info", "", "direct_up", fmt.Sprintf("已与对方的电脑直连（%s），之后的连接不再经过中继", where(near)))
@@ -879,6 +954,15 @@ func (g *Engine) meetOnce(t *Tunnel) (meetEnd, byte) {
 	// told where to answer before it has anything to say itself.
 	if t.senders != nil && t.senders.Flows() > 0 && g.ctx.Err() == nil && g.Direct != "only" {
 		t.viaRelay(nil)
+	}
+	switch to := s.Remote().Addr(); {
+	case time.Since(up) >= directYoung:
+		t.shunned.lived(to)
+	case why == endPath && s.Lost() && g.ctx.Err() == nil:
+		if t.shunned.died(to) {
+			t.note("warn", "", "direct_shunned", fmt.Sprintf("直连到 %s 又一次刚建立就不通了，%d 分钟内不再往这个地址直连", to, int(shunFor/time.Minute)))
+		}
+		return meetDied, 0
 	}
 	return meetOver, 0
 }
@@ -951,7 +1035,7 @@ func (g *Engine) openDirect(ctx context.Context, t *Tunnel, l *directLink) (c ne
 			// A path that is gone is given up, so that the next connection
 			// need not wait to find out.
 			if l.strikes.unheard(began, time.Now(), l.s.Heard()) {
-				go l.s.Close()
+				go l.s.GiveUp()
 			}
 		}
 		return nil, 0

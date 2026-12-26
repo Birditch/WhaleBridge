@@ -59,6 +59,9 @@ type Params struct {
 	// up, where the round trip is short. Zero leaves that to Quiet. See
 	// Session.watch.
 	Restless time.Duration
+	// Avoid is addresses of the other end that are not to be connected to,
+	// whatever answers there: the end that dials leaves them out.
+	Avoid []netip.Addr
 }
 
 var errPeer = errors.New("not the peer the relay named")
@@ -143,6 +146,7 @@ type Session struct {
 
 	leaving chan struct{} // closed when the other end has said that it is about to go
 	left    sync.Once
+	gaveUp  atomic.Bool // this end closed it because the path had stopped carrying
 }
 
 func newSession(ep *Endpoint, conn *quic.Conn, remote netip.AddrPort, restless time.Duration) *Session {
@@ -242,7 +246,7 @@ func (s *Session) watch(least time.Duration) {
 		case now := <-look.C:
 			st := s.conn.ConnectionStats()
 			if w.over(now, st.PacketsSent, st.PacketsReceived, min(max(least, 8*st.SmoothedRTT), 4*least)) {
-				s.Close()
+				s.GiveUp()
 				return
 			}
 		}
@@ -255,6 +259,23 @@ func (s *Session) Close() {
 		_ = s.conn.CloseWithError(0, "")
 		s.ep.Close()
 	})
+}
+
+// GiveUp ends a session whose path has stopped carrying.
+func (s *Session) GiveUp() {
+	s.gaveUp.Store(true)
+	s.Close()
+}
+
+// Lost reports whether the session ended because nothing came through any
+// more: this end gave it up, or the connection did after Quiet. A session the
+// other end closed, or this end for a reason of its own, was not lost.
+func (s *Session) Lost() bool {
+	if s.gaveUp.Load() {
+		return true
+	}
+	var idle *quic.IdleTimeoutError
+	return errors.As(context.Cause(s.conn.Context()), &idle)
 }
 
 // Done is closed once the session is over, whoever ended it.

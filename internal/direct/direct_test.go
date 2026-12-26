@@ -674,6 +674,37 @@ func TestPathThatFallsSilentEndsTheSession(t *testing.T) {
 	if took := time.Since(began); took < 300*time.Millisecond {
 		t.Fatalf("没有人告知的情况下不应当在 %s 内就结束", took)
 	}
+	if !access.Lost() {
+		t.Fatal("什么都收不到而结束的会话，应当算作路径不通")
+	}
+}
+
+// A session is lost when nothing came through any more. One that either end
+// closed was not: the path carried the word.
+func TestOnlyASilentPathIsALostOne(t *testing.T) {
+	ended := func(s *Session) {
+		t.Helper()
+		select {
+		case <-s.Done():
+		case <-time.After(3 * time.Second):
+			t.Fatal("一端结束之后另一端没有立刻知道")
+		}
+	}
+	access, device := newPair(t).met(t)
+	if access.Lost() || device.Lost() {
+		t.Fatal("还在的会话不算路径不通")
+	}
+	access.GiveUp()
+	ended(device)
+	if !access.Lost() || device.Lost() {
+		t.Fatalf("放弃路径的一端应当算路径不通（%v），被告知结束的一端不算（%v）", access.Lost(), device.Lost())
+	}
+	access, device = newPair(t).met(t)
+	device.Close()
+	ended(access)
+	if access.Lost() || device.Lost() {
+		t.Fatal("由一端正常结束的会话不算路径不通")
+	}
 }
 
 // An end that is about to go says so, and saying so ends nothing: the other
@@ -728,6 +759,20 @@ func TestLeavingIsSaidAndEndsNothing(t *testing.T) {
 	case <-access.Done():
 		t.Fatal("说要走不等于结束会话")
 	default:
+	}
+}
+
+// An address that is to be left out is not connected to, whatever answers
+// there.
+func TestAddressToAvoidIsNotConnectedTo(t *testing.T) {
+	p := newPair(t)
+	p.toDevice.Avoid = []netip.Addr{netip.MustParseAddr("192.0.2.1")}
+	access, _ := p.met(t)
+	here := access.Remote().Addr()
+	p = newPair(t)
+	p.toDevice.Avoid = []netip.Addr{here}
+	if _, _, e, _ := p.meet(t, 1500*time.Millisecond); !errors.Is(e, ErrNoPath) {
+		t.Fatalf("对方只有一个要避开的地址时应当约不成，得到 %v", e)
 	}
 }
 

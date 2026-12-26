@@ -971,3 +971,83 @@ func TestStoppingEndWaitsForWhatItSent(t *testing.T) {
 		})
 	}
 }
+
+// A direct connection that comes about and carries nothing was made to an
+// address that answers probes and passes nothing else on. Once may be chance.
+// The second time the address is left out: the two ends meet at another one
+// if they have one, and go on through the relay if not.
+func TestAddressThatKeepsDyingYoungIsLeftOut(t *testing.T) {
+	l := setupWith(t, 16, meeting)
+	access := l.route(l.access)
+	deaths := map[netip.Addr]int{}
+	var last *directLink
+	for range 6 {
+		within(t, 15*time.Second, "直连再次建立", func() bool {
+			link := access.direct.Load()
+			return link != nil && link != last && access.Snapshot().DirectState == "up"
+		})
+		last = access.direct.Load()
+		must(t, call(l.Local, []byte("direct")))
+		deaths[last.s.Remote().Addr()]++
+		last.s.GiveUp()
+		// Nobody waits for a meeting after that: whatever there is carries.
+		began := time.Now()
+		must(t, call(l.Local, []byte("whichever way")))
+		if took := time.Since(began); took > 2*time.Second {
+			t.Fatalf("直连刚失效时的连接不应当等它回来，等了 %s", took)
+		}
+		if logged(l.access, "direct_shunned") {
+			break
+		}
+	}
+	if !logged(l.access, "direct_shunned") {
+		t.Fatalf("同一个地址上的直连两次刚建立就失效，应当记下不再往那里直连：%v", deaths)
+	}
+	var out []netip.Addr
+	for at, n := range deaths {
+		if n >= 2 {
+			out = append(out, at)
+		}
+	}
+	if len(out) != 1 {
+		t.Fatalf("应当正好有一个地址失效了两次：%v", deaths)
+	}
+	// The next meeting is at another address, or finds none.
+	within(t, 20*time.Second, "下一次约见有了结果", func() bool {
+		link, state := access.direct.Load(), access.Snapshot().DirectState
+		return state == "none" || link != nil && link != last && state == "up"
+	})
+	if link := access.direct.Load(); link != nil && link.s.Remote().Addr() == out[0] {
+		t.Fatalf("不应当再直连到 %s", out[0])
+	}
+	must(t, call(l.Local, []byte("after")))
+}
+
+func TestShunned(t *testing.T) {
+	var s shunned
+	a, b := netip.MustParseAddr("192.0.2.1"), netip.MustParseAddr("2001:db8::1")
+	s.lived(a)
+	if s.died(a) || len(s.now()) != 0 {
+		t.Fatal("一次不算数")
+	}
+	// A connection that lasts clears the address.
+	s.lived(a)
+	if s.died(a) || s.died(b) || len(s.now()) != 0 {
+		t.Fatal("中间有过一条长久的直连，应当重新数起；别的地址各算各的")
+	}
+	if !s.died(a) || !slices.Equal(s.now(), []netip.Addr{a}) {
+		t.Fatalf("第二次应当把这个地址排除在外：%v", s.now())
+	}
+	// And so does time.
+	s[a].until = time.Now().Add(-time.Second)
+	if len(s.now()) != 0 || s.died(a) {
+		t.Fatal("过了期限应当重新数起")
+	}
+	// It does not grow without bound.
+	for i := range 200 {
+		s.died(netip.AddrFrom4([4]byte{198, 51, 100, byte(i)}))
+	}
+	if len(s) > 64 {
+		t.Fatalf("记下的地址应当有上限，现在有 %d 个", len(s))
+	}
+}

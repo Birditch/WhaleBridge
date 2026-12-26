@@ -436,9 +436,10 @@ func (m *meeting) run(ctx context.Context) {
 // across the internet.
 func near(a netip.Addr) bool { return a.IsPrivate() || a.IsLoopback() || a.IsLinkLocalUnicast() }
 
-// next waits for an address that answered and has not been tried. Once there
-// is one it waits a moment longer for others and returns the nearest.
-func (m *meeting) next(ctx context.Context, tried map[netip.AddrPort]bool) (best netip.AddrPort, ok bool) {
+// next waits for an address that answered, has not been tried and is not to
+// be avoided. Once there is one it waits a moment longer for others and
+// returns the nearest.
+func (m *meeting) next(ctx context.Context, tried map[netip.AddrPort]bool, avoid []netip.Addr) (best netip.AddrPort, ok bool) {
 	var timeout <-chan time.Time
 	for {
 		select {
@@ -447,7 +448,7 @@ func (m *meeting) next(ctx context.Context, tried map[netip.AddrPort]bool) (best
 		case <-timeout:
 			return best, true
 		case at := <-m.proven:
-			if tried[at] {
+			if tried[at] || slices.Contains(avoid, at.Addr()) {
 				continue
 			}
 			if !best.IsValid() {
@@ -472,7 +473,7 @@ func (ep *Endpoint) Dial(ctx context.Context, with Params) (*Session, error) {
 	go m.run(probing)
 	tried := map[netip.AddrPort]bool{}
 	for {
-		at, ok := m.next(ctx, tried)
+		at, ok := m.next(ctx, tried, with.Avoid)
 		if !ok {
 			return nil, ErrNoPath
 		}

@@ -141,6 +141,7 @@ type Tunnel struct {
 	hopeUntil            atomic.Int64               // access: until when, in unix nanoseconds, a meeting under way is worth waiting for; 0 when none is
 	news                 chan struct{}              // access: closed when a meeting comes about or fails
 	redial               chan struct{}              // access: wakes the loop that keeps the direct connection
+	shunned              shunned                    // access: where direct connections fell silent while young, used by that loop only
 	directs              map[*directLink]struct{}   // device: the access sides connected directly
 	directUp, directDown atomic.Int64               // device and access: bytes carried without the relay
 }
