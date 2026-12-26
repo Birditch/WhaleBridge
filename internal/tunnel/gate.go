@@ -529,15 +529,12 @@ func (g *Engine) learn(h wire.Hello) {
 	if beat < 50*time.Millisecond || beat > 7*24*time.Hour {
 		beat = 0
 	}
-	// What a relay says of itself is kept when it says anything: which
-	// version it is, or what it can do. It need not say the first to be taken
-	// at its word on the second. A relay may keep its version and its system
-	// to itself, and it still arranges meetings.
-	if h.Version == "" && len(h.Caps) == 0 {
-		g.relayInfo.Store(nil)
-	} else {
-		g.relayInfo.Store(&h)
-	}
+	// What a relay says of itself is kept, however little that is. A relay
+	// may keep its version and its system to itself and still say what it
+	// can do. One that arranges no meetings has nothing to say on that, and
+	// that it has spoken at all is what tells the access end not to wait for
+	// a meeting. Before the first word from a relay there is nothing here.
+	g.relayInfo.Store(&h)
 	g.pmu.Lock()
 	if g.heard != nil {
 		close(g.heard)

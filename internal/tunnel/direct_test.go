@@ -1093,13 +1093,45 @@ func TestRelayNeedNotNameItsVersionToArrangeMeetings(t *testing.T) {
 	if h := g.relayInfo.Load(); h == nil || !h.Can(wire.CapMeet) {
 		t.Fatal("中继没有报版本，但说了能安排直连，应当照此办")
 	}
-	g.learn(wire.Hello{Heartbeat: 1000})
-	if g.relayInfo.Load() != nil {
-		t.Fatal("什么都没说的中继不应当被当成说过什么")
-	}
 	g.learn(wire.Hello{Version: "0.4.0", Heartbeat: 1000})
 	if h := g.relayInfo.Load(); h == nil || h.Can(wire.CapMeet) {
 		t.Fatal("报了版本、没说能安排直连的中继，应当记下它说过话，而它不安排直连")
+	}
+}
+
+// A relay that says nothing of itself has spoken all the same: it arranges
+// no meetings, and the access end is told so instead of being left to wait.
+// Until the relay has spoken nothing is concluded, and when it comes back
+// able to arrange meetings the wait is over.
+func TestRelayThatSaysNothingOfItselfArrangesNoMeetings(t *testing.T) {
+	l := setupWith(t, 16, nil)
+	g := NewEngine(loadTest(t, l.path("access")))
+	defer g.Stop(false)
+	route := g.ByRoute[l.Route]
+	state := func() string { return route.Snapshot().DirectState }
+	met := make(chan bool, 1)
+	go func() { met <- g.awaitRelay(route) }()
+
+	g.relaySpeaks(true) // the handshake is done, its hello has not been read yet
+	time.Sleep(50 * time.Millisecond)
+	if got := state(); got == "off" {
+		t.Fatal("中继还没说话，不应当先断定它不安排直连")
+	}
+	g.learn(wire.Hello{Heartbeat: 1000})
+	within(t, 5*time.Second, "接入端得知中继不安排直连", func() bool { return state() == "off" })
+	select {
+	case <-met:
+		t.Fatal("中继没说能安排直连，不应当去约见")
+	case <-time.After(50 * time.Millisecond):
+	}
+	g.learn(wire.Hello{Heartbeat: 1000, Caps: []string{wire.CapMeet}})
+	select {
+	case ok := <-met:
+		if !ok {
+			t.Fatal("中继说了能安排直连，应当去约见")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("中继说了能安排直连，接入端还在等")
 	}
 }
 
