@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/netip"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -453,4 +454,71 @@ func TestQuietSendersAreForgotten(t *testing.T) {
 	if _, ok := AsHello(Data(1, make([]byte, SessionSize-4))); ok {
 		t.Fatal("数据报不该被当成开场包")
 	}
+}
+
+// The socket of a new flow is opened without holding up anything else the
+// table does: the flows there are go on, and whoever asks the table a
+// question gets the answer. A flow that two packets begin at once is one
+// flow.
+func TestOpeningAFlowHoldsNothingUp(t *testing.T) {
+	svc := service(t)
+	var dials, open atomic.Int32
+	hold := make(chan struct{})
+	var held atomic.Bool
+	tb := NewTable(func() (net.Conn, error) {
+		dials.Add(1)
+		if held.Load() {
+			<-hold
+		}
+		c, e := net.Dial("udp", svc.LocalAddr().String())
+		if e == nil {
+			open.Add(1)
+			c = closing{c, &open}
+		}
+		return c, e
+	}, Ages{})
+	defer tb.Close()
+	out := &collector{}
+	tb.Join(out, 0)
+	tb.Receive(Data(1, []byte("one")))
+	eventually(t, func() bool { return len(out.take()) == 1 })
+	held.Store(true)
+	done := make(chan struct{}, 2)
+	for range 2 {
+		go func() { tb.Receive(Data(2, []byte("two"))); done <- struct{}{} }()
+	}
+	eventually(t, func() bool { return dials.Load() == 3 })
+	// Both are waiting for their socket. The table is not.
+	answered := make(chan int, 1)
+	go func() {
+		tb.Receive(Data(1, []byte("one again")))
+		answered <- tb.Flows()
+	}()
+	select {
+	case n := <-answered:
+		if n != 1 {
+			t.Fatalf("新流的套接字还没开好，此时应当只有 1 条流，有 %d 条", n)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("开新流的套接字时，表上别的事不应当等着")
+	}
+	eventually(t, func() bool { return len(out.take()) == 1 })
+	close(hold)
+	<-done
+	<-done
+	if tb.Flows() != 2 {
+		t.Fatalf("同时开的同一条流应当只算一条，现在有 %d 条", tb.Flows())
+	}
+	eventually(t, func() bool { return open.Load() == 2 })
+}
+
+// closing counts a socket out when it is closed.
+type closing struct {
+	net.Conn
+	open *atomic.Int32
+}
+
+func (c closing) Close() error {
+	c.open.Add(-1)
+	return c.Conn.Close()
 }

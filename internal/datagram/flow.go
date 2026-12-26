@@ -175,31 +175,47 @@ func (t *Table) Receive(p []byte) {
 	if !ok {
 		return
 	}
-	t.mu.Lock()
-	f := t.flows[id]
+	f := t.flow(id)
 	if f == nil {
-		if t.closed {
-			t.mu.Unlock()
-			return
-		}
-		if len(t.flows) >= FlowLimit {
-			t.evict()
-		}
-		conn, e := t.dial()
-		if e != nil {
-			t.mu.Unlock()
-			t.failures.Add(1)
-			return
-		}
-		f = &served{id: id, conn: conn}
-		t.flows[id] = f
-		go t.answer(f)
+		return
 	}
-	t.mu.Unlock()
 	f.touch(false)
 	// A socket that was told nobody listens says so on the next call. The
 	// datagram after that is sent all the same.
 	_, _ = f.conn.Write(payload)
+}
+
+// flow returns the flow with that number and begins it when it is new. It is
+// nil when the table is closed and when no socket to the service can be
+// opened.
+func (t *Table) flow(id uint32) *served {
+	t.mu.Lock()
+	f, closed := t.flows[id], t.closed
+	t.mu.Unlock()
+	if f != nil || closed {
+		return f
+	}
+	// The socket is opened with the lock let go. Where the target is a name
+	// that is a question to a resolver, and everything else the table does,
+	// and whoever asks the table anything, would wait for the answer.
+	conn, e := t.dial()
+	if e != nil {
+		t.failures.Add(1)
+		return nil
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if f = t.flows[id]; f != nil || t.closed {
+		_ = conn.Close() // begun meanwhile by a packet that came another way
+		return f
+	}
+	if len(t.flows) >= FlowLimit {
+		t.evict()
+	}
+	f = &served{id: id, conn: conn}
+	t.flows[id] = f
+	go t.answer(f)
+	return f
 }
 
 // answer passes on what the service sends back on one flow.
