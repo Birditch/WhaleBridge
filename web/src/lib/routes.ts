@@ -31,11 +31,11 @@ export function accountRoute(hash: string): AccountRoute {
   return { view: 'list' }
 }
 
-export type OperatorView = 'overview' | 'users' | 'devices' | 'audit'
+export type OperatorView = 'overview' | 'users' | 'orders' | 'devices' | 'audit'
 
 export function operatorRoute(hash: string): OperatorView {
   const [a] = parts(hash)
-  return a === 'users' || a === 'devices' || a === 'audit' ? a : 'overview'
+  return a === 'users' || a === 'orders' || a === 'devices' || a === 'audit' ? a : 'overview'
 }
 
 export const toDevice = (id: string): string => '#/d/' + encodeURIComponent(id)

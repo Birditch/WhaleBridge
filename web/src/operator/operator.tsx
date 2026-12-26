@@ -9,12 +9,14 @@ import { operatorRoute, type OperatorView } from '@/lib/routes'
 import { Frame } from '@/hub/frame'
 import { useMe } from '@/hub/store'
 import { ShieldIcon } from '@/parts/icons'
-import { ALL, AUDIT, FEW, OVERVIEW, USERS } from './data'
+import { ALL, AUDIT, FEW, ORDERS, OVERVIEW, USERS } from './data'
+import { OrdersView } from './orders'
 import { AuditView, DevicesView, OverviewView, UsersView } from './views'
 
 const TAB_DEFS: [view: OperatorView, href: string][] = [
   ['overview', '#/'],
   ['users', '#/users'],
+  ['orders', '#/orders'],
   ['devices', '#/devices'],
   ['audit', '#/audit'],
 ]
@@ -24,7 +26,14 @@ export function Operator() {
   const hash = useHash() ?? ''
   const view = operatorRoute(hash)
   const [depth, setDepth] = useState(FEW)
-  const needs = { overview: [OVERVIEW], users: [USERS], devices: [ALL], audit: [AUDIT + depth, USERS] }[view]
+  const [sold, setSold] = useState(FEW)
+  const needs = {
+    overview: [OVERVIEW],
+    users: [USERS],
+    orders: [ORDERS + sold, USERS],
+    devices: [ALL],
+    audit: [AUDIT + depth, USERS],
+  }[view]
 
   return (
     <Frame
@@ -50,6 +59,8 @@ export function Operator() {
           </div>
           {view === 'users' ? (
             <UsersView />
+          ) : view === 'orders' ? (
+            <OrdersView depth={sold} deepen={setSold} />
           ) : view === 'devices' ? (
             <DevicesView />
           ) : view === 'audit' ? (

@@ -10,7 +10,7 @@ export interface OperatorMessages {
   notAllowedDocTitle: string
   bannerNote: string
   navAria: string
-  tabs: { overview: string; users: string; devices: string; audit: string }
+  tabs: { overview: string; users: string; orders: string; devices: string; audit: string }
   gateTitle: string
   gateBody: string
   overviewSub: (since: string) => string
@@ -39,6 +39,7 @@ export interface OperatorMessages {
   factTlsHandshakes: string
   factTlsResumed: (n: string) => string
   searchUsersPlaceholder: string
+  searchOrdersPlaceholder: string
   searchDevicesPlaceholder: string
   searchAuditPlaceholder: string
   filterAll: string
@@ -134,6 +135,18 @@ export interface OperatorMessages {
   takePackPaid: (order: string) => string
   takePackPoints: [string, string]
   toastPackTaken: (login: string) => string
+  ordersSub: (shown: string, total: string) => string
+  ordersColWhat: string
+  ordersColUser: string
+  ordersColAmount: string
+  ordersColState: string
+  ordersColTime: string
+  ordersColTrade: string
+  ordersPack: (size: string, days: number) => string
+  ordersPaidAt: (at: string) => string
+  ordersLoadMore: string
+  ordersEmptyTitle: string
+  ordersEmptyBody: string
   devicesSub: (shown: string, total: string) => string
   devicesColDevice: string
   devicesColUser: string
@@ -165,7 +178,7 @@ export const OPERATOR_MESSAGES: Record<Locale, OperatorMessages> = {
     notAllowedDocTitle: '无权访问',
     bannerNote: '当前处于管理员视图，操作会影响全站用户。管理员不可查看用户服务的对外访问地址。',
     navAria: '管理后台导航',
-    tabs: { overview: '运行概览', users: '用户管理', devices: '全部设备', audit: '审计日志' },
+    tabs: { overview: '运行概览', users: '用户管理', orders: '订单', devices: '全部设备', audit: '审计日志' },
     gateTitle: '无权访问管理后台',
     gateBody: '当前账号没有管理员权限。请返回个人控制台管理你自己的设备与服务。',
     overviewSub: (since) => `统计周期自 ${since} 起，仅展示服务运行与转发指标。`,
@@ -194,6 +207,7 @@ export const OPERATOR_MESSAGES: Record<Locale, OperatorMessages> = {
     factTlsHandshakes: 'TLS 握手',
     factTlsResumed: (n) => `其中会话恢复 ${n}`,
     searchUsersPlaceholder: '搜索用户名、昵称、备注或 ID…',
+    searchOrdersPlaceholder: '搜索用户名、买了什么、订单号或交易号…',
     searchDevicesPlaceholder: '搜索设备名、ID、所属用户或系统…',
     searchAuditPlaceholder: '搜索操作人、对象、来源 IP 或事件…',
     filterAll: '全部',
@@ -300,6 +314,18 @@ export const OPERATOR_MESSAGES: Record<Locale, OperatorMessages> = {
     takePackPaid: (order) => `这是用户花钱买的（订单 ${order}）。这里只收回流量包，不会退钱，退款要到支付平台去办。`,
     takePackPoints: ['已经用掉的流量不会退回来。', '收回之后不能恢复，只能重新发一个。'],
     toastPackTaken: (login) => `已收回 ${login} 的流量包`,
+    ordersSub: (shown, total) => (shown === total ? `最近 ${total} 个订单。` : `筛选出 ${shown} / 最近 ${total} 个订单。`),
+    ordersColWhat: '买了什么',
+    ordersColUser: '用户',
+    ordersColAmount: '金额',
+    ordersColState: '状态',
+    ordersColTime: '下单时间',
+    ordersColTrade: '支付平台的交易号',
+    ordersPack: (size, days) => `${size} · ${days} 天`,
+    ordersPaidAt: (at) => `${at} 付款`,
+    ordersLoadMore: '加载最近 500 个',
+    ordersEmptyTitle: '还没有订单',
+    ordersEmptyBody: '有人买套餐或流量包之后，订单会显示在这里。',
     devicesSub: (shown, total) =>
       (shown === total ? `共 ${total} 台设备` : `显示 ${shown} / 共 ${total} 台设备`) + '（只读视图，不展示服务访问地址）。',
     devicesColDevice: '设备',
@@ -360,7 +386,7 @@ export const OPERATOR_MESSAGES: Record<Locale, OperatorMessages> = {
     notAllowedDocTitle: 'Access denied',
     bannerNote: 'Privileged administrator view affecting all accounts. Service access URLs remain hidden from operators.',
     navAria: 'Admin navigation',
-    tabs: { overview: 'Overview', users: 'Users', devices: 'All Devices', audit: 'Audit Log' },
+    tabs: { overview: 'Overview', users: 'Users', orders: 'Orders', devices: 'All Devices', audit: 'Audit Log' },
     gateTitle: 'Administrator access required',
     gateBody: 'Your account does not have administrator privileges. Return to your personal console to manage your devices and services.',
     overviewSub: (since) => `Counters since ${since}. Operational relay telemetry only.`,
@@ -389,6 +415,7 @@ export const OPERATOR_MESSAGES: Record<Locale, OperatorMessages> = {
     factTlsHandshakes: 'TLS handshakes',
     factTlsResumed: (n) => `${n} resumed`,
     searchUsersPlaceholder: 'Filter by login, name, note, or ID…',
+    searchOrdersPlaceholder: 'Filter by login, item, order number, or trade number…',
     searchDevicesPlaceholder: 'Filter by device name, ID, owner, or platform…',
     searchAuditPlaceholder: 'Filter by actor, subject, IP, or action…',
     filterAll: 'All',
@@ -496,6 +523,18 @@ export const OPERATOR_MESSAGES: Record<Locale, OperatorMessages> = {
     takePackPaid: (order) => `The user paid for it (order ${order}). This only takes the pack back. It refunds no money: that is done with the payment gateway.`,
     takePackPoints: ['Traffic already used is not given back.', 'This cannot be undone. You can only give a new pack.'],
     toastPackTaken: (login) => `Took back a traffic pack of ${login}`,
+    ordersSub: (shown, total) => (shown === total ? `Latest ${total} order(s).` : `Showing ${shown} of ${total} order(s).`),
+    ordersColWhat: 'Item',
+    ordersColUser: 'User',
+    ordersColAmount: 'Amount',
+    ordersColState: 'Status',
+    ordersColTime: 'Ordered',
+    ordersColTrade: 'Gateway trade number',
+    ordersPack: (size, days) => `${size} · ${days} ${days === 1 ? 'day' : 'days'}`,
+    ordersPaidAt: (at) => `Paid ${at}`,
+    ordersLoadMore: 'Load latest 500 orders',
+    ordersEmptyTitle: 'No orders yet',
+    ordersEmptyBody: 'Orders appear here once somebody buys a plan or a traffic pack.',
     devicesSub: (shown, total) =>
       (shown === total ? `${total} device(s)` : `Showing ${shown} of ${total} device(s)`) +
       ' (read-only; service URLs are hidden from admins).',

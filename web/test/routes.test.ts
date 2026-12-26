@@ -30,7 +30,7 @@ test('an id survives the way into an address and back', () => {
 
 test('addresses of the operator console', () => {
   for (const hash of ['', '#/', '#/overview', '#/x']) assert.equal(operatorRoute(hash), 'overview')
-  for (const view of ['users', 'devices', 'audit']) assert.equal(operatorRoute('#/' + view), view)
+  for (const view of ['users', 'orders', 'devices', 'audit']) assert.equal(operatorRoute('#/' + view), view)
 })
 
 test('signing in comes back to the same place', () => {

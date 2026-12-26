@@ -40,7 +40,7 @@ interface Overview {
   handshakesResumed: number
 }
 
-const Waiting = ({ title, path }: { title: string; path: string }) => (
+export const Waiting = ({ title, path }: { title: string; path: string }) => (
   <>
     <h1>{title}</h1>
     <Pending path={path} />
@@ -56,7 +56,7 @@ const Part = ({ title, children }: { title: string; children: ReactNode }) => (
   </section>
 )
 
-function FilterBar({
+export function FilterBar({
   query,
   onQuery,
   placeholder,
