@@ -112,7 +112,7 @@ ssh-keygen -Y verify -f allowed_signers -I whalebridge-release \
 - **UDP 服务经中继时是装在 TCP 连接里送的。** 线路丢包时后面的数据报会跟着等。对延迟敏感的用法（游戏、语音）要直连才是 UDP 本来的样子。
 - **没有多中继。** TCP 和 UDP 服务只能私有访问。
 - **收款没有接过真实的支付平台。** 套餐、流量包和订单只用测试里扮演的易支付平台验证过。上线前请用一笔最小金额的真实订单走一遍，见[运维手册](docs/operations.md#套餐流量包与收款)。还没付款的订单不能重新支付，要另下一单。
-- **换域名只在测试里走过。** 官方门户随这个版本搬到新域名，那是第一次在两个真实的域名之间做。0.5 和更早的电脑不会自己跟到新地址，要先更新。
+- **换域名在官方门户上做过一次，还有两样没有看到。** 官方门户随这个版本从 `bridge.birditch.net` 搬到了 `whalebridge.dev`：老地址上的页面转到新域名，接口、下载和安装脚本原地回答，已经登录的电脑在老地址上照常被认可，这些都核对过。电脑更新到这一版之后自己跟到新地址、搬家期间用真实的 GitHub 账号登录，只在测试里走过。0.5 和更早的电脑不会自己跟到新地址，要先更新。
 - **合盖休眠的修复没有在真实的 MacBook 上合盖验证过**，只用测试里模拟的电源和盖子状态走过各种组合。
 - **颜色和 `whale pair` 的二维码没有在真实的 Windows 终端里看过。**
 - **真实应用只验证了一小部分。** 自动化测试用的是模拟的服务。OpenSSH（含 scp、sftp、rsync、端口转发）、nginx 和 PostgreSQL 经私有访问在一个容器里走通过，见 [docs/results/v0.4.0/apps/](docs/results/v0.4.0/apps/README.md)；真实的 UDP 应用（游戏服务器、WireGuard、DNS）、NAS、远程桌面、VNC，以及 `login`、`link`、`public` 方式下的真实应用都没有验证，也没有完整走通真实的 Orca 配对。
@@ -129,7 +129,7 @@ ssh-keygen -Y verify -f allowed_signers -I whalebridge-release \
 
 本文件的全文会被 `scripts/package.py notes` 用作 GitHub Release 的正文，后面再接上 `CHANGELOG.md` 里对应版本的小节。所以它写给下载的人看，每个版本都要改，不留上一个版本的内容。
 
-发布当天再核对一遍上面与外部状态有关的几句：各个渠道有没有上线，资产的个数与名字，哪些仍然没有验证。0.4.0 发布之后（2026-12-25），正式门户换成了它，Homebrew、APT、YUM、Scoop 和安装脚本都在 GitHub 的机器上实际装过一遍，见 [docs/productization.md](docs/productization.md#九合并之后)。0.5.0 发布当天（2026-12-26）正式门户换成了它；在容器里从 GitHub 全新安装、从 0.4.0 用 `whale update` 更新、从 APT 源安装各走过一遍，程序都自报 0.5.0。Homebrew 和 Scoop 的清单已经是 0.5.0，这一版没有在它们上面实际装过。
+发布当天再核对一遍上面与外部状态有关的几句：各个渠道有没有上线，资产的个数与名字，哪些仍然没有验证。0.4.0 发布之后（2026-12-25），正式门户换成了它，Homebrew、APT、YUM、Scoop 和安装脚本都在 GitHub 的机器上实际装过一遍，见 [docs/productization.md](docs/productization.md#九合并之后)。0.5.0 发布当天（2026-12-26）正式门户换成了它；在容器里从 GitHub 全新安装、从 0.4.0 用 `whale update` 更新、从 APT 源安装各走过一遍，程序都自报 0.5.0。Homebrew 和 Scoop 的清单已经是 0.5.0，这一版没有在它们上面实际装过。0.6.0 发布当天（2026-12-26）正式门户先用候选版本 `v0.6.0-rc.2` 升级，并按[运维手册](docs/operations.md#更换门户的域名)搬到 `whalebridge.dev`，核对之后才打正式标签；发布流程里 Linux 软件源的地址（`LINUX_REPO_BASE_URL`）同一天换成了新域名。
 
 怎样切一个版本、签名密钥怎样保管、各个渠道需要什么、出了问题怎样退回，都在 [docs/releasing.md](docs/releasing.md)。推送、打标签、创建 Release、部署官方门户、向任何渠道提交，每一次都要所有者当次明确授权。
 
