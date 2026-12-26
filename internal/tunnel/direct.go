@@ -559,9 +559,9 @@ func (g *Engine) params(t *Tunnel, secret []byte, remote []netip.AddrPort, name,
 // carry the route inside itself.
 //
 // Once may be chance. An address at which it happens twice is left out of
-// the meetings that follow, for shunFor or until the network changes, and
-// the two ends meet at another address or go on through the relay. Only the
-// loop that keeps the direct connection uses it.
+// the meetings that follow, for shunFor, and the two ends meet at another
+// address or go on through the relay. A change of network gives it one more
+// chance, see parole. Only the loop that keeps the direct connection uses it.
 type shunned map[netip.Addr]*struct {
 	deaths int
 	until  time.Time
@@ -592,6 +592,17 @@ func (s *shunned) died(at netip.Addr) (out bool) {
 
 // lived notes a connection to an address that lasted.
 func (s shunned) lived(at netip.Addr) { delete(s, at) }
+
+// parole lets the addresses that are left out be met at again, once: the
+// network has changed, and what stood in the way may have gone with the old
+// one. It is not a clean slate. The change may be the doing of the very thing
+// a connection dies of, a VPN that comes and goes with the route it runs on,
+// and an address at which it dies again is left out again at once.
+func (s shunned) parole() {
+	for _, e := range s {
+		e.deaths, e.until = min(e.deaths, 1), time.Time{}
+	}
+}
 
 // now is the addresses to leave out at present.
 func (s shunned) now() (out []netip.Addr) {
@@ -889,6 +900,16 @@ func (g *Engine) keepDirect(t *Tunnel) {
 			flaps++
 			rest = min(g.RetryMin<<min(flaps, 12), 15*time.Minute)
 			say("trying", "")
+			// A change of network that was noticed while that connection was
+			// up has been waiting to be acted on. Acted on below, it would do
+			// away with the pause, and a connection that dies as soon as it
+			// is made would be made again as fast as that goes. What it is
+			// good for is done here: the addresses left out get their chance.
+			select {
+			case <-t.redial:
+				t.shunned.parole()
+			default:
+			}
 		case meetNoPath:
 			rest = min(30*time.Second<<min(misses, 5), 15*time.Minute)
 			misses++
@@ -925,11 +946,11 @@ func (g *Engine) keepDirect(t *Tunnel) {
 			return
 		case <-timer.C:
 		case <-t.redial:
-			// Another network: what was found out about the last one is
-			// forgotten.
+			// Another network: what could not be reached on the last one may
+			// be reachable on this.
 			timer.Stop()
 			misses, flaps, again = 0, 0, true
-			clear(t.shunned)
+			t.shunned.parole()
 		case <-back:
 			// The relay has just been reached anew: whatever stood in the
 			// way of the last attempt may have gone with the old connection.

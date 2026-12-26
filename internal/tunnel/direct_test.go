@@ -1122,6 +1122,32 @@ func TestAddressThatKeepsDyingYoungIsLeftOut(t *testing.T) {
 	}
 }
 
+// A change of network that was noticed while a direct connection was up is
+// no reason to ask for the next one at once when that one dies young: the
+// pause before the next meeting is kept.
+func TestEarlierChangeOfNetworkDoesNotSkipThePause(t *testing.T) {
+	l := setupWith(t, 16, func(role string, c *Config) {
+		c.Direct = ""
+		if role == "access" {
+			c.RetryMin, c.RetryMax = time.Second, 2*time.Second
+		}
+	})
+	access := l.route(l.access)
+	directly(t, access)
+	link := access.direct.Load()
+	access.remeet() // nothing to do about it while the connection is up
+	link.s.GiveUp()
+	within(t, 5*time.Second, "直连结束", func() bool { return access.direct.Load() != link })
+	ended := time.Now()
+	within(t, 20*time.Second, "直连再次建立", func() bool {
+		again := access.direct.Load()
+		return again != nil && again != link
+	})
+	if after := time.Since(ended); after < 1200*time.Millisecond {
+		t.Fatalf("刚建好就断的直连应当隔两秒再约，只隔了 %s", after)
+	}
+}
+
 func TestShunned(t *testing.T) {
 	var s shunned
 	a, b := netip.MustParseAddr("192.0.2.1"), netip.MustParseAddr("2001:db8::1")
@@ -1141,6 +1167,18 @@ func TestShunned(t *testing.T) {
 	s[a].until = time.Now().Add(-time.Second)
 	if len(s.now()) != 0 || s.died(a) {
 		t.Fatal("过了期限应当重新数起")
+	}
+	// A change of network gives an address that is left out one more chance,
+	// and one only.
+	if s.died(a); !s.died(a) || len(s.now()) != 1 {
+		t.Fatal("又是两次，应当再排除在外")
+	}
+	s.parole()
+	if len(s.now()) != 0 {
+		t.Fatal("换了网络，排除在外的地址应当再给一次机会")
+	}
+	if !s.died(a) || !slices.Equal(s.now(), []netip.Addr{a}) {
+		t.Fatal("给过机会之后再有一次，就应当又排除在外")
 	}
 	// It does not grow without bound.
 	for i := range 200 {
