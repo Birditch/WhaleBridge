@@ -15,6 +15,7 @@ import { ask, call, done, useMe, useSlot } from '@/hub/store'
 import { adjust, givePack } from './adjust'
 import { auditActionOf, auditSubject, Subject } from './audit'
 import { ALL, AUDIT, OVERVIEW, toUser, USERS, type Owned, type User, type Users } from './data'
+import { Lookup } from './lookup'
 
 interface Overview {
   since: string
@@ -109,6 +110,7 @@ export function OverviewView() {
     <>
       <Title sub={t.overviewSub(time(v.since))}>{t.tabs.overview}</Title>
       <Stale paths={[OVERVIEW]} />
+      <Lookup />
 
       <dl className="kpi-grid">
         <div className="card kpi-card">
