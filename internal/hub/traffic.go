@@ -2,7 +2,6 @@ package hub
 
 import (
 	"database/sql"
-	"maps"
 	"slices"
 	"time"
 
@@ -151,8 +150,11 @@ func (h *Hub) restoreTraffic(now time.Time) error {
 	return h.restoreReports()
 }
 
-// trafficBatch is how many services are written down in one transaction.
-const trafficBatch = 100
+// trafficLot is about how many rows are written down in one change. Hours that
+// could not be written wait and pile up, so it is the rows that count and not
+// the services they belong to: a change that is too large for its time would
+// be tried again and again, and never succeed.
+const trafficLot = 300
 
 // owing is what is to be written down of one service.
 type owing struct {
@@ -161,13 +163,8 @@ type owing struct {
 }
 
 // keepTraffic writes down every stretch that has gained something, and lets go
-// of those that are over and written. What a device's report was counted up to
-// goes with the bytes it brought, in one change: with only one of the two
-// written, the next report would be counted twice or not at all.
-func (h *Hub) keepTraffic(now time.Time) {
-	// One round at a time: an older value must not overwrite a newer one.
-	h.booking.Lock()
-	defer h.booking.Unlock()
+// of those that are over and written. The caller holds booking.
+func (h *Hub) keepTraffic(r *round, now time.Time) {
 	due := map[string]*owing{}
 	of := func(service string) *owing {
 		if due[service] == nil {
@@ -181,51 +178,69 @@ func (h *Hub) keepTraffic(now time.Time) {
 			of(k.service).entries[k] = b.entry
 		}
 	}
-	for service, r := range h.reports {
-		if !slices.Equal(r.marks, r.kept) {
-			of(service).marks = slices.Clone(r.marks)
+	for service, told := range h.reports {
+		if !slices.Equal(told.marks, told.kept) {
+			of(service).marks = slices.Clone(told.marks)
 		}
 	}
 	h.Mu.RUnlock()
-	for batch := range slices.Chunk(slices.Sorted(maps.Keys(due)), trafficBatch) {
-		if h.Store.tx(func(run func(string, ...any) error) error {
-			for _, service := range batch {
-				for k, b := range due[service].entries {
-					if e := run("INSERT INTO "+spans[k.span].table+` (service, at, uid, device, device_name, service_name, up, down, streams, direct_up, direct_down)
- VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
- ON CONFLICT (service, at) DO UPDATE SET device_name = excluded.device_name, service_name = excluded.service_name, up = excluded.up, down = excluded.down,
- streams = excluded.streams, direct_up = excluded.direct_up, direct_down = excluded.direct_down`,
-						k.service, k.at, b.uid, b.device, b.deviceName, b.service, b.up, b.down, b.streams, b.directUp, b.directDown); e != nil {
-						return e
-					}
-				}
-				if e := keepMarks(run, service, due[service].marks); e != nil {
-					return e
-				}
-			}
-			return nil
-		}) != nil {
-			continue // still owed, and written with the next round
+	// In no particular order, so that it is not always the same ones that
+	// are left when a round ends early.
+	lot, rows := map[string]*owing{}, 0
+	for service, o := range due {
+		lot[service] = o
+		if rows += len(o.entries) + len(o.marks); rows >= trafficLot {
+			h.keepLot(r, lot)
+			lot, rows = map[string]*owing{}, 0
 		}
-		h.Mu.Lock()
-		for _, service := range batch {
-			for k, b := range due[service].entries {
-				if cur := h.buckets[k]; cur != nil {
-					cur.kept = b
-				}
-			}
-			if cur := h.reports[service]; cur != nil && due[service].marks != nil {
-				cur.kept = due[service].marks
-			}
-		}
-		h.Mu.Unlock()
 	}
+	h.keepLot(r, lot)
 	h.Mu.Lock()
 	defer h.Mu.Unlock()
 	for k, b := range h.buckets {
 		// An hour longer than it lasts, for a clock that is set back a little.
 		if b.entry == b.kept && time.Unix(k.at, 0).Add(spans[k.span].long+time.Hour).Before(now) {
 			delete(h.buckets, k)
+		}
+	}
+}
+
+// keepLot writes down some services, each of them whole. What a device's
+// report was counted up to goes with the bytes it brought, in one change: with
+// only one of the two written, the next report would be counted twice or not
+// at all.
+func (h *Hub) keepLot(r *round, lot map[string]*owing) {
+	rows, marks := make([][][]any, len(spans)), map[string][]directMark{}
+	for service, o := range lot {
+		for k, b := range o.entries {
+			rows[k.span] = append(rows[k.span], []any{k.service, k.at, b.uid, b.device, b.deviceName, b.service, b.up, b.down, b.streams, b.directUp, b.directDown})
+		}
+		if o.marks != nil {
+			marks[service] = o.marks
+		}
+	}
+	if len(lot) == 0 || r.tx(func(run func(string, ...any) error) error {
+		for i := range spans {
+			if e := put(run, spans[i].table+" (service, at, uid, device, device_name, service_name, up, down, streams, direct_up, direct_down)",
+				`ON CONFLICT (service, at) DO UPDATE SET device_name = excluded.device_name, service_name = excluded.service_name, up = excluded.up, down = excluded.down,
+ streams = excluded.streams, direct_up = excluded.direct_up, direct_down = excluded.direct_down`, rows[i]); e != nil {
+				return e
+			}
+		}
+		return keepMarks(run, marks)
+	}) != nil {
+		return // still owed, and written with the next round
+	}
+	h.Mu.Lock()
+	defer h.Mu.Unlock()
+	for service, o := range lot {
+		for k, b := range o.entries {
+			if cur := h.buckets[k]; cur != nil {
+				cur.kept = b
+			}
+		}
+		if cur := h.reports[service]; cur != nil && o.marks != nil {
+			cur.kept = o.marks
 		}
 	}
 }
@@ -266,11 +281,11 @@ func (h *Hub) renamed(route string, who holder) {
 }
 
 // pruneTraffic removes the rows that are past their time.
-func (h *Hub) pruneTraffic(now time.Time) {
+func (h *Hub) pruneTraffic(r *round, now time.Time) {
 	for i := range spans {
-		_ = h.Store.Exec("DELETE FROM "+spans[i].table+" WHERE at < ?", now.Add(-spans[i].keep).Unix())
+		_ = r.Exec("DELETE FROM "+spans[i].table+" WHERE at < ?", now.Add(-spans[i].keep).Unix())
 	}
-	_ = h.Store.Exec("DELETE FROM wb_direct WHERE service NOT IN (SELECT id FROM wb_services)")
+	_ = r.Exec("DELETE FROM wb_direct WHERE service NOT IN (SELECT id FROM wb_services)")
 }
 
 // booked is the holder of a route that carries streams, and whether it is to

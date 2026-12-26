@@ -102,8 +102,11 @@ func (s *hubStore) migrate1() error {
 	for _, b := range bridges {
 		called[b.id] = name(b.uid, b.name)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	const limit = 2 * time.Minute
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
+	s.patience.Store(int64(limit))
+	defer s.patience.Store(int64(answerTime))
 	return s.txWithin(ctx, func(run func(string, ...any) error) error {
 		// A run that was cut off left nothing: all of it is one change. What
 		// an upgrade before a return to 0.3 wrote makes way.

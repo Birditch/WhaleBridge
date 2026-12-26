@@ -66,7 +66,7 @@ func (h *Hub) noteKeyUse(id string, at int64) {
 	h.keyMu.Unlock()
 }
 
-func (h *Hub) flushKeys() {
+func (h *Hub) flushKeys(r *round) {
 	h.keyMu.Lock()
 	if len(h.keyHits) == 0 {
 		h.keyMu.Unlock()
@@ -76,7 +76,7 @@ func (h *Hub) flushKeys() {
 	h.keyHits = map[string]keyHit{}
 	h.keyMu.Unlock()
 	for id, v := range pending {
-		if h.Store.Exec("UPDATE wb_keys SET used = CASE WHEN used < ? THEN ? ELSE used END, used_count = used_count + ? WHERE id = ?", v.used, v.used, v.count, id) != nil {
+		if r.Exec("UPDATE wb_keys SET used = CASE WHEN used < ? THEN ? ELSE used END, used_count = used_count + ? WHERE id = ?", v.used, v.used, v.count, id) != nil {
 			h.keyMu.Lock()
 			cur := h.keyHits[id]
 			if v.used > cur.used {
@@ -145,7 +145,7 @@ func (h *Hub) keysOf(uid int64) ([]*hubKey, error) {
 }
 
 func (c *hubCall) listKeys() {
-	c.h.flushKeys()
+	c.h.flushKeys(c.h.Store.round())
 	keys, e := c.h.keysOf(c.user.ID)
 	if e != nil {
 		c.fail(errUnavailable)

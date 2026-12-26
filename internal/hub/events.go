@@ -32,7 +32,6 @@ const (
 	// eventQueue is how many events wait for a database that cannot be
 	// written.
 	eventQueue = 10000
-	eventBatch = 200
 )
 
 type event struct {
@@ -111,28 +110,24 @@ func (h *Hub) note(e event) {
 }
 
 // keepEvents writes down what is in the queue. What fails stays there.
-func (h *Hub) keepEvents() {
+func (h *Hub) keepEvents(r *round) {
 	d := &h.diary
 	d.writing.Lock()
 	defer d.writing.Unlock()
 	for {
 		d.mu.Lock()
-		batch := slices.Clone(d.queue[:min(len(d.queue), eventBatch)])
+		batch := slices.Clone(d.queue[:min(len(d.queue), rowsAtOnce)])
 		d.mu.Unlock()
 		if len(batch) == 0 {
 			return
 		}
-		if h.Store.tx(func(run func(string, ...any) error) error {
-			for _, e := range batch {
-				// Written again when it is not known whether it was, and for
-				// the row that counts what was dropped.
-				if e := run(`INSERT INTO wb_events (`+eventColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
- ON CONFLICT (id) DO UPDATE SET at = excluded.at, detail = excluded.detail, args = excluded.args`, e.id, e.at, e.uid, e.device, e.name, e.kind, e.code, e.detail, e.args, e.origin); e != nil {
-					return e
-				}
-			}
-			return nil
-		}) != nil {
+		rows := make([][]any, len(batch))
+		for i, e := range batch {
+			rows[i] = []any{e.id, e.at, e.uid, e.device, e.name, e.kind, e.code, e.detail, e.args, e.origin}
+		}
+		// Written again when it is not known whether it was, and for the row
+		// that counts what was dropped.
+		if put(r.Exec, "wb_events ("+eventColumns+")", "ON CONFLICT (id) DO UPDATE SET at = excluded.at, detail = excluded.detail, args = excluded.args", rows) != nil {
 			return
 		}
 		d.mu.Lock()
@@ -280,7 +275,7 @@ func scanEvent(r *sql.Rows) (e event, err error) {
 
 // events reads the latest events that match, newest first.
 func (h *Hub) events(limit int, cond string, args ...any) ([]event, error) {
-	h.keepEvents() // what has just happened is there as well
+	h.keepEvents(h.Store.round()) // what has just happened is there as well
 	list := []event{}
 	return list, h.Store.rows(func(r *sql.Rows) error {
 		e, err := scanEvent(r)

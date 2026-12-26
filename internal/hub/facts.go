@@ -62,11 +62,12 @@ func (h *Hub) acquainted(device string) *acquaintance {
 	return a
 }
 
-// keepKnown is the statement that writes one record down whole.
-const keepKnown = `INSERT INTO wb_facts (device, uid, first, first_at, latest, latest_at, enrolled_at, enrolled_from, called_at, called_from, linked_from)
- VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
- ON CONFLICT (device) DO UPDATE SET uid = excluded.uid, first = excluded.first, first_at = excluded.first_at, latest = excluded.latest, latest_at = excluded.latest_at,
+// A record is always written down whole, see put.
+const (
+	factsInto = "wb_facts (device, uid, first, first_at, latest, latest_at, enrolled_at, enrolled_from, called_at, called_from, linked_from)"
+	factsThen = `ON CONFLICT (device) DO UPDATE SET uid = excluded.uid, first = excluded.first, first_at = excluded.first_at, latest = excluded.latest, latest_at = excluded.latest_at,
  enrolled_at = excluded.enrolled_at, enrolled_from = excluded.enrolled_from, called_at = excluded.called_at, called_from = excluded.called_from, linked_from = excluded.linked_from`
+)
 
 func (k *known) values(device string, uid int64) []any {
 	text := func(f hubapi.Facts, at int64) string {
@@ -98,10 +99,8 @@ func (h *Hub) restoreKnown() error {
 
 // keepFacts writes down what changed since the last round. A record that could
 // not be written is still different from what is kept, and is written with the
-// next.
-func (h *Hub) keepFacts() {
-	h.booking.Lock()
-	defer h.booking.Unlock()
+// next. The caller holds booking.
+func (h *Hub) keepFacts(r *round) {
 	type due struct {
 		uid int64
 		known
@@ -114,16 +113,12 @@ func (h *Hub) keepFacts() {
 		}
 	}
 	h.Mu.RUnlock()
-	for id, k := range list {
-		if h.Store.Exec(keepKnown, k.values(id, k.uid)...) != nil {
-			continue
-		}
-		h.Mu.Lock()
-		if a := h.known[id]; a != nil {
-			a.kept = k.known
-		}
-		h.Mu.Unlock()
-	}
+	keepRows(h, r, factsInto, factsThen, list, func(id string, k due) []any { return k.values(id, k.uid) },
+		func(id string, k due) {
+			if a := h.known[id]; a != nil {
+				a.kept = k.known
+			}
+		})
 }
 
 // heard takes in what a device says of itself with its status call, and notes

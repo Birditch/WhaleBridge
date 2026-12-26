@@ -9,16 +9,16 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
-
-	_ "github.com/lib/pq"
 )
 
 // hubStore keeps the hub's records in PostgreSQL or in a SQLite file. Every
 // statement is written once, in the subset both understand.
 type hubStore struct {
-	DB *sql.DB
-	pg bool
+	DB       *sql.DB
+	pg       bool
+	patience atomic.Int64 // how long an answer of PostgreSQL is waited for
 }
 
 // hubSchemaVersion is the layout of the tables below. A database of an older
@@ -94,9 +94,10 @@ var errHubStore = errors.New("门户数据库不可用，请检查数据库地�
 
 func OpenStore(dsn, dir string) (*hubStore, error) {
 	s := &hubStore{pg: dsn != ""}
+	s.patience.Store(int64(answerTime))
 	var e error
 	if s.pg {
-		if s.DB, e = sql.Open("postgres", dsn); e != nil {
+		if s.DB, e = openPostgres(dsn, &s.patience); e != nil {
 			return nil, errHubStore
 		}
 		s.DB.SetMaxOpenConns(8)
@@ -111,14 +112,13 @@ func OpenStore(dsn, dir string) (*hubStore, error) {
 		if e != nil || f.Close() != nil {
 			return nil, errHubStore
 		}
-		if s.DB, e = sql.Open("sqlite", file); e != nil {
+		// Part of the address and not a statement of its own: a statement that
+		// ran out of time takes its connection with it, and the one opened in
+		// its place would not wait for a lock at all.
+		if s.DB, e = sql.Open("sqlite", file+"?_pragma=busy_timeout(3000)"); e != nil {
 			return nil, errHubStore
 		}
 		s.DB.SetMaxOpenConns(1)
-		if _, e = s.DB.Exec("PRAGMA busy_timeout=3000"); e != nil {
-			s.DB.Close()
-			return nil, errHubStore
-		}
 	}
 	// A database that is still starting is given a little time.
 	for attempt := 0; ; attempt++ {
@@ -201,10 +201,6 @@ func (s *hubStore) q(query string) string {
 		}
 	}
 	return b.String()
-}
-
-func hubDeadline() (context.Context, context.CancelFunc) {
-	return context.WithTimeout(context.Background(), 5*time.Second)
 }
 
 // Every statement handed to the store is written out in this program, joined

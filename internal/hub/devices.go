@@ -170,7 +170,7 @@ func (h *Hub) enrol(u *hubUser, ask enrolAsk, origin string) (*Device, []byte, *
 		if e != nil {
 			return e
 		}
-		return run(keepKnown, k.values(d.ID, d.User)...)
+		return put(run, factsInto, factsThen, [][]any{k.values(d.ID, d.User)})
 	}) != nil {
 		return nil, nil, errUnavailable
 	}

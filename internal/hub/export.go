@@ -26,7 +26,7 @@ const (
 // eventsByDevice reads the latest events of every device an account has or
 // had, newest first. Those of the whole account are under "".
 func (h *Hub) eventsByDevice(uid int64) (map[string][]any, error) {
-	h.keepEvents()
+	h.keepEvents(h.Store.round())
 	out := map[string][]any{}
 	return out, h.Store.rows(func(r *sql.Rows) error {
 		e, err := scanEvent(r)
