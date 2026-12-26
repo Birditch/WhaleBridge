@@ -41,13 +41,19 @@ const LinkLength = 26 // 130 bits from a 32-letter alphabet
 
 // Address is where a service that is reached by link is dialled.
 func (s *hubSettings) Address(link string) string {
+	return linkAt(s.Origin, link)
+}
+
+// linkAt is the address of a link under one of the addresses the hub answers
+// at: its own, or one it had before.
+func linkAt(origin, link string) string {
 	if link == "" {
 		return ""
 	}
-	if host, ok := strings.CutPrefix(s.Origin, "https://"); ok {
+	if host, ok := strings.CutPrefix(origin, "https://"); ok {
 		return "wss://" + host + "/t/" + link
 	}
-	return "ws://" + strings.TrimPrefix(s.Origin, "http://") + "/t/" + link
+	return "ws://" + strings.TrimPrefix(origin, "http://") + "/t/" + link
 }
 
 // linkConn is the client's connection as the relay uses it. Reading yields
