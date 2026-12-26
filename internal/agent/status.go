@@ -357,7 +357,7 @@ func (o *Standing) Print(w io.Writer) {
 		if v.Mode != "" {
 			how += "，" + ModeText(v.Mode)
 		}
-		line("服务    ", p.Bold(v.Name)+p.Prose(how+"）"))
+		line("服务    ", p.Bold(v.Name)+how+"）")
 		if !o.SignedOut {
 			inner("状态", p.Lead(StateStyle(v), StateText(v)))
 		}
