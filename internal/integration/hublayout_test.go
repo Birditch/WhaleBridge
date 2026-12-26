@@ -168,7 +168,7 @@ func TestStartsOnADatabaseOfBefore(t *testing.T) {
 	if code := r.do(alice, "GET", "/api/v1/devices", nil, &list); code != 200 || len(list.Devices) != 1 {
 		t.Fatalf("设备应当还在：%d %+v", code, list)
 	}
-	if d := list.Devices[0]; d.Facts != nil || d.First != nil || d.Enrolled != nil || d.Called != nil || len(d.Services) != 1 || d.Services[0].Traffic.Up != 300 {
+	if d := list.Devices[0]; d.Facts != nil || d.First != nil || d.Enrolled != nil || d.Called != nil || d.Linked != nil || len(d.Services) != 1 || d.Services[0].Traffic.Up != 300 {
 		t.Fatalf("服务和它的流量应当还在，电脑的情况还不知道：%+v", d)
 	}
 	if n := r.usage(2001); n != 300 {

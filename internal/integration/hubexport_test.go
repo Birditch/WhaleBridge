@@ -118,7 +118,7 @@ func TestExportHoldsEverythingButSecrets(t *testing.T) {
 	if len(v.Orders) != 1 || v.Orders[0].ID != id || v.Orders[0].Status != "paid" || v.Orders[0].Trade != "T"+id {
 		t.Fatalf("订单不对：%+v", v.Orders)
 	}
-	if len(v.Devices) != 1 || v.Devices[0].Facts == nil || v.Devices[0].First == nil || v.Devices[0].Enrolled == nil || len(v.Devices[0].Services) != 2 || kinds(v.Devices[0].Events) != "enrolled online" {
+	if len(v.Devices) != 1 || v.Devices[0].Facts == nil || v.Devices[0].First == nil || v.Devices[0].Enrolled == nil || v.Devices[0].Linked == nil || v.Devices[0].Linked.Origin != "198.51.100.7" || len(v.Devices[0].Services) != 2 || kinds(v.Devices[0].Events) != "enrolled online" {
 		t.Fatalf("设备的情况不全：%+v", v.Devices)
 	}
 	if kinds(v.Events) != "enrolled removed" || v.Events[0].Device.Name != "gone-laptop" {

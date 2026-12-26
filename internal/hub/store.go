@@ -68,7 +68,8 @@ CREATE TABLE IF NOT EXISTS wb_direct (service TEXT NOT NULL, boot TEXT NOT NULL,
  PRIMARY KEY (service, boot));
 CREATE TABLE IF NOT EXISTS wb_facts (device TEXT PRIMARY KEY, uid BIGINT NOT NULL, first TEXT NOT NULL, first_at BIGINT NOT NULL,
  latest TEXT NOT NULL, latest_at BIGINT NOT NULL, enrolled_at BIGINT NOT NULL, enrolled_from TEXT NOT NULL,
- called_at BIGINT NOT NULL, called_from TEXT NOT NULL, linked_from TEXT NOT NULL);
+ called_at BIGINT NOT NULL, called_from TEXT NOT NULL,
+ linked_at BIGINT NOT NULL, linked_from TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS wb_events (id TEXT PRIMARY KEY, at BIGINT NOT NULL, uid BIGINT NOT NULL, device TEXT NOT NULL, name TEXT NOT NULL,
  kind TEXT NOT NULL, code TEXT NOT NULL, detail TEXT NOT NULL, args TEXT NOT NULL, origin TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS wb_logins (uid BIGINT PRIMARY KEY, first_at BIGINT NOT NULL, first_from TEXT NOT NULL, first_agent TEXT NOT NULL,

@@ -201,8 +201,8 @@ func (h *Hub) Came(route, remote string, again bool) {
 	}
 	h.happened(d, what, origin)
 	a := h.acquainted(route)
-	h.moved(d, a.linked, a.called.from, origin)
-	a.linked = origin
+	h.moved(d, a.linked.from, a.called.from, origin)
+	a.linked = sighting{time.Now().Unix(), origin}
 }
 
 // Went is told by the relay that a device is gone, and what it knows of why.
