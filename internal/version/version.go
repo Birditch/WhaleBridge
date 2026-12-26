@@ -12,7 +12,7 @@ import (
 
 // Current is the version this source is. A release build may write another
 // over it.
-var Current = "0.5.0"
+var Current = "0.6.0"
 
 // Revision names the source a release was built from. The build fills it in.
 var Revision = ""
