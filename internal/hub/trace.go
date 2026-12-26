@@ -22,6 +22,16 @@ func (c *hubCall) about() (int64, bool) {
 	return uid, e == nil
 }
 
+// owner names an account in what an administrator is shown, also one that is
+// not there any more. The caller holds mu.
+func (h *Hub) owner(uid int64) map[string]any {
+	v := map[string]any{"id": uid, "login": ""}
+	if u := h.Users[uid]; u != nil {
+		v["login"] = u.Login
+	}
+	return v
+}
+
 // getUser shows one account the way the list of them does.
 func (c *hubCall) getUser() {
 	if !c.admin() {
@@ -88,11 +98,7 @@ func (c *hubCall) timeline() {
 	h.Mu.RLock()
 	known := h.Users[uid] != nil
 	for _, r := range records {
-		by := map[string]any{"id": r.uid, "login": ""}
-		if u := h.Users[r.uid]; u != nil {
-			by["login"] = u.Login
-		}
-		list = append(list, entry{r.at, map[string]any{"source": "audit", "at": tunnel.Stamp(time.UnixMilli(r.at)), "kind": r.action, "detail": r.subject, "origin": r.origin, "by": by, "device": nil}})
+		list = append(list, entry{r.at, map[string]any{"source": "audit", "at": tunnel.Stamp(time.UnixMilli(r.at)), "kind": r.action, "detail": r.subject, "origin": r.origin, "by": h.owner(r.uid), "device": nil}})
 	}
 	h.Mu.RUnlock()
 	for _, e := range events {

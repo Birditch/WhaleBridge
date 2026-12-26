@@ -23,6 +23,7 @@ type eventSeen struct {
 	Args                           map[string]any
 	At                             time.Time
 	Device                         *struct{ ID, Name string }
+	Owner                          *ownerSeen
 }
 
 // happened reads the events of a device, newest first.
@@ -195,6 +196,13 @@ func TestDeviceEventsAreKept(t *testing.T) {
 			"replaced", "revoked.console", "enrolled.back", "removed.device"}, "\n")
 		if got := codes(list); got != said {
 			t.Fatalf("事件的代码和参数应当是\n%s\n得到\n%s", said, got)
+		}
+		// The device is not there to ask whose it was. Its owner is not told
+		// what they know.
+		for _, e := range list {
+			if who == alice && e.Owner != nil || who == captain && (e.Owner == nil || *e.Owner != ownerSeen{2001, "alice"}) {
+				t.Fatalf("管理员看到的每个事件应当写明是哪个账号的，自己看时不写：%+v", e)
+			}
 		}
 	}
 	if code := r.do(bob, "GET", path, nil, nil); code != 404 {

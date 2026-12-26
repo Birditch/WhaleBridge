@@ -229,11 +229,7 @@ func (c *hubCall) showTraffic(a trafficAsk) {
 		}
 		v["owner"] = nil // a route of the relay's own configuration
 		if uid != 0 {
-			o := map[string]any{"id": uid, "login": ""}
-			if u := h.Users[uid]; u != nil {
-				o["login"] = u.Login
-			}
-			v["owner"] = o
+			v["owner"] = h.owner(uid)
 		}
 		return v
 	}

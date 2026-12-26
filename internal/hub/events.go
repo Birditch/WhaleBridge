@@ -319,10 +319,22 @@ func (c *hubCall) deviceEvents(everyone bool) {
 		c.fail(refusal(404, "not_found", "找不到这台设备。"))
 		return
 	}
-	views := make([]any, len(list))
+	c.showEvents(list, everyone)
+}
+
+// showEvents answers with events, for whoever runs the hub with whose each is:
+// a device that was removed is not there to ask.
+func (c *hubCall) showEvents(list []event, owned bool) {
+	h, views := c.h, make([]any, len(list))
+	h.Mu.RLock()
 	for i := range list {
-		views[i] = list[i].view()
+		v := list[i].view()
+		if owned {
+			v["owner"] = h.owner(list[i].uid)
+		}
+		views[i] = v
 	}
+	h.Mu.RUnlock()
 	c.json(200, map[string]any{"events": views})
 }
 
