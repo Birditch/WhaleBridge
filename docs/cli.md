@@ -7,7 +7,7 @@
 
 ## 通用规则
 
-- 用法是 `whale [--system|--user] <命令> [参数]`。不带命令运行 `whale` 会列出全部命令。
+- 用法是 `whale [--system|--user] [--color=…] <命令> [参数]`。不带命令运行 `whale` 会列出全部命令。
 - `whale <命令> -h`、`--help` 和 `whale help <命令>` 显示同一份说明。
 - 选项写一个或两个短横线都可以（`-json` 与 `--json` 相同），可以放在参数前面或后面。`--` 之后的内容不再当作选项。
 - 结果写到标准输出，报错写到标准错误。
@@ -25,6 +25,31 @@
 | Windows（实验性） | 没有自动的后台服务，自己运行 `whale daemon` | Windows 服务 | 在管理员终端里是机器的，否则是用户的 |
 
 环境变量 `WHALE_SCOPE=system` 或 `user` 作用相同，写在命令里的优先。
+
+### 颜色
+
+在终端里看时，输出有颜色：正常是绿的，在等什么、被停掉或要留意的是黄的，坏了是红的，可以照着输入的命令和可以打开的地址是青的，名字和标题加粗，标签变淡。颜色只是让人看得快一些，文字和标记（如 `✓`、`✗`）有没有颜色都一样。用的是终端自带的基本颜色，深色和浅色背景都能看。
+
+写到文件、管道或日志里时没有颜色。标准输出和标准错误各自判断：`whale status > 文件` 里没有颜色，同时出现在屏幕上的报错仍然有。
+
+要自己决定时，把 `--color` 写在命令**前面**，和 `--system` 一样，例如 `whale --color=never status`：
+
+| 取值 | 作用 |
+|---|---|
+| `auto` | 默认：写给终端的有颜色，其余没有 |
+| `always` | 写到哪里都有，例如 `whale --color=always status \| less -R` |
+| `never` | 都没有 |
+
+环境变量也能决定。几样都写了时，排在前面的算数：
+
+1. 命令里的 `--color`。
+2. `WHALE_COLOR`，取值和 `--color` 相同。填错了会提醒一句，按 `auto` 处理。
+3. `FORCE_COLOR` 或 `CLICOLOR_FORCE`：相当于 `always`。空的、`0` 和 `false` 不算。
+4. `NO_COLOR`：不为空就没有颜色。`TERM=dumb` 也一样。
+
+给程序读的内容不受这些影响，永远没有颜色：`--json` 的输出、`whale service address` 打印的地址、日志，以及后台服务说的话。`whale version` 写到管道里时，只有写明 `--color=always` 才有颜色，环境变量不算：安装和更新时，别的程序要读这一行。
+
+Windows 的控制台太旧、显示不了颜色时，不会有颜色，也不会冒出乱码。
 
 ### 退出码
 
@@ -65,10 +90,10 @@ whale login [选项]
 | 选项 | 作用 |
 |---|---|
 | `--name 名字` | 这台设备在账号里叫什么，默认取电脑名。1–48 个字符，不能有 `/` |
-| `--hub 地址` | 门户地址，默认 `https://bridge.birditch.net`。必须是 `https://`，只有回环地址可以用 `http://` |
+| `--hub 地址` | 门户地址，默认 `https://whalebridge.dev`。必须是 `https://`，只有回环地址可以用 `http://` |
 | `--replace` | 接替账号里同名的那台设备：它原来的密钥立刻失效，服务和地址不变 |
 | `--no-service` | 只登录，不安装后台服务，之后自己运行 `whale daemon` |
-| `--allow-sleep` | macOS：接着电源时也允许闲置睡眠。改回来用 `--allow-sleep=false`，登录后随时可以改 |
+| `--allow-sleep` | macOS：接着电源时也允许闲置睡眠。改回来用 `--allow-sleep=false`，登录后随时可以改。用电池并且合上盖子时，无论这个选项怎样，程序都不拦着电脑睡眠 |
 | `--json` | 输出结果 JSON，字段同 [`whale status --json`](#whale-status)；进度提示写到标准错误 |
 
 不用 API 密钥时，终端显示一个地址和验证码：
@@ -459,7 +484,7 @@ $ whale status
   服务      ssh（tcp，私有（同账号设备用 whale connect））
             状态  可以访问
             目标  127.0.0.1:22
-  睡眠      接着电源时不闲置睡眠，有人连接时用电池也保持唤醒。要允许睡眠：whale login --allow-sleep
+  睡眠      接着电源时不闲置睡眠；用电池时只在开着盖子、有人连接的时候保持唤醒。用电池并且合上盖子，或者电量不到 20% 时，这个程序不拦着电脑睡眠。接着电源时也允许睡眠：whale login --allow-sleep
   证书      2027-12-24 到期，到期前自动续期
 ```
 
@@ -629,6 +654,7 @@ whale version [--json]
 | `WHALE_HUB` | 门户地址，用于第一次登录，以及没有登录时的 `update` 和 `netcheck`。`--hub` 优先；登录之后以登录的门户为准 |
 | `WHALE_HOME` | 状态目录的位置。会写进用户级的后台服务 |
 | `WHALE_SCOPE` | `system` 或 `user`，见[上文](#这份安装属于谁--system-与---user) |
+| `WHALE_COLOR` | `auto`（默认）、`always` 或 `never`，见[上文](#颜色)。`NO_COLOR`、`FORCE_COLOR`、`CLICOLOR_FORCE` 也认 |
 | `WHALE_NO_BROWSER` | 非空时不自动打开浏览器 |
 | `WHALE_LOG_LEVEL` | `debug`、`info`（默认）、`warn`、`error` |
 | `WHALE_LOG_FORMAT` | `text`（默认）或 `json`。JSON 每行一个对象，有 `time`、`level`、`msg`，连接事件另有 `code`、`route`、`peer` |

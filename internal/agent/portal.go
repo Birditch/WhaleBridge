@@ -95,7 +95,7 @@ func (p *Portal) Send(path string, head map[string]string, body []byte, out any)
 }
 
 // OfficialHub is where a freshly installed program signs in.
-var OfficialHub = "https://bridge.birditch.net"
+var OfficialHub = "https://whalebridge.dev"
 
 // NoHub stands in for the official hub inside a test: an address on this
 // computer that nothing answers at.

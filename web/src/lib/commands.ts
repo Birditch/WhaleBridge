@@ -1,5 +1,5 @@
 // The commands the pages spell out.
-const OFFICIAL = 'https://bridge.birditch.net'
+const OFFICIAL = 'https://whalebridge.dev'
 
 export const installCommand = (origin: string): string => `curl -fsSL ${origin}/install.sh | sh`
 

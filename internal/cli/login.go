@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"slices"
 
@@ -12,6 +13,7 @@ import (
 	"whalebridge/internal/exit"
 	"whalebridge/internal/platform"
 	"whalebridge/internal/templates"
+	"whalebridge/internal/term"
 	"whalebridge/internal/tunnel"
 )
 
@@ -26,16 +28,28 @@ func loginFlags(f *flag.FlagSet, o *agent.LoginOptions) (asJSON *bool) {
 
 func runLogin(ctx context.Context, f *flag.FlagSet, o agent.LoginOptions, asJSON bool) (*agent.Standing, error) {
 	f.Visit(func(given *flag.Flag) { o.SleepGiven = o.SleepGiven || given.Name == "allow-sleep" })
-	o.Say = func(format string, a ...any) { fmt.Printf(format+"\n", a...) }
+	telling(&o, os.Stdout)
 	if asJSON {
-		o.Say = func(format string, a ...any) { fmt.Fprintf(os.Stderr, format+"\n", a...) }
+		telling(&o, os.Stderr)
 	}
 	// Said before a second enrolment is made on a machine that was given a
 	// service of its own, and only then: a person may well want their own.
 	if note := platform.MachineNote(); note != "" && !signedInHere() {
-		fmt.Fprintln(os.Stderr, "提示：这条命令登录的是你自己的后台服务，它在你登录系统之后才运行。\n"+note+"\n")
+		fmt.Fprintln(os.Stderr, term.For(os.Stderr).Lead(term.Warn, "提示：这条命令登录的是你自己的后台服务，它在你登录系统之后才运行。\n"+note+"\n"))
 	}
 	return agent.Login(ctx, o)
+}
+
+// telling has a login say on w what happens on the way.
+func telling(o *agent.LoginOptions, w io.Writer) {
+	o.Paint = term.For(w)
+	o.Say = func(format string, a ...any) { _, _ = fmt.Fprintf(w, format+"\n", a...) }
+}
+
+// nextStep tells the person what to do now, below what a command has done.
+func nextStep(format string, a ...any) {
+	p := term.For(os.Stdout)
+	fmt.Println("\n" + p.Bold("下一步") + "：" + p.Prose(fmt.Sprintf(format, a...)))
 }
 
 // signedInHere reports whether the directory this command acts on holds an
@@ -53,11 +67,12 @@ func afterLogin(now *agent.Standing, o agent.LoginOptions) {
 	fmt.Println()
 	now.Print(os.Stdout)
 	if o.Foreground && now.Agent.Installed {
-		fmt.Println("\n注意：后台服务是之前装上的，--no-service 不会把它卸掉。要停掉它，请运行 whale stop")
+		fmt.Println()
+		say(term.Warn, "注意：后台服务是之前装上的，--no-service 不会把它卸掉。要停掉它，请运行 whale stop")
 	}
 	self := agent.Invocation()
 	if o.Foreground && !now.Online {
-		fmt.Printf("\n下一步：让下面这条命令一直运行，这台设备才在线\n  %s daemon\n", self)
+		nextStep("让下面这条命令一直运行，这台设备才在线\n  %s daemon", self)
 	}
 }
 
@@ -82,7 +97,7 @@ func cmdLogin(ctx context.Context, args []string) error {
 	afterLogin(now, o)
 	if len(now.Services) == 0 {
 		self := platform.Administrator(agent.Invocation())
-		fmt.Printf("\n下一步：把这台电脑上的一个服务接出去\n  %s service add ssh          SSH\n  %s service add web 3000     本机 3000 端口上的网页\n  %s service templates        全部模板\n", self, self, self)
+		nextStep("把这台电脑上的一个服务接出去\n  %s service add ssh          SSH\n  %s service add web 3000     本机 3000 端口上的网页\n  %s service templates        全部模板", self, self, self)
 	}
 	return nil
 }
@@ -185,10 +200,10 @@ func cmdUp(ctx context.Context, args []string) error {
 		fmt.Println()
 	case len(rest) > 0:
 		if t := templates.Of(rest[0]); t.Next != "" {
-			fmt.Printf("\n下一步：%s\n", t.Hint(t.Name, now.Name))
+			nextStep("%s", t.Hint(t.Name, now.Name))
 		}
 	case len(now.Services) == 0:
-		fmt.Printf("\n下一步：把这台电脑上的一个服务接出去，例如\n  %s service add ssh\n", agent.Invocation())
+		nextStep("把这台电脑上的一个服务接出去，例如\n  %s service add ssh", agent.Invocation())
 	}
 	return elsewhere
 }
@@ -205,7 +220,7 @@ func cmdLogout(ctx context.Context, args []string) error {
 	}
 	done, e := agent.Logout(ctx, *force)
 	for _, line := range done {
-		fmt.Println(line)
+		say(term.Plain, "%s", line)
 	}
 	return e
 }

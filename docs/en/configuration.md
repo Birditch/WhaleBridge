@@ -78,7 +78,7 @@ services:
 | `pool` | The hub | The number of idle channels the relay keeps for each service; it is the upper limit of `services[].pool` below |
 | `at` | The program | Time of enrolment |
 | `update` | This machine | `off` turns automatic updates off (`whale update --auto off`). Without this key they are on. On Windows, where the program is not run by the system service, there are no automatic updates whatever this says |
-| `allow_sleep` | This machine | macOS: allow idle sleep even when connected to power |
+| `allow_sleep` | This machine | macOS: allow idle sleep even when connected to power. Without it, a computer on battery with its lid closed, or with its battery below 20%, is still free to sleep |
 | `direct` | This machine | Since 0.5.0. With `off`, all data between this computer and other computers goes through the relay and there are no [direct connections](guide.md#direct-connections), whether this computer is the side that provides a service or the side that accesses one. Without this key, it connects directly whenever that is possible. After changing it, run `whale restart` |
 | `services[].id` | The hub | The service id, which is also the route name |
 | `services[].name`, `proto` | The hub | Updated at reconciliation. `proto` is `tcp`, `http`, `ws`, or, since 0.5.0, `udp` |
@@ -159,11 +159,12 @@ When a log written to a file exceeds 4 MiB, its last 512 KiB are saved as `whale
 | Variable | Effect |
 |---|---|
 | `WHALE_KEY` | API key `wbk_…`. `login` and `up` use it to skip the browser (needs `enroll`); `device revoke` uses it when revoking another device (needs `manage`). Do not write it in command-line arguments |
-| `WHALE_HUB` | Hub address. Lower priority than `--hub`, higher than the built-in `https://bridge.birditch.net` |
+| `WHALE_HUB` | Hub address. Lower priority than `--hub`, higher than the built-in `https://whalebridge.dev` |
 | `WHALE_HOME` | State directory |
 | `WHALE_SCOPE` | `system` or `user`, see the previous section |
 | `WHALE_LOG_LEVEL` | `debug`, `info` (default), `warn`, `error`. Also applies to `whale run` |
 | `WHALE_LOG_FORMAT` | `text` (default) or `json`. json writes one object per line with the fields `time`, `level`, `msg`; connection events also have `code`, `route`, `peer` |
+| `WHALE_COLOR` | `auto` (default), `always` or `never`: whether output has colour, see the [command-line reference](cli.md#colour) |
 | `WHALE_NO_BROWSER` | When not empty, the browser is not opened and only the address is printed |
 | `WHALE_ORCA` | Path of the Orca command-line program used by `whale pair` |
 | `WHALE_POLL_MS` | Interval of login polling, for tests only |
@@ -224,6 +225,7 @@ tunnel:
 | Key | Default | Values | Description |
 |---|---|---|---|
 | `url` | Required | `https://domain`, without a path | The hub's address, also the prefix for access by link. Only loopback addresses may use `http` |
+| `aliases` | Empty | A list of addresses, at most 8, written the way `url` is | Addresses this hub had before, for when it moves to another domain. At these addresses computers that logged in earlier are still recognized and are told the address the hub has now; pages people open are sent on to `url`; the API, access by link, downloads and the install script answer where they are. The steps are in [operations.md (in Chinese)](../operations.md#更换门户的域名) |
 | `listen` | Required | Loopback IP and port | The hub's HTTP listener; public HTTPS is left to the reverse proxy |
 | `relay` | Required | `host:port` | The relay address devices dial. The host part must be in the relay certificate |
 | `database` | Empty | `postgres://user@host:port/database` | Empty means the built-in SQLite (`data/hub.db`). **Writing a password here is refused**; the password goes in `database.secret`. Query parameters are allowed; `connect_timeout=5` and `application_name=whalebridge` are added automatically when absent |
@@ -297,6 +299,8 @@ Refused at load (startup fails; when already running, the old configuration stay
 | Case | Error |
 |---|---|
 | `url` is neither https nor loopback | `hub.yaml url 必须是 https 地址，只有本机调试才可以用 http` (hub.yaml url must be an https address; http is allowed only for debugging on the local machine) |
+| An entry of `aliases` is not a valid hub address, or there are more than 8 | `hub.yaml aliases 请填写这个门户以前用过的地址，最多 8 个，写法和 url 一样，例如 https://old.example.com` (list the addresses this hub had before, at most 8, written the way url is) |
+| An entry of `aliases` equals `url`, or appears twice | `hub.yaml aliases 里的地址不能和 url 相同，也不能重复` (an address in aliases must differ from url and must not repeat) |
 | The management interface is not on loopback | `admin 请使用 127.0.0.1:端口` (for admin, use 127.0.0.1:port) (`bridge.yaml`) |
 | `listen` is not loopback | `hub.yaml listen 请使用 127.0.0.1:端口，公网的 HTTPS 交给反向代理` (for hub.yaml listen, use 127.0.0.1:port and leave public HTTPS to the reverse proxy) |
 | There is a password in `database` | `hub.yaml database 不要写口令，口令请放进同目录的 database.secret` (do not write a password in hub.yaml database; put it in database.secret in the same directory) |
@@ -386,7 +390,7 @@ The hub looks at the files every 3 seconds.
 
 | Change | How it takes effect |
 |---|---|
-| `admins`, `allow`, `block`, `limits`, `billing`, `region`, `repo`, `proxies`, `proxy_header`, `relay`, `tunnel.domain`, `github.client_id`, `github.secret`, `epay.key`, `epay.pub` | Within 3 seconds, without touching the data plane. Only accounts newly shut out by the lists are disconnected |
+| `admins`, `allow`, `block`, `limits`, `billing`, `region`, `repo`, `proxies`, `proxy_header`, `relay`, `aliases`, `tunnel.domain`, `github.client_id`, `github.secret`, `epay.key`, `epay.pub` | Within 3 seconds, without touching the data plane. Only accounts newly shut out by the lists are disconnected |
 | `url`, `listen`, `database`, `database.secret` | Requires a restart. Until then the error `hub.yaml 的 url、listen 或 database 变化，请重新启动` (url, listen or database in hub.yaml changed, please restart) is logged and the old configuration stays in use |
 | Adding or removing `hub.yaml` | Requires a restart |
 
@@ -473,7 +477,7 @@ Keys that a role does not use must also pass the range check.
 |---|---|---|---|---|
 | `keepalive` | 30s | 0, or 3s to 10m | All | How long a peer can be out of contact before the connection counts as broken. Idle connections: the first probe after half the time, 3 probes in total, at intervals of one sixth of the budget. Streams with data in flight: on Linux they are inspected every `max(keepalive ÷ 6, 1 second)`, and are cut (`stream_stranded`) when data has been retransmitted repeatedly without acknowledgement and the silence has lasted this long; on macOS the system cuts them with the same time limit; Windows keeps the system's retransmission limit. The device side's monitoring connection and the access side's presence connection are probed more densely: starting after `keepalive ÷ 15` of silence, every `keepalive ÷ 30` (not less than 1 second), and rebuilt after 5 probes in a row without a response, 7 seconds in total by default. 0 means the system defaults are used, and the inspection, the re-check and this denser probing are turned off as well. See [architecture.md (in Chinese)](../architecture.md#失联的流怎样发现) |
 | `selftest` | 1m | 0, or 5s to 24h | Relay | Interval at which the device is made to dial the fixed target without using it; no application data is sent. Skipped when there was a successful stream recently. 0 turns it off |
-| `allow_sleep` | false | Boolean | Device side | macOS: allow the computer to go to idle sleep as usual. Logged-in devices have a key of the same name in `whale.yaml`. Refused when written for another role |
+| `allow_sleep` | false | Boolean | Device side | macOS: allow the computer to go to idle sleep as usual. Without it the program prevents idle sleep, except on battery with the lid closed or with the battery below 20%. Logged-in devices have a key of the same name in `whale.yaml`. Refused when written for another role |
 
 ### Keys added in 0.5.0
 

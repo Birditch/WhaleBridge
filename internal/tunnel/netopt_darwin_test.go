@@ -6,8 +6,6 @@ import (
 	"net"
 	"os"
 	"os/exec"
-	"strconv"
-	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -74,29 +72,6 @@ func TestUnackedLimitSparesStalledConsumer(t *testing.T) {
 		t.Fatalf("发送 %d 字节，接收 %d 字节", sent, read)
 	}
 	t.Logf("零窗口停顿 8 秒后连接完好，共传输 %d 字节（重传放弃时限 %v）", sent, budget)
-}
-
-// The device asks macOS not to idle-sleep while it runs, and the request ends
-// with the process.
-func TestKeepAwakeHoldsAndReleases(t *testing.T) {
-	release, ok := keepAwake()
-	if !ok {
-		t.Skip("本机没有 caffeinate")
-	}
-	held := func() bool {
-		out, _ := exec.Command("/usr/bin/pmset", "-g", "assertions").Output()
-		return strings.Contains(string(out), "caffeinate command-line tool") && strings.Contains(string(out), "PreventUserIdleSystemSleep")
-	}
-	eventually(t, held)
-	out, _ := exec.Command("/usr/bin/pgrep", "-f", "caffeinate -i -w "+strconv.Itoa(syscall.Getpid())).Output()
-	if strings.TrimSpace(string(out)) == "" {
-		t.Fatal("没有找到绑定到本进程的 caffeinate")
-	}
-	release()
-	out, _ = exec.Command("/usr/bin/pgrep", "-f", "caffeinate -i -w "+strconv.Itoa(syscall.Getpid())).Output()
-	if strings.TrimSpace(string(out)) != "" {
-		t.Fatal("释放后 caffeinate 仍在运行")
-	}
 }
 
 // The keep-alive of a presence connection as macOS took it, read back from

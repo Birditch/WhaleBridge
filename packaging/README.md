@@ -28,7 +28,7 @@ Needs Go, Python 3.11 and Docker. Bash 3.2 is enough.
 ./scripts/msi.sh 0.4.0 out                       # msi, x64 and arm64
 ./scripts/release.sh v0.4.0                      # all assets, checked, into .release/
 python3 scripts/channels.py scoop v0.4.0 .release    # into dist/channels/
-REPO_GPG_KEY_FILE=repo-private.asc REPO_BASE_URL=https://bridge.birditch.net/packages/whalebridge \
+REPO_GPG_KEY_FILE=repo-private.asc REPO_BASE_URL=https://whalebridge.dev/packages/whalebridge \
     ./scripts/repo.sh out repo                   # APT and YUM/DNF repositories; use an RSA key
 ```
 
@@ -54,14 +54,14 @@ Verify the downloaded key with `gpg --show-keys --fingerprint` before trusting i
 ```sh
 # Debian, Ubuntu
 sudo install -d -m 0755 /etc/apt/keyrings
-sudo curl -fsSL https://bridge.birditch.net/packages/whalebridge/whalebridge.asc -o /etc/apt/keyrings/whalebridge.asc
-echo 'deb [signed-by=/etc/apt/keyrings/whalebridge.asc] https://bridge.birditch.net/packages/whalebridge/apt stable main' |
+sudo curl -fsSL https://whalebridge.dev/packages/whalebridge/whalebridge.asc -o /etc/apt/keyrings/whalebridge.asc
+echo 'deb [signed-by=/etc/apt/keyrings/whalebridge.asc] https://whalebridge.dev/packages/whalebridge/apt stable main' |
     sudo tee /etc/apt/sources.list.d/whalebridge.list
 sudo apt-get update && sudo apt-get install whalebridge
 
 # Fedora, Rocky Linux, AlmaLinux
-sudo curl -fsSL https://bridge.birditch.net/packages/whalebridge/whalebridge.asc -o /etc/pki/rpm-gpg/RPM-GPG-KEY-whalebridge
-sudo curl -fsSL https://bridge.birditch.net/packages/whalebridge/whalebridge.repo -o /etc/yum.repos.d/whalebridge.repo
+sudo curl -fsSL https://whalebridge.dev/packages/whalebridge/whalebridge.asc -o /etc/pki/rpm-gpg/RPM-GPG-KEY-whalebridge
+sudo curl -fsSL https://whalebridge.dev/packages/whalebridge/whalebridge.repo -o /etc/yum.repos.d/whalebridge.repo
 sudo dnf install whalebridge
 ```
 

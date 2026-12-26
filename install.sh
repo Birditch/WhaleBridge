@@ -260,7 +260,7 @@ from_hub() {
             --hub | --hub=* | -hub | -hub=*) named=yes ;;
         esac
     done
-    [ "$hub" != 'https://bridge.birditch.net' ] || named=yes
+    [ "$hub" != 'https://whalebridge.dev' ] || named=yes
 
     case ":$PATH:" in
         *":$dir:"*) how=whale ;;
@@ -279,7 +279,7 @@ from_hub() {
         exec "$dir/whale" "$after" --hub "$hub" "$@"
     fi
     say "下一步，登录并启动："
-    if [ "$hub" = 'https://bridge.birditch.net' ]; then
+    if [ "$hub" = 'https://whalebridge.dev' ]; then
         say "  $how up"
     else
         say "  $how up --hub $hub"

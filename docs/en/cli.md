@@ -9,7 +9,7 @@ This document lists every command of `whale` 0.5. The options, output and exit c
 
 ## General rules
 
-- The usage is `whale [--system|--user] <命令> [参数]` (`<command> [arguments]`). Running `whale` without a command lists all commands.
+- The usage is `whale [--system|--user] [--color=…] <命令> [参数]` (`<command> [arguments]`). Running `whale` without a command lists all commands.
 - `whale <命令> -h`, `--help` and `whale help <命令>` show the same text.
 - Options can be written with one hyphen or two (`-json` is the same as `--json`), and can come before or after the arguments. Anything after `--` is no longer treated as an option.
 - Results go to standard output, errors go to standard error.
@@ -27,6 +27,31 @@ These two options can only be written **before** the command, for example `sudo 
 | Windows (experimental) | No automatic background service; run `whale daemon` yourself | Windows service | The machine's in an administrator terminal, otherwise the user's |
 
 The environment variable `WHALE_SCOPE=system` or `user` does the same; what is written in the command takes precedence.
+
+### Colour
+
+Seen in a terminal, the output has colour: green is in order, yellow is waiting, stopped or worth a look, red is broken, cyan is a command you can type or an address you can open, names and headings are bold, and labels are faint. Colour only makes it quicker to read; the words and marks (such as `✓` and `✗`) are the same with and without it. The colours are the terminal's own basic ones and read well on a dark and on a light background.
+
+What goes to a file, a pipe or a log has no colour. Standard output and standard error are judged separately: with `whale status > file` the file has no colour, while an error shown on the screen at the same time still does.
+
+To decide for yourself, write `--color` **before** the command, like `--system`, for example `whale --color=never status`:
+
+| Value | Effect |
+|---|---|
+| `auto` | Default: colour for what goes to a terminal, none for the rest |
+| `always` | Colour wherever it goes, for example `whale --color=always status \| less -R` |
+| `never` | None |
+
+Environment variables can decide as well. When several are set, the first in this list applies:
+
+1. `--color` in the command.
+2. `WHALE_COLOR`, with the same values as `--color`. A wrong value is mentioned once and treated as `auto`.
+3. `FORCE_COLOR` or `CLICOLOR_FORCE`: the same as `always`. Empty, `0` and `false` do not count.
+4. `NO_COLOR`: no colour when it is not empty. `TERM=dumb` does the same.
+
+What programs read is not affected by any of this and never has colour: the output of `--json`, the address printed by `whale service address`, logs, and what the background service says. When `whale version` goes to a pipe it has colour only if `--color=always` is written out; the environment variables do not count, because other programs read this line during installation and updates.
+
+Where a Windows console is too old to show colour, there is none, and no stray characters appear either.
 
 ### Exit codes
 
@@ -69,10 +94,10 @@ Only one command logs this computer in at a time. While another `whale login` or
 | Option | Effect |
 |---|---|
 | `--name 名字` (name) | What this device is called in the account; the default is the computer's name. 1–48 characters, no `/` |
-| `--hub 地址` (address) | The hub's address, by default `https://bridge.birditch.net`. It must be `https://`; only loopback addresses can use `http://` |
+| `--hub 地址` (address) | The hub's address, by default `https://whalebridge.dev`. It must be `https://`; only loopback addresses can use `http://` |
 | `--replace` | Take over from the device of the same name in the account: its old key stops working immediately, its services and addresses do not change |
 | `--no-service` | Only log in, do not install the background service; run `whale daemon` yourself afterwards |
-| `--allow-sleep` | macOS: allow idle sleep even while on mains power. To change it back use `--allow-sleep=false`; it can be changed at any time after login |
+| `--allow-sleep` | macOS: allow idle sleep even while on mains power. To change it back use `--allow-sleep=false`; it can be changed at any time after login. On battery with the lid closed the program does not keep the computer from sleeping, whatever this option says |
 | `--json` | Print the result as JSON, with the same fields as [`whale status --json`](#whale-status); progress messages go to standard error |
 
 Without an API key, the terminal shows an address and a code:
@@ -505,11 +530,11 @@ $ whale status
   服务      ssh（tcp，私有（同账号设备用 whale connect））
             状态  可以访问
             目标  127.0.0.1:22
-  睡眠      接着电源时不闲置睡眠，有人连接时用电池也保持唤醒。要允许睡眠：whale login --allow-sleep
+  睡眠      接着电源时不闲置睡眠；用电池时只在开着盖子、有人连接的时候保持唤醒。用电池并且合上盖子，或者电量不到 20% 时，这个程序不拦着电脑睡眠。接着电源时也允许睡眠：whale login --allow-sleep
   证书      2027-12-24 到期，到期前自动续期
 ```
 
-(In English, line by line: "WhaleBridge 0.5.0"; "This device: mini (account alice)"; "State: connected to relay relay.example.com:24443"; "Background service: running (process 4242), starts automatically after login"; "Log"; "Services: ssh (tcp, private (devices of the same account use whale connect))"; "State: reachable"; "Target: 127.0.0.1:22"; "Sleep: no idle sleep while on mains power, and kept awake on battery too while someone is connected. To allow sleep: whale login --allow-sleep"; "Certificate: expires 2027-12-24, renewed automatically before that".)
+(In English, line by line: "WhaleBridge 0.5.0"; "This device: mini (account alice)"; "State: connected to relay relay.example.com:24443"; "Background service: running (process 4242), starts automatically after login"; "Log"; "Services: ssh (tcp, private (devices of the same account use whale connect))"; "State: reachable"; "Target: 127.0.0.1:22"; "Sleep: no idle sleep while on mains power; on battery kept awake only while the lid is open and someone is connected. On battery with the lid closed, or with the battery below 20%, this program does not keep the computer from sleeping. To allow sleep on mains power too: whale login --allow-sleep"; "Certificate: expires 2027-12-24, renewed automatically before that".)
 
 The main JSON fields:
 
@@ -687,6 +712,7 @@ whale version [--json]
 | `WHALE_HUB` | Hub address, for the first login, and for `update` and `netcheck` when not logged in. `--hub` takes precedence; after login, the hub that was logged in to applies |
 | `WHALE_HOME` | Location of the state directory. It is written into the user-level background service |
 | `WHALE_SCOPE` | `system` or `user`, see [above](#who-an-installation-belongs-to---system-and---user) |
+| `WHALE_COLOR` | `auto` (default), `always` or `never`, see [above](#colour). `NO_COLOR`, `FORCE_COLOR` and `CLICOLOR_FORCE` are honoured too |
 | `WHALE_NO_BROWSER` | When not empty, no browser is opened automatically |
 | `WHALE_LOG_LEVEL` | `debug`, `info` (default), `warn`, `error` |
 | `WHALE_LOG_FORMAT` | `text` (default) or `json`. JSON is one object per line, with `time`, `level`, `msg`; connection events also have `code`, `route`, `peer` |

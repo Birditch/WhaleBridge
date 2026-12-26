@@ -47,6 +47,13 @@ func TestMain(m *testing.M) {
 			panic(e)
 		}
 	}
+	// Whoever runs the tests may ask every program for colour. What is compared
+	// here is what the program says without being asked.
+	for _, name := range []string{"WHALE_COLOR", "FORCE_COLOR", "CLICOLOR_FORCE"} {
+		if e := os.Unsetenv(name); e != nil {
+			panic(e)
+		}
+	}
 	if e := buildStandIn(); e != nil {
 		panic(e)
 	}

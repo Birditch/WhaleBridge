@@ -38,6 +38,7 @@ import (
 	"whalebridge/internal/hubapi"
 	"whalebridge/internal/logs"
 	"whalebridge/internal/platform"
+	"whalebridge/internal/power"
 	"whalebridge/internal/tunnel"
 	"whalebridge/internal/version"
 )
@@ -91,13 +92,15 @@ func (d *desk) use(name string) {
 	// A desk belongs to a person, whatever rights the tests are run with: an
 	// administrator's commands on Windows are about the machine otherwise.
 	scoped(d.t, "user")
-	oldTool, oldBrowse, oldName, oldExe, oldRecheck, oldManager, oldCaffeine := platform.Tool, agent.Browse, agent.ComputerName, platform.Executable, agent.Recheck, platform.Manager, agent.Caffeine
+	oldTool, oldBrowse, oldName, oldExe, oldRecheck, oldManager, oldHold, oldPower := platform.Tool, agent.Browse, agent.ComputerName, platform.Executable, agent.Recheck, platform.Manager, power.Hold, power.Now
 	d.t.Cleanup(func() {
-		platform.Tool, agent.Browse, agent.ComputerName, platform.Executable, agent.Recheck, platform.Manager, agent.Caffeine = oldTool, oldBrowse, oldName, oldExe, oldRecheck, oldManager, oldCaffeine
+		platform.Tool, agent.Browse, agent.ComputerName, platform.Executable, agent.Recheck, platform.Manager, power.Hold, power.Now = oldTool, oldBrowse, oldName, oldExe, oldRecheck, oldManager, oldHold, oldPower
 	})
 	agent.Recheck = 10 * time.Millisecond
-	// Nothing a test runs keeps the real computer awake.
-	agent.Caffeine = func(string) (func(), bool) { return func() {}, true }
+	// Nothing a test runs keeps the real computer awake, or asks it how it
+	// is powered: every desk is on mains power.
+	power.Hold = func(string) (func(), bool) { return func() {}, true }
+	power.Now = func() power.State { return power.State{Known: true} }
 	// The pretend service manager of every desk is that of a Mac.
 	platform.Manager = "darwin"
 	quick(d.t)

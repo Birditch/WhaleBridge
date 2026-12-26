@@ -15,20 +15,23 @@ import (
 	"testing"
 	"time"
 	"whalebridge/internal/agent"
+	"whalebridge/internal/power"
 )
 
 // doses counts the power assertions a test's service holds, in place of the
-// system's own caffeinate.
+// system's own caffeinate, and says how the pretend computer is powered: on
+// mains power until a test says otherwise.
 type doses struct {
-	mu   sync.Mutex
-	held map[string]int
+	mu    sync.Mutex
+	held  map[string]int
+	state power.State
 }
 
 func newDoses(t *testing.T) *doses {
-	c := &doses{held: map[string]int{}}
-	old := agent.Caffeine
-	t.Cleanup(func() { agent.Caffeine = old })
-	agent.Caffeine = func(kind string) (func(), bool) {
+	c := &doses{held: map[string]int{}, state: power.State{Known: true}}
+	oldHold, oldNow := power.Hold, power.Now
+	t.Cleanup(func() { power.Hold, power.Now = oldHold, oldNow })
+	power.Hold = func(kind string) (func(), bool) {
 		c.mu.Lock()
 		c.held[kind]++
 		c.mu.Unlock()
@@ -38,7 +41,18 @@ func newDoses(t *testing.T) *doses {
 			c.mu.Unlock()
 		}, true
 	}
+	power.Now = func() power.State {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		return c.state
+	}
 	return c
+}
+
+func (c *doses) powered(s power.State) {
+	c.mu.Lock()
+	c.state = s
+	c.mu.Unlock()
 }
 
 func (c *doses) of(kind string) int {
@@ -70,15 +84,29 @@ func TestSleepCanBeChangedLater(t *testing.T) {
 	k := agent.NewKeeper(m, true, d.exe, false)
 	k.Power(false)
 	k.Power(false)
-	k.Awake, _ = agent.Caffeine("-i")
-	if held.of("-s") != 1 || held.of("-i") != 1 || k.Sleep {
+	if held.of("-s") != 1 || held.of("-i") != 0 || k.Sleep {
 		t.Fatalf("不允许睡眠时应当只保持一次唤醒：%v", held.held)
 	}
+	// On battery it is somebody who is connected that keeps the computer
+	// awake, and only while its lid is open: once it is closed nothing is
+	// held, whoever is connected.
+	later := time.Now().Add(time.Hour)
+	held.powered(power.State{Known: true, Battery: true})
+	if k.Vigil.Keep(later, false, true, false); held.of("-s") != 0 || held.of("-i") != 1 {
+		t.Fatalf("用电池、开着盖子、有人连接时应当保持唤醒：%v", held.held)
+	}
+	held.powered(power.State{Known: true, Battery: true, Shut: true})
+	if note := k.Vigil.Keep(later.Add(time.Hour), false, true, false); held.of("-s") != 0 || held.of("-i") != 0 || !strings.Contains(note, "合上了盖子") {
+		t.Fatalf("用电池并且合上盖子时什么都不应当保持：%v %q", held.held, note)
+	}
+	held.powered(power.State{Known: true, Battery: true})
+	k.Vigil.Keep(later.Add(2*time.Hour), false, true, false)
 	k.Power(true)
 	k.Power(true)
-	if held.of("-s") != 0 || held.of("-i") != 0 || !k.Sleep || k.Awake != nil || k.Mains != nil {
+	if mains, awake := k.Vigil.Holding(); held.of("-s") != 0 || held.of("-i") != 0 || !k.Sleep || mains || awake {
 		t.Fatalf("允许睡眠后不应再保持任何唤醒：%v", held.held)
 	}
+	held.powered(power.State{Known: true})
 
 	every := agent.LoopEvery
 	t.Cleanup(func() { agent.LoopEvery = every })

@@ -14,6 +14,7 @@ import (
 	"net"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"whalebridge/internal/hubapi"
@@ -186,6 +187,58 @@ func (m *Machine) Status(ctx context.Context) (*StatusSeen, error) {
 		return nil, e
 	}
 	return v, nil
+}
+
+// Reaches reports whether the hub at an address is the one this computer
+// belongs to: it has to know the computer by the key it has here, and name
+// that address as its own. What a hub says about having moved is taken up
+// only after this.
+func (m *Machine) Reaches(ctx context.Context, address string) bool {
+	at, e := NewPortal(address)
+	if e != nil || at.Base != address {
+		return false
+	}
+	// A hub on the internet has not moved to an address on this computer:
+	// nothing it says makes this computer talk to a program beside it.
+	if strings.HasPrefix(m.Hub.Base, "https://") && !strings.HasPrefix(address, "https://") {
+		return false
+	}
+	there := *m
+	there.Hub = at
+	v, e := there.Status(ctx)
+	return e == nil && v.Device.ID == m.State.Device.ID && v.Hub == address
+}
+
+// Follow goes with the hub to the address given, when that is where it has
+// moved: the hub this computer knows says so, and the computer is found
+// there. A hub that can no longer be asked, or no longer takes this
+// computer's requests as made for it, says nothing either way; then the
+// person naming the address is what there is to go by, and the computer
+// still has to be found there. A hub that answers from somewhere else is
+// believed over any address that claims the computer. The enrolment stays
+// the one it was. It reports whether the computer now asks at that address.
+func (m *Machine) Follow(ctx context.Context, address string) bool {
+	v, e := m.Status(ctx)
+	if why := ReasonOf(e); e == nil && v.Hub != address || e != nil && why != "unreachable" && why != "unverified" {
+		return false
+	}
+	if !m.Reaches(ctx, address) {
+		return false
+	}
+	was, moved := m.State, false
+	if e := Amend(m.Dir, func(s *LocalState) (bool, error) {
+		moved = s.Device.ID == was.Device.ID && s.Hub == was.Hub
+		if moved {
+			s.Hub = address
+		}
+		return moved, nil
+	}); e != nil || !moved {
+		return false
+	}
+	s := *m.State
+	s.Hub = address
+	m.Hub, m.State = &Portal{Base: address, Client: m.Hub.Client}, &s
+	return true
 }
 
 // Forgotten reports whether the hub says it has removed this computer from

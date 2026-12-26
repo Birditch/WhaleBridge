@@ -102,6 +102,12 @@ func (h *Hub) handler() http.Handler {
 			h.host(w, r, label)
 			return
 		}
+		// A page opened at an address the hub had before is at its new one.
+		if cfg := h.Cfg.Load(); cfg.moved(r) {
+			secure(w, cfg)
+			http.Redirect(w, r, cfg.Origin+r.URL.RequestURI(), http.StatusPermanentRedirect) //nolint:gosec // G710: to this hub's own address, as hub.yaml gives it, and the path that was asked for
+			return
+		}
 		if _, pattern := mux.Handler(r); pattern == "" {
 			// Not an address of the hub's own: a file of the pages, or nothing.
 			if h.asset(w, r) || h.lost(w, r) {

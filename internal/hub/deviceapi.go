@@ -101,8 +101,13 @@ func (h *Hub) signed(f func(*deviceCall)) http.HandlerFunc {
 			c.fail(refusal(401, "expired", "这台设备的证书已过期，请先续期或重新运行 whale login。"))
 			return
 		}
+		// The request names the hub it was made for, so that one made for
+		// another hub is of no use here. A computer that logged in before
+		// this hub moved still names the address it had then.
 		pub, ok := cert.PublicKey.(ed25519.PublicKey)
-		if !ok || !ed25519.Verify(pub, hubapi.MachineMessage(cfg.Origin, r.Method, r.URL.Path, at, nonce, body), sig) {
+		if ok = ok && slices.ContainsFunc(cfg.origins(), func(origin string) bool {
+			return ed25519.Verify(pub, hubapi.MachineMessage(origin, r.Method, r.URL.Path, at, nonce, body), sig)
+		}); !ok {
 			c.fail(errUnproven)
 			return
 		}

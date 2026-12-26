@@ -24,6 +24,7 @@ import (
 	"whalebridge/internal/exit"
 	"whalebridge/internal/hubapi"
 	"whalebridge/internal/platform"
+	"whalebridge/internal/term"
 	"whalebridge/internal/version"
 )
 
@@ -42,7 +43,7 @@ func (e *OfflineError) Error() string { return e.Text }
 // to, is renewed here. Where that fails and the certificate is of no use any
 // longer, the command ends with what stands in the way. A service started
 // without a certificate could only wait for the same thing.
-func Certified(ctx context.Context, m *Machine, say func(string, ...any)) error {
+func Certified(ctx context.Context, m *Machine, paint term.Paint, say func(string, ...any)) error {
 	const date = "2006-01-02"
 	now := time.Now()
 	if now.Before(m.Leaf.NotBefore) {
@@ -56,15 +57,15 @@ func Certified(ctx context.Context, m *Machine, say func(string, ...any)) error 
 	e := m.Renew(ctx)
 	switch {
 	case e == nil && left <= 0:
-		say("这台电脑的证书已于 %s 过期，已经向门户续期，新的证书 %s 到期。", was, m.Leaf.NotAfter.UTC().Format(date))
+		say(paint.Lead(term.OK, "这台电脑的证书已于 %s 过期，已经向门户续期，新的证书 %s 到期。"), was, m.Leaf.NotAfter.UTC().Format(date))
 		return nil
 	case e == nil:
-		say("这台电脑的证书快到期了（%s），已经向门户续期，新的证书 %s 到期。", was, m.Leaf.NotAfter.UTC().Format(date))
+		say(paint.Lead(term.OK, "这台电脑的证书快到期了（%s），已经向门户续期，新的证书 %s 到期。"), was, m.Leaf.NotAfter.UTC().Format(date))
 		return nil
 	case errors.Is(e, ErrStopped):
 		return e
 	case left > 0:
-		say("提示：这台电脑的证书 %s 到期，这次没能续期（%v）。后台服务会继续尝试。", was, e)
+		say(paint.Lead(term.Warn, "提示：这台电脑的证书 %s 到期，这次没能续期（%v）。后台服务会继续尝试。"), was, e)
 		return nil
 	}
 	next := "请稍后再运行 whale login"
@@ -138,7 +139,7 @@ var validShownCode = regexp.MustCompile(`^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-
 
 // signIn has the person in front of this computer approve it in a browser and
 // returns the ticket that enrols it.
-func signIn(ctx context.Context, p *Portal, name, resume string, replace, named bool, say func(string, ...any)) (ticket string, err error) {
+func signIn(ctx context.Context, p *Portal, name, resume string, replace, named bool, paint term.Paint, say func(string, ...any)) (ticket string, err error) {
 	body, _ := json.Marshal(map[string]any{"name": name, "platform": runtime.GOOS + "/" + runtime.GOARCH, "version": version.Current, "replace": replace, "named": named, "resume": resume})
 	var start struct {
 		Secret, Code, URL string
@@ -157,7 +158,7 @@ func signIn(ctx context.Context, p *Portal, name, resume string, replace, named 
 	if Browse(start.URL) {
 		how = "已为你打开浏览器，请用 GitHub 登录并确认这台电脑。没有弹出的话，手动打开："
 	}
-	say("%s\n\n  %s\n\n验证码  %s\n\n等待确认…（Ctrl-C 取消）", how, platform.Plain(start.URL), platform.Plain(start.Code))
+	say("%s\n\n  %s\n\n%s  %s\n\n%s", how, paint.Accent(platform.Plain(start.URL)), paint.Dim("验证码"), paint.Bold(platform.Plain(start.Code)), paint.Dim("等待确认…（Ctrl-C 取消）"))
 	wait := time.Duration(min(max(start.Interval, 1), 10)) * time.Second
 	if v := os.Getenv("WHALE_POLL_MS"); v != "" { // tests do not wait whole seconds
 		if ms, e := strconv.Atoi(v); e == nil && ms > 0 {
@@ -191,7 +192,7 @@ func signIn(ctx context.Context, p *Portal, name, resume string, replace, named 
 			if !hubapi.ValidTicket.MatchString(got.Ticket) {
 				return "", errors.New("门户的回答格式不对，请确认两边版本一致")
 			}
-			say("已确认，账号 %s。", platform.Plain(got.Login))
+			say(paint.Lead(term.OK, "已确认，账号 %s。"), platform.Plain(got.Login))
 			return got.Ticket, nil
 		case "refused":
 			return "", errors.New("你在浏览器里拒绝了这次登录")
@@ -208,6 +209,7 @@ type LoginOptions struct {
 	Foreground bool // sign in only; the person runs "whale daemon" themselves
 	stopped    bool // sign in only; the service stays stopped, as "whale stop" left it
 	Say        func(string, ...any)
+	Paint      term.Paint // how what is said may look where Say puts it
 }
 
 // Recheck is how long login waits before it asks the hub a second time
@@ -311,7 +313,7 @@ func soleLogin(ctx context.Context, dir string, say func(string, ...any)) (relea
 // Login signs this computer in and sees to it that its service runs. A
 // computer that is signed in already stays what it is.
 func Login(ctx context.Context, o LoginOptions) (*Standing, error) {
-	say := o.Say
+	say, paint := o.Say, o.Paint
 	if say == nil {
 		say = func(string, ...any) {}
 	}
@@ -338,7 +340,7 @@ func Login(ctx context.Context, o LoginOptions) (*Standing, error) {
 		return nil, e
 	}
 	if o.SleepGiven && runtime.GOOS != "darwin" {
-		say("--allow-sleep 只在 macOS 上起作用，这里没有用到。")
+		say(paint.Lead(term.Warn, "--allow-sleep 只在 macOS 上起作用，这里没有用到。"))
 	}
 	if known := m; known != nil || prior != nil {
 		var at string
@@ -348,9 +350,16 @@ func Login(ctx context.Context, o LoginOptions) (*Standing, error) {
 			at = prior.Hub
 		}
 		if o.Hub != "" {
-			if p, e := NewPortal(o.Hub); e != nil {
+			p, e := NewPortal(o.Hub)
+			if e != nil {
 				return nil, e
-			} else if p.Base != at {
+			}
+			// The same hub at the address it has moved to is not another one.
+			if p.Base != at && known != nil && known.Follow(ctx, p.Base) {
+				say("门户换了地址：%s（原来是 %s）。这台电脑的登记不变，以后到新地址去问。", platform.Plain(p.Base), platform.Plain(at))
+				at = p.Base
+			}
+			if p.Base != at {
 				return nil, fmt.Errorf("这台电脑已经登记在 %s。要换一个门户，请先运行 whale uninstall", at)
 			}
 		}
@@ -363,7 +372,7 @@ func Login(ctx context.Context, o LoginOptions) (*Standing, error) {
 		}
 		switch {
 		case Forgotten(e) && again(ctx, m):
-			say("这台电脑的登记已经失效（在控制台里被移除），重新登录。它原来接出的服务随设备一起移除了，需要的话登录后重新添加。")
+			say(paint.Lead(term.Warn, "这台电脑的登记已经失效（在控制台里被移除），重新登录。它原来接出的服务随设备一起移除了，需要的话登录后重新添加。"))
 			if b, e := platform.NewBackground(); e == nil {
 				_, _ = b.Remove(false)
 			}
@@ -371,7 +380,7 @@ func Login(ctx context.Context, o LoginOptions) (*Standing, error) {
 			ClearState(dir)
 			m = nil
 		case Revoked(e):
-			say("这台电脑的密钥已经被吊销（在控制台里被退出登录，或被另一台电脑接替），重新登录。设备和它的服务都还在。")
+			say(paint.Lead(term.Warn, "这台电脑的密钥已经被吊销（在控制台里被退出登录，或被另一台电脑接替），重新登录。设备和它的服务都还在。"))
 			prior, m = m.State, nil
 		}
 	}
@@ -380,17 +389,17 @@ func Login(ctx context.Context, o LoginOptions) (*Standing, error) {
 			return nil, e
 		}
 	} else {
-		if e = Certified(ctx, m, say); e != nil {
+		if e = Certified(ctx, m, paint, say); e != nil {
 			return nil, e
 		}
 		// The computer is signed in and stays so. What can be changed here is
 		// changed, and what was only meant for signing in is said to be unused:
 		// an option is never dropped without a word.
 		if asked, ok := hubapi.CleanName(o.Name, 48); o.Name != "" && (!ok || asked != name) {
-			say("这台电脑已经登录为“%s”。改名请用 whale device rename，--name 这次没有用到。", platform.Plain(name))
+			say(paint.Lead(term.Warn, "这台电脑已经登录为“%s”。改名请用 whale device rename，--name 这次没有用到。"), platform.Plain(name))
 		}
 		if o.Replace {
-			say("--replace 只在登录时用来接替账号里同名的设备。这台电脑已经登录，这次没有用到。")
+			say(paint.Lead(term.Warn, "--replace 只在登录时用来接替账号里同名的设备。这台电脑已经登录，这次没有用到。"))
 		}
 	}
 	// What follows is the same for every login that runs, and changes the
@@ -402,9 +411,9 @@ func Login(ctx context.Context, o LoginOptions) (*Standing, error) {
 		case e != nil:
 			return nil, e
 		case changed && o.Sleep:
-			say("已改为：接着电源时也允许这台电脑闲置睡眠（睡着后连不上）。后台服务几秒内自己换用。")
+			say(paint.Lead(term.OK, "已改为：接着电源时也允许这台电脑闲置睡眠（睡着后连不上）。后台服务几秒内自己换用。"))
 		case changed:
-			say("已改为：接着电源时不让这台电脑闲置睡眠。后台服务几秒内自己换用。")
+			say(paint.Lead(term.OK, "已改为：接着电源时不让这台电脑闲置睡眠。后台服务几秒内自己换用。"))
 		}
 	}
 	// What was asked for about the service is remembered for the commands
@@ -424,13 +433,13 @@ func Login(ctx context.Context, o LoginOptions) (*Standing, error) {
 		}
 		switch {
 		case errors.Is(e, platform.ErrNoService):
-			say("%v。\n请让下面这条命令一直运行（例如放进你自己的服务管理器）：\n  %s daemon", e, platform.Quoted(b.Exe))
+			say(paint.Lead(term.Warn, "%v。\n请让下面这条命令一直运行（例如放进你自己的服务管理器）：\n  %s daemon"), e, platform.Quoted(b.Exe))
 			return Survey(ctx, dir), nil
 		case e != nil:
 			return nil, e
 		}
 		if runtime.GOOS == "linux" && !b.Machine() && !platform.Lingering() {
-			say("提示：要让它在你退出登录后继续运行，请执行一次 sudo loginctl enable-linger %s", os.Getenv("USER"))
+			say(paint.Lead(term.Warn, "提示：要让它在你退出登录后继续运行，请执行一次 sudo loginctl enable-linger %s"), os.Getenv("USER"))
 		}
 	}
 	// The service needs a moment to reach the relay.
@@ -495,7 +504,7 @@ func Enlist(ctx context.Context, dir string, o LoginOptions, prior *LocalState, 
 	if bearer == "" {
 		// A computer that had a place is not given another one without a word:
 		// where its services lead would be lost with the old one.
-		if bearer, e = signIn(ctx, p, name, resume, o.Replace, named || prior != nil, say); e != nil {
+		if bearer, e = signIn(ctx, p, name, resume, o.Replace, named || prior != nil, o.Paint, say); e != nil {
 			return nil, e
 		}
 	}
@@ -544,14 +553,14 @@ func Enlist(ctx context.Context, dir string, o LoginOptions, prior *LocalState, 
 	}
 	switch {
 	case back && len(s.Services) > 0:
-		say("已重新登录：%s，原来的 %d 个服务接着用。", platform.Plain(out.Device.Name), len(s.Services))
+		say(o.Paint.Lead(term.OK, "已重新登录：%s，原来的 %d 个服务接着用。"), platform.Plain(out.Device.Name), len(s.Services))
 	case prior != nil && !back:
 		// Whether the old one is still in the account is not known here: it
 		// may have been removed, or its place may have gone to another computer.
-		say("已登录：%s。这是账号里的一台新设备，还没有服务。原来的设备“%s”如果还在账号里，它的服务不会搬过来；不再需要的话请到 %s/app 移除。",
+		say(o.Paint.Lead(term.OK, "已登录：%s。这是账号里的一台新设备，还没有服务。原来的设备“%s”如果还在账号里，它的服务不会搬过来；不再需要的话请到 %s/app 移除。"),
 			platform.Plain(out.Device.Name), platform.Plain(prior.Device.Name), p.Base)
 	default:
-		say("已登录：%s", platform.Plain(out.Device.Name))
+		say(o.Paint.Lead(term.OK, "已登录：%s"), platform.Plain(out.Device.Name))
 	}
 	return OpenMachine(dir)
 }

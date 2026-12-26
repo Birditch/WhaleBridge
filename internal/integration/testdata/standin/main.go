@@ -54,7 +54,7 @@ func run(args []string) error {
 			continue
 		}
 		if a.Record != "" {
-			if e = os.WriteFile(a.Record, []byte(strings.Join(args, "\n")+"\n"), 0600); e != nil {
+			if e = record(a.Record, strings.Join(args, "\n")+"\n"); e != nil {
 				return e
 			}
 		}
@@ -69,6 +69,19 @@ func run(args []string) error {
 		os.Exit(a.Code)
 	}
 	return nil
+}
+
+// record adds to what earlier starts have left in the file.
+func record(file, text string) error {
+	f, e := os.OpenFile(file, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+	if e != nil {
+		return e
+	}
+	if _, e = f.WriteString(text); e != nil {
+		_ = f.Close()
+		return e
+	}
+	return f.Close()
 }
 
 func (a act) meant(args []string) bool {

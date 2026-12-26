@@ -19,6 +19,7 @@ import (
 	"whalebridge/internal/exit"
 	"whalebridge/internal/logs"
 	"whalebridge/internal/platform"
+	"whalebridge/internal/power"
 	"whalebridge/internal/tunnel"
 	"whalebridge/internal/version"
 )
@@ -60,9 +61,6 @@ var PlaceRetry = 30 * time.Second
 // its program, at what is due. Tests shorten it.
 var LoopEvery = 3 * time.Second
 
-// Caffeine holds one of the system's power assertions. Tests replace it.
-var Caffeine = tunnel.Caffeinate
-
 // renewRetry is how soon a renewal that failed is tried again once the
 // certificate has run out, or is about to: the time doubles from here up to
 // renewRetryMax. Tests shorten it.
@@ -92,8 +90,8 @@ type Keeper struct {
 	Look     time.Time         // next look at the program file and the log
 	Renewal  time.Time         // next attempt to renew the certificate
 	Update   time.Time         // next look for a new version
-	Awake    func()            // set while streams hold the computer awake
-	Mains    func()            // set while the computer is kept from idle sleep on mains power
+	Vigil    power.Vigil       // what is asked of the system to keep the computer awake
+	Moved    string            // the address the hub has moved to and was found at, until it is written down
 
 	Job     chan string // set while a new version is being fetched beside the loop; its outcome arrives here
 	Pending bool        // this process is a new version that has not reached the relay yet
@@ -105,7 +103,7 @@ type Keeper struct {
 }
 
 func NewKeeper(m *Machine, sleep bool, exe string, brewed bool) *Keeper {
-	k := &Keeper{Machine: m, Sleep: sleep, Exe: exe, brewed: brewed, Halted: map[string]bool{}, said: map[string]string{}}
+	k := &Keeper{Machine: m, Sleep: sleep, Exe: exe, brewed: brewed, Halted: map[string]bool{}, said: map[string]string{}, Vigil: power.Vigil{On: power.Mains}}
 	k.born, _ = os.Stat(k.Exe)
 	now := time.Now()
 	k.Update = now.Add(2*time.Minute + time.Duration(rand.Int64N(int64(3*time.Minute))))
@@ -116,23 +114,19 @@ func NewKeeper(m *Machine, sleep bool, exe string, brewed bool) *Keeper {
 // Power follows what the configuration says about sleep, which may change
 // while the service runs. On mains power the computer stays reachable, unless
 // its owner allows it to sleep. On battery it sleeps as it always did, unless
-// someone is connected.
+// someone is connected and its lid is open: with the lid closed on battery
+// nothing keeps it awake, whoever is connected. See package power.
 func (k *Keeper) Power(allow bool) {
-	switch {
-	case !allow && k.Mains == nil:
-		if release, ok := Caffeine("-s"); ok {
-			k.Mains = release
-		}
-	case allow:
-		// Nothing is held any longer, what a connection asked for included.
-		for _, held := range []*func(){&k.Mains, &k.Awake} {
-			if *held != nil {
-				(*held)()
-				*held = nil
-			}
-		}
-	}
 	k.Sleep = allow
+	k.watch(time.Now(), false, false)
+}
+
+// watch has the vigil look at the computer's power and at who is connected,
+// and writes down when the battery or the lid made it let go.
+func (k *Keeper) watch(now time.Time, busy, idle bool) {
+	if note := k.Vigil.Keep(now, k.Sleep, busy, idle); note != "" {
+		log.Print(note)
+	}
 }
 
 // recertify asks the hub for a new certificate and decides when it is asked
@@ -293,7 +287,7 @@ func (k *Keeper) reconcile(v *StatusSeen, was *LocalState) {
 	}
 	var gone []string
 	stale := v.Device.Name != "" && v.Device.Name != was.Device.Name || v.Account != "" && v.Account != was.Account ||
-		v.Pool > 0 && v.Pool != was.Pool || tunnel.Addr(v.Relay, false) && v.Relay != was.Relay
+		v.Pool > 0 && v.Pool != was.Pool || tunnel.Addr(v.Relay, false) && v.Relay != was.Relay || k.Moved != ""
 	halted := map[string]bool{}
 	for _, l := range was.Services {
 		r := remote[l.ID]
@@ -328,6 +322,7 @@ func (k *Keeper) reconcile(v *StatusSeen, was *LocalState) {
 	if len(gone) == 0 && !stale {
 		return
 	}
+	moved := false
 	e := Amend(k.Machine.Dir, func(s *LocalState) (bool, error) {
 		if s.Device.ID != was.Device.ID || s.Hub != was.Hub {
 			return false, nil // a new enrolment: this answer is not about it
@@ -357,11 +352,37 @@ func (k *Keeper) reconcile(v *StatusSeen, was *LocalState) {
 			log.Printf("门户把这台电脑交给了另一台中继：%s（原来是 %s）", v.Relay, s.Relay)
 			s.Relay, changed = v.Relay, true
 		}
+		if k.Moved != "" && k.Moved != s.Hub {
+			log.Printf("门户换了地址：%s（原来是 %s）。已经在新地址上核对过这台电脑，以后到那里去问", k.Moved, s.Hub)
+			s.Hub, changed, moved = k.Moved, true, true
+		}
 		return changed, nil
 	})
 	if e != nil {
 		log.Print("门户那边的变化没能记进本机的状态：", e)
 	}
+	// The enrolment is the same one, at the hub's new address: this process
+	// goes on with it instead of starting over as for another hub.
+	if at, bad := NewPortal(k.Moved); e == nil && moved && bad == nil {
+		s := *k.Machine.State
+		s.Hub = k.Moved
+		k.Machine.Hub, k.Machine.State = at, &s
+	}
+	k.Moved = ""
+}
+
+// follows returns the address the hub says it has moved to, once this
+// computer has been found there. An address where it is not found is not
+// taken up, and the next round asks again.
+func (k *Keeper) follows(ctx context.Context, address string) string {
+	if address == "" || address == k.Machine.State.Hub {
+		return ""
+	}
+	if !k.Machine.Reaches(ctx, address) {
+		logs.Debugf("门户说它换到了 %s，但在那里没能核对这台电脑，暂时留在原来的地址", platform.Plain(address))
+		return ""
+	}
+	return address
 }
 
 // Consult asks the hub what it has of this device and acts on the answer. It
@@ -387,6 +408,7 @@ func (k *Keeper) Consult(ctx context.Context, now time.Time, online bool) (vouch
 	case e == nil:
 		k.Denied, k.deniedAt, k.out = 0, time.Time{}, false
 		k.explain(nil)
+		k.Moved = k.follows(ctx, v.Hub)
 		k.reconcile(v, was)
 		logs.Debugf("已向门户对账：账号里这台设备有 %d 个服务，本机在跑 %d 个，其中 %d 个被停用", len(v.Device.Services), len(k.Machine.State.Services), len(k.Halted))
 		return vouched, false
@@ -441,15 +463,8 @@ func (k *Keeper) Tick(ctx context.Context, now time.Time) (stop bool) {
 	}
 	idle := !k.quiet.IsZero() && now.Sub(k.quiet) >= idleBefore
 	// Someone is working on this computer from afar: it does not doze off
-	// under them, on battery either.
-	if busy && k.Awake == nil && !k.Sleep {
-		if release, ok := Caffeine("-i"); ok {
-			k.Awake = release
-		}
-	} else if idle && k.Awake != nil {
-		k.Awake()
-		k.Awake = nil
-	}
+	// under them, on battery either, as long as its lid is open.
+	k.watch(now, busy, idle)
 	// The hub is asked what it has of this device when the computer starts,
 	// when something was changed here, every quarter of an hour, and sooner
 	// when something is not as it should be: a service that does not come up
@@ -896,7 +911,7 @@ func DaemonIn(ctx context.Context, dir, exe string, brewed bool) error {
 				if k.Power(s.AllowSleep); s.AllowSleep {
 					log.Print("已改为允许闲置睡眠，不再让这台电脑保持唤醒")
 				} else {
-					log.Print("已改为不闲置睡眠：接着电源时让这台电脑保持唤醒")
+					log.Print("已改为不闲置睡眠：接着电源时让这台电脑保持唤醒。用电池并且合上盖子时照常睡眠")
 				}
 			}
 			// The hub is asked now: what was changed here was changed

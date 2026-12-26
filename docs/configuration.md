@@ -76,7 +76,7 @@ services:
 | `pool` | 门户 | 中继为每个服务留的空闲通道数，是下面 `services[].pool` 的上限 |
 | `at` | 程序 | 登记时间 |
 | `update` | 本机 | `off` 关闭自动更新（`whale update --auto off`）。没有这个键就是打开。Windows 上不是由系统服务运行时，不论怎样设都不自动更新 |
-| `allow_sleep` | 本机 | macOS：接着电源时也允许闲置睡眠 |
+| `allow_sleep` | 本机 | macOS：接着电源时也允许闲置睡眠。不写时，用电池并且合上盖子、或电量不到 20% 的电脑照样可以睡 |
 | `direct` | 本机 | 0.5.0 起。写 `off`：这台电脑和别的电脑之间的数据都经中继，不[直连](guide.md#直连)，不管它是提供服务的一方还是来访问的一方。没有这个键就是能直连就直连。改完 `whale restart` |
 | `services[].id` | 门户 | 服务编号，也是路由名 |
 | `services[].name`、`proto` | 门户 | 对账时更新。`proto` 是 `tcp`、`http`、`ws`，以及 0.5.0 起的 `udp` |
@@ -157,11 +157,12 @@ services:
 | 变量 | 作用 |
 |---|---|
 | `WHALE_KEY` | API 密钥 `wbk_…`。`login`、`up` 用它跳过浏览器（需要 `enroll`）；`device revoke` 吊销另一台设备时用它（需要 `manage`）。不要写在命令行参数里 |
-| `WHALE_HUB` | 门户地址。低于 `--hub`，高于内置的 `https://bridge.birditch.net` |
+| `WHALE_HUB` | 门户地址。低于 `--hub`，高于内置的 `https://whalebridge.dev` |
 | `WHALE_HOME` | 状态目录 |
 | `WHALE_SCOPE` | `system` 或 `user`，见上一节 |
 | `WHALE_LOG_LEVEL` | `debug`、`info`（默认）、`warn`、`error`。对 `whale run` 同样有效 |
 | `WHALE_LOG_FORMAT` | `text`（默认）或 `json`。json 每行一个对象，字段 `time`、`level`、`msg`，连接事件另有 `code`、`route`、`peer` |
+| `WHALE_COLOR` | `auto`（默认）、`always` 或 `never`：输出要不要颜色，见[命令行参考](cli.md#颜色) |
 | `WHALE_NO_BROWSER` | 非空时不打开浏览器，只打印地址 |
 | `WHALE_ORCA` | `whale pair` 用的 Orca 命令行程序的路径 |
 | `WHALE_POLL_MS` | 登录轮询的间隔，仅供测试 |
@@ -222,6 +223,7 @@ tunnel:
 | 键 | 默认 | 取值 | 说明 |
 |---|---|---|---|
 | `url` | 必填 | `https://域名`，不带路径 | 门户的访问地址，也是凭地址访问的前缀。只有回环地址可以用 `http` |
+| `aliases` | 空 | 地址的列表，最多 8 个，写法和 `url` 一样 | 门户以前用过的地址，换域名时用。在这些地址上：以前登录的电脑照常被认可，并被告知现在的地址；人打开的页面转到 `url`；接口、凭地址访问的链接、下载和安装脚本原地回答。步骤见 [operations.md](operations.md#更换门户的域名) |
 | `listen` | 必填 | 回环 IP 加端口 | 门户的 HTTP 监听，公网的 HTTPS 交给反向代理 |
 | `relay` | 必填 | `host:port` | 设备要拨的中继地址。主机部分必须在中继证书里 |
 | `database` | 空 | `postgres://用户@主机:端口/库名` | 空表示自带的 SQLite（`data/hub.db`）。**写口令会被拒绝**，口令放 `database.secret`。可带查询参数；没写时自动补 `connect_timeout=5` 和 `application_name=whalebridge` |
@@ -295,6 +297,8 @@ billing:
 | 情况 | 错误 |
 |---|---|
 | `url` 不是 https，也不是回环 | `hub.yaml url 必须是 https 地址，只有本机调试才可以用 http` |
+| `aliases` 里有一项不是合法的门户地址，或者超过 8 个 | `hub.yaml aliases 请填写这个门户以前用过的地址，最多 8 个，写法和 url 一样，例如 https://old.example.com` |
+| `aliases` 里有一项和 `url` 相同，或者重复 | `hub.yaml aliases 里的地址不能和 url 相同，也不能重复` |
 | 管理端不是回环 | `admin 请使用 127.0.0.1:端口`（`bridge.yaml`） |
 | `listen` 不是回环 | `hub.yaml listen 请使用 127.0.0.1:端口，公网的 HTTPS 交给反向代理` |
 | `database` 里有口令 | `hub.yaml database 不要写口令，口令请放进同目录的 database.secret` |
@@ -384,7 +388,7 @@ OAuth App 的回调地址填 `<url>/auth/github/callback`。数据库驱动是 `
 
 | 改动 | 生效方式 |
 |---|---|
-| `admins`、`allow`、`block`、`limits`、`billing`、`region`、`repo`、`proxies`、`proxy_header`、`relay`、`tunnel.domain`、`github.client_id`、`github.secret`、`epay.key`、`epay.pub` | 3 秒内生效，不动数据面。只断开被名单新挡住的账号 |
+| `admins`、`allow`、`block`、`limits`、`billing`、`region`、`repo`、`proxies`、`proxy_header`、`relay`、`aliases`、`tunnel.domain`、`github.client_id`、`github.secret`、`epay.key`、`epay.pub` | 3 秒内生效，不动数据面。只断开被名单新挡住的账号 |
 | `url`、`listen`、`database`、`database.secret` | 需要重启。此前记错误 `hub.yaml 的 url、listen 或 database 变化，请重新启动`，沿用旧配置 |
 | 增加或移除 `hub.yaml` | 需要重启 |
 
@@ -471,7 +475,7 @@ OAuth App 的回调地址填 `<url>/auth/github/callback`。数据库驱动是 `
 |---|---|---|---|---|
 | `keepalive` | 30s | 0，或 3s 到 10m | 全部 | 对端失联多久算断。空闲的连接：一半时间后首次探测，共探 3 次，间隔为预算的六分之一。有数据在途的流：Linux 上每 `max(keepalive ÷ 6, 1 秒)` 巡查一遍，数据一再重发仍无确认、并且静默满这个时间就断开（`stream_stranded`）；macOS 上由系统按同样的时限断开；Windows 沿用系统的重传上限。设备端的监测连接和接入端的在线连接探得更密：静默 `keepalive ÷ 15` 后开始，每 `keepalive ÷ 30` 一次（不低于 1 秒），连续 5 次没有回音就重建，默认合计 7 秒。0 表示沿用系统默认，巡查、复核和这种更密的探测也一并关闭。见 [architecture.md](architecture.md#失联的流怎样发现) |
 | `selftest` | 1m | 0，或 5s 到 24h | 中继 | 让设备空拨一次固定目标的间隔，不发业务数据。近期有成功的流就跳过。0 表示关闭 |
-| `allow_sleep` | false | 布尔 | 设备端 | macOS：允许电脑照常闲置睡眠。登录的设备在 `whale.yaml` 里有同名的键。写在其他角色里会被拒绝 |
+| `allow_sleep` | false | 布尔 | 设备端 | macOS：允许电脑照常闲置睡眠。不写时程序阻止闲置睡眠，但用电池并且合上盖子、或电量不到 20% 时不拦。登录的设备在 `whale.yaml` 里有同名的键。写在其他角色里会被拒绝 |
 
 ### 0.5.0 新增的键
 
