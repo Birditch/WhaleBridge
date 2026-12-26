@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"whalebridge/internal/agent"
 	"whalebridge/internal/exit"
@@ -247,4 +248,38 @@ func TestListsInColour(t *testing.T) {
 	styled(t, "service disable", out, "\x1b[32m已暂停服务 extra\x1b[0m：", "恢复：\x1b[36mwhale service enable extra\x1b[0m\n")
 	_, out, _ = typed(t, "--color=always", "service", "remove", "extra", "--yes")
 	styled(t, "service remove", out, "\x1b[32m已移除服务 extra\x1b[0m。\n")
+}
+
+// Signing in puts forward the two things a person needs: the address to open
+// and the code to compare. With --json they go where the person reads them,
+// and that stream is asked by itself.
+func TestSigningInInColour(t *testing.T) {
+	r := hubStage(t, nil)
+	alice := browser()
+	r.signIn(alice, 2001, "alice", "")
+	d := sit(t, "mini")
+	agent.Browse = func(link string) bool { go r.approve(alice, true, nil)(link); return true }
+	t.Setenv("WHALE_HUB", r.base)
+	wait := agent.ReachWait
+	t.Cleanup(func() { agent.ReachWait = wait })
+	agent.ReachWait = 100 * time.Millisecond
+	link := regexp.MustCompile("\n  \x1b\\[36m" + regexp.QuoteMeta(r.base) + "/link\\?code=(\\S{9})\x1b\\[0m\n\n\x1b\\[2m验证码\x1b\\[0m  \x1b\\[1m(\\S{9})\x1b\\[0m\n")
+	uncoloured(t)
+	code, out, said := typed(t, "--color=always", "login", "--no-service")
+	if found := link.FindStringSubmatch(out); code != 0 || found == nil || found[1] != found[2] {
+		t.Fatalf("登录时地址和验证码应当醒目：%d %q %q", code, out, said)
+	}
+	styled(t, "login", out, "\x1b[32m已确认，账号 alice\x1b[0m。\n", "\x1b[32m已登录\x1b[0m：mini\n", "\x1b[1m下一步\x1b[0m：", "service add ssh\x1b[0m          SSH\n")
+	term.Asked = ""
+	if _, out, _ = typed(t, "logout"); strings.Contains(out, "\x1b") {
+		t.Fatalf("没有要求颜色时不应有：%q", out)
+	}
+	if code, out, said = typed(t, "login", "--no-service"); code != 0 || strings.Contains(out+said, "\x1b") || !strings.Contains(out, "\n\n验证码  ") {
+		t.Fatalf("不是写给终端的登录过程不应有颜色：%d %q %q", code, out, said)
+	}
+	_, out, _ = typed(t, "--color=always", "update", "--auto", "off")
+	styled(t, "update --auto off", out, "\x1b[32m已关闭自动更新\x1b[0m。需要时运行 \x1b[36mwhale update\x1b[0m。\n")
+	if d.live {
+		t.Fatal("--no-service 不应装上后台服务")
+	}
 }
