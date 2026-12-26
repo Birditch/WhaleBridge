@@ -73,8 +73,12 @@ func (g *Engine) listenPackets(route string, pc *net.UDPConn) {
 }
 
 // Packet takes one datagram a local sender sent to a route's local address.
-// It never blocks: what cannot be carried right now is dropped, as a network
-// would drop it.
+// What cannot be carried right now is dropped, as a network would drop it.
+// It waits for one thing only: room among the few dozen datagrams a direct
+// connection has ready to leave. A sender that is faster than the path is
+// held up there, and what it sends meanwhile is dropped by the socket it
+// sends to. A path that has died ends that wait within moments, see
+// directSilence.
 func (g *Engine) Packet(route string, from netip.AddrPort, payload []byte) {
 	t := g.ByRoute[route]
 	if t == nil || t.senders == nil || g.ctx.Err() != nil {
