@@ -46,10 +46,10 @@ export interface Facts {
   update: string
 }
 
-/** When something came, and from which address. */
+/** When something came, and from which address. Whoever asks with an API key is not told the address. */
 export interface Sighting {
   at: string
-  origin: string
+  origin?: string
 }
 
 /** What the hub knows of the computer behind a device. All of it is null for one that has not said or done it yet. */
@@ -61,6 +61,8 @@ export interface Known {
   enrolled: Sighting | null
   /** Its latest status call. */
   called: Sighting | null
+  /** The last time it connected to the relay. */
+  linked: Sighting | null
 }
 
 export interface Device extends Known {
@@ -102,6 +104,7 @@ export interface Held {
 
 /** One time somebody signed in on the web. agent is the browser, as it calls itself. */
 export interface Entrance extends Sighting {
+  origin: string
   agent: string
 }
 

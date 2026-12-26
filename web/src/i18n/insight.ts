@@ -60,6 +60,7 @@ export interface InsightMessages {
   firstWas: (was: string) => string
   enrolled: string
   called: string
+  linked: string
   from: (origin: string) => string
   events: string
   eventsLead: string
@@ -149,6 +150,7 @@ export const INSIGHT_MESSAGES: Record<Locale, InsightMessages> = {
     firstWas: (was) => `第一次登录时是 ${was}`,
     enrolled: '最近一次登录',
     called: '最近一次联系门户',
+    linked: '最近一次连上中继',
     from: (origin) => `来自 ${origin}`,
     events: '发生过什么',
     eventsLead: '什么时候上线、下线，为什么，换过什么。保留 90 天。',
@@ -237,6 +239,7 @@ export const INSIGHT_MESSAGES: Record<Locale, InsightMessages> = {
     firstWas: (was) => `${was} at the first sign-in`,
     enrolled: 'Last sign-in',
     called: 'Last contact with the hub',
+    linked: 'Last connected to the relay',
     from: (origin) => `from ${origin}`,
     events: 'What happened',
     eventsLead: 'When it came online and went offline, why, and what changed. Kept for 90 days.',

@@ -11,8 +11,8 @@ import type { Happening, Known, Sighting } from '@/lib/types'
 import { Fact, LoadMore, On, Pending, Table } from './pieces'
 import { useSlot } from './store'
 
-/** When a computer took its place, and when it last asked the hub for something. Both with where it was. */
-export function Seen({ of }: { of: Pick<Known, 'enrolled' | 'called'> }) {
+/** When a computer took its place, last asked the hub for something and last connected to the relay, each with where it was. */
+export function Seen({ of }: { of: Pick<Known, 'enrolled' | 'called' | 'linked'> }) {
   const { locale, t } = useMessages(INSIGHT_MESSAGES)
   const { t: shared } = useSharedI18n()
   const one = (k: string, s: Sighting | null, said: (at: string) => string) => (
@@ -24,6 +24,7 @@ export function Seen({ of }: { of: Pick<Known, 'enrolled' | 'called'> }) {
     <>
       {one(t.enrolled, of.enrolled, time)}
       {one(t.called, of.called, (at) => ago(at, now(), locale))}
+      {one(t.linked, of.linked, time)}
     </>
   )
 }
