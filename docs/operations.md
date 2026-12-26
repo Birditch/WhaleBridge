@@ -310,7 +310,7 @@ curl -sSI https://nothing-here.t.example.net/                # 门户的 404，�
    ```
 
    `url` 的变化要重启才生效；`aliases` 以后增减不用重启。
-5. **改 GitHub OAuth App，早晚都行**：Homepage URL 和 Authorization callback URL 换成新域名，回调是 `https://new.example.com/auth/github/callback`。OAuth App 只能填一个回调地址，GitHub 又不接受请求里写着另一个地址，所以 `hub.yaml` 里列着 `aliases` 的门户不在请求里写回调地址，由 App 里登记的那个决定：登记的还是老地址，人登录之后先回到老地址，门户再把他转到新地址；改成新地址之后直接回来。两种情况下都登录得上，不用和第 4 步掐着点做。
+5. **改 GitHub OAuth App，早晚都行**：Homepage URL 和 Authorization callback URL 换成新域名，回调是 `https://new.example.com/auth/github/callback`。GitHub 只把人送回 App 里登记的回调地址，请求里写着没登记的地址就算出错（`redirect_uri_mismatch`）；请求里不写，就用登记的那个（登记了不止一个时用第一个）。所以 `hub.yaml` 里列着 `aliases` 的门户不在请求里写回调地址：登记的还是老地址，人登录之后先回到老地址，门户再把他转到新地址；改成新地址之后直接回来。两种情况下都登录得上，不用和第 4 步掐着点做。
 6. **核对**，见下面。
 7. **老域名留着。** 解析、证书和 nginx 里的那一份都不动，证书照常续期。
 
@@ -1177,7 +1177,7 @@ ORDER BY at DESC;
 | 日志里出现 `accounts_barred` | `hub.yaml` 的 `allow`、`block` 变化后，有账号被挡在了外面，它们名下设备的连接已被断开。不是本意的话把名单改回去，设备会自己连回 |
 | 日志里出现「网页服务停止应答」或「管理端停止应答」 | 进程还在，但对应的 HTTP 服务已经退出。重启容器 |
 | 换了 `url` 之后，设备都说「门户没有认可这台电脑的请求」，`whale status` 报 401 | 老地址没有写进 `aliases`。补上即可，3 秒内生效，见[更换门户的域名](#更换门户的域名) |
-| 换了域名之后登录不了，GitHub 报 redirect_uri 不对 | OAuth App 的回调地址还是老域名，而老地址没有写进 `aliases`，或者已经从里面拿掉了。把 App 的回调改成新域名；一时改不了就把老地址写回 `aliases` |
+| 换了域名之后登录不了：从 GitHub 回来就是「登录失败」，回来的地址里带着 `error=redirect_uri_mismatch` | OAuth App 的回调地址还是老域名，而老地址没有写进 `aliases`，或者已经从里面拿掉了。把 App 的回调改成新域名；一时改不了就把老地址写回 `aliases` |
 | 老域名上的页面没有转到新域名 | 老地址没有写进 `aliases`，或者写法和当时的 `url` 不一样（协议、端口都要相同） |
 | 所有设备同时离线 | 中继端口是否被防火墙拦住；**中继证书是否过期**；是否刚换过 `bridge.yaml` 或证书（会断开全部连接，几秒内应恢复） |
 | 许多用户报 429 | 他们是否共用出口 IP；`proxies` 与 `proxy_header` 是否配对（配错时全站共用一个额度） |

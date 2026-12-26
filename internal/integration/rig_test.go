@@ -47,7 +47,7 @@ type hubRig struct {
 	echo   net.Listener
 	target string // where the next device forwards to, the echo server when empty
 
-	app    string // the one callback address the stand-in's OAuth App names, as GitHub's does
+	app    string // the callback address the stand-in's OAuth App names: where it sends people back
 	former bool   // the hub lists addresses it had before
 
 	mu         sync.Mutex
