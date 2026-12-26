@@ -467,3 +467,25 @@ func TestCheckWithACertificateThatRanOut(t *testing.T) {
 		t.Fatal("后台服务自己也没连上时，这样的结果不应算在新版本头上")
 	}
 }
+
+// A computer that was away for longer than its certificate lasts can still
+// give its key up and be taken out of the account, without renewing first:
+// neither gives it anything. Whatever else it asks waits for the renewal.
+func TestComputerWithACertificateThatRanOutCanStillLeave(t *testing.T) {
+	r := hubStage(t, nil)
+	_, dir, m := enrolDesk(t, r, "mini")
+	ctx, now := context.Background(), time.Now()
+	r.reissue(dir, now.Add(-400*day), now.Add(-35*day))
+	late := mustOpen(t, dir)
+	refused(t, late.Call(ctx, "/api/v1/device/devices", nil, nil), 401, "expired")
+	if _, e := agent.Logout(ctx, false); e != nil {
+		t.Fatalf("证书过期的电脑应当还能退出登录：%v", e)
+	}
+	r.hub.Mu.RLock()
+	kept := r.hub.Devices[m.State.Device.ID]
+	held := kept != nil && kept.Fingerprint != ""
+	r.hub.Mu.RUnlock()
+	if kept == nil || held {
+		t.Fatalf("退出登录之后设备应当留在账号里、密钥作废：%+v", kept)
+	}
+}

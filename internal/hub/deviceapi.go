@@ -83,15 +83,20 @@ func (h *Hub) signed(f func(*deviceCall)) http.HandlerFunc {
 			return
 		}
 		// First that the request is what it claims to be: signed by the key of
-		// a certificate this hub issued under that name. Expired certificates
-		// are admitted only to renew themselves or check status.
+		// a certificate this hub issued under that name. A certificate that
+		// ran out is admitted only for what a computer that was away for long
+		// has to be able to do: renew it, ask how it stands, and give its key
+		// up or leave, which take from it and give it nothing.
 		cert, e := x509.ParseCertificate(der)
 		if e != nil || cert.Subject.CommonName != name || cert.CheckSignatureFrom(h.CA.Cert) != nil {
 			c.fail(errUnproven)
 			return
 		}
-		allowsExpired := r.URL.Path == "/api/v1/device/renew" || r.URL.Path == "/api/v1/machine/renew" ||
-			r.URL.Path == "/api/v1/device/status" || r.URL.Path == "/api/v1/machine/status"
+		allowsExpired := false
+		switch r.URL.Path[strings.LastIndexByte(r.URL.Path, '/')+1:] {
+		case "renew", "status", "logout", "leave":
+			allowsExpired = true
+		}
 		if !allowsExpired && now.After(cert.NotAfter) {
 			c.fail(refusal(401, "expired", "这台设备的证书已过期，请先续期或重新运行 whale login。"))
 			return
