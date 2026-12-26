@@ -19,6 +19,9 @@ func (g *Engine) startDevice() {
 		if t.Target == "" {
 			continue // the route this device says it is there on: nothing is carried
 		}
+		if t.Datagrams() {
+			g.wg.Go(func() { g.tendTables(t) })
+		}
 		g.wg.Go(func() { g.pool(t, wire.RoleWorker, g.Pool) })
 		if n := g.extraSlots(); n > 0 {
 			g.wg.Go(func() { g.pool(t, wire.RoleBurst, n) })
@@ -95,6 +98,13 @@ func (g *Engine) keepMonitor(t *Tunnel) {
 func (g *Engine) probeTarget(t *Tunnel) byte {
 	if t.Target == "" {
 		return wire.CtlReady // a presence route leads nowhere
+	}
+	if t.Datagrams() {
+		// Nothing short of sending the service a datagram would tell, and
+		// what it makes of one from a stranger is not for this program to
+		// try out. The target counts as there.
+		t.update(func(s *Status) { s.Target, s.Checked = "可达", time.Now().UTC() })
+		return wire.CtlReady
 	}
 	if at := t.reached.Load(); at != 0 && g.now()-at < int64(g.Heartbeat) {
 		return wire.CtlReady
@@ -236,7 +246,11 @@ func (g *Engine) slot(t *Tunnel, kind byte, vacate func()) {
 		if verdict == wire.CtlOpen {
 			t.claim(time.Now(), max(2, g.Pool), g.BurstHold)
 			vacate()
-			g.openTarget(t, c)
+			if t.Datagrams() {
+				g.openFlows(t, c)
+			} else {
+				g.openTarget(t, c)
+			}
 			c.Close()
 			return
 		}

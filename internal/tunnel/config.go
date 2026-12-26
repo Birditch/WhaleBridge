@@ -19,6 +19,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"whalebridge/internal/datagram"
 	"whalebridge/internal/wire"
 )
 
@@ -28,11 +29,18 @@ type Route struct {
 	Access []string `yaml:",omitempty"`
 	Target string   `yaml:",omitempty"`
 	Local  string   `yaml:",omitempty"`
+	// Proto says what the target speaks, on a device, and what is listened
+	// for at the local address, on an access side: "udp" for datagrams, empty
+	// or "tcp" for a stream. A relay carries either without being told.
+	Proto string `yaml:",omitempty"`
 
 	// Scope limits where the target of a managed device's route may lead, see
 	// scope.go. A configuration file cannot set it.
 	Scope int `json:"-" yaml:"-"`
 }
+
+// Datagrams reports whether the route carries datagrams rather than a stream.
+func (r Route) Datagrams() bool { return r.Proto == "udp" }
 
 type Config struct {
 	Role      string
@@ -81,6 +89,9 @@ type Settings struct {
 	Leaf   *x509.Certificate `json:"-" yaml:"-"`
 	CAPEM  []byte            `json:"-" yaml:"-"` // the trust root as read, for the hub to hand to enrolled peers
 	Portal any               `json:"-" yaml:"-"` // relay only: the settings of the hub beside it, as the hub read them; nil without one
+	// Ages is how long a quiet flow of datagrams is kept. The zero value is
+	// the times a router keeps a UDP mapping for; tests shorten them.
+	Ages datagram.Ages `json:"-" yaml:"-"`
 }
 
 func Defaults() Config {
@@ -181,6 +192,9 @@ func (c Config) Validate() error {
 			return fmt.Errorf("routes[%d].name 需唯一，以小写字母开头，最多 40 位小写字母、数字、_ 或 -", i)
 		}
 		seen[r.Name] = true
+		if r.Proto != "" && r.Proto != "tcp" && r.Proto != "udp" || r.Proto != "" && c.Role == "relay" {
+			return fmt.Errorf("routes[%d].proto 只用于设备和接入端，请填 tcp 或 udp", i)
+		}
 		switch c.Role {
 		case "relay":
 			if len(c.Pins[r.Device]) == 0 || len(r.Access) == 0 || len(r.Access) > 128 || r.Local != "" || r.Target != "" {

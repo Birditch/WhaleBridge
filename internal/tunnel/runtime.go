@@ -12,11 +12,14 @@ import (
 	"maps"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
+	"whalebridge/internal/datagram"
 	"whalebridge/internal/logs"
 	"whalebridge/internal/version"
 )
@@ -25,6 +28,7 @@ type Service struct {
 	mu         sync.RWMutex
 	current    *Engine
 	listeners  []net.Listener
+	packets    map[string]*net.UDPConn // access: the local sockets of routes that carry datagrams
 	http       *http.Server
 	bad        bool
 	management *management
@@ -141,6 +145,9 @@ func (s *Service) Close() {
 	for _, l := range s.listeners {
 		l.Close()
 	}
+	for _, pc := range s.packets {
+		pc.Close()
+	}
 	if s.http != nil {
 		s.http.Close()
 	}
@@ -165,9 +172,34 @@ func endpoints(c Config) map[string]string {
 	if c.Role == "access" {
 		for _, r := range c.Routes {
 			m[r.Name] = r.Local
+			if r.Datagrams() {
+				m[r.Name] = udpPrefix + r.Local
+			}
 		}
 	}
 	return m
+}
+
+// udpPrefix marks, among the addresses a service listens on, those where it
+// listens for datagrams.
+const udpPrefix = "udp:"
+
+// hear passes the datagrams that arrive at a route's local address to
+// whichever engine is serving at that moment.
+func (s *Service) hear(route string, pc *net.UDPConn) {
+	buf := make([]byte, datagram.Most+1)
+	for {
+		n, from, e := pc.ReadFromUDPAddrPort(buf)
+		if e != nil {
+			if errors.Is(e, net.ErrClosed) {
+				return
+			}
+			continue // one that was larger than any can be, or a sender that was told nobody listens
+		}
+		if g := s.Engine(); g != nil {
+			g.Packet(route, netip.AddrPortFrom(from.Addr().Unmap(), from.Port()), buf[:n])
+		}
+	}
 }
 func Serve(cfg *Settings, container bool) (*Service, error) {
 	s := &Service{current: NewEngine(cfg), Journal: logs.NewJournal()}
@@ -200,6 +232,24 @@ func Serve(cfg *Settings, container bool) (*Service, error) {
 		}
 	}
 	for name, addr := range endpoints(cfg.Config) {
+		if at, datagrams := strings.CutPrefix(addr, udpPrefix); datagrams {
+			ua, e := net.ResolveUDPAddr("udp", at)
+			var pc *net.UDPConn
+			if e == nil {
+				pc, e = net.ListenUDP("udp", ua)
+			}
+			if e != nil {
+				s.Close()
+				return nil, errors.New("listen/local 监听失败，请检查端口或权限")
+			}
+			if s.packets == nil {
+				s.packets = map[string]*net.UDPConn{}
+			}
+			s.packets[name] = pc
+			s.current.listenPackets(name, pc)
+			go s.hear(name, pc)
+			continue
+		}
 		l, e := net.Listen("tcp", addr)
 		if e != nil {
 			s.Close()
@@ -275,6 +325,9 @@ func (s *Service) Reload(path string) error {
 	s.current = NewEngine(next)
 	s.current.Log = s.Journal
 	s.current.Management = s.management
+	for name, pc := range s.packets {
+		s.current.listenPackets(name, pc)
+	}
 	if s.Hub != nil {
 		s.current.dir = s.Hub
 		next.TLS.ClientCAs.AddCert(s.Hub.Authority())

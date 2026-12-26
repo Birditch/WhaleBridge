@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"whalebridge/internal/datagram"
 	"whalebridge/internal/logs"
 	"whalebridge/internal/wire"
 )
@@ -112,6 +113,13 @@ type Tunnel struct {
 	hailed       int64              // device: when it last asked to register presence, by the same clock, used by keepMonitor only
 	link         net.Conn           // device and access: the current presence connection
 	reached      atomic.Int64       // device: engine clock of the latest successful target dial
+
+	// Device and access: datagrams. See udp.go.
+	session     [datagram.SessionSize]byte                     // access: what names this side's flows to the device
+	senders     *datagram.Senders                              // access: the flows of the local senders, nil on a route that carries a stream
+	uplink      *uplink                                        // access: the stream through the relay that carries packets, nil when there is none
+	uplinkAfter int64                                          // access: engine clock before which no further such stream is asked for
+	tables      map[[datagram.SessionSize]byte]*datagram.Table // device: the flows of each access side, by its session
 }
 
 func (t *Tunnel) update(f func(*Status)) { t.Mu.Lock(); defer t.Mu.Unlock(); f(&t.Status) }
