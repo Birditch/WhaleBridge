@@ -125,6 +125,7 @@ type OperationalVitals struct {
 	Waiting       int     `json:"waiting"`
 	Handshakes    int     `json:"handshaking"`
 	Standby       int     `json:"standby"`
+	Direct        int     `json:"direct"`
 	Routes        int     `json:"routes"`
 	Online        int     `json:"routesOnline"`
 	Ready         int     `json:"routesReady"`
@@ -149,7 +150,7 @@ type OperationalVitals struct {
 func (v vitals) Operational() OperationalVitals {
 	return OperationalVitals{
 		Since: v.Since, Limit: v.Limit, Slots: v.Slots, Visitors: v.Visitors, Waiting: v.Waiting,
-		Handshakes: v.Handshakes, Standby: v.Standby, Routes: v.Routes, Online: v.Online, Ready: v.Ready,
+		Handshakes: v.Handshakes, Standby: v.Standby, Direct: v.Direct, Routes: v.Routes, Online: v.Online, Ready: v.Ready,
 		Active: v.Active, Streams: v.Streams, Up: v.Up, Down: v.Down, Accepted: v.Accepted, Resumed: v.Resumed,
 		Reconnects: v.Reconnects, Anomalies: v.Anomalies, Failovers: v.Failovers, QueueTimeouts: v.QueueTimeouts,
 		Setups: v.Setups, SetupSeconds: v.SetupSeconds, RTT: v.RTT, Devices: v.Devices,

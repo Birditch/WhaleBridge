@@ -2,6 +2,7 @@ package tunnel
 
 import (
 	"bytes"
+	"encoding/json"
 	"io"
 	"net/http"
 	"regexp"
@@ -100,6 +101,25 @@ func TestMetricsPage(t *testing.T) {
 	for _, private := range []string{"orca", "japan", l.Local, l.Target, "127.0.0.1"} {
 		if private != "" && strings.Contains(string(body), private) {
 			t.Fatalf("指标页泄露了 %q", private)
+		}
+	}
+}
+
+// The summary the consoles read says what the relay is doing, the connections
+// it arranged between two computers among it, and nothing about the computer
+// it runs on.
+func TestOperationalSummaryCountsDirectAndNamesNoHost(t *testing.T) {
+	raw, e := json.Marshal(vitals{Version: "9.9.9", Platform: "plan9/amd64", Go: "go9.9", Memory: 1, Heap: 1, Routines: 1, Files: 1, FileLimit: 1, CPU: 1, Uptime: 1,
+		Slots: 2, Direct: 3}.Operational())
+	must(t, e)
+	var got map[string]any
+	must(t, json.Unmarshal(raw, &got))
+	if got["slots"] != float64(2) || got["direct"] != float64(3) {
+		t.Fatalf("汇总里应当有设备连接数和直连数：%s", raw)
+	}
+	for _, host := range []string{"version", "platform", "go", "memoryBytes", "heapBytes", "goroutines", "openFiles", "fileLimit", "cpuSeconds", "uptimeSeconds"} {
+		if _, there := got[host]; there {
+			t.Fatalf("汇总里不应当有运行它的这台机器的 %s：%s", host, raw)
 		}
 	}
 }
