@@ -19,12 +19,28 @@ import (
 	"whalebridge/internal/platform"
 )
 
-// orcaStub puts a pretend Orca command line on the desk. It writes down what
-// it was called with; called returns that, once.
+// pairLink is an access link as Orca makes them: longer than anything
+// platform.Plain lets through whole.
+var pairLink = "orca://pair?code=" + strings.Repeat("eyJ2IjoyLCJlbmRwb2ludCI6", 20) + "_-9"
+
+// envelope is what orca pair --json prints about this offer.
+func envelope(offer map[string]any) string {
+	raw, _ := json.MarshalIndent(map[string]any{"id": "local", "ok": true, "result": offer, "_meta": map[string]any{"runtimeId": "r"}}, "", "  ")
+	return string(raw) + "\n"
+}
+
+// orcaStub puts a pretend Orca command line on the desk, which makes a link.
+// It writes down what it was called with; called returns that, once.
 func (d *desk) orcaStub() (called func() string) {
 	d.t.Helper()
+	return d.orcaSays(envelope(map[string]any{"available": true, "scope": "runtime", "pairingUrl": pairLink}), 0)
+}
+
+// orcaSays is an orcaStub that prints this and ends with that status.
+func (d *desk) orcaSays(what string, status int) (called func() string) {
+	d.t.Helper()
 	bin, seen := filepath.Join(d.home, named("orca")), filepath.Join(d.home, "orca.args")
-	must(d.t, os.WriteFile(bin, []byte(standIn(act{Record: seen})), 0755))
+	must(d.t, os.WriteFile(bin, []byte(standIn(act{Record: seen, Say: what, Code: status})), 0755))
 	d.t.Setenv("WHALE_ORCA", bin)
 	return func() string {
 		raw, _ := os.ReadFile(seen)
@@ -80,7 +96,7 @@ func TestPairLeavesTheServiceAsItIs(t *testing.T) {
 	if code, out, said = typed(t, "pair"); code != 0 || said != "" {
 		t.Fatalf("whale pair：%d %q %q", code, out, said)
 	}
-	if got := called(); got != "pair\n--address\n"+first+"\n" || !orca.OwnAddress(r.base, first) {
+	if got := called(); got != "pair\n--address\n"+first+"\n--json\n" || !orca.OwnAddress(r.base, first) {
 		t.Fatalf("交给 Orca 的应当是这台电脑的地址：%q", got)
 	}
 
@@ -97,7 +113,7 @@ func TestPairLeavesTheServiceAsItIs(t *testing.T) {
 	if !strings.Contains(out, "后台服务没有在运行") || !strings.Contains(out, "whale start") {
 		t.Fatalf("后台服务没在运行时应当明确提示：%q", out)
 	}
-	if got := called(); got != "pair\n--mobile\n--address\n"+first+"\n" {
+	if got := called(); got != "pair\n--mobile\n--address\n"+first+"\n--json\n" {
 		t.Fatalf("链接仍应照常生成：%q", got)
 	}
 	if _, out, _ = typed(t, "status"); !strings.Contains(out, "后台服务已经停掉") || !strings.Contains(out, "已经停掉，不会自动启动") {
@@ -135,7 +151,7 @@ func TestPairLeavesTheServiceAsItIs(t *testing.T) {
 	d.live = false
 	must(t, os.Remove(b.Plist()))
 	code, out, said = typed(t, "pair")
-	if code != 0 || said != "" || d.live || platform.Exists(b.Plist()) || d.ran("launchctl bootstrap") != 3 || !strings.Contains(out, "后台服务没有在运行") || called() != "pair\n--address\n"+first+"\n" {
+	if code != 0 || said != "" || d.live || platform.Exists(b.Plist()) || d.ran("launchctl bootstrap") != 3 || !strings.Contains(out, "后台服务没有在运行") || called() != "pair\n--address\n"+first+"\n--json\n" {
 		t.Fatalf("已登录的电脑，whale pair 只应读取状态：%d %q %q", code, out, said)
 	}
 
@@ -147,7 +163,7 @@ func TestPairLeavesTheServiceAsItIs(t *testing.T) {
 		t.Fatalf("whale up --no-service：%d %q %q", code, out, said)
 	}
 	code, out, said = typed(t, "pair")
-	if code != 0 || said != "" || d.live || d.ran("launchctl bootstrap") != 3 || !strings.Contains(out, "whale daemon") || called() != "pair\n--address\n"+first+"\n" {
+	if code != 0 || said != "" || d.live || d.ran("launchctl bootstrap") != 3 || !strings.Contains(out, "whale daemon") || called() != "pair\n--address\n"+first+"\n--json\n" {
 		t.Fatalf("自己运行后台服务的电脑，whale pair 不应替它装服务：%d %q %q", code, out, said)
 	}
 
@@ -190,7 +206,7 @@ func TestPairLeavesTheServiceAsItIs(t *testing.T) {
 	if code, out, said = typed(t, "pair"); code != 0 || said != "" {
 		t.Fatalf("whale pair：%d %q %q", code, out, said)
 	}
-	if got, now := called(), address(); now == first || got != "pair\n--address\n"+now+"\n" {
+	if got, now := called(), address(); now == first || got != "pair\n--address\n"+now+"\n--json\n" {
 		t.Fatalf("重新登录后交给 Orca 的应当是新的地址：%q", got)
 	}
 }
@@ -249,7 +265,7 @@ func TestPairChecksTheAddress(t *testing.T) {
 	mu.Lock()
 	answer = good
 	mu.Unlock()
-	if code, out, said := typed(t, "pair", "--mobile"); code != 0 || said != "" || called() != "pair\n--mobile\n--address\n"+good+"\n" {
+	if code, out, said := typed(t, "pair", "--mobile"); code != 0 || said != "" || called() != "pair\n--mobile\n--address\n"+good+"\n--json\n" {
 		t.Fatalf("本门户的地址应当交给 Orca：%d %q %q", code, out, said)
 	}
 
@@ -289,11 +305,132 @@ func TestPairSaysWhereOrcaOptionsGo(t *testing.T) {
 	}
 	// Written after --, it reaches orca untouched.
 	code, _, said = typed(t, "pair", "--mobile", "--", "--rotate", "x")
-	if got := called(); code != 0 || said != "" || !strings.HasPrefix(got, "pair\n--mobile\n") || !strings.Contains(got, "\n--rotate\nx\n") {
+	if got := called(); code != 0 || said != "" || !strings.HasPrefix(got, "pair\n--mobile\n") || !strings.HasSuffix(got, "\n--json\n--rotate\nx\n") {
 		t.Fatalf("写在 -- 之后的选项应当原样交给 orca：%d %q %q", code, said, got)
 	}
 	// Asking for help is still that.
 	if code, out, said = typed(t, "pair", "-h"); code != 0 || said != "" || !strings.Contains(out, "mobile") {
 		t.Fatalf("whale pair -h：%d %q %q", code, out, said)
+	}
+}
+
+// pairDesk is a computer that offers Orca, and the address it has for it.
+func pairDesk(t *testing.T) (d *desk, address string) {
+	t.Helper()
+	d, dir, _ := enrolDesk(t, hubStage(t, nil), "mini")
+	s := agent.Survey(context.Background(), dir)
+	if len(s.Services) != 1 || s.Services[0].Address == "" {
+		t.Fatalf("应当恰好有一个带地址的服务：%+v", s.Services)
+	}
+	return d, s.Services[0].Address
+}
+
+// Orca also names a page to open in a browser. That page lies where the hub
+// answers WebSocket connections only, so the person never gets to see it. The
+// link that works is on a line of its own, whole.
+func TestPairShowsTheLinkThatWorks(t *testing.T) {
+	d, address := pairDesk(t)
+	page := "http" + strings.TrimPrefix(address, "ws") + "/web-index.html#pairing=orca%3A%2F%2Fpair"
+	called := d.orcaSays(envelope(map[string]any{"available": true, "scope": "runtime", "pairingUrl": pairLink, "endpoint": address, "deviceId": "d1", "webClientUrl": page, "connectionMode": nil, "qr": nil}), 0)
+	code, out, said := typed(t, "pair")
+	if code != 0 || said != "" || called() != "pair\n--address\n"+address+"\n--json\n" {
+		t.Fatalf("whale pair：%d %q %q", code, out, said)
+	}
+	if !strings.Contains(out, "\n"+pairLink+"\n") || !strings.Contains(out, "Settings → Remote Orca Servers → Add Server") || !strings.Contains(out, "粘贴") {
+		t.Fatalf("应当说明把链接粘贴到哪里，链接独占一行、一个字不少：%q", out)
+	}
+	if strings.Contains(out, "web-index") || strings.Contains(out, "http") || strings.Contains(out, "浏览器") || strings.Contains(out, "{") || strings.Contains(out, "二维码") {
+		t.Fatalf("不应出现浏览器链接或 Orca 的原始输出：%q", out)
+	}
+	if strings.Count(out, "等同于密码") != 1 || strings.Count(out, "安装鲸桥") != 1 || strings.Count(out, "\n"+pairLink) != 1 {
+		t.Fatalf("同一件事不应说两遍：%q", out)
+	}
+
+	// The fields without the envelope around them are understood as well, and
+	// so is an answer that something was said before. Terminal commands in the
+	// link are not passed on.
+	raw, _ := json.Marshal(map[string]any{"pairingUrl": "\x1b[2J" + pairLink + "\n", "webClientUrl": page, "qr": 7, "new": []int{1}})
+	called = d.orcaSays("starting\n"+string(raw)+"\nbye\n", 0)
+	if code, out, said = typed(t, "pair"); code != 0 || said != "" || called() == "" || !strings.Contains(out, "[2J"+pairLink+"\n") || strings.ContainsAny(out, "\x1b{") || strings.Contains(out, "web-index") {
+		t.Fatalf("没有外层的回答也应当读得懂：%d %q %q", code, out, said)
+	}
+}
+
+// A phone scans. The QR code is drawn with colours, which have to arrive as
+// they are; whatever else a terminal would act on does not.
+func TestPairShowsTheQRCode(t *testing.T) {
+	d, address := pairDesk(t)
+	const drawn = "\x1b[47m\x1b[30m ▄▀█ \x1b[0m\n\x1b[47m\x1b[30m █▀▄ \x1b[0m"
+	offer := map[string]any{"available": true, "scope": "mobile", "pairingUrl": pairLink, "endpoint": address, "webClientUrl": nil, "connectionMode": "local-only", "qr": drawn + "\n"}
+	called := d.orcaSays(envelope(offer), 0)
+	code, out, said := typed(t, "pair", "--mobile")
+	if code != 0 || said != "" || called() != "pair\n--mobile\n--address\n"+address+"\n--json\n" {
+		t.Fatalf("whale pair --mobile：%d %q %q", code, out, said)
+	}
+	if !strings.Contains(out, "\n"+drawn+"\n") || !strings.Contains(out, "\n"+pairLink+"\n") || !strings.Contains(out, "扫") || !strings.Contains(out, "Orca Mobile") || strings.Contains(out, "Remote Orca Servers") {
+		t.Fatalf("应当有原样的二维码、怎么用和链接：%q", out)
+	}
+
+	offer["qr"] = "\x1b[2J\x1b]0;title\x07" + drawn + "\r\n"
+	d.orcaSays(envelope(offer), 0)
+	if _, out, _ = typed(t, "pair", "--mobile"); !strings.Contains(out, "[2J]0;title"+drawn+"\n") || strings.Contains(out, "\x1b[2J") || strings.ContainsAny(out, "\x07\r") {
+		t.Fatalf("二维码里除了颜色不应有别的终端指令：%q", out)
+	}
+	// An Orca that cannot draw one still makes the link.
+	offer["qr"] = nil
+	d.orcaSays(envelope(offer), 0)
+	if code, out, said = typed(t, "pair", "--mobile"); code != 0 || said != "" || strings.Contains(out, "二维码") || !strings.Contains(out, "粘贴配对码") || !strings.Contains(out, "\n"+pairLink+"\n") {
+		t.Fatalf("没有二维码时应当只说粘贴：%d %q %q", code, out, said)
+	}
+}
+
+// An Orca that does not know --json answers in its own words. They are passed
+// on without the browser link, and Orca is not run a second time for it.
+func TestPairWithAnOrcaThatHasNoJSON(t *testing.T) {
+	d, address := pairDesk(t)
+	page := "http" + strings.TrimPrefix(address, "ws") + "/web-index.html"
+	head := "Paste this link in Orca: Settings → Remote Orca Servers → Add Server.\n" + pairLink + "\n"
+	tail := "\nThe client will connect to " + address + ".\nTreat the link like a password: it grants access to this Orca.\n"
+	for _, link := range []string{page, page + "#pairing=orca%3A%2F%2Fpair%3Fcode%3Dabc"} {
+		called := d.orcaSays(head+"\nOr open it in a browser:\n"+link+"\n"+tail, 0)
+		code, out, said := typed(t, "pair", "--", "--rotate")
+		if got := called(); code != 0 || said != "" || got != "pair\n--address\n"+address+"\n--json\n--rotate\n" {
+			t.Fatalf("Orca 只应运行一次：%d %q %q", code, said, got)
+		}
+		if !strings.Contains(out, head+tail) || strings.Contains(out, "web-index") || strings.Contains(out, "open it in a browser") {
+			t.Fatalf("应当只去掉浏览器链接那一段，其余照旧：%q", out)
+		}
+		if !strings.Contains(out, "浏览器链接") || !strings.Contains(out, "请用 orca:// 开头的那一条") {
+			t.Fatalf("应当说明浏览器链接用不了：%q", out)
+		}
+	}
+	// What is not about a link gets nothing added to it.
+	d.orcaSays("orca pair\n\nUsage: orca pair\n", 0)
+	if code, out, said := typed(t, "pair", "--", "--help"); code != 0 || said != "" || !strings.HasSuffix(out, "\norca pair\n\nUsage: orca pair\n") {
+		t.Fatalf("Orca 的帮助应当照样显示：%d %q %q", code, out, said)
+	}
+	// Nothing said is no link, whatever the exit status.
+	for _, status := range []int{0, 1} {
+		d.orcaSays("", status)
+		if code, _, said := typed(t, "pair"); code != exit.Failed || !strings.Contains(said, "Orca 没有生成链接") {
+			t.Fatalf("Orca 什么都没说时应当算失败：%d %q", code, said)
+		}
+	}
+}
+
+// Whoever asks for the machine's form gets it as Orca wrote it, and nothing
+// of this program's in between.
+func TestPairPassesOnTheJSONThatWasAskedFor(t *testing.T) {
+	d, address := pairDesk(t)
+	what := envelope(map[string]any{"available": true, "pairingUrl": pairLink, "endpoint": "ws://elsewhere", "webClientUrl": "https://elsewhere/web-index.html"})
+	called := d.orcaSays(what, 0)
+	code, out, said := typed(t, "pair", "--", "--rotate", "--json")
+	if got := called(); code != 0 || out != what || said != "" || got != "pair\n--address\n"+address+"\n--rotate\n--json\n" {
+		t.Fatalf("自己写了 --json 时应当原样得到 Orca 的输出：%d %q %q %q", code, out, said, got)
+	}
+	what = `{"ok":false,"error":{"code":"x","message":"y"}}`
+	d.orcaSays(what, 1)
+	if code, out, _ = typed(t, "pair", "--", "--json"); code != exit.Failed || out != what {
+		t.Fatalf("失败时也应当原样给出，并以失败结束：%d %q", code, out)
 	}
 }

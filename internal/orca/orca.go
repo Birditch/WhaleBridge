@@ -13,6 +13,7 @@
 package orca
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -21,6 +22,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"whalebridge/internal/agent"
 	"whalebridge/internal/hubapi"
@@ -80,7 +82,13 @@ func Pair(ctx context.Context, mobile bool, extra []string) error {
 	if platform.SystemScope() {
 		return errors.New("whale pair 仅用于当前用户的桌面环境，不能在 --system 系统级模式下运行")
 	}
-	say := func(format string, args ...any) { fmt.Printf(format+"\n", args...) }
+	// Whoever asks for Orca's JSON gets that on standard output and nothing
+	// else. What this program has to say goes to the other one.
+	machine, words := asksForJSON(extra), os.Stdout
+	if machine {
+		words = os.Stderr
+	}
+	say := func(format string, args ...any) { _, _ = fmt.Fprintf(words, format+"\n", args...) }
 	dir, e := platform.StateDir()
 	if e != nil {
 		return e
@@ -134,13 +142,24 @@ func Pair(ctx context.Context, mobile bool, extra []string) error {
 	if mobile {
 		args = append(args, "--mobile")
 	}
-	args = append(append(args, "--address", address), extra...)
-	say("正在让 Orca 生成访问链接（通告地址是这台电脑的鲸桥地址）。\n链接等同于密码，请只交给你自己的设备。\n")
-	cmd := exec.CommandContext(ctx, bin, args...) //nolint:gosec // G204: Orca's own command line, found on this computer, with the options the person wrote; no shell reads them
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-	if e = cmd.Run(); e != nil {
-		return errors.New("Orca 没有生成链接。请确认 Orca 已经打开，并且是较新的版本") //nolint:staticcheck // ST1005: the sentence begins with the name of a product
+	args = append(args, "--address", address)
+	if !machine {
+		args = append(args, "--json")
 	}
-	say("\n在另一台设备的 Orca 里粘贴这条链接，手机直接扫码。对方不需要安装鲸桥。")
-	return nil
+	say("正在让 Orca 生成访问链接（通告地址是这台电脑的鲸桥地址）。\n链接等同于密码，请只交给你自己的设备。\n")
+	cmd := exec.CommandContext(ctx, bin, append(args, extra...)...) //nolint:gosec // G204: Orca's own command line, found on this computer, with the options the person wrote; no shell reads them
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	if machine {
+		if cmd.Run() != nil {
+			return errNoLink
+		}
+		return nil
+	}
+	// The answer is a credential, and is kept in memory only.
+	var answer bytes.Buffer
+	cmd.Stdout = &answer
+	// Something Orca started may hold on to its output after it has ended.
+	cmd.WaitDelay = time.Second
+	e = cmd.Run()
+	return tell(answer.Bytes(), mobile, e != nil && !errors.Is(e, exec.ErrWaitDelay))
 }
