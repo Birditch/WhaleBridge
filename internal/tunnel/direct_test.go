@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -769,6 +770,36 @@ func TestGracefulStopSparesDirectStreams(t *testing.T) {
 	case <-stopped:
 	case <-time.After(2 * time.Second):
 		t.Fatal("流结束之后设备应当随即停下，不必等满 drain")
+	}
+}
+
+// An end that stops waits for the other to have passed everything on. It
+// does not wait for one that is no longer there: a goodbye nothing comes back
+// for, not even the acknowledgement, was said to nobody.
+func TestStoppingEndDoesNotWaitForNobody(t *testing.T) {
+	for _, stops := range []string{"设备", "接入端"} {
+		t.Run(stops, func(t *testing.T) {
+			var lost atomic.Bool
+			t.Cleanup(direct.Lossy(&lost)) // in force until the lab below is closed
+			l := setupWith(t, 16, func(role string, c *Config) {
+				c.Direct = ""
+				c.Drain = 20 * time.Second
+			})
+			directly(t, l.route(l.access))
+			must(t, call(l.Local, []byte("direct")))
+			stopping := l.device
+			if stops == "接入端" {
+				stopping, l.access = l.access, nil
+			} else {
+				l.device = nil
+			}
+			lost.Store(true)
+			began := time.Now()
+			stopping.Close()
+			if took := time.Since(began); took > 5*time.Second {
+				t.Fatalf("对方已经收不到任何东西，停下来却等了 %s", took)
+			}
+		})
 	}
 }
 

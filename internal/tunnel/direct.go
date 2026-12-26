@@ -471,11 +471,18 @@ func (e linkEnd) String() string {
 // It says that it is leaving, and the other end closes, once its own streams
 // are done: by then it has passed everything on. The end that stops waits for
 // that for as long as it is given to stop at all.
+//
+// Unless nobody is there. An end that hears its goodbye acknowledges it
+// within a round trip, whatever it still has to do. One from which nothing
+// at all comes back for many times as long has gone without a word, or the
+// path has, and there is nobody to wait for.
 func (l *directLink) keep(g *Engine, gone <-chan struct{}) linkEnd {
 	stopping, leaving := g.ctx.Done(), l.s.Leaving()
 	var look *time.Ticker
 	var idle <-chan time.Time
 	var theirs, said bool
+	var unheard uint64  // said and not heard of since: what had arrived by then
+	var until time.Time // and how long that is waited for
 	watch := func() {
 		if look == nil {
 			look = time.NewTicker(50 * time.Millisecond)
@@ -513,7 +520,13 @@ func (l *directLink) keep(g *Engine, gone <-chan struct{}) linkEnd {
 				return endPeerStop
 			case !said:
 				said = true
+				unheard, until = l.s.Heard(), time.Now().Add(min(g.Pong, max(8*l.s.RTT(), time.Second)))
 				l.s.Leave()
+			case until.IsZero():
+			case l.s.Heard() != unheard:
+				until = time.Time{}
+			case time.Now().After(until):
+				return endStop
 			}
 		}
 	}
