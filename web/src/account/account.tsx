@@ -15,6 +15,7 @@ import { BillingView } from './billing'
 import { DeviceView, ListView } from './devices'
 import { KEYS, KeysView } from './keys'
 import { MeView } from './me'
+import { RanOut, WHOLE } from './ranout'
 import { ServiceView } from './service'
 
 export function Account() {
@@ -32,6 +33,7 @@ export function Account() {
         : undefined
   const [depth, setDepth] = useState(FEW)
   const { view } = route
+  const whole = route.view === 'traffic' && !route.look.device && !route.look.service
   const needs = {
     list: [DEVICES],
     service: [DEVICES],
@@ -39,7 +41,7 @@ export function Account() {
     billing: [BILLING],
     me: [],
     // The names of what it is narrowed to.
-    traffic: route.view === 'traffic' ? [trafficPath(TRAFFIC, route.look), DEVICES] : [],
+    traffic: route.view === 'traffic' ? [trafficPath(TRAFFIC, route.look), DEVICES, ...(whole ? [WHOLE] : [])] : [],
     device: route.view === 'device' ? [DEVICES, eventsOf(route.id) + depth, trafficPath(TRAFFIC, lately(route.id, known && !item))] : [],
   }[view]
 
@@ -68,14 +70,17 @@ export function Account() {
         ) : route.view === 'billing' ? (
           <BillingView order={route.order} />
         ) : route.view === 'traffic' ? (
-          <TrafficView
-            base={TRAFFIC}
-            look={route.look}
-            names={{
-              device: (id) => devices.find((d) => d.id === id)?.name,
-              service: (id) => devices.flatMap((d) => d.services).find((s) => s.id === id)?.name,
-            }}
-          />
+          <>
+            <TrafficView
+              base={TRAFFIC}
+              look={route.look}
+              names={{
+                device: (id) => devices.find((d) => d.id === id)?.name,
+                service: (id) => devices.flatMap((d) => d.services).find((s) => s.id === id)?.name,
+              }}
+            />
+            {whole && <RanOut />}
+          </>
         ) : route.view === 'me' ? (
           <MeView />
         ) : (

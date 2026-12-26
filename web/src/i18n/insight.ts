@@ -70,6 +70,8 @@ export interface InsightMessages {
   colTime: string
   showRest: (all: string) => string
   loadMost: string
+  ranOut: string
+  ranOutLead: string
   removedTitle: string
   removedNamed: (name: string) => string
   removedBody: string
@@ -156,6 +158,8 @@ export const INSIGHT_MESSAGES: Record<Locale, InsightMessages> = {
     colTime: '时间',
     showRest: (all) => `显示全部 ${all} 条`,
     loadMost: '加载最近 500 条',
+    ranOut: '流量用完和恢复',
+    ranOutLead: '额度用完之后，所有服务停止转发，直到下个月，或者额度变多了。保留 90 天。',
     removedTitle: '这台设备已经移除',
     removedNamed: (name) => `${name}（已移除）`,
     removedBody: '它的服务和地址都已经作废。下面是它留下的记录。',
@@ -241,6 +245,8 @@ export const INSIGHT_MESSAGES: Record<Locale, InsightMessages> = {
     colTime: 'Time',
     showRest: (all) => `Show all ${all}`,
     loadMost: 'Load the latest 500',
+    ranOut: 'When traffic ran out',
+    ranOutLead: 'Once the allowance is used up, all services stop forwarding until the next month, or until there is more of it. Kept for 90 days.',
     removedTitle: 'This device has been removed',
     removedNamed: (name) => `${name} (removed)`,
     removedBody: 'Its services and addresses no longer work. Below is what is left on record.',
