@@ -16,7 +16,7 @@ import { Back, Blank, Fact, On, Pending, Stale, Table, Title } from '@/hub/piece
 import { useSlot } from '@/hub/store'
 import { Glance } from '@/hub/traffic'
 import { auditActionOf, Subject } from './audit'
-import { ALL, exportOf, timelineOf, TRAFFIC, USERS, type Owned, type User, type Users } from './data'
+import { devicesOf, exportOf, timelineOf, TRAFFIC, USERS, type Owned, type User, type Users } from './data'
 import { Acts, DeviceTable, PlanOf, TrafficCell } from './views'
 
 /** What people did and what became of the machines, in one list. */
@@ -112,7 +112,7 @@ export function AccountView({ id, depth, deepen }: { id: string; depth: number; 
   const { locale, t } = useMessages(OPERATOR_MESSAGES)
   const { t: insight } = useMessages(INSIGHT_MESSAGES)
   const all = useSlot<Users>(USERS).data
-  const devices = useSlot<{ devices: Owned[] }>(ALL).data?.devices
+  const devices = useSlot<{ devices: Owned[] }>(devicesOf(id)).data?.devices
   const u = all?.users.find((x) => String(x.id) === id)
   const back = <Back href="#/users">{t.tabs.users}</Back>
   if (!all || !u)
@@ -122,7 +122,6 @@ export function AccountView({ id, depth, deepen }: { id: string; depth: number; 
         {all ? <Blank title={t.accountMissing} text={t.accountMissingBody(id)} /> : <Pending path={USERS} />}
       </div>
     )
-  const own = devices?.filter((d) => d.owner.id === u.id)
   return (
     <div>
       {back}
@@ -136,7 +135,7 @@ export function AccountView({ id, depth, deepen }: { id: string; depth: number; 
       >
         {u.login}
       </Title>
-      <Stale paths={[USERS, ALL]} />
+      <Stale paths={[USERS, devicesOf(id)]} />
       <div className="card pad">
         <dl className="kv">
           <Fact k={t.accountPlan}>
@@ -157,7 +156,7 @@ export function AccountView({ id, depth, deepen }: { id: string; depth: number; 
       <Glance base={TRAFFIC} look={{ span: 'hour', user: id }} />
       <section className="sect">
         <h2>{t.accountDevices}</h2>
-        {!own ? <Pending path={ALL} /> : <div className={own.length ? 'card' : 'card pad dim'}>{own.length ? <DeviceTable of={own} owned /> : t.accountNoDevices}</div>}
+        {!devices ? <Pending path={devicesOf(id)} /> : <div className={devices.length ? 'card' : 'card pad dim'}>{devices.length ? <DeviceTable of={devices} owned /> : t.accountNoDevices}</div>}
       </section>
       <Timeline u={u} users={all.users} devices={devices ?? []} depth={depth} deepen={deepen} />
       <section className="sect">

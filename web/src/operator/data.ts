@@ -5,6 +5,8 @@ export const OVERVIEW = '/api/v1/admin/overview'
 export const USERS = '/api/v1/admin/users'
 export const ORDERS = '/api/v1/admin/orders?limit='
 export const ALL = '/api/v1/admin/devices'
+/** The devices of one account. */
+export const devicesOf = (user: string): string => `${ALL}?account=${encodeURIComponent(user)}`
 export const AUDIT = '/api/v1/admin/audit?limit='
 export const TRAFFIC = '/api/v1/admin/traffic'
 export const LOOKUP = '/api/v1/admin/lookup?q='

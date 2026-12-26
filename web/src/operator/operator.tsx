@@ -13,7 +13,7 @@ import { useMe, useSlot } from '@/hub/store'
 import { TrafficView } from '@/hub/traffic'
 import { ShieldIcon } from '@/parts/icons'
 import { AccountView } from './account'
-import { ALL, AUDIT, eventsOf, ORDERS, OVERVIEW, timelineOf, TRAFFIC, USERS, type Owned, type Users } from './data'
+import { ALL, AUDIT, devicesOf, eventsOf, ORDERS, OVERVIEW, timelineOf, TRAFFIC, USERS, type Owned, type Users } from './data'
 import { DeviceView } from './device'
 import { OrdersView } from './orders'
 import { AuditView, DevicesView, OverviewView, UsersView } from './views'
@@ -59,7 +59,7 @@ export function Operator() {
         // The names of what it is narrowed to, where it moved nothing and so does not say them itself.
         return [trafficPath(TRAFFIC, route.look), ...(route.look.user ? [USERS] : []), ...(route.look.device || route.look.service ? [ALL] : [])]
       case 'user':
-        return [USERS, ALL, timelineOf(route.id) + told, trafficPath(TRAFFIC, { span: 'hour', user: route.id })]
+        return [USERS, devicesOf(route.id), timelineOf(route.id) + told, trafficPath(TRAFFIC, { span: 'hour', user: route.id })]
       case 'device':
         return [ALL, eventsOf(route.id) + told, trafficPath(TRAFFIC, lately(route.id, !!devices && !device))]
     }
