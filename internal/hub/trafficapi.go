@@ -195,6 +195,15 @@ func (m moved) view(v map[string]any) map[string]any {
 	return v
 }
 
+// points is the series with when each stretch of it began.
+func (a *trafficAsk) points(list []moved) []any {
+	out := make([]any, len(list))
+	for i, m := range list {
+		out[i] = m.view(map[string]any{"at": tunnel.Stamp(a.from.Add(time.Duration(i) * a.long))})
+	}
+	return out
+}
+
 // showTraffic answers a question about traffic.
 func (c *hubCall) showTraffic(a trafficAsk) {
 	h, g := c.h, c.h.svc.Engine()
@@ -209,10 +218,8 @@ func (c *hubCall) showTraffic(a trafficAsk) {
 		return
 	}
 	var total moved
-	series := make([]any, len(points))
-	for i, m := range points {
+	for _, m := range points {
 		total = total.plus(m)
-		series[i] = m.view(map[string]any{"at": tunnel.Stamp(a.from.Add(time.Duration(i) * a.long))})
 	}
 	accounts, devices, services := []any{}, []any{}, []any{}
 	h.Mu.RLock()
@@ -270,7 +277,7 @@ func (c *hubCall) showTraffic(a trafficAsk) {
 	out := map[string]any{"span": a.name, "from": tunnel.Stamp(a.from), "to": tunnel.Stamp(a.to),
 		// Before this nothing is kept: a zero there says nothing.
 		"kept":   tunnel.Stamp(a.start(time.Now().Add(-a.keep)).Add(a.long)),
-		"totals": total.view(map[string]any{}), "series": series, "devices": devices, "services": services}
+		"totals": total.view(map[string]any{}), "series": a.points(points), "devices": devices, "services": services}
 	if a.everyone {
 		out["accounts"] = accounts
 	}

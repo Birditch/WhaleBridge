@@ -137,7 +137,7 @@ func (h *Hub) keepEvents() {
 			for _, e := range batch {
 				// Written again when it is not known whether it was, and for
 				// the row that counts what was dropped.
-				if e := run(`INSERT INTO wb_events (id, at, uid, device, name, kind, detail, origin) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+				if e := run(`INSERT INTO wb_events (`+eventColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
  ON CONFLICT (id) DO UPDATE SET at = excluded.at, detail = excluded.detail`, e.id, e.at, e.uid, e.device, e.name, e.kind, e.detail, e.origin); e != nil {
 					return e
 				}
@@ -278,16 +278,22 @@ func (e *event) view() map[string]any {
 	return v
 }
 
+const eventColumns = "id, at, uid, device, name, kind, detail, origin"
+
+func scanEvent(r *sql.Rows) (e event, err error) {
+	err = r.Scan(&e.id, &e.at, &e.uid, &e.device, &e.name, &e.kind, &e.detail, &e.origin)
+	return e, err
+}
+
 // events reads the latest events that match, newest first.
 func (h *Hub) events(limit int, cond string, args ...any) ([]event, error) {
 	h.keepEvents() // what has just happened is there as well
 	list := []event{}
 	return list, h.Store.rows(func(r *sql.Rows) error {
-		var e event
-		err := r.Scan(&e.id, &e.at, &e.uid, &e.device, &e.name, &e.kind, &e.detail, &e.origin)
+		e, err := scanEvent(r)
 		list = append(list, e)
 		return err
-	}, "SELECT id, at, uid, device, name, kind, detail, origin FROM wb_events WHERE "+cond+" ORDER BY at DESC LIMIT "+strconv.Itoa(limit), args...)
+	}, "SELECT "+eventColumns+" FROM wb_events WHERE "+cond+" ORDER BY at DESC LIMIT "+strconv.Itoa(limit), args...)
 }
 
 // deviceEvents answers with what happened to one device: of the caller's
