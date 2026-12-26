@@ -466,9 +466,9 @@ func (h *Hub) Close() {
 		h.web.Close()
 	}
 	h.done.Wait()
-	r := h.Store.round()
-	h.keepEvents(r)
-	h.flushKeys(r)
+	// What came in since the relay counted for the last time: a device may
+	// have called while the web server was still finishing.
+	h.flushKeys(h.writeDown(time.Now().UTC()))
 	h.Store.DB.Close()
 }
 

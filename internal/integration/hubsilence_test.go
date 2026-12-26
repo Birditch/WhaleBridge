@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -274,4 +275,38 @@ func TestManyServicesAreWrittenDown(t *testing.T) {
 	carry(9)
 	r.hub.Settle(g, false)
 	expect("第二轮", 200, 9)
+}
+
+// TestStoppingWritesDownWhatCameLast: the relay counts for the last time
+// before the web server has finished. What a request brings until then is
+// written down as well.
+func TestStoppingWritesDownWhatCameLast(t *testing.T) {
+	r := hubStage(t, nil)
+	alice := browser()
+	r.signIn(alice, 2001, "alice", "")
+	home, e := r.device(r.newKey(alice, "enroll"), "home", false)
+	must(t, e)
+	// A request that has only begun keeps the web server from closing.
+	c, e := net.Dial("tcp", r.base[len("http://"):])
+	must(t, e)
+	defer c.Close()
+	_, e = c.Write([]byte("GET / HTTP/1.1\r\nHost: x\r\n"))
+	must(t, e)
+	time.Sleep(100 * time.Millisecond)
+	ended := make(chan struct{})
+	go func() { r.relay.Close(); close(ended) }()
+	eventually(t, func() bool { return r.relay.Engine() == nil })
+	time.Sleep(500 * time.Millisecond)
+	select {
+	case <-ended:
+		t.Fatal("网页服务应当还在等那个没发完的请求")
+	default:
+	}
+	r.hub.Came(home.State.Device.ID, crowded+":4000", false)
+	<-ended
+	r.relay = launch(t, filepath.Join(r.root, "kit", "relay", "bridge.yaml"))
+	r.hub = hub.Of(r.relay)
+	if n := r.linkedRows(); n != 1 {
+		t.Fatalf("停止时最后来的情况没有写下：%d 行", n)
+	}
 }
