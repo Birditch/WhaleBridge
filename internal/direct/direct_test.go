@@ -211,6 +211,57 @@ func TestRelayAnswersNoMoreThanItWasSent(t *testing.T) {
 	}
 }
 
+// One asker gets so many answers a second and no more, and what it asks
+// beyond that is not taken from what the others get.
+func TestOneAskerDoesNotUseUpTheRelaysAnswers(t *testing.T) {
+	var a askers
+	now := time.Now()
+	count := func(from string, n int, at time.Time) (answered int) {
+		for range n {
+			if a.allow(netip.MustParseAddr(from), at) {
+				answered++
+			}
+		}
+		return answered
+	}
+	if got := count("203.0.113.5", 100000, now); got != reflectEach {
+		t.Fatalf("一个地址一下子问了十万次，应当只回答 %d 次，回答了 %d 次", reflectEach, got)
+	}
+	if got := count("203.0.113.6", 3, now); got != 3 {
+		t.Fatalf("别的地址应当照常得到回答，3 次里回答了 %d 次", got)
+	}
+	// The same computer by its other name, and its neighbours in one /64.
+	if got := count("::ffff:203.0.113.5", 5, now); got != 0 {
+		t.Fatalf("同一个地址换一种写法不应当另算，回答了 %d 次", got)
+	}
+	if got := count("2001:db8:1:2::1", reflectEach, now) + count("2001:db8:1:2:ffff::9", 5, now); got != reflectEach {
+		t.Fatalf("一个 /64 里的地址应当合在一起算，回答了 %d 次", got)
+	}
+	if got := count("2001:db8:1:3::1", 2, now); got != 2 {
+		t.Fatalf("另一个 /64 应当另算，2 次里回答了 %d 次", got)
+	}
+	// A second later it may ask again, and no more than before.
+	if got := count("203.0.113.5", 1000, now.Add(time.Second)); got != reflectEach {
+		t.Fatalf("过了一秒应当又能回答 %d 次，回答了 %d 次", reflectEach, got)
+	}
+	// Everybody together gets no more than the relay answers in all, and the
+	// relay does not remember askers without end.
+	a = askers{}
+	all := 0
+	for i := range 3 * reflectKnown {
+		from := netip.AddrFrom4([4]byte{198, byte(18 + i>>16), byte(i >> 8), byte(i)})
+		if a.allow(from, now) {
+			all++
+		}
+	}
+	if all != reflectRate {
+		t.Fatalf("所有地址加在一起，一秒应当只回答 %d 次，回答了 %d 次", reflectRate, all)
+	}
+	if len(a.each) > reflectKnown {
+		t.Fatalf("记着的地址应当有上限，现在记了 %d 个", len(a.each))
+	}
+}
+
 func TestReflectionKeepsAnIPv6Address(t *testing.T) {
 	for _, s := range []string{"[2001:db8::7]:40000", "203.0.113.9:65535", "[::ffff:192.0.2.1]:1"} {
 		at := netip.MustParseAddrPort(s)

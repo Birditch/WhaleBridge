@@ -30,10 +30,67 @@ const (
 	// forges where it sends from gets no more sent there than it sent itself.
 	reflectSize = 52
 
-	// reflectRate is how many requests a second the relay answers, whoever
-	// they come from. Two ends ask a few times when they are about to meet.
-	reflectRate = 400
+	// reflectRate is how many requests a second the relay answers in all,
+	// and reflectEach how many of one asker: one address, which is one
+	// computer or one router with everybody behind it, or one /64 of IPv6.
+	// Two ends ask a few times when they are about to meet. With the first
+	// number alone, whoever sent that many a second would have the relay
+	// answer nobody else. reflectKnown is how many askers are told apart at a
+	// time: one more and all are forgotten, which costs nothing but what
+	// they had used up.
+	reflectRate  = 2000
+	reflectEach  = 20
+	reflectKnown = 4096
 )
+
+// allowance is so many a second, and no more saved up than that.
+type allowance struct {
+	credit float64
+	last   time.Time
+}
+
+func (a *allowance) take(now time.Time, rate float64) bool {
+	if a.last.IsZero() {
+		a.credit = rate
+	} else {
+		a.credit = min(rate, a.credit+now.Sub(a.last).Seconds()*rate)
+	}
+	a.last = now
+	if a.credit < 1 {
+		return false
+	}
+	a.credit--
+	return true
+}
+
+// askers bounds what the relay answers. It is used by one goroutine.
+type askers struct {
+	all  allowance
+	each map[netip.Addr]*allowance
+}
+
+// allow reports whether a request from that address is answered.
+func (a *askers) allow(from netip.Addr, now time.Time) bool {
+	from = from.Unmap()
+	if from.Is6() {
+		if pre, e := from.Prefix(64); e == nil {
+			from = pre.Addr()
+		}
+	}
+	if a.each == nil {
+		a.each = map[netip.Addr]*allowance{}
+	}
+	one := a.each[from]
+	if one == nil {
+		if len(a.each) >= reflectKnown {
+			clear(a.each)
+		}
+		one = &allowance{}
+		a.each[from] = one
+	}
+	// Its own allowance first: what is over that is not taken from everybody's.
+	return one.take(now, reflectEach) && a.all.take(now, reflectRate)
+}
 
 // request makes a binding request with a transaction number of its own.
 func request() (p []byte, id [12]byte) {
@@ -123,11 +180,11 @@ func isReflection(p []byte) bool {
 
 // Reflect answers the questions that arrive on a socket until it is closed.
 // It is what a relay runs beside its listener, on the UDP port of the same
-// number. It answers a limited number a second and never with more bytes
-// than it was sent.
+// number. It answers a limited number a second, in all and to each asker,
+// and never with more bytes than it was sent.
 func Reflect(pc *net.UDPConn) {
 	buf := make([]byte, 1500)
-	credit, last := float64(reflectRate), time.Now()
+	var bound askers
 	for {
 		n, from, e := pc.ReadFromUDPAddrPort(buf)
 		if e != nil {
@@ -140,13 +197,9 @@ func Reflect(pc *net.UDPConn) {
 		if !ok || from.Port() == 0 {
 			continue
 		}
-		now := time.Now()
-		credit = min(reflectRate, credit+now.Sub(last).Seconds()*reflectRate)
-		last = now
-		if credit < 1 {
+		if !bound.allow(from.Addr(), time.Now()) {
 			continue
 		}
-		credit--
 		_, _ = pc.WriteToUDPAddrPort(reply(id, from), from) // an asker that has gone asks again or does without
 	}
 }
