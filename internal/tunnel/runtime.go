@@ -148,10 +148,10 @@ func (s *Service) Close() {
 		l.Close()
 	}
 	for _, pc := range s.packets {
-		pc.Close()
+		_ = pc.Close()
 	}
 	if s.reflector != nil {
-		s.reflector.Close()
+		_ = s.reflector.Close()
 	}
 	if s.http != nil {
 		s.http.Close()

@@ -182,8 +182,8 @@ func SpeaksV2(c *tls.Conn) bool { return c.ConnectionState().NegotiatedProtocol 
 // name in the certificate it showed, and the pin of the key that certificate
 // is for. Each end then accepts that one peer and nobody else.
 func Vouch(name, key string) []byte {
-	b := append([]byte{byte(len(name))}, name...) //nolint:gosec // G115: an identity is at most 40 bytes, a pin is 64
-	return append(append(b, byte(len(key))), key...)
+	b := append([]byte{byte(len(name))}, name...)    //nolint:gosec // G115: an identity is at most 40 bytes, a pin is 64
+	return append(append(b, byte(len(key))), key...) //nolint:gosec // G115: as above
 }
 
 // ReadVouch reads what Vouch wrote.

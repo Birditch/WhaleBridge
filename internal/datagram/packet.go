@@ -82,7 +82,7 @@ func Split(p []byte, serial uint16, limit int) ([][]byte, error) {
 		b[0] = kindPiece
 		binary.BigEndian.PutUint32(b[1:], flow)
 		binary.BigEndian.PutUint16(b[5:], serial)
-		b[7], b[8] = byte(i), byte(count) //nolint:gosec // G115: count is at most 255, checked above
+		b[7], b[8] = byte(i), byte(count) // count is at most 255, checked above
 		out = append(out, append(b, part...))
 	}
 	return out, nil

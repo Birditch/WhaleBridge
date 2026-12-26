@@ -2,6 +2,7 @@ package direct
 
 import (
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/binary"
 	"errors"
 	"net"
@@ -97,10 +98,10 @@ func answered(p []byte) (id [12]byte, at netip.AddrPort, ok bool) {
 		}
 		value := rest[4 : 4+size]
 		if kind == attrMapped && (size == 8 && value[1] == 1 || size == 20 && value[1] == 2) {
+			// An address is 4 or 16 bytes, and what it is masked with, the
+			// cookie and the rest of the header, is 16.
 			raw := make([]byte, size-4)
-			for i := range raw {
-				raw[i] = value[4+i] ^ p[4+i]
-			}
+			subtle.XORBytes(raw, value[4:], p[4:4+len(raw)])
 			addr, _ := netip.AddrFromSlice(raw)
 			return id, netip.AddrPortFrom(addr.Unmap(), binary.BigEndian.Uint16(value[2:])^(stunCookie>>16)), true
 		}

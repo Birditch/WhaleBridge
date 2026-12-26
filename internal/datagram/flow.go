@@ -311,6 +311,7 @@ type sender struct {
 // NewSenders makes the flows of a session. answer is called with what the
 // service sent and the local address it is for.
 func NewSenders(answer func(payload []byte, to netip.AddrPort), ages Ages) *Senders {
+	//nolint:gosec // G404: where the numbering of flows starts is no secret
 	s := &Senders{answer: answer, ages: ages.filled(), byAddr: map[netip.AddrPort]*sender{}, byID: map[uint32]*sender{}, next: rand.Uint32(), stop: make(chan struct{})}
 	go s.age()
 	return s

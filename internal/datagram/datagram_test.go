@@ -38,7 +38,7 @@ func TestPiecesAddUpToTheDatagram(t *testing.T) {
 	for _, size := range []int{0, 1, 1190, 1191, 1200, 9000, Most} {
 		payload := random(t, size)
 		whole := Data(7, payload)
-		pieces, e := Split(whole, uint16(size), 1200) //nolint:gosec // G115: any number will do
+		pieces, e := Split(whole, uint16(size), 1200)
 		if e != nil {
 			t.Fatal(size, e)
 		}

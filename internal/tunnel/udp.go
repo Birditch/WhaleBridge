@@ -312,7 +312,7 @@ func (in *inlet) close() {
 	if leave != nil {
 		leave()
 	}
-	in.port.Close()
+	_ = in.port.Close()
 }
 
 // openFlows is what a claimed slot of a route that carries datagrams turns
