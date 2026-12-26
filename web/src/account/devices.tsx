@@ -8,8 +8,9 @@ import { useOrigin } from '@/lib/browser'
 import { ADD, installCommand, loginCommand } from '@/lib/commands'
 import { ms, num, size, time } from '@/lib/format'
 import { expiry, modeOf, presence, protoOf, reach, verdict } from '@/lib/meaning'
-import { toDevice, toService, type Look } from '@/lib/routes'
+import { toDevice, toService } from '@/lib/routes'
 import { web } from '@/lib/safe'
+import { lately } from '@/lib/traffic'
 import type { Device, Happening, Service } from '@/lib/types'
 import { Events, Machine, Seen } from '@/hub/machine'
 import { Back, Blank, Command, Fact, On, Pending, Stale, Table, Title } from '@/hub/pieces'
@@ -301,9 +302,6 @@ export function ListView() {
     </div>
   )
 }
-
-/** The traffic on the page of a device: the last day, or the last month of one that is no longer there. */
-export const lately = (id: string, gone: boolean): Look => ({ span: gone ? 'day' : 'hour', device: id })
 
 /** A device that was taken out of the account leaves its records behind. */
 function Gone({ id, depth, deepen }: { id: string; depth: number; deepen: (depth: number) => void }) {

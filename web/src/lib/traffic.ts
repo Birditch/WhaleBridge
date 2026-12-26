@@ -28,6 +28,9 @@ export function trafficPath(base: string, look: Look): string {
   return base + '?' + q
 }
 
+/** The traffic on the page of a device: the last day, or the last month of one that is no longer there. */
+export const lately = (id: string, gone: boolean): Look => ({ span: gone ? 'day' : 'hour', device: id })
+
 const two = (n: number) => String(n).padStart(2, '0')
 const date = (t: Date) => `${two(t.getMonth() + 1)}-${two(t.getDate())}`
 const clock = (t: Date) => `${two(t.getHours())}:${two(t.getMinutes())}`

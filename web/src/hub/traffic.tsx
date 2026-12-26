@@ -1,6 +1,6 @@
 'use client'
 // Traffic: how much moved and when, and by which account, device and service. Choosing one of them shows only its own.
-import { useState, type ReactNode } from 'react'
+import { Fragment, useState, type ReactNode } from 'react'
 import { INSIGHT_MESSAGES } from '@/i18n/insight'
 import { useMessages, useSharedI18n } from '@/i18n/use-i18n'
 import { now } from '@/lib/api'
@@ -234,22 +234,25 @@ const FIRST = 20
 function Answer({ data, look, admin }: { data: Traffic; look: Look; admin: boolean }) {
   const { t } = useMessages(INSIGHT_MESSAGES)
   const whole = relayed(data.totals)
-  /** A name, which leads to the page of its own if it has one, and the way to see only its traffic. */
-  const named = (name: string, page: string | null, only: Partial<Look>, about?: ReactNode) => (
+  /** A name, which leads to the page of its own if it has one. Under it what it belongs to, and the way to see only its traffic. */
+  const named = (name: string, page: string | null, only: Partial<Look>, about: ReactNode[]) => (
     <>
       {page ? <a href={page}>{name}</a> : name}
-      {about}
       <small>
+        {about.filter(Boolean).map((x, i) => (
+          <Fragment key={i}>
+            {x}
+            {' · '}
+          </Fragment>
+        ))}
         <a href={toTraffic({ ...look, all: undefined, ...only })} aria-label={t.narrowAria(name)}>
           {t.narrow}
         </a>
       </small>
     </>
   )
-  const mine = (o: { id: number; login: string } | null | undefined) => {
-    if (!admin || look.user || o === undefined) return null
-    return <small>{o ? <a href={toAccount(o.id)}>{o.login || 'ID ' + o.id}</a> : t.ofRelay}</small>
-  }
+  const whose = (o: { id: number; login: string } | null | undefined) =>
+    admin && !look.user && o !== undefined && (o ? <a href={toAccount(o.id)}>{o.login || 'ID ' + o.id}</a> : t.ofRelay)
   // The whole hub lists only the first of each, unless asked for more.
   const more = (n: number) =>
     admin && !look.user && !look.all && n >= FIRST ? (
@@ -270,7 +273,7 @@ function Answer({ data, look, admin }: { data: Traffic; look: Look; admin: boole
           whole={whole}
           row={(a) => ({
             key: a.id,
-            name: named(a.login || 'ID ' + a.id, toAccount(a.id), { user: String(a.id) }, a.name && a.name !== a.login && <small>{a.name}</small>),
+            name: named(a.login || 'ID ' + a.id, toAccount(a.id), { user: String(a.id) }, [a.name !== a.login && a.name]),
           })}
         >
           {more(data.accounts.length)}
@@ -284,15 +287,7 @@ function Answer({ data, look, admin }: { data: Traffic; look: Look; admin: boole
           whole={whole}
           row={(d) => ({
             key: d.id,
-            name: named(
-              d.name,
-              toDevice(d.id),
-              { device: d.id },
-              <>
-                {mine(d.owner)}
-                {d.removed && <small>{t.removed}</small>}
-              </>,
-            ),
+            name: named(d.name, toDevice(d.id), { device: d.id }, [whose(d.owner), d.removed && t.removed]),
           })}
         >
           {more(data.devices.length)}
@@ -311,11 +306,7 @@ function Answer({ data, look, admin }: { data: Traffic; look: Look; admin: boole
               // An administrator has no page of a service: what is on it is nobody else's business.
               s.removed || admin ? null : toService(s.id),
               { service: s.id },
-              <>
-                {!look.device && s.device && <small>{s.device.name}</small>}
-                {mine(s.owner)}
-                {s.removed && <small>{t.removed}</small>}
-              </>,
+              [!look.device && s.device && <a href={toDevice(s.device.id)}>{s.device.name}</a>, whose(s.owner), s.removed && t.removed],
             ),
           })}
         >
