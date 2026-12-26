@@ -556,7 +556,7 @@ $ whale facts
   时区        Asia/Shanghai
   时差        UTC+08:00
   语言        zh_CN.UTF-8
-  鲸桥版本    0.6.0
+  鲸桥版本    0.6.1
   安装方式    Homebrew
   服务归谁    你自己的后台服务
   服务由谁管  launchd

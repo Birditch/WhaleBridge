@@ -271,7 +271,7 @@ so that another QUIC connection is not mistaken for this one.
 | Architecture and number of processors, memory in GiB (rounded) | arm64, 12, 32 GiB |
 | Whether it is a container, WSL or a virtual machine | Only files and settings in which the system says so itself are looked at; when they do not tell, it is said that none was found |
 | Time zone, offset from UTC, language of the interface | Asia/Shanghai, +08:00, zh_CN.UTF-8 |
-| Version of WhaleBridge, what it was installed with, whose the background service is and what keeps it running | 0.6.0, homebrew, the current user, launchd |
+| Version of WhaleBridge, what it was installed with, whose the background service is and what keeps it running | 0.6.1, homebrew, the current user, launchd |
 | Whether direct connections and automatic updates are on | |
 
 **Deliberately not collected:** hardware serial numbers and hardware identifiers, addresses of network cards, user names of the system, the home directory or any other path, names of Wi-Fi networks, which programs are installed or running, the precise location.
