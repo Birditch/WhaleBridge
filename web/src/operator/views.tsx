@@ -13,7 +13,7 @@ import type { Device } from '@/lib/types'
 import { Act, Blank, Fact, On, Pending, Points, Stale, Table, Title } from '@/hub/pieces'
 import { ask, call, done, hasData, load, toast, useMe, useSlot } from '@/hub/store'
 import { adjust, givePack } from './adjust'
-import { auditActionOf } from './audit'
+import { auditActionOf, auditSubject } from './audit'
 import { ALL, AUDIT, MOST, OVERVIEW, toUser, USERS, type User, type Users } from './data'
 
 interface Overview {
@@ -460,6 +460,7 @@ function auditCategory(action: string): string {
   if (action.startsWith('service.')) return 'service'
   if (action.startsWith('key.')) return 'key'
   if (action.startsWith('user.')) return 'user'
+  if (action.startsWith('order.')) return 'order'
   return 'other'
 }
 
@@ -517,6 +518,7 @@ export function AuditView({ depth, deepen }: { depth: number; deepen: (depth: nu
               ['service', t.filterCatService],
               ['key', t.filterCatKey],
               ['user', t.filterCatUser],
+              ['order', t.filterCatOrder],
             ]}
             active={cat}
             onFilter={setCat}
@@ -532,7 +534,7 @@ export function AuditView({ depth, deepen }: { depth: number; deepen: (depth: nu
                   cells: [
                     auditActionOf(e.action, locale) ?? <code>{e.action}</code>,
                     who(e.user),
-                    <code key="on">{e.action.startsWith('user.') ? who(Number(e.subject)) : e.subject}</code>,
+                    <code key="on">{auditSubject(e, who)}</code>,
                     <code key="from">{e.origin}</code>,
                     time(e.at),
                   ],

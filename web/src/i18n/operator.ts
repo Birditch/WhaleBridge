@@ -54,6 +54,7 @@ export interface OperatorMessages {
   filterCatService: string
   filterCatKey: string
   filterCatUser: string
+  filterCatOrder: string
   noMatchingRows: string
   usersSub: (shown: string, total: string) => string
   usersColUser: string
@@ -222,6 +223,7 @@ export const OPERATOR_MESSAGES: Record<Locale, OperatorMessages> = {
     filterCatService: '服务',
     filterCatKey: '密钥',
     filterCatUser: '账号管理',
+    filterCatOrder: '订单',
     noMatchingRows: '没有符合筛选条件的记录。',
     usersSub: (shown, total) => (shown === total ? `共 ${total} 个账号。` : `显示 ${shown} / 共 ${total} 个账号。`),
     usersColUser: '用户',
@@ -374,6 +376,13 @@ export const OPERATOR_MESSAGES: Record<Locale, OperatorMessages> = {
       'key.delete': '吊销 API 密钥',
       'user.disable': '停用用户',
       'user.enable': '恢复用户',
+      'user.limits': '单独设额度',
+      'user.plan': '改用户的套餐',
+      'user.note': '改用户的备注',
+      'user.pack': '发放流量包',
+      'user.pack.delete': '收回流量包',
+      'order.create': '下单',
+      'order.paid': '订单付款',
       'login.denied': '网页登录被拒绝',
       login: '登录网页',
       logout: '退出网页',
@@ -430,6 +439,7 @@ export const OPERATOR_MESSAGES: Record<Locale, OperatorMessages> = {
     filterCatService: 'Services',
     filterCatKey: 'Keys',
     filterCatUser: 'Users',
+    filterCatOrder: 'Orders',
     noMatchingRows: 'No entries match the current filter.',
     usersSub: (shown, total) => (shown === total ? `${total} account(s).` : `Showing ${shown} of ${total} account(s).`),
     usersColUser: 'User',
@@ -584,6 +594,13 @@ export const OPERATOR_MESSAGES: Record<Locale, OperatorMessages> = {
       'key.delete': 'API key revoked',
       'user.disable': 'User disabled',
       'user.enable': 'User enabled',
+      'user.limits': 'User limits set',
+      'user.plan': 'User plan changed',
+      'user.note': 'User note changed',
+      'user.pack': 'Traffic pack given',
+      'user.pack.delete': 'Traffic pack taken back',
+      'order.create': 'Order placed',
+      'order.paid': 'Order paid',
       'login.denied': 'Web login denied',
       login: 'Web sign-in',
       logout: 'Web sign-out',
