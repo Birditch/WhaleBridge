@@ -12,12 +12,28 @@ import (
 // facts" shows the outcome of this very function. s is what is on disk, nil
 // for a computer that has not signed in; manual says that no service manager
 // keeps the service going, because the person runs it themselves.
-func Facts(s *LocalState, manual bool) hubapi.Facts {
-	f := facts.Of()
-	f.Version, f.Package, f.Manager, f.Scope = version.Current, platform.InstalledBy(), platform.KeptBy(), "user"
+func Facts(s *LocalState, manual bool) hubapi.Facts { return stationed().facts(s, manual) }
+
+// post is what stays as it is while a process runs: whose service it is
+// about, what put the program there, what keeps it going. The background
+// service looks once, as it begins, and stays with that whatever is asked of
+// the same program elsewhere.
+type post struct {
+	source, manager, scope string
+	updates                bool // whale may update itself here
+}
+
+func stationed() post {
+	p := post{platform.InstalledBy(), platform.KeptBy(), "user", platform.Packaging() == "" && platform.Supervised()}
 	if platform.SystemScope() {
-		f.Scope = "system"
+		p.scope = "system"
 	}
+	return p
+}
+
+func (p post) facts(s *LocalState, manual bool) hubapi.Facts {
+	f := facts.Of()
+	f.Version, f.Package, f.Manager, f.Scope = version.Current, p.source, p.manager, p.scope
 	if manual {
 		f.Manager = "none"
 	}
@@ -31,7 +47,7 @@ func Facts(s *LocalState, manual bool) hubapi.Facts {
 		s = &LocalState{}
 	}
 	f.Direct = onOff(s.Direct != "off")
-	f.Update = onOff(s.Update != "off" && platform.Packaging() == "" && platform.Supervised())
+	f.Update = onOff(s.Update != "off" && p.updates)
 	return f.Clean()
 }
 

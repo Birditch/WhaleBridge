@@ -74,6 +74,7 @@ type Keeper struct {
 	Fleet   *Fleet        // nil while this computer has no certificate the relay takes
 	Carried *Carried      // what went over direct connections since the process started
 	known   *hubapi.Facts // what the hub last said it knows of this computer
+	post    post          // what the hub is told of how this service runs
 	Exe     string
 	brewed  bool
 	Sleep   bool        // the configuration lets the computer sleep
@@ -108,7 +109,7 @@ type Keeper struct {
 }
 
 func NewKeeper(m *Machine, sleep bool, exe string, brewed bool) *Keeper {
-	k := &Keeper{Machine: m, Sleep: sleep, Exe: exe, brewed: brewed, Carried: NewCarried(), Halted: map[string]bool{}, said: map[string]string{}}
+	k := &Keeper{Machine: m, Sleep: sleep, Exe: exe, brewed: brewed, Carried: NewCarried(), post: stationed(), Halted: map[string]bool{}, said: map[string]string{}}
 	k.born, _ = os.Stat(k.Exe)
 	now := time.Now()
 	k.Update = now.Add(2*time.Minute + time.Duration(rand.Int64N(int64(3*time.Minute))))
@@ -372,7 +373,7 @@ func (k *Keeper) reconcile(v *StatusSeen, was *LocalState) {
 // should end.
 func (k *Keeper) Consult(ctx context.Context, now time.Time, online bool) (vouched, stop bool) {
 	was := k.Machine.State
-	report := hubapi.StatusReport{Direct: k.Carried.Report(k.Fleet), Facts: news(Facts(was, Parked(k.Machine.Dir) == ParkedManual), k.known)}
+	report := hubapi.StatusReport{Direct: k.Carried.Report(k.Fleet), Facts: news(k.post.facts(was, Parked(k.Machine.Dir) == ParkedManual), k.known)}
 	v, e := k.Machine.Report(ctx, report)
 	// Does the hub explain why the relay does not have this device? An
 	// account that is switched off, a device that is removed and a request
