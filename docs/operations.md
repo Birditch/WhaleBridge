@@ -152,7 +152,7 @@ SQL
 ```
 
 - 口令写进 `relay/database.secret`，不要写进 `hub.yaml`。写进去会被拒绝加载。
-- 门户启动时自己建表（`wb_` 前缀，共 9 张），不需要迁移脚本。
+- 门户启动时自己建表（`wb_` 前缀，共 18 张），不需要迁移脚本。
 - 数据库只需要对本机开放。门户启动时最多尝试连接 5 次，连不上就退出。
 - 本机回环上的数据库可以用 `sslmode=disable`。跨主机连接请按数据库驱动 `lib/pq` 的文档启用 TLS；这一点没有在本项目验证过。
 
@@ -392,6 +392,7 @@ whale issue -ca kit/offline -dir relay-new -id relay -role relay \
 | 容器日志（`docker logs whalebridge-relay`） | 中继与门户的运行事件 | Compose 模板里是 `json-file`，10 MB × 5 个 |
 | nginx 访问日志 | 除 `/t/` 和网页域名以外的请求（按上面的示例） | 由你的 logrotate 负责 |
 | 数据库表 `wb_audit` | 账号、设备、服务的每一次变更 | 保留 180 天，门户每小时删一次更早的 |
+| 数据库表 `wb_events` | 设备上线、下线和原因、换版本、换来源地址这些事，见[查一个账号或一台设备](#查一个账号或一台设备) | 保留 90 天，同上 |
 | 设备上的日志 | 后台服务的运行事件 | 见 [configuration.md](configuration.md#后台服务与日志) |
 
 - 级别和格式由环境变量 `WHALE_LOG_LEVEL`、`WHALE_LOG_FORMAT` 决定，取值见 [configuration.md](configuration.md#环境变量)。Compose 模板没有设它们，要改就在服务下加 `environment:`。
@@ -404,7 +405,9 @@ whale issue -ca kit/offline -dir relay-new -id relay -role relay \
 DELETE FROM wb_audit WHERE at < (extract(epoch from now() - interval '90 days') * 1000)::bigint;
 ```
 
-这张表只被追加、读取和按时间删除，运行中手工清理是安全的。
+`wb_audit` 和 `wb_events` 只被追加、读取和按时间删除，运行中手工清理是安全的。
+
+除了这两张表，来源 IP 还在两个地方：`wb_facts` 里每台设备登记时和最近一次查询的地址，移除设备时删掉；`wb_signins` 里每个账号第一次和最近一次网页登录的地址，账号在就在。
 
 ## 健康检查与指标
 
@@ -624,6 +627,8 @@ POST  /api/v1/admin/users/<GitHub 数字 ID>/packs   {"bytes": 53687091200, "day
 | 每个来源 IP | 每分钟 120 次 | 下载 |
 | 每个账号 | 每分钟 40 次 | 在批准页查看验证码 |
 | 每个账号 | 每分钟 240 次 | 写操作 |
+| 每个账号 | 每分钟 120 次 | 查看流量明细 |
+| 每个管理员 | 每分钟 20 次 | 导出一个账号 |
 | 每个账号 | 每小时 60 次 | 登记设备 |
 | 每台设备 | 每分钟 240 次 | 设备的签名请求 |
 | 每台设备 | 每小时 6 次 | 证书续期 |
@@ -709,6 +714,55 @@ ORDER BY t.up + t.down DESC LIMIT 20;
 ```
 
 `up` 是发往设备的字节数，`down` 是返回的。`wb_usage` 保留 13 个月。
+
+#### 流量明细
+
+每个账号的人看得到自己的明细，管理员看得到全部。每个服务传了多少，按小时和按天各记一份：
+
+| 表 | 一行是什么 | 保留 |
+|---|---|---|
+| `wb_traffic_hours` | 一个服务在一个小时（UTC）里的上行、下行字节和新开的流 | 35 天 |
+| `wb_traffic_days` | 一个服务在一天（UTC）里的，同上 | 400 天 |
+
+- 和 `wb_usage` 用的是同一次结算、同一笔数，所以一个月里每天的 `up + down` 加起来就是这个账号那个月的用量。升级到这个版本之前的没有明细，也补不出来：接口的回答里有一项 `kept`，说从什么时候起才有保留，更早的 0 不说明什么。
+- 写不进数据库时先留在内存里，下一轮连同新的一起写。写的是这个小时的总数而不是增加了多少，所以重写不会多算。门户被强行结束（断电、`kill -9`）时，最近 30 秒的会丢，`wb_usage` 也是这样。
+- 服务和设备移除之后，它们的明细还在，行里留着当时的名字。
+- `bridge.yaml` 里手工配置的路由也记，账号写的是 0。
+- 占多大：一个服务一直有流量，最多 840 行加 400 行。用 SQLite 量过，100 个这样的服务一共 12.4 万行，约 21 MB。没有流量的小时不写。
+
+`direct_up`、`direct_down` 是**直连**上的字节数，经不到中继，是接出服务的那台电脑自己报来的：
+
+- 只供参考。门户核对不了，报多少记多少；**不计入额度、流量包和 `wb_usage`**，接口里总是单独列出。
+- 每次和门户对账时报一次（平时 15 分钟），记在报来的那个小时里，所以会晚一些。程序正常退出时再报最后一次；被强行结束，或服务在两次对账之间被移除，那一段就没有了。
+- 0.5.0 和更早的设备不报，看上去是 0。
+- 为了不重复计数，门户在 `wb_direct` 里记着每台设备上次报到哪里，不用管它。
+
+接口：
+
+| 接口 | 谁能用 | 给什么 |
+|---|---|---|
+| `GET /api/v1/traffic` | 每个人自己登录之后；有 `read` 权限的 API 密钥 | 自己账号的 |
+| `GET /api/v1/admin/traffic` | 管理员 | 整个门户的，另列出传得最多的账号、设备和服务；加 `user=<GitHub 数字 ID>` 只看一个账号 |
+
+参数都可以不写：`span=hour` 或 `day`（默认按小时），`from`、`to`（RFC 3339，默认最近 24 小时或 30 天），`device`、`service`（只看一个），`limit`（列出多少项，1 到 100）。一次最多 900 段。没有流量的段也在，值是 0。
+
+用 SQL 查（PostgreSQL）：
+
+```sql
+-- 最近 7 天，每个账号每天多少
+SELECT to_char(to_timestamp(t.at) AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day, u.login, SUM(t.up + t.down) AS bytes, SUM(t.direct_up + t.direct_down) AS direct
+FROM wb_traffic_days t JOIN wb_users u ON u.id = t.uid
+WHERE t.at >= extract(epoch from now() - interval '7 days')
+GROUP BY 1, 2 ORDER BY 1 DESC, 3 DESC;
+
+-- 昨晚 20 点到 24 点（UTC）是谁、哪台设备的哪个服务
+SELECT u.login, t.device_name, t.service_name, SUM(t.up) AS up, SUM(t.down) AS down, SUM(t.streams) AS streams
+FROM wb_traffic_hours t LEFT JOIN wb_users u ON u.id = t.uid
+WHERE t.at >= extract(epoch from timestamptz '2026-12-25 20:00+00') AND t.at < extract(epoch from timestamptz '2026-12-26 00:00+00')
+GROUP BY 1, 2, 3 ORDER BY SUM(t.up + t.down) DESC LIMIT 20;
+```
+
+`at` 是那一段开始的时间，以秒计。最近 30 秒以内的还没有写进表里。
 
 ## 套餐、流量包与收款
 
@@ -924,6 +978,7 @@ sudo /opt/whalebridge/deploy-hub.sh --rollback
 
 - 只能回到**上一次**部署，镜像和下载文件一起换回。再执行一次会换回来。
 - 退回 0.5.0 或更早的版本之前，**先把 `hub.yaml` 里的 `billing` 一节拿掉**：旧程序不认识这个键，见到它不肯启动。数据库不用动：套餐、流量包和订单在另外三张表里（`wb_accounts`、`wb_packs`、`wb_orders`），旧程序不看它们，照常启动；这期间所有账号都按 `hub.yaml` 的 `limits` 算，流量包不计。再升回来时，套餐、流量包和订单都还在。这条路在 SQLite 上用发布的 0.5.0 程序试过，PostgreSQL 上没有。
+- 流量明细、设备的情况、设备事件和登录的情况也是这样：它们在另外六张表里（`wb_traffic_hours`、`wb_traffic_days`、`wb_direct`、`wb_facts`、`wb_events`、`wb_signins`），原有的表一列都没有动，旧程序不看它们，照常启动。退回去的那段时间不记，再升回来时以前记的还在，从那时起接着记。只是旧程序也不会清理它们，长期停在旧版本上又在意里面的来源 IP 时，可以整张删掉，新程序启动时会重建空的。在 SQLite 上用加这些表之前的程序试过一个来回，PostgreSQL 上没有。
 - 更早的镜像还在本机时，可以手工把 `.env` 的 `WB_IMAGE` 改成它再 `docker compose up -d`，下载文件自己对应处理。
 
 从 0.4 退回 0.3，旧程序见到更高的 `schema` 会拒绝启动，要先把它改回去：
@@ -1028,7 +1083,7 @@ ssh -N -L 19441:127.0.0.1:19441 <服务器>
 
 2. **停用账号。** 在控制台的用户列表里点「停用」，立即生效。
 3. **需要时加进 `block`。** 停用已经切断了一切。把它的数字 ID 写进 `hub.yaml` 的 `block` 是第二层：即使有人在控制台里恢复了账号，名单仍然挡住它。3 秒内生效。
-4. **留证。** 导出相关的审计记录，见下。
+4. **留证。** [导出这个账号](#查一个账号或一台设备)，或只取相关的审计记录，见下。
 5. **需要时收紧**：只是用得太多而不是恶意的账号，可以不停用，[单独给它调小](#给一个账号单独调)流量或速率。要动所有人的，调小 `limits`，或设 `allow` 改为邀请制。
 
 停用和 `block` 对设备的效果相同，都可以撤销：设备得到的回答是「账号停用，登记保留」，它留着登记继续重试，恢复后自动连回，地址不变。名单生效时容器日志记一条 `accounts_barred`。停用期间证书续不了期；正好在此期间到期的设备，恢复后先续期再连回，最多多等 5 分钟。
@@ -1053,6 +1108,7 @@ ORDER BY at DESC;
 | `cli.approve`、`cli.refuse` | 在批准页批准或拒绝一次 `whale login` |
 | `user.disable`、`user.enable` | 管理员停用、恢复账号 |
 | `user.limits`、`user.plan`、`user.note`、`user.pack`、`user.pack.delete` | 管理员给一个账号单独设额度、给或拿掉套餐、写备注、发流量包、收回流量包。记的是管理员和被改的账号 |
+| `user.export` | 管理员导出了一个账号的全部情况。记的是管理员和被导出的账号 |
 | `order.create`、`order.paid` | 账号下了一张订单；支付平台确认这张订单已付款。后面带订单号和买的东西 |
 
 0.3 留下的记录用旧的名字（`bridge.*`、`identity.*`、`machine.leave`），在 180 天内会一直混在里面。
@@ -1061,6 +1117,49 @@ ORDER BY at DESC;
 - 记录是在动作生效之后写的。数据库当时写不进去，动作不会被撤销，这一条就缺了，容器日志里会有一条 `audit_lost`，写明是哪一种动作。
 
 用户自己的地址或密钥泄露了，不算滥用，处置见 [configuration.md](configuration.md#凭据泄露后的处置)。
+
+### 查一个账号或一台设备
+
+有人说“昨天晚上连不上”，从这里查起。下面的接口都只有管理员能用；设备事件和流量，每个人也看得到自己的。
+
+| 接口 | 给什么 |
+|---|---|
+| `GET /api/v1/admin/users/<GitHub 数字 ID>` | 账号：额度、套餐、用量，第一次和最近一次登录的时间、来源 IP 和浏览器，一共登录过几次，GitHub 账号的建立时间、公开邮箱和主页 |
+| `GET /api/v1/admin/users/<GitHub 数字 ID>/timeline?limit=<1 到 500>` | 按时间排好的一张单子，新的在前：这个账号做了什么、管理员对它做了什么、它的设备发生了什么 |
+| `GET /api/v1/admin/devices/<设备 ID>` | 设备：第一次登录时和现在各是什么系统、版本和设置，登记和最近一次查询的时间与来源 IP |
+| `GET /api/v1/admin/devices/<设备 ID>/events?limit=<1 到 500>` | 这台设备发生过的事，移除之后也还查得到 |
+| `GET /api/v1/admin/users/<GitHub 数字 ID>/export` | 以上全部，加上订单、每月用量、最近 35 天每天的流量，合成一个 JSON 文件。导出这件事记进审计（`user.export`） |
+
+导出的文件里**没有**：服务的地址（`link` 地址谁拿到谁能进）、API 密钥和会话以及它们的摘要、支付密钥。它里面有来源 IP、邮箱和你写的备注，转给别人之前先看一遍。
+
+设备事件的种类：
+
+| `kind` | 什么时候记 | `detail` |
+|---|---|---|
+| `enrolled` | 一台电脑登录成新设备，或退出之后回到原来的位置 | 是哪一种 |
+| `replaced` | 另一台机器接替了它 | |
+| `online` | 连上了中继 | 顶掉还没断开的旧连接时写明 |
+| `offline` | 和中继断开了 | 中继知道的原因，和日志里的 `monitor_lost` 是同一句，含义见[按现象查](#门户与中继)；中继自己停止或重新加载时写明 |
+| `version` | 换了一个版本的 whale | 从哪个到哪个 |
+| `address` | 来源 IP 变了。电脑到中继和到门户可能各用一个地址（IPv4 和 IPv6），两边都没见过的才算 | 从哪个到哪个 |
+| `renewed` | 更新了证书 | 新的到什么时候 |
+| `revoked`、`removed` | 密钥被撤销、设备被移除 | 在控制台里、用 API 密钥，还是由设备自己 |
+| `quota_used`、`quota_restored` | 账号用完了本月流量、又可以用了。是整个账号的事，不属于哪一台设备 | 哪个月 |
+| `dropped` | 见下 | 有多少条没有逐条记 |
+
+- 保留 90 天。`online`、`offline`、`version`、`address`、`renewed` 这些设备自己就能反复引起的，一台设备一小时最多逐条记 60 条，多出来的合计在一条 `dropped` 里。人做的事始终逐条记。
+- 数据库写不进去时先留在内存里，最多一万条，恢复之后补上，时间是当时的。再多就丢，日志里有一条 `events_lost`。
+- 中继被强行结束时来不及记 `offline`，看到的是接连两条 `online`。
+- 10 万条在 SQLite 里约 22 MB。
+
+直接查数据库（PostgreSQL），例如哪些设备最近一天掉线最多：
+
+```sql
+SELECT e.device, e.name, u.login, COUNT(*) AS times, MAX(e.detail) AS why
+FROM wb_events e JOIN wb_users u ON u.id = e.uid
+WHERE e.kind = 'offline' AND e.at > (extract(epoch from now() - interval '1 day') * 1000)::bigint
+GROUP BY 1, 2, 3 ORDER BY 4 DESC LIMIT 20;
+```
 
 ## 已知的运维注意事项
 
@@ -1095,6 +1194,7 @@ ORDER BY at DESC;
 | 日志里出现 `handshake_limit` 或 `source_limit` | 未完成握手的连接太多：全局名额用尽，或同一来源超过 256。多半是扫描或攻击；也可能是中继前面有一层按公网地址转发的代理 |
 | 日志里出现 `admin_by_name` | `admins` 里有按用户名写的条目，换成数字 ID |
 | 日志里出现 `audit_lost` | 一条操作记录没能写进数据库。动作本身已经生效，只是没有留下记录。检查数据库是否可用 |
+| 日志里出现 `events_lost` | 数据库很久写不进去，等着写的设备事件超过了一万条，多出来的丢了，写明有多少条。检查数据库是否可用 |
 | 日志里出现 `accounts_barred` | `hub.yaml` 的 `allow`、`block` 变化后，有账号被挡在了外面，它们名下设备的连接已被断开。不是本意的话把名单改回去，设备会自己连回 |
 | 日志里出现「网页服务停止应答」或「管理端停止应答」 | 进程还在，但对应的 HTTP 服务已经退出。重启容器 |
 | 所有设备同时离线 | 中继端口是否被防火墙拦住；**中继证书是否过期**；是否刚换过 `bridge.yaml` 或证书（会断开全部连接，几秒内应恢复） |
