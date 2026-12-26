@@ -1,6 +1,7 @@
 package datagram
 
 import (
+	"bytes"
 	"errors"
 	"math/rand/v2"
 	"net"
@@ -34,6 +35,10 @@ func (a Ages) filled() Ages {
 // FlowLimit is how many flows one side keeps at a time. One more takes the
 // place of the one that has been quiet the longest.
 const FlowLimit = 1024
+
+// heldMost is how many bytes of datagrams one table keeps for flows whose
+// socket is not open yet. What comes beyond that is lost.
+const heldMost = 1 << 20
 
 // Room is how many flows several tables may have between them: those of one
 // service, which all its sessions share. A flow is a socket and a goroutine
@@ -137,7 +142,9 @@ type Table struct {
 
 	mu       sync.Mutex
 	flows    map[uint32]*served
-	own      int // how many of them are the table's own, see Room
+	opening  map[uint32]*opening // flows whose socket is being opened
+	held     int                 // bytes of datagrams that wait for those
+	own      int                 // how many of both are the table's own, see Room
 	seats    []*seat
 	vacant   time.Time // since when no carrier has been there
 	closed   bool
@@ -157,10 +164,17 @@ type served struct {
 	shared bool // takes of the room the tables share
 }
 
+// opening is a flow whose socket is being opened, and the datagrams that
+// have arrived for it since, in their order.
+type opening struct {
+	shared bool
+	wait   [][]byte
+}
+
 // NewTable makes a table. dial opens one more socket to the service. room,
 // when there is one, is shared with the other tables of the same service.
 func NewTable(dial func() (net.Conn, error), ages Ages, room *Room) *Table {
-	t := &Table{dial: dial, ages: ages.filled(), room: room, flows: map[uint32]*served{}, vacant: time.Now(), stop: make(chan struct{})}
+	t := &Table{dial: dial, ages: ages.filled(), room: room, flows: map[uint32]*served{}, opening: map[uint32]*opening{}, vacant: time.Now(), stop: make(chan struct{})}
 	go t.age()
 	return t
 }
@@ -197,15 +211,16 @@ func (t *Table) Vacant() (since time.Time, ok bool) {
 	return t.vacant, !t.vacant.IsZero()
 }
 
-// Flows is how many flows are under way.
+// Flows is how many flows are under way, those that are just beginning
+// included.
 func (t *Table) Flows() int {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return len(t.flows)
+	return len(t.flows) + len(t.opening)
 }
 
-// Failures is how many datagrams could not be handed to the service because
-// no socket to it could be opened.
+// Failures is how many datagrams could not be handed to the service: no
+// socket to it could be opened, or there was no room for their flow.
 func (t *Table) Failures() int64 { return t.failures.Load() }
 
 func (t *Table) best() Carrier {
@@ -224,13 +239,19 @@ func (t *Table) best() Carrier {
 }
 
 // Receive takes the packet of a whole datagram that came from the far side
-// and sends the datagram to the service.
+// and sends the datagram to the service. It does not wait for anything: the
+// one who calls it has the datagrams of every other flow to bring.
 func (t *Table) Receive(p []byte) {
 	id, payload, ok := Open(p)
 	if !ok {
 		return
 	}
-	f := t.flow(id)
+	t.mu.Lock()
+	f := t.flows[id]
+	if f == nil {
+		t.begin(id, payload)
+	}
+	t.mu.Unlock()
 	if f == nil {
 		return
 	}
@@ -240,40 +261,90 @@ func (t *Table) Receive(p []byte) {
 	_, _ = f.conn.Write(payload)
 }
 
-// flow returns the flow with that number and begins it when it is new. It is
-// nil when the table is closed, when no socket to the service can be opened,
-// and when there is no room and none that this table could make.
-func (t *Table) flow(id uint32) *served {
-	t.mu.Lock()
-	f, closed := t.flows[id], t.closed
-	t.mu.Unlock()
-	if f != nil || closed {
-		return f
+// begin takes a datagram of a flow that has no socket yet. The first one has
+// the socket opened, by somebody else: where the target is a name, opening it
+// is a question to a resolver, and the answer may take seconds. The datagram
+// waits for the socket, and those that follow it wait behind it. One that
+// finds no room, for its flow or to wait in, is lost. The caller holds the
+// lock.
+func (t *Table) begin(id uint32, payload []byte) {
+	if t.closed {
+		return
 	}
-	// The socket is opened with the lock let go. Where the target is a name
-	// that is a question to a resolver, and everything else the table does,
-	// and whoever asks the table anything, would wait for the answer.
+	o := t.opening[id]
+	if o == nil {
+		shared, ok := t.admit()
+		if !ok {
+			t.failures.Add(1)
+			return
+		}
+		o = &opening{shared: shared}
+		t.opening[id] = o
+		go t.open(id, o)
+	}
+	if t.held+len(payload) > heldMost {
+		t.failures.Add(1)
+		return
+	}
+	// Whoever brought the datagram may use its memory again.
+	o.wait = append(o.wait, bytes.Clone(payload))
+	t.held += len(payload)
+}
+
+// open opens the socket of a flow, sends what has waited for it, and from
+// then on passes on what the service answers.
+func (t *Table) open(id uint32, o *opening) {
 	conn, e := t.dial()
-	if e != nil {
-		t.failures.Add(1)
-		return nil
-	}
 	t.mu.Lock()
-	defer t.mu.Unlock()
-	if f = t.flows[id]; f != nil || t.closed {
-		_ = conn.Close() // begun meanwhile by a packet that came another way
-		return f
+	if e != nil && t.opening[id] == o {
+		t.failures.Add(int64(len(o.wait)))
+		t.quit(id, o)
 	}
-	shared, ok := t.admit()
-	if !ok {
-		_ = conn.Close()
-		t.failures.Add(1)
-		return nil
+	var f *served
+	if e == nil {
+		// A flow is as old as its latest datagram, and this one has had none
+		// yet: it begins now, not at the beginning of time.
+		f = &served{id: id, conn: conn, shared: o.shared}
+		f.last.Store(time.Now().UnixNano())
 	}
-	f = &served{id: id, conn: conn, shared: shared}
-	t.flows[id] = f
-	go t.answer(f)
-	return f
+	// What arrives while the waiting datagrams are sent waits behind them, so
+	// the service gets them in the order they came in.
+	for f != nil && t.opening[id] == o && len(o.wait) > 0 {
+		waiting := o.wait
+		o.wait = nil
+		for _, payload := range waiting {
+			t.held -= len(payload)
+		}
+		t.mu.Unlock()
+		for _, payload := range waiting {
+			f.touch(false)
+			_, _ = conn.Write(payload)
+		}
+		t.mu.Lock()
+	}
+	begun := f != nil && t.opening[id] == o
+	if begun {
+		delete(t.opening, id)
+		t.flows[id] = f
+	}
+	t.mu.Unlock()
+	switch {
+	case begun:
+		t.answer(f)
+	case f != nil:
+		_ = conn.Close() // the table was closed meanwhile, and has given back what the flow took
+	}
+}
+
+// quit gives back what a flow took that never got its socket. The caller
+// holds the lock.
+func (t *Table) quit(id uint32, o *opening) {
+	delete(t.opening, id)
+	for _, payload := range o.wait {
+		t.held -= len(payload)
+	}
+	o.wait = nil
+	t.release(o.shared)
 }
 
 // admit finds the place of one flow more and reports whether it is of the
@@ -282,7 +353,7 @@ func (t *Table) flow(id uint32) *served {
 // hold is theirs. The caller holds the lock.
 func (t *Table) admit() (shared, ok bool) {
 	for {
-		if len(t.flows) < FlowLimit {
+		if len(t.flows)+len(t.opening) < FlowLimit {
 			if t.own < t.room.own() {
 				t.own++
 				return false, true
@@ -297,15 +368,20 @@ func (t *Table) admit() (shared, ok bool) {
 	}
 }
 
-// drop ends a flow of the table. The caller holds the lock.
-func (t *Table) drop(f *served) {
-	delete(t.flows, f.id)
-	_ = f.conn.Close()
-	if f.shared {
+// release gives back the place admit found. The caller holds the lock.
+func (t *Table) release(shared bool) {
+	if shared {
 		t.room.give()
 	} else if t.own > 0 {
 		t.own--
 	}
+}
+
+// drop ends a flow of the table. The caller holds the lock.
+func (t *Table) drop(f *served) {
+	delete(t.flows, f.id)
+	_ = f.conn.Close()
+	t.release(f.shared)
 }
 
 // answer passes on what the service sends back on one flow.
@@ -385,6 +461,9 @@ func (t *Table) Close() {
 	close(t.stop)
 	for _, f := range t.flows {
 		t.drop(f)
+	}
+	for id, o := range t.opening {
+		t.quit(id, o)
 	}
 }
 

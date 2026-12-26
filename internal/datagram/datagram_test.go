@@ -257,6 +257,19 @@ func (c *collector) take() [][]byte {
 	return out
 }
 
+// settle waits until every flow of the table that was beginning has its
+// socket.
+func settle(t *testing.T, tables ...*Table) {
+	t.Helper()
+	for _, tb := range tables {
+		eventually(t, func() bool {
+			tb.mu.Lock()
+			defer tb.mu.Unlock()
+			return len(tb.opening) == 0
+		})
+	}
+}
+
 func tableFor(t *testing.T, target net.Addr, ages Ages) *Table {
 	t.Helper()
 	tb := NewTable(func() (net.Conn, error) { return net.Dial("udp", target.String()) }, ages, nil)
@@ -387,9 +400,7 @@ func TestNoSocketNoFlow(t *testing.T) {
 	tb := NewTable(func() (net.Conn, error) { return nil, errors.New("out of scope") }, Ages{}, nil)
 	defer tb.Close()
 	tb.Receive(Data(1, []byte("x")))
-	if tb.Flows() != 0 || tb.Failures() != 1 {
-		t.Fatalf("开不了套接字时不该有流：%d 条，%d 次失败", tb.Flows(), tb.Failures())
-	}
+	eventually(t, func() bool { return tb.Flows() == 0 && tb.Failures() == 1 })
 }
 
 // Each local sender is a flow, and an answer finds the sender it is for.
@@ -478,6 +489,7 @@ func TestTablesOfOneServiceShareTheirRoom(t *testing.T) {
 	if a.Flows() != 4 || room.Left() != 0 {
 		t.Fatalf("一条自己的加三条共用的，应当正好用完余量：%d 条，还剩 %d", a.Flows(), room.Left())
 	}
+	settle(t, a)
 	// One more for a takes the place of one of a's.
 	a.Receive(Data(4, []byte("a")))
 	if a.Flows() != 4 || a.Failures() != 0 || room.Left() != 0 {
@@ -487,6 +499,7 @@ func TestTablesOfOneServiceShareTheirRoom(t *testing.T) {
 	// same, one each, and a second takes the place of the first.
 	b.Receive(Data(1, []byte("b1")))
 	c.Receive(Data(1, []byte("c1")))
+	settle(t, c)
 	c.Receive(Data(2, []byte("c2")))
 	if a.Flows() != 4 || b.Flows() != 1 || c.Flows() != 1 || b.Failures()+c.Failures() != 0 {
 		t.Fatalf("余量被别人占满时，每个会话仍应当有自己的一条：%d、%d、%d 条，失败 %d 次", a.Flows(), b.Flows(), c.Flows(), b.Failures()+c.Failures())
@@ -509,6 +522,7 @@ func TestTablesOfOneServiceShareTheirRoom(t *testing.T) {
 	}
 	for id := range uint32(6) {
 		c.Receive(Data(10+id, []byte("c")))
+		settle(t, c)
 	}
 	if c.Flows() != 4 || c.Failures() != 0 || room.Left() != 0 {
 		t.Fatalf("c 应当有自己的一条加共用的三条：%d 条，失败 %d 次，还剩 %d", c.Flows(), c.Failures(), room.Left())
@@ -519,10 +533,11 @@ func TestTablesOfOneServiceShareTheirRoom(t *testing.T) {
 	}
 }
 
-// The socket of a new flow is opened without holding up anything else the
-// table does: the flows there are go on, and whoever asks the table a
-// question gets the answer. A flow that two packets begin at once is one
-// flow, and takes the room of one.
+// The socket of a new flow is opened by somebody else than whoever brings
+// the datagrams. Nothing waits for it: not the flows there are, not whoever
+// asks the table a question, and not the one who brought the datagram. What
+// arrives for the flow meanwhile reaches the service once the socket is
+// there, in the order it came in, and is one flow with the room of one.
 func TestOpeningAFlowHoldsNothingUp(t *testing.T) {
 	svc := service(t)
 	room := NewRoom(8, 0)
@@ -547,33 +562,70 @@ func TestOpeningAFlowHoldsNothingUp(t *testing.T) {
 	tb.Receive(Data(1, []byte("one")))
 	eventually(t, func() bool { return len(out.take()) == 1 })
 	held.Store(true)
-	done := make(chan struct{}, 2)
-	for range 2 {
-		go func() { tb.Receive(Data(2, []byte("two"))); done <- struct{}{} }()
-	}
-	eventually(t, func() bool { return dials.Load() == 3 })
-	// Both are waiting for their socket. The table is not.
-	answered := make(chan int, 1)
+	brought := make(chan int, 1)
 	go func() {
+		for _, word := range []string{"a", "b", "c"} {
+			tb.Receive(Data(2, []byte(word)))
+		}
 		tb.Receive(Data(1, []byte("one again")))
-		answered <- tb.Flows()
+		brought <- tb.Flows()
 	}()
 	select {
-	case n := <-answered:
-		if n != 1 {
-			t.Fatalf("新流的套接字还没开好，此时应当只有 1 条流，有 %d 条", n)
+	case n := <-brought:
+		if n != 2 {
+			t.Fatalf("此时应当有 1 条流和 1 条正在开的，共 %d 条", n)
 		}
 	case <-time.After(2 * time.Second):
-		t.Fatal("开新流的套接字时，表上别的事不应当等着")
+		t.Fatal("开新流的套接字时，送数据报来的一方和表上别的事都不应当等着")
 	}
+	// The flow that was there got its datagram and answered.
 	eventually(t, func() bool { return len(out.take()) == 1 })
-	close(hold)
-	<-done
-	<-done
-	if tb.Flows() != 2 || room.Left() != 6 {
-		t.Fatalf("同时开的同一条流应当只算一条：%d 条流，余量还剩 %d", tb.Flows(), room.Left())
+	eventually(t, func() bool { return dials.Load() == 2 })
+	if room.Left() != 6 {
+		t.Fatalf("同一条流的几个数据报应当只占一条流的余量，还剩 %d", room.Left())
 	}
-	eventually(t, func() bool { return open.Load() == 2 })
+	close(hold)
+	var got string
+	eventually(t, func() bool {
+		for _, p := range out.take() {
+			if flow, payload, ok := Open(p); ok && flow == 2 && len(payload) > 2 {
+				got += string(payload[2:])
+			}
+		}
+		return len(got) == 3
+	})
+	if got != "abc" {
+		t.Fatalf("等套接字的数据报应当按到达的顺序送到服务，送成了 %q", got)
+	}
+	if tb.Flows() != 2 || room.Left() != 6 || dials.Load() != 2 || open.Load() != 2 {
+		t.Fatalf("应当是 2 条流、2 个套接字：%d 条流，余量还剩 %d，开了 %d 次，现有 %d 个", tb.Flows(), room.Left(), dials.Load(), open.Load())
+	}
+}
+
+// Datagrams wait for a socket only up to a point. When the socket cannot be
+// opened, those that waited are lost and counted, and the flow gives back
+// the room it took.
+func TestDatagramsWaitForASocketOnlySoLong(t *testing.T) {
+	room := NewRoom(4, 0)
+	hold := make(chan struct{})
+	tb := NewTable(func() (net.Conn, error) {
+		<-hold
+		return nil, errors.New("nobody there")
+	}, Ages{}, room)
+	defer tb.Close()
+	big := make([]byte, 60000)
+	fit := heldMost / len(big)
+	for range fit + 3 {
+		tb.Receive(Data(7, big))
+	}
+	if tb.Failures() != 3 || tb.Flows() != 1 || room.Left() != 3 {
+		t.Fatalf("等不下的 3 个数据报应当丢掉并记数：丢了 %d 个，%d 条流，余量还剩 %d", tb.Failures(), tb.Flows(), room.Left())
+	}
+	close(hold)
+	eventually(t, func() bool { return tb.Flows() == 0 })
+	if tb.Failures() != int64(fit+3) || room.Left() != 4 {
+		t.Fatalf("套接字开不了时，等着的数据报都应当记为丢失，余量还回：丢了 %d 个，余量还剩 %d", tb.Failures(), room.Left())
+	}
 }
 
 // closing counts a socket out when it is closed.
