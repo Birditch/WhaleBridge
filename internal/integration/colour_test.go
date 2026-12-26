@@ -13,6 +13,14 @@ import (
 
 var escapes = regexp.MustCompile("\x1b\\[[0-9;]*m")
 
+// measured is what differs between two runs of the same command: how long
+// something took, and the port the system picked for it. A connection on this
+// computer may take too little to be measured, and then has no line.
+var measured = regexp.MustCompile(`(?m)^  TCP  .*\n|[0-9.]+ ms|127\.0\.0\.1:[0-9]+`)
+
+// words is a text without its colours and without what was measured.
+func words(s string) string { return measured.ReplaceAllString(escapes.ReplaceAllString(s, ""), "") }
+
 // uncoloured leaves colour to be decided for one test by what the test says,
 // not by the environment of whoever runs it.
 func uncoloured(t *testing.T) {
@@ -38,7 +46,7 @@ func inColour(t *testing.T, args ...string) (out, said string) {
 		t.Fatalf("%s 不是写给终端的，不应有颜色：%q %q", line, out, said)
 	}
 	code2, out2, said2 := typed(t, append([]string{"--color=always"}, args...)...)
-	if code2 != code || escapes.ReplaceAllString(out2, "") != out || escapes.ReplaceAllString(said2, "") != said {
+	if code2 != code || words(out2) != words(out) || words(said2) != words(said) {
 		t.Fatalf("%s 加上颜色之后说的话应当一字不差：\n%d %q %q\n%d %q %q", line, code, out, said, code2, out2, said2)
 	}
 	return out2, said2
@@ -165,4 +173,38 @@ func TestStatusInColour(t *testing.T) {
 	if out := show(agent.Standing{Services: []agent.Offered{{Name: "db", Proto: "tcp", Local: "unreachable", Target: "127.0.0.1:1"}}}); !strings.Contains(out, bad+"目标没有在运行\x1b[0m") {
 		t.Fatalf("目标连不上时应当标红：%q", out)
 	}
+}
+
+// styled fails the test unless the text has every one of these pieces.
+func styled(t *testing.T, name, out string, pieces ...string) {
+	t.Helper()
+	for _, piece := range pieces {
+		if !strings.Contains(out, piece) {
+			t.Fatalf("whale %s 里应当有 %q：%q", name, piece, out)
+		}
+	}
+}
+
+// What looks into a fault marks what holds and what does not, in the words
+// and marks it always had.
+func TestDiagnosesInColour(t *testing.T) {
+	r := hubStage(t, nil)
+	_, _, m := enrolDesk(t, r, "mini")
+	r.run(m)
+	r.ready(m, "orca")
+	out, _ := inColour(t, "doctor") // no background service at this desk, which is the one thing it finds
+	styled(t, "doctor", out, "\x1b[32m✓\x1b[0m \x1b[1m登录\x1b[0m：", "\x1b[31m✗\x1b[0m \x1b[1m后台服务\x1b[0m：没有在运行\n    \x1b[36m→\x1b[0m \x1b[36mwhale start\x1b[0m\n", "\x1b[31m有 1 项没有通过\x1b[0m。")
+	out, _ = inColour(t, "netcheck")
+	styled(t, "netcheck", out, "\x1b[1m门户\x1b[0m "+r.base, "\x1b[32m通\x1b[0m，", "\x1b[32m中继接受这台电脑的证书\x1b[0m")
+	out, _ = inColour(t, "relay", "status")
+	styled(t, "relay status", out, "\x1b[1m中继\x1b[0m ", "\x1b[2mTLS 1.3\x1b[0m ")
+	out, _ = inColour(t, "relay", "list")
+	styled(t, "relay list", out, "\x1b[32m← 这台设备在用\x1b[0m")
+	out, _ = inColour(t, "ping", "orca", "-c", "1")
+	styled(t, "ping", out, "mini/orca：\x1b[32m通\x1b[0m，")
+	r.echo.Close()
+	out, _ = inColour(t, "ping", "orca", "-c", "1")
+	styled(t, "ping", out, "mini/orca：\x1b[31m不通\x1b[0m，")
+	out, _ = inColour(t, "doctor")
+	styled(t, "doctor", out, "\x1b[31m✗\x1b[0m \x1b[1m服务 orca\x1b[0m：", "\x1b[36mwhale service update orca --target\x1b[0m 改到")
 }
