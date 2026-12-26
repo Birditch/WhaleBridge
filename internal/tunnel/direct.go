@@ -332,8 +332,11 @@ func (l *directLink) receive(in *atomic.Int64, deliver func([]byte)) {
 
 // leaseGone reads the connection through the relay, which from now on
 // carries the other end's beat and little else, and reports when it is gone.
-// What the other end adds to the addresses it gave is handed to more.
-func (g *Engine) leaseGone(c *tls.Conn, more func([]string)) <-chan struct{} {
+// What the other end adds to the addresses it gave is handed to more. lost,
+// where there is one, is set when the other end says that it gave the
+// session up for a path that carried nothing: by the time gone is closed,
+// that has been read if it was said.
+func (g *Engine) leaseGone(c *tls.Conn, more func([]string), lost *atomic.Bool) <-chan struct{} {
 	gone := make(chan struct{})
 	go func() {
 		defer close(gone)
@@ -344,9 +347,12 @@ func (g *Engine) leaseGone(c *tls.Conn, more func([]string)) <-chan struct{} {
 			if e != nil {
 				return
 			}
+			if message && late.Lost && lost != nil {
+				lost.Store(true)
+			}
 			// Once is all either end has reason to. More than a few times is
 			// somebody having the other probe addresses of their choosing.
-			if message && told < 4 {
+			if message && len(late.At) > 0 && told < 4 {
 				told++
 				more(late.At)
 			}
@@ -662,7 +668,7 @@ func (g *Engine) meet(t *Tunnel, c *tls.Conn) {
 	after()
 	defer g.beating(c)()
 	aims := func(told []string) []netip.AddrPort { return reachable(ep.Usable(told, loopback)) }
-	gone := g.leaseGone(c, func(late []string) { ep.Aim(aims(late)) })
+	gone := g.leaseGone(c, func(late []string) { ep.Aim(aims(late)) }, nil)
 	// The access side is the one to say that no way was found, and it began
 	// later than this side did. Were this side to give up first, the other
 	// would see a meeting taken back and ask for the next at once.
@@ -706,6 +712,15 @@ func (g *Engine) meet(t *Tunnel, c *tls.Conn) {
 		go g.answerDirect(l)
 	}
 	why := l.keep(g, gone)
+	if why == endPath && s.Lost() {
+		// This end found the path dead, and what it says about that on the
+		// path arrives nowhere. The access side learns of the end through the
+		// relay either way. It has to learn the reason too: it is the one
+		// that keeps count of the addresses a connection dies at, and leaves
+		// them out when it asks to meet again.
+		c.SetWriteDeadline(time.Now().Add(g.Pong))
+		_ = direct.Write(c, direct.More{Lost: true})
+	}
 	t.note("info", name, "direct_down", "与这个接入身份的直连结束："+why.String())
 }
 
@@ -983,7 +998,8 @@ func (g *Engine) meetOnce(t *Tunnel) (meetEnd, byte) {
 	}
 	defer g.beating(c)()
 	aims := func(told []string) []netip.AddrPort { return reachable(ep.Usable(told, loopback)) }
-	gone := g.leaseGone(c, func(late []string) { ep.Aim(aims(late)) })
+	var theirs atomic.Bool // the device says it gave the session up for a dead path
+	gone := g.leaseGone(c, func(late []string) { ep.Aim(aims(late)) }, &theirs)
 	punch, done := looking(g.ctx, gone, punchLimit)
 	s, e := ep.Dial(punch, g.params(t, offer.Secret, aims(answer.At), name, key, 0))
 	done()
@@ -1013,6 +1029,7 @@ func (g *Engine) meetOnce(t *Tunnel) (meetEnd, byte) {
 		go l.receive(&t.directDown, t.inbound)
 	}
 	why := l.keep(g, gone)
+	lasted := time.Since(up)
 	t.direct.CompareAndSwap(l, nil)
 	t.update(func(st *Status) { st.Direct, st.DirectNear = 0, false })
 	t.note("info", "", "direct_down", "直连结束："+why.String()+"。之后的连接经中继，能直连时再换回来")
@@ -1021,10 +1038,24 @@ func (g *Engine) meetOnce(t *Tunnel) (meetEnd, byte) {
 	if t.senders != nil && t.senders.Flows() > 0 && g.ctx.Err() == nil && g.Direct != "only" {
 		t.viaRelay(nil)
 	}
+	// A path that stopped carrying is found out by whichever end sends into
+	// it, and that may be the device alone: a service that talks and a client
+	// that listens. The device then ends the session and says why through the
+	// relay, on the connection that ends with it. Its word is waited for where
+	// it would matter, and not for long.
+	lost := why == endPath && s.Lost()
+	if !lost && (why == endPath || why == endLease) && lasted < directYoung && g.ctx.Err() == nil {
+		select {
+		case <-gone:
+		case <-g.ctx.Done():
+		case <-time.After(min(g.Pong, time.Second)):
+		}
+		lost = theirs.Load()
+	}
 	switch to := s.Remote().Addr(); {
-	case time.Since(up) >= directYoung:
+	case lasted >= directYoung:
 		t.shunned.lived(to)
-	case why == endPath && s.Lost() && g.ctx.Err() == nil:
+	case lost && g.ctx.Err() == nil:
 		if t.shunned.died(to) {
 			t.note("warn", "", "direct_shunned", fmt.Sprintf("直连到 %s 又一次刚建立就不通了，%d 分钟内不再往这个地址直连", to, int(shunFor/time.Minute)))
 		}

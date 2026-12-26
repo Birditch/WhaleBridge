@@ -1046,51 +1046,80 @@ func TestStoppingEndWaitsForWhatItSent(t *testing.T) {
 // address that answers probes and passes nothing else on. Once may be chance.
 // The second time the address is left out: the two ends meet at another one
 // if they have one, and go on through the relay if not.
+//
+// Whichever end sends into such a path finds it out. Where that is the
+// device, the access side learns it from the device, through the relay: it
+// may see no more of it than a connection the other end closed, or, when not
+// even that gets through, one the relay no longer stands by.
 func TestAddressThatKeepsDyingYoungIsLeftOut(t *testing.T) {
-	l := setupWith(t, 16, meeting)
-	access := l.route(l.access)
-	deaths := map[netip.Addr]int{}
-	var last *directLink
-	for range 6 {
-		within(t, 15*time.Second, "直连再次建立", func() bool {
-			link := access.direct.Load()
-			return link != nil && link != last && access.Snapshot().DirectState == "up"
+	for _, finds := range []string{"接入端发现", "设备发现", "设备发现而路径已经不通"} {
+		t.Run(finds, func(t *testing.T) {
+			var lossy atomic.Bool
+			t.Cleanup(direct.Lossy(&lossy)) // in force until the lab below is closed
+			l := setupWith(t, 16, meeting)
+			access, device := l.route(l.access), l.route(l.device)
+			deaths := map[netip.Addr]int{}
+			var last *directLink
+			for range 6 {
+				within(t, 15*time.Second, "直连再次建立", func() bool {
+					link := access.direct.Load()
+					return link != nil && link != last && access.Snapshot().DirectState == "up"
+				})
+				last = access.direct.Load()
+				must(t, call(l.Local, []byte("direct")))
+				deaths[last.s.Remote().Addr()]++
+				if finds == "接入端发现" {
+					last.s.GiveUp()
+				} else {
+					lossy.Store(finds != "设备发现")
+					var theirs []*directLink
+					within(t, 5*time.Second, "设备也有这条直连", func() bool {
+						device.Mu.Lock()
+						defer device.Mu.Unlock()
+						for link := range device.directs {
+							theirs = append(theirs, link)
+						}
+						return len(theirs) > 0
+					})
+					for _, link := range theirs {
+						link.s.GiveUp()
+					}
+				}
+				within(t, 5*time.Second, "接入端知道直连结束了", func() bool { return access.direct.Load() != last })
+				lossy.Store(false)
+				// Nobody waits for a meeting after that: whatever there is carries.
+				began := time.Now()
+				must(t, call(l.Local, []byte("whichever way")))
+				if took := time.Since(began); took > 2*time.Second {
+					t.Fatalf("直连刚失效时的连接不应当等它回来，等了 %s", took)
+				}
+				if logged(l.access, "direct_shunned") {
+					break
+				}
+			}
+			if !logged(l.access, "direct_shunned") {
+				t.Fatalf("同一个地址上的直连两次刚建立就失效，应当记下不再往那里直连：%v", deaths)
+			}
+			var out []netip.Addr
+			for at, n := range deaths {
+				if n >= 2 {
+					out = append(out, at)
+				}
+			}
+			if len(out) != 1 {
+				t.Fatalf("应当正好有一个地址失效了两次：%v", deaths)
+			}
+			// The next meeting is at another address, or finds none.
+			within(t, 20*time.Second, "下一次约见有了结果", func() bool {
+				link, state := access.direct.Load(), access.Snapshot().DirectState
+				return state == "none" || link != nil && link != last && state == "up"
+			})
+			if link := access.direct.Load(); link != nil && link.s.Remote().Addr() == out[0] {
+				t.Fatalf("不应当再直连到 %s", out[0])
+			}
+			must(t, call(l.Local, []byte("after")))
 		})
-		last = access.direct.Load()
-		must(t, call(l.Local, []byte("direct")))
-		deaths[last.s.Remote().Addr()]++
-		last.s.GiveUp()
-		// Nobody waits for a meeting after that: whatever there is carries.
-		began := time.Now()
-		must(t, call(l.Local, []byte("whichever way")))
-		if took := time.Since(began); took > 2*time.Second {
-			t.Fatalf("直连刚失效时的连接不应当等它回来，等了 %s", took)
-		}
-		if logged(l.access, "direct_shunned") {
-			break
-		}
 	}
-	if !logged(l.access, "direct_shunned") {
-		t.Fatalf("同一个地址上的直连两次刚建立就失效，应当记下不再往那里直连：%v", deaths)
-	}
-	var out []netip.Addr
-	for at, n := range deaths {
-		if n >= 2 {
-			out = append(out, at)
-		}
-	}
-	if len(out) != 1 {
-		t.Fatalf("应当正好有一个地址失效了两次：%v", deaths)
-	}
-	// The next meeting is at another address, or finds none.
-	within(t, 20*time.Second, "下一次约见有了结果", func() bool {
-		link, state := access.direct.Load(), access.Snapshot().DirectState
-		return state == "none" || link != nil && link != last && state == "up"
-	})
-	if link := access.direct.Load(); link != nil && link.s.Remote().Addr() == out[0] {
-		t.Fatalf("不应当再直连到 %s", out[0])
-	}
-	must(t, call(l.Local, []byte("after")))
 }
 
 func TestShunned(t *testing.T) {

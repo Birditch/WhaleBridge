@@ -53,8 +53,13 @@ type Answer struct {
 // the relay saw its datagrams come from when the relay has told it. Two
 // computers on one network have found each other by then, whether the relay
 // ever answers or not.
+//
+// It is also the device's last word on a session it gave up because nothing
+// came through any more. The access side may not have noticed, and it is the
+// one that decides where to meet next time.
 type More struct {
-	At []string `json:"at"`
+	At   []string `json:"at,omitempty"`
+	Lost bool     `json:"lost,omitempty"`
 }
 
 // NewSecret draws the secret of one meeting.
