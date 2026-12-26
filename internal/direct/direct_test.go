@@ -227,23 +227,28 @@ func TestOfferedAddressesAreSifted(t *testing.T) {
 	ep, e := Open("")
 	must(t, e)
 	defer ep.Close()
-	got := ep.Usable([]string{
+	offered := []string{
 		"192.168.1.7:40000", "192.168.1.7:40000", "127.0.0.1:9", "0.0.0.0:9", "224.0.0.1:9", "255.255.255.255:9",
 		"[fe80::1]:9", "203.0.113.5:0", "nonsense", "203.0.113.5:4242",
-	})
+	}
+	got := ep.Usable(offered, false)
 	want := []netip.AddrPort{netip.MustParseAddrPort("192.168.1.7:40000"), netip.MustParseAddrPort("203.0.113.5:4242")}
 	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
 		t.Fatalf("应当只留下 %v，得到 %v", want, got)
+	}
+	// With the relay on this very machine, so may the other end be.
+	if got := ep.Usable(offered, true); len(got) != 3 || got[1] != netip.MustParseAddrPort("127.0.0.1:9") {
+		t.Fatalf("中继就在本机时应当留下回环地址，得到 %v", got)
 	}
 	var many []string
 	for i := range 40 {
 		many = append(many, netip.AddrPortFrom(netip.AddrFrom4([4]byte{10, 0, 0, byte(i + 1)}), 5000).String())
 	}
-	if got := ep.Usable(many); len(got) != candidatesMost {
+	if got := ep.Usable(many, false); len(got) != candidatesMost {
 		t.Fatalf("最多只探测 %d 个地址，得到 %d 个", candidatesMost, len(got))
 	}
 	// A socket on loopback, as in these tests, does take a loopback address.
-	if got := endpoint(t).Usable([]string{"127.0.0.1:9"}); len(got) != 1 {
+	if got := endpoint(t).Usable([]string{"127.0.0.1:9"}, false); len(got) != 1 {
 		t.Fatalf("绑在回环地址上的端点应当接受回环地址，得到 %v", got)
 	}
 	// What this machine offers of itself leaves out what leads nowhere.

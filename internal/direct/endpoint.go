@@ -253,9 +253,10 @@ func (ep *Endpoint) Candidates(ctx context.Context, relay string, wait time.Dura
 }
 
 // Usable picks, from what the other end offered, the addresses worth a probe.
-// A loopback address is one only where this socket is bound to loopback
-// itself, which is how the tests run.
-func (ep *Endpoint) Usable(offered []string) []netip.AddrPort {
+// A loopback address is one only where everything runs on one machine:
+// loopback says that the relay itself was reached on it. Anywhere else such
+// an address would aim the probes at this machine's own services.
+func (ep *Endpoint) Usable(offered []string, loopback bool) []netip.AddrPort {
 	var out []netip.AddrPort
 	for _, s := range offered {
 		at, e := netip.ParseAddrPort(s)
@@ -264,7 +265,7 @@ func (ep *Endpoint) Usable(offered []string) []netip.AddrPort {
 		}
 		a := at.Addr().Unmap()
 		if at.Port() == 0 || a.Zone() != "" || a.IsUnspecified() || a.IsMulticast() || a.IsLinkLocalUnicast() ||
-			a.IsLoopback() && !ep.local.Addr().IsLoopback() || a == netip.AddrFrom4([4]byte{255, 255, 255, 255}) {
+			a.IsLoopback() && !loopback && !ep.local.Addr().IsLoopback() || a == netip.AddrFrom4([4]byte{255, 255, 255, 255}) {
 			continue
 		}
 		// A socket that speaks IPv4 only reaches no IPv6 address.
