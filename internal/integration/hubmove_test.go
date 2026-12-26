@@ -37,6 +37,7 @@ func (r *hubRig) moved(to string, former ...string) {
 	raw, e = yaml.Marshal(c)
 	must(r.t, e)
 	must(r.t, os.WriteFile(path, raw, 0600))
+	r.former = len(former) > 0
 	r.restart(nil)
 }
 
@@ -394,4 +395,80 @@ func TestSigningInAtTheFormerAddress(t *testing.T) {
 	if _, e := agent.Login(context.Background(), agent.LoginOptions{Hub: claims.URL, Foreground: true, Say: d.say}); e == nil || !strings.Contains(e.Error(), "已经登记在 "+after) {
 		t.Fatalf("门户还在、只是不认这把密钥时，别的地址应当被拒绝：%v", e)
 	}
+}
+
+// Signing in with GitHub works on either side of the day the OAuth App is
+// given the hub's new address. The App names one address and GitHub refuses
+// a request that names another, so a hub that lists addresses it had before
+// names none: the person lands on whichever the App names, and is sent on
+// from the old one.
+func TestSigningInWhileTheHubMoves(t *testing.T) {
+	r := hubStage(t, nil)
+	before, after := r.base, r.elsewhere()
+	// Who a browser is at the hub's address of the moment.
+	is := func(b *http.Client, login string) {
+		t.Helper()
+		var me struct {
+			Login string `json:"login"`
+			Hub   string `json:"hub"`
+		}
+		if code := r.do(b, "GET", "/api/v1/me", nil, &me); code != 200 || me.Login != login || me.Hub != r.base {
+			t.Fatalf("应当以 %s 的身份登录在 %s：%d %+v", login, r.base, code, me)
+		}
+	}
+	// A hub that has not moved names its own address; sent checks that.
+	alice := browser()
+	r.signIn(alice, 2001, "alice", "")
+	is(alice, "alice")
+
+	r.moved(after, before)
+	r.base = after
+	// The App still names the old address, where GitHub sends people.
+	bob := browser()
+	if to := r.signIn(bob, 2002, "bob", "/admin"); to != "/admin" {
+		t.Fatalf("经老地址回来之后应当去原来要去的页面：%s", to)
+	}
+	is(bob, "bob")
+	// The session is the new address's alone: the old one has none to give.
+	r.base = before
+	if code := r.do(bob, "GET", "/api/v1/me", nil, nil); code != 401 {
+		t.Fatalf("老地址上不应有登录状态：%d", code)
+	}
+	r.base = after
+	// Somebody else's browser cannot finish it: the state lives in a cookie of the one that began.
+	state := r.sent(bob, "")
+	res, e := browser().Get(after + "/auth/github/callback?code=" + url.QueryEscape("2009:mallory") + "&state=" + url.QueryEscape(state))
+	must(t, e)
+	res.Body.Close()
+	if to := res.Header.Get("Location"); res.StatusCode != 302 || to != "/?login=failed" {
+		t.Fatalf("别的浏览器拿着同一个 state 不应登录成功：%d %s", res.StatusCode, to)
+	}
+
+	// Its owner gives the App the new address: people come straight back to it.
+	r.app = after + "/auth/github/callback"
+	carol := browser()
+	r.signIn(carol, 2003, "carol", "")
+	is(carol, "carol")
+
+	// A sign-in is finished the way it was begun, whatever hub.yaml says by
+	// then: begun without a way back, the code is traded without one.
+	dave := browser()
+	state = r.sent(dave, "")
+	r.reconfigure(func(c *hub.Config) { c.Aliases = nil })
+	if to := r.returned(dave, state, 2004, "dave"); to != "/app" {
+		t.Fatalf("改配置之前开始的登录应当照样完成：%s", to)
+	}
+	is(dave, "dave")
+	// With the old address gone from hub.yaml the hub names its own again.
+	erin := browser()
+	r.signIn(erin, 2005, "erin", "")
+	is(erin, "erin")
+	// And the other way round: begun with a way back, finished with it.
+	frank := browser()
+	state = r.sent(frank, "")
+	r.reconfigure(func(c *hub.Config) { c.Aliases = []string{before} })
+	if to := r.returned(frank, state, 2006, "frank"); to != "/app" {
+		t.Fatalf("改配置之前开始的登录应当照样完成：%s", to)
+	}
+	is(frank, "frank")
 }

@@ -33,6 +33,7 @@ const (
 type hubFlow struct {
 	verifier, next string
 	from           string
+	back           string // the address GitHub was asked to send the person back to, "" when left to the App
 	expires        time.Time
 }
 
@@ -87,14 +88,18 @@ func (h *Hub) login(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "登录请求过多，请稍后再试。", http.StatusServiceUnavailable)
 		return
 	}
-	h.Flows[state] = hubFlow{verifier: verifier, next: SafeNext(r.URL.Query().Get("next")), from: key, expires: time.Now().Add(flowLife)}
+	at := cfg.callback()
+	h.Flows[state] = hubFlow{verifier: verifier, next: SafeNext(r.URL.Query().Get("next")), from: key, back: at, expires: time.Now().Add(flowLife)}
 	h.Fmu.Unlock()
 	// The state also travels in a cookie: only the browser that started a
 	// sign-in can finish it.
 	cfg.setCookie(w, "wb_oauth", state, flowLife)
 	challenge := sha256.Sum256([]byte(verifier))
-	q := url.Values{"client_id": {cfg.GitHub.ClientID}, "redirect_uri": {cfg.Origin + "/auth/github/callback"}, "state": {state},
+	q := url.Values{"client_id": {cfg.GitHub.ClientID}, "state": {state},
 		"code_challenge": {base64.RawURLEncoding.EncodeToString(challenge[:])}, "code_challenge_method": {"S256"}, "allow_signup": {"true"}}
+	if at != "" {
+		q.Set("redirect_uri", at)
+	}
 	http.Redirect(w, r, h.Endpoint.Authorize+"?"+q.Encode(), http.StatusFound)
 }
 
@@ -124,7 +129,7 @@ func (h *Hub) callback(w http.ResponseWriter, r *http.Request) {
 		back("failed")
 		return
 	}
-	account, e := h.identify(cfg, code, flow.verifier)
+	account, e := h.identify(cfg, code, flow.verifier, flow.back)
 	if e != nil {
 		log.Print("门户：GitHub 登录未完成：", e)
 		back("failed")
@@ -197,9 +202,13 @@ var validLogin = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$`)
 
 // identify trades the code GitHub sent back for the account it belongs to.
 // The access token is used for that one question and then forgotten.
-func (h *Hub) identify(cfg *hubSettings, code, verifier string) (*hubUser, error) {
-	form := url.Values{"client_id": {cfg.GitHub.ClientID}, "client_secret": {cfg.Secret}, "code": {code},
-		"redirect_uri": {cfg.Origin + "/auth/github/callback"}, "code_verifier": {verifier}}
+// back is what the request for the code named as the way back: GitHub wants
+// the same here, also when hub.yaml has changed in between.
+func (h *Hub) identify(cfg *hubSettings, code, verifier, back string) (*hubUser, error) {
+	form := url.Values{"client_id": {cfg.GitHub.ClientID}, "client_secret": {cfg.Secret}, "code": {code}, "code_verifier": {verifier}}
+	if back != "" {
+		form.Set("redirect_uri", back)
+	}
 	req, e := http.NewRequest("POST", h.Endpoint.Token, strings.NewReader(form.Encode()))
 	if e != nil {
 		return nil, e

@@ -47,8 +47,12 @@ type hubRig struct {
 	echo   net.Listener
 	target string // where the next device forwards to, the echo server when empty
 
+	app    string // the one callback address the stand-in's OAuth App names, as GitHub's does
+	former bool   // the hub lists addresses it had before
+
 	mu         sync.Mutex
 	challenges map[string]string // state → PKCE challenge seen at the authorize step
+	asked      map[string]string // PKCE challenge → the way back that request named, "" when it named none
 	services   []*tunnel.Service
 	fleets     []*agent.Fleet
 }
@@ -64,10 +68,11 @@ var hubTables = []string{"wb_meta", "wb_users", "wb_sessions", "wb_keys", "wb_de
 // tables are dropped first, so point it at a database made for tests.
 func hubStage(t *testing.T, tune func(*hub.Config)) *hubRig {
 	t.Helper()
-	r := &hubRig{t: t, root: t.TempDir(), challenges: map[string]string{}, echo: listener(t)}
+	r := &hubRig{t: t, root: t.TempDir(), challenges: map[string]string{}, asked: map[string]string{}, echo: listener(t)}
 	go echoServer(r.echo)
 	relay, admin, web := listener(t), listener(t), listener(t)
 	r.base = "http://" + web.Addr().String()
+	r.app = r.base + "/auth/github/callback"
 	kit := filepath.Join(r.root, "kit")
 	must(t, hub.Initialize(tunnel.Options{Dir: kit, Server: relay.Addr().String(), Listen: relay.Addr().String(), Admin: admin.Addr().String(), Hub: r.base, Web: web.Addr().String()}))
 	dir := filepath.Join(kit, "relay")
@@ -83,7 +88,18 @@ func hubStage(t *testing.T, tune func(*hub.Config)) *hubRig {
 			for _, c := range r.challenges {
 				known = known || c == base64.RawURLEncoding.EncodeToString(sum[:])
 			}
+			// The way back is named here as it was when the code was asked for,
+			// or not at all. A test that went to GitHub by hand, at a hub that
+			// has not moved, had the App's own address named.
+			back, named := r.asked[base64.RawURLEncoding.EncodeToString(sum[:])]
+			if !named {
+				back = r.app
+			}
 			r.mu.Unlock()
+			if known && (q.Form.Get("redirect_uri") != back || q.Form.Has("redirect_uri") != (back != "")) {
+				json.NewEncoder(w).Encode(map[string]string{"error": "redirect_uri_mismatch"})
+				return
+			}
 			if q.Form.Get("client_secret") != hubTestSecret || q.Form.Get("client_id") != "Iv1.testclient" || !known || q.Header.Get("Accept") != "application/json" {
 				json.NewEncoder(w).Encode(map[string]string{"error": "bad_verification_code"})
 				return
@@ -191,6 +207,13 @@ func browser() *http.Client {
 // reports where the hub sent it afterwards.
 func (r *hubRig) signIn(b *http.Client, id int64, login, next string) string {
 	r.t.Helper()
+	return r.returned(b, r.sent(b, next), id, login)
+}
+
+// sent starts a sign-in: the hub sends the browser to GitHub. It reports the
+// state the request carried, which GitHub hands back.
+func (r *hubRig) sent(b *http.Client, next string) string {
+	r.t.Helper()
 	target := r.base + "/auth/github"
 	if next != "" {
 		target += "?next=" + url.QueryEscape(next)
@@ -204,15 +227,44 @@ func (r *hubRig) signIn(b *http.Client, id int64, login, next string) string {
 		r.t.Fatalf("登录没有跳到 GitHub：%d %s", res.StatusCode, to)
 	}
 	q := to.Query()
-	if q.Get("client_id") != "Iv1.testclient" || q.Get("redirect_uri") != r.base+"/auth/github/callback" || q.Get("code_challenge_method") != "S256" || q.Get("scope") != "" {
+	// A hub names its own address as the way back, and none while it lists
+	// addresses it had before.
+	want := r.base + "/auth/github/callback"
+	if r.former {
+		want = ""
+	}
+	if q.Get("client_id") != "Iv1.testclient" || q.Get("redirect_uri") != want || q.Has("redirect_uri") != (want != "") || q.Get("code_challenge_method") != "S256" || q.Get("scope") != "" {
 		r.t.Fatalf("授权参数不对：%v", q)
+	}
+	// GitHub sends the person to the one address its App names, and shows
+	// an error instead when the request names another.
+	if want != "" && want != r.app {
+		r.t.Fatalf("GitHub 会拒绝这次登录：请求里的回调地址 %s 不是 App 里登记的 %s", want, r.app)
 	}
 	r.mu.Lock()
 	r.challenges[q.Get("state")] = q.Get("code_challenge")
+	r.asked[q.Get("code_challenge")] = want
 	r.mu.Unlock()
-	res, e = b.Get(r.base + "/auth/github/callback?code=" + url.QueryEscape(strconv.FormatInt(id, 10)+":"+login) + "&state=" + url.QueryEscape(q.Get("state")))
+	return q.Get("state")
+}
+
+// returned is GitHub sending the browser back as the given account, to the
+// address its App names. It reports where the hub sent the browser then.
+func (r *hubRig) returned(b *http.Client, state string, id int64, login string) string {
+	r.t.Helper()
+	res, e := b.Get(r.app + "?code=" + url.QueryEscape(strconv.FormatInt(id, 10)+":"+login) + "&state=" + url.QueryEscape(state))
 	must(r.t, e)
 	res.Body.Close()
+	// An address the hub had before sends the browser on to where the hub is now.
+	if res.StatusCode == http.StatusPermanentRedirect {
+		on := res.Header.Get("Location")
+		if !strings.HasPrefix(on, r.base+"/auth/github/callback?") {
+			r.t.Fatalf("老地址把回跳转到了 %s", on)
+		}
+		res, e = b.Get(on)
+		must(r.t, e)
+		res.Body.Close()
+	}
 	if res.StatusCode != 302 {
 		r.t.Fatalf("回跳返回 %d", res.StatusCode)
 	}
