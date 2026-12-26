@@ -10,7 +10,7 @@ export interface OperatorMessages {
   notAllowedDocTitle: string
   bannerNote: string
   navAria: string
-  tabs: { overview: string; users: string; orders: string; devices: string; audit: string }
+  tabs: { overview: string; traffic: string; users: string; orders: string; devices: string; audit: string }
   gateTitle: string
   gateBody: string
   overviewSub: (since: string) => string
@@ -158,6 +158,42 @@ export interface OperatorMessages {
   devicesPublicCount: (open: number) => string
   devicesEmptyTitle: string
   devicesEmptyBody: string
+  lookupTitle: string
+  lookupPlaceholder: string
+  lookupBtn: string
+  lookupNote: string
+  lookupNothing: string
+  lookupService: string
+  lookupDevice: string
+  lookupAccount: string
+  lookupOn: string
+  lookupOf: string
+  accountMissing: string
+  accountMissingBody: (id: string) => string
+  accountPlan: string
+  accountLimits: string
+  accountOwn: string
+  accountDevices: string
+  accountNoDevices: string
+  timelineLead: string
+  timelineDone: string
+  timelineHappened: string
+  timelineWho: string
+  timelineSelf: string
+  export: string
+  exportHas: string
+  exportHasNot: string
+  exportBtn: string
+  deviceOf: string
+  deviceMissing: string
+  deviceMissingBody: string
+  deviceRtt: string
+  deviceJoined: string
+  deviceCert: string
+  deviceId: string
+  deviceNoServices: string
+  serviceColWho: string
+  serviceColMoved: string
   auditSub: (shown: string, total: string) => string
   auditColAction: string
   auditColUser: string
@@ -178,7 +214,7 @@ export const OPERATOR_MESSAGES: Record<Locale, OperatorMessages> = {
     notAllowedDocTitle: '无权访问',
     bannerNote: '当前处于管理员视图，操作会影响全站用户。管理员不可查看用户服务的对外访问地址。',
     navAria: '管理后台导航',
-    tabs: { overview: '运行概览', users: '用户管理', orders: '订单', devices: '全部设备', audit: '审计日志' },
+    tabs: { overview: '运行概览', traffic: '流量', users: '用户管理', orders: '订单', devices: '全部设备', audit: '审计日志' },
     gateTitle: '无权访问管理后台',
     gateBody: '当前账号没有管理员权限。请返回个人控制台管理你自己的设备与服务。',
     overviewSub: (since) => `统计周期自 ${since} 起，仅展示服务运行与转发指标。`,
@@ -338,6 +374,42 @@ export const OPERATOR_MESSAGES: Record<Locale, OperatorMessages> = {
     devicesPublicCount: (open) => `${open} 个公开`,
     devicesEmptyTitle: '还没有设备',
     devicesEmptyBody: '用户登录设备后会显示在这里。',
+    lookupTitle: '查查是谁的',
+    lookupPlaceholder: '粘贴一个地址、设备 ID 或用户名，查它是谁的',
+    lookupBtn: '查找',
+    lookupNote: '这里不保存你输入的内容。查到了谁，会记进审计日志。',
+    lookupNothing: '没有找到。地址要粘贴完整；换过地址，或者服务已经移除，旧地址就查不到了。',
+    lookupService: '服务',
+    lookupDevice: '设备',
+    lookupAccount: '账号',
+    lookupOn: '在设备',
+    lookupOf: '属于账号',
+    accountMissing: '找不到这个账号',
+    accountMissingBody: (id) => `这个门户上没有 ID 为 ${id} 的账号。`,
+    accountPlan: '套餐',
+    accountLimits: '现在的额度',
+    accountOwn: '单独为这个账号设的',
+    accountDevices: '这个账号的设备',
+    accountNoDevices: '现在没有设备。',
+    timelineLead: '人做过的操作保留 180 天，设备发生过的事保留 90 天，最近的在前。',
+    timelineDone: '人做的',
+    timelineHappened: '设备发生的',
+    timelineWho: '谁或哪台设备',
+    timelineSelf: '用户自己',
+    export: '导出',
+    exportHas: '把这个账号的情况存成一个 JSON 文件：账号和额度、登录网页的记录、订单、每台设备的情况和最近 100 件事、用量、最近 500 条操作记录。里面有来源 IP、邮箱和你写的备注，转给别人之前请先看一遍。',
+    exportHasNot: '没有服务的地址、密钥和登录凭证。导出这件事会记进审计日志。',
+    exportBtn: '下载 JSON',
+    deviceOf: '属于',
+    deviceMissing: '找不到这台设备',
+    deviceMissingBody: '这个门户上没有它，也没有它留下的记录。事件保留 90 天。',
+    deviceRtt: '到中继的往返',
+    deviceJoined: '加入账号',
+    deviceCert: '证书到期',
+    deviceId: '设备 ID',
+    deviceNoServices: '这台设备没有服务。',
+    serviceColWho: '谁能访问',
+    serviceColMoved: '流量',
     auditSub: (shown, total) =>
       (shown === total ? `最近 ${total} 条记录` : `筛选出 ${shown} / 最近 ${total} 条记录`) + '，保留 180 天。',
     auditColAction: '操作',
@@ -379,6 +451,8 @@ export const OPERATOR_MESSAGES: Record<Locale, OperatorMessages> = {
       'user.note': '改用户的备注',
       'user.pack': '发放流量包',
       'user.pack.delete': '收回流量包',
+      'user.export': '导出账号',
+      'admin.lookup': '查到是谁的',
       'order.create': '下单',
       'order.paid': '订单付款',
       'login.denied': '网页登录被拒绝',
@@ -393,7 +467,7 @@ export const OPERATOR_MESSAGES: Record<Locale, OperatorMessages> = {
     notAllowedDocTitle: 'Access denied',
     bannerNote: 'Privileged administrator view affecting all accounts. Service access URLs remain hidden from operators.',
     navAria: 'Admin navigation',
-    tabs: { overview: 'Overview', users: 'Users', orders: 'Orders', devices: 'All Devices', audit: 'Audit Log' },
+    tabs: { overview: 'Overview', traffic: 'Traffic', users: 'Users', orders: 'Orders', devices: 'All Devices', audit: 'Audit Log' },
     gateTitle: 'Administrator access required',
     gateBody: 'Your account does not have administrator privileges. Return to your personal console to manage your devices and services.',
     overviewSub: (since) => `Counters since ${since}. Operational relay telemetry only.`,
@@ -555,6 +629,42 @@ export const OPERATOR_MESSAGES: Record<Locale, OperatorMessages> = {
     devicesPublicCount: (open) => `${open} public`,
     devicesEmptyTitle: 'No devices yet',
     devicesEmptyBody: 'Devices will appear here after users sign them in.',
+    lookupTitle: 'Whose is it?',
+    lookupPlaceholder: 'Paste an address, a device ID or a username',
+    lookupBtn: 'Look up',
+    lookupNote: 'What you type here is not saved. Whom you found goes into the audit log.',
+    lookupNothing: 'Nothing found. Paste the whole address. An address that was replaced, or whose service was removed, can no longer be found.',
+    lookupService: 'Service',
+    lookupDevice: 'Device',
+    lookupAccount: 'Account',
+    lookupOn: 'on device',
+    lookupOf: 'belongs to account',
+    accountMissing: 'Account not found',
+    accountMissingBody: (id) => `There is no account with the ID ${id} on this hub.`,
+    accountPlan: 'Plan',
+    accountLimits: 'Limits now',
+    accountOwn: 'Set for this account alone',
+    accountDevices: 'Devices of this account',
+    accountNoDevices: 'No devices now.',
+    timelineLead: 'What people did is kept for 180 days, what happened to devices for 90. The latest comes first.',
+    timelineDone: 'Done by people',
+    timelineHappened: 'Happened to devices',
+    timelineWho: 'Who or which device',
+    timelineSelf: 'The user',
+    export: 'Export',
+    exportHas: 'Saves what the hub knows of this account as a JSON file: the account and its limits, sign-ins on the web, orders, each device with its latest 100 events, usage, and the latest 500 audit records. It has source IPs, an email address and your note in it, so read it before you pass it on.',
+    exportHasNot: 'It has no service addresses, keys or sessions. The export itself goes into the audit log.',
+    exportBtn: 'Download JSON',
+    deviceOf: 'Belongs to',
+    deviceMissing: 'Device not found',
+    deviceMissingBody: 'This hub has no such device and no records of it. Events are kept for 90 days.',
+    deviceRtt: 'Relay RTT',
+    deviceJoined: 'Joined the account',
+    deviceCert: 'Certificate expiry',
+    deviceId: 'Device ID',
+    deviceNoServices: 'This device has no services.',
+    serviceColWho: 'Who can access',
+    serviceColMoved: 'Traffic',
     auditSub: (shown, total) =>
       (shown === total ? `Latest ${total} entries` : `Showing ${shown} of ${total} entries`) + '. Retained for 180 days.',
     auditColAction: 'Action',
@@ -596,6 +706,8 @@ export const OPERATOR_MESSAGES: Record<Locale, OperatorMessages> = {
       'user.note': 'User note changed',
       'user.pack': 'Traffic pack given',
       'user.pack.delete': 'Traffic pack taken back',
+      'user.export': 'Account exported',
+      'admin.lookup': 'Looked up the owner',
       'order.create': 'Order placed',
       'order.paid': 'Order paid',
       'login.denied': 'Web login denied',

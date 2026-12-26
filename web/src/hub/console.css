@@ -340,6 +340,40 @@ a.me-chip:hover {
   color: var(--ink2);
 }
 
+/* Whose is it */
+.lookup {
+  margin-bottom: 26px;
+}
+
+.lookup .ask {
+  display: flex;
+  gap: 10px;
+}
+
+.lookup input {
+  flex: 1;
+  min-width: 0;
+}
+
+.lookup > small {
+  display: block;
+  margin-top: 8px;
+}
+
+.lookup > [role='status']:empty {
+  margin: 0;
+}
+
+.lookup li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
 /* Search & Filter Toolbar */
 .toolbar {
   display: flex;
@@ -598,7 +632,13 @@ td.n {
   .events th:nth-child(1) {
     width: 17%;
   }
-  .events td:nth-child(4) {
+  .events th:nth-last-child(2) {
+    width: 156px;
+  }
+  .around th:nth-child(3) {
+    width: 20%;
+  }
+  .events td:last-child {
     white-space: nowrap;
   }
 }
@@ -825,6 +865,11 @@ td.n {
 
 .plan > button {
   margin-top: auto;
+}
+
+.sect > .filter-pills {
+  display: flex;
+  margin-bottom: 12px;
 }
 
 /* What the traffic is narrowed to */

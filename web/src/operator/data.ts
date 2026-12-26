@@ -1,11 +1,22 @@
 // Where the operator console reads, and what it gets from there.
-import type { Held, Limits, Order } from '@/lib/types'
+import type { Device, Held, Limits, Order, Origins } from '@/lib/types'
 
 export const OVERVIEW = '/api/v1/admin/overview'
 export const USERS = '/api/v1/admin/users'
 export const ORDERS = '/api/v1/admin/orders?limit='
 export const ALL = '/api/v1/admin/devices'
 export const AUDIT = '/api/v1/admin/audit?limit='
+export const TRAFFIC = '/api/v1/admin/traffic'
+export const LOOKUP = '/api/v1/admin/lookup?q='
+
+/** What happened to a device, and around an account. How many follows. */
+export const eventsOf = (device: string): string => `${ALL}/${encodeURIComponent(device)}/events?limit=`
+export const timelineOf = (user: string): string => `${USERS}/${user}/timeline?limit=`
+/** Everything the hub keeps about an account, as a file. */
+export const exportOf = (user: string): string => `${USERS}/${user}/export`
+
+/** Any device of the hub. */
+export type Owned = Device & { owner: { id: number; login: string } }
 
 /** Traffic an account holds beyond its month. The source is the order that paid for it, or admin. */
 export interface Pack {
@@ -16,7 +27,7 @@ export interface Pack {
   source: string
 }
 
-export interface User {
+export interface User extends Partial<Origins> {
   id: number
   login: string
   name: string

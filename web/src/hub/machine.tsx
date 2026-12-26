@@ -59,17 +59,16 @@ export function Happened({ path, depth, deepen, lines }: {
   path: string
   depth: number
   deepen: (depth: number) => void
-  /** The table, for as many of the entries as are shown. */
-  lines: (shown: number) => { all: number; table: ReactNode } | null
+  /** The table, for as many of the entries as are shown. read says how many came, when all are not in it. */
+  lines: (shown: number) => { all: number; read?: number; table: ReactNode } | null
 }) {
   const { locale, t } = useMessages(INSIGHT_MESSAGES)
   const [open, setOpen] = useState(false)
   const list = lines(open ? Infinity : GLANCE)
   if (!list) return <Pending path={path + depth} />
-  if (!list.all) return <div className="card pad dim">{t.eventsNone}</div>
   return (
     <div className="card">
-      {list.table}
+      {list.all ? list.table : <p className="pad dim">{t.eventsNone}</p>}
       {!open && list.all > GLANCE ? (
         <div className="pad">
           <button type="button" onClick={() => setOpen(true)}>
@@ -77,7 +76,7 @@ export function Happened({ path, depth, deepen, lines }: {
           </button>
         </div>
       ) : (
-        <LoadMore path={path} depth={depth} count={list.all} deepen={deepen}>
+        <LoadMore path={path} depth={depth} count={list.read ?? list.all} deepen={deepen}>
           {t.loadMost}
         </LoadMore>
       )}

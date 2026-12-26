@@ -5,17 +5,24 @@ import { useState } from 'react'
 import { OPERATOR_MESSAGES } from '@/i18n/operator'
 import { useMessages, useSharedI18n } from '@/i18n/use-i18n'
 import { useHash } from '@/lib/browser'
-import { operatorRoute, type OperatorView } from '@/lib/routes'
+import { operatorRoute, type OperatorRoute } from '@/lib/routes'
+import { lately, trafficPath } from '@/lib/traffic'
 import { Frame } from '@/hub/frame'
 import { FEW } from '@/hub/pieces'
-import { useMe } from '@/hub/store'
+import { useMe, useSlot } from '@/hub/store'
+import { TrafficView } from '@/hub/traffic'
 import { ShieldIcon } from '@/parts/icons'
-import { ALL, AUDIT, ORDERS, OVERVIEW, USERS } from './data'
+import { AccountView } from './account'
+import { ALL, AUDIT, eventsOf, ORDERS, OVERVIEW, timelineOf, TRAFFIC, USERS, type Owned, type Users } from './data'
+import { DeviceView } from './device'
 import { OrdersView } from './orders'
 import { AuditView, DevicesView, OverviewView, UsersView } from './views'
 
-const TAB_DEFS: [view: OperatorView, href: string][] = [
+type Tab = Exclude<OperatorRoute['view'], 'user' | 'device'>
+
+const TAB_DEFS: [view: Tab, href: string][] = [
   ['overview', '#/'],
+  ['traffic', '#/traffic'],
   ['users', '#/users'],
   ['orders', '#/orders'],
   ['devices', '#/devices'],
@@ -25,16 +32,38 @@ const TAB_DEFS: [view: OperatorView, href: string][] = [
 export function Operator() {
   const { t } = useMessages(OPERATOR_MESSAGES)
   const hash = useHash() ?? ''
-  const view = operatorRoute(hash)
+  const route = operatorRoute(hash)
+  const { view } = route
+  const tab: Tab = view === 'user' ? 'users' : view === 'device' ? 'devices' : view
   const [depth, setDepth] = useState(FEW)
   const [sold, setSold] = useState(FEW)
-  const needs = {
-    overview: [OVERVIEW],
-    users: [USERS],
-    orders: [ORDERS + sold, USERS],
-    devices: [ALL],
-    audit: [AUDIT + depth, USERS],
-  }[view]
+  const [told, setTold] = useState(FEW)
+  const users = useSlot<Users>(USERS).data?.users
+  const devices = useSlot<{ devices: Owned[] }>(ALL).data?.devices
+  const device = route.view === 'device' ? devices?.find((d) => d.id === route.id) : undefined
+  const name = route.view === 'user' ? users?.find((u) => String(u.id) === route.id)?.login : device?.name
+
+  const needs = ((): string[] => {
+    switch (route.view) {
+      case 'overview':
+        return [OVERVIEW]
+      case 'users':
+        return [USERS]
+      case 'orders':
+        return [ORDERS + sold, USERS]
+      case 'devices':
+        return [ALL]
+      case 'audit':
+        return [AUDIT + depth, USERS]
+      case 'traffic':
+        // The names of what it is narrowed to, where it moved nothing and so does not say them itself.
+        return [trafficPath(TRAFFIC, route.look), ...(route.look.user ? [USERS] : []), ...(route.look.device || route.look.service ? [ALL] : [])]
+      case 'user':
+        return [USERS, ALL, timelineOf(route.id) + told, trafficPath(TRAFFIC, { span: 'hour', user: route.id })]
+      case 'device':
+        return [ALL, eventsOf(route.id) + told, trafficPath(TRAFFIC, lately(route.id, !!devices && !device))]
+    }
+  })()
 
   return (
     <Frame
@@ -43,11 +72,11 @@ export function Operator() {
       here={'/admin' + hash}
       defaultTitle={t.pageTitle}
       navLabel={t.navAria}
-      title={(me) => (me.admin ? `${t.tabs[view]} · ${t.pageTitle}` : t.notAllowedDocTitle)}
+      title={(me) => (me.admin ? `${name ? name + ' · ' : ''}${t.tabs[tab]} · ${t.pageTitle}` : t.notAllowedDocTitle)}
       needs={(me) => (me.admin ? needs : [])}
       tabs={(me) =>
         me.admin
-          ? TAB_DEFS.map(([v, href]) => ({ href, text: t.tabs[v], current: v === view }))
+          ? TAB_DEFS.map(([v, href]) => ({ href, text: t.tabs[v], current: v === tab }))
           : []
       }
       switchLink={() => ({ href: '/app', text: t.backToConsole, kind: 'account' })}
@@ -58,14 +87,29 @@ export function Operator() {
             <ShieldIcon className="icon-sm" />
             <span>{t.bannerNote}</span>
           </div>
-          {view === 'users' ? (
+          {route.view === 'users' ? (
             <UsersView />
-          ) : view === 'orders' ? (
+          ) : route.view === 'user' ? (
+            <AccountView key={route.id} id={route.id} depth={told} deepen={setTold} />
+          ) : route.view === 'orders' ? (
             <OrdersView depth={sold} deepen={setSold} />
-          ) : view === 'devices' ? (
+          ) : route.view === 'devices' ? (
             <DevicesView />
-          ) : view === 'audit' ? (
+          ) : route.view === 'device' ? (
+            <DeviceView key={route.id} id={route.id} depth={told} deepen={setTold} />
+          ) : route.view === 'audit' ? (
             <AuditView depth={depth} deepen={setDepth} />
+          ) : route.view === 'traffic' ? (
+            <TrafficView
+              admin
+              base={TRAFFIC}
+              look={route.look}
+              names={{
+                user: (id) => users?.find((u) => String(u.id) === id)?.login,
+                device: (id) => devices?.find((d) => d.id === id)?.name,
+                service: (id) => devices?.flatMap((d) => d.services).find((s) => s.id === id)?.name,
+              }}
+            />
           ) : (
             <OverviewView />
           )}

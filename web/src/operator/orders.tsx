@@ -5,6 +5,7 @@ import { OPERATOR_MESSAGES } from '@/i18n/operator'
 import { useMessages, useSharedI18n } from '@/i18n/use-i18n'
 import { channelOf, money, orderState, orderTitle } from '@/lib/billing'
 import { num, size, time } from '@/lib/format'
+import { toAccount } from '@/lib/routes'
 import { Blank, LoadMore, On, Stale, Table, Title } from '@/hub/pieces'
 import { useSlot } from '@/hub/store'
 import { ORDERS, USERS, type Sale, type Users } from './data'
@@ -68,7 +69,9 @@ export function OrdersView({ depth, deepen }: { depth: number; deepen: (depth: n
                         {o.bytes && o.days ? <small>{t.ordersPack(size(o.bytes), o.days)}</small> : null}
                         <small className="mono">{o.id}</small>
                       </>,
-                      logins.get(o.user) ?? 'ID ' + o.user,
+                      <a key="who" href={toAccount(o.user)}>
+                        {logins.get(o.user) ?? 'ID ' + o.user}
+                      </a>,
                       <>
                         {money(o.amount, locale)}
                         <small>{channelOf(o.channel, locale)}</small>

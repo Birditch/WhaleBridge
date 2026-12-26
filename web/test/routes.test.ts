@@ -37,6 +37,7 @@ test('a look at traffic survives the way into an address and back', () => {
     { span: 'hour', service: 'a/b #?%é&x=1', all: true },
   ] as const) {
     assert.deepEqual(accountRoute(toTraffic(look)), { view: 'traffic', look })
+    assert.deepEqual(operatorRoute(toTraffic(look)), { view: 'traffic', look })
   }
   assert.equal(toTraffic({}), '#/traffic')
 })
@@ -47,13 +48,10 @@ test('an address that asks for traffic that cannot be asks for the last day', ()
 })
 
 test('addresses of the operator console', () => {
-  assert.equal(operatorRoute(''), 'overview')
-  assert.equal(operatorRoute('#/overview'), 'overview')
-  assert.equal(operatorRoute('#/users'), 'users')
-  assert.equal(operatorRoute('#/orders'), 'orders')
-  assert.equal(operatorRoute('#/devices'), 'devices')
-  assert.equal(operatorRoute('#/audit'), 'audit')
-  assert.equal(operatorRoute('#/x'), 'overview')
+  for (const hash of ['', '#/', '#/overview', '#/x', '#/u/', '#/u/alice', '#/d/']) assert.deepEqual(operatorRoute(hash), { view: 'overview' }, hash)
+  for (const view of ['users', 'orders', 'devices', 'audit']) assert.deepEqual(operatorRoute('#/' + view), { view })
+  assert.deepEqual(operatorRoute(toAccount(2001)), { view: 'user', id: '2001' })
+  assert.deepEqual(operatorRoute(toDevice('d-1')), { view: 'device', id: 'd-1' })
   assert.deepEqual(accountRoute(toAccount(2001)), { view: 'list' }, 'no page of the account console')
   assert.deepEqual(accountRoute('#/me'), { view: 'me' })
 })

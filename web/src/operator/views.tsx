@@ -9,12 +9,12 @@ import { currentLocale } from '@/lib/browser'
 import { ago, day, ms, num, size, time } from '@/lib/format'
 import { limitName, limitValue, LIMITS } from '@/lib/billing'
 import { presence } from '@/lib/meaning'
-import type { Device } from '@/lib/types'
+import { toAccount, toDevice } from '@/lib/routes'
 import { Blank, Fact, LoadMore, On, Pending, Points, Stale, Table, Title } from '@/hub/pieces'
 import { ask, call, done, useMe, useSlot } from '@/hub/store'
 import { adjust, givePack } from './adjust'
-import { auditActionOf, auditSubject } from './audit'
-import { ALL, AUDIT, OVERVIEW, toUser, USERS, type User, type Users } from './data'
+import { auditActionOf, auditSubject, Subject } from './audit'
+import { ALL, AUDIT, OVERVIEW, toUser, USERS, type Owned, type User, type Users } from './data'
 
 interface Overview {
   since: string
@@ -190,7 +190,7 @@ const setUser = (u: User, disabled: boolean) => async () => {
   await done(disabled ? m.toastUserDisabled(u.login) : m.toastUserEnabled(u.login), USERS)
 }
 
-function toggle(u: User) {
+export function toggle(u: User) {
   const m = OPERATOR_MESSAGES[currentLocale()]
   if (u.disabled) {
     ask({
@@ -214,15 +214,25 @@ function toggle(u: User) {
 /** Whether an account has used up its month and has no pack to go on with. */
 const over = (u: User) => u.limits.quota > 0 && u.bytes >= u.limits.quota && !u.spare
 
+/** The plan of an account and until when, or that it ran out. */
+export function PlanOf({ u, plans }: { u: User; plans: Users['plans'] }) {
+  const { t } = useMessages(OPERATOR_MESSAGES)
+  return (
+    <>
+      {u.plan ? u.plan.name : <span className="dim">{t.usersNoPlan}</span>}
+      {u.plan && <small>{u.plan.until ? t.usersPlanUntil(day(u.plan.until)) : t.usersPlanForGood}</small>}
+      {u.lapsed && <On tone="warn">{t.usersLapsed(u.lapsed, plans.find((p) => p.id === u.lapsed)?.name)}</On>}
+    </>
+  )
+}
+
 function PlanCell({ u, plans }: { u: User; plans: Users['plans'] }) {
   const { locale, t } = useMessages(OPERATOR_MESSAGES)
   const own = LIMITS.filter((k) => u.own?.[k] !== undefined)
   const [is, sep] = locale === 'en' ? [': ', ', '] : ['：', '，']
   return (
     <>
-      {u.plan ? u.plan.name : <span className="dim">{t.usersNoPlan}</span>}
-      {u.plan && <small>{u.plan.until ? t.usersPlanUntil(day(u.plan.until)) : t.usersPlanForGood}</small>}
-      {u.lapsed && <On tone="warn">{t.usersLapsed(u.lapsed, plans.find((p) => p.id === u.lapsed)?.name)}</On>}
+      <PlanOf u={u} plans={plans} />
       {own.length > 0 && (
         <>
           <span className="pill acc">{t.usersOwn}</span>
@@ -233,7 +243,7 @@ function PlanCell({ u, plans }: { u: User; plans: Users['plans'] }) {
   )
 }
 
-function TrafficCell({ u }: { u: User }) {
+export function TrafficCell({ u }: { u: User }) {
   const { t } = useMessages(OPERATOR_MESSAGES)
   const quota = u.limits.quota
   return (
@@ -249,9 +259,36 @@ function TrafficCell({ u }: { u: User }) {
   )
 }
 
+/** What an administrator can do to an account. */
+export function Acts({ u, all }: { u: User; all: Users }) {
+  const { t } = useMessages(OPERATOR_MESSAGES)
+  const me = useMe()
+  return (
+    <>
+      <button type="button" aria-label={t.usersAdjustAria(u.login)} onClick={() => adjust(u, all)}>
+        {t.usersAdjustBtn}
+      </button>
+      <button type="button" aria-label={t.usersPacksAria(u.login)} onClick={() => givePack(u)}>
+        {t.usersPacksBtn}
+      </button>
+      {u.id === me.id ? (
+        <span className="dim">{t.usersSelf}</span>
+      ) : (
+        <button
+          type="button"
+          className={u.disabled ? undefined : 'risky'}
+          aria-label={u.disabled ? t.usersEnableAria(u.login) : t.usersDisableAria(u.login)}
+          onClick={() => toggle(u)}
+        >
+          {u.disabled ? t.usersEnableBtn : t.usersDisableBtn}
+        </button>
+      )}
+    </>
+  )
+}
+
 export function UsersView() {
   const { locale, t } = useMessages(OPERATOR_MESSAGES)
-  const me = useMe()
   const j = useSlot<Users>(USERS).data
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState('all')
@@ -305,7 +342,7 @@ export function UsersView() {
               key: u.id,
               cells: [
                 <>
-                  {u.login}
+                  <a href={toAccount(u.id)}>{u.login}</a>
                   <small>
                     {u.name !== u.login && u.name + ' · '}ID {u.id}
                   </small>
@@ -323,24 +360,7 @@ export function UsersView() {
                   <small>{t.usersFirstLogin(day(u.created))}</small>
                 </>,
                 <div key="acts" className="acts">
-                  <button type="button" aria-label={t.usersAdjustAria(u.login)} onClick={() => adjust(u, j)}>
-                    {t.usersAdjustBtn}
-                  </button>
-                  <button type="button" aria-label={t.usersPacksAria(u.login)} onClick={() => givePack(u)}>
-                    {t.usersPacksBtn}
-                  </button>
-                  {u.id === me.id ? (
-                    <span className="dim">{t.usersSelf}</span>
-                  ) : (
-                    <button
-                      type="button"
-                      className={u.disabled ? undefined : 'risky'}
-                      aria-label={u.disabled ? t.usersEnableAria(u.login) : t.usersDisableAria(u.login)}
-                      onClick={() => toggle(u)}
-                    >
-                      {u.disabled ? t.usersEnableBtn : t.usersDisableBtn}
-                    </button>
-                  )}
+                  <Acts u={u} all={j} />
                 </div>,
               ],
             }))}
@@ -353,10 +373,59 @@ export function UsersView() {
   )
 }
 
-export function DevicesView() {
+/** Devices, each leading to its page. owned leaves out whose they are, where that is known already. */
+export function DeviceTable({ of, owned = false }: { of: Owned[]; owned?: boolean }) {
   const { locale, t } = useMessages(OPERATOR_MESSAGES)
   const { t: shared } = useSharedI18n()
-  const devices = useSlot<{ devices: (Device & { owner: { login: string } })[] }>(ALL).data?.devices
+  const heads = [t.devicesColDevice, t.devicesColUser, t.devicesColState, t.devicesColSystem, t.devicesColServices]
+  return (
+    <Table
+      name="all"
+      heads={owned ? heads.filter((h) => h !== t.devicesColUser) : heads}
+      rows={of.map((d) => {
+        const p = presence(d, now(), locale)
+        const ready = d.services.filter((s) => s.state === 'ready').length
+        const open = d.services.filter((s) => s.mode === 'public').length
+        return {
+          key: d.id,
+          cells: [
+            <>
+              <a href={toDevice(d.id)}>{d.name}</a>
+              <small className="mono">{d.id}</small>
+            </>,
+            ...(owned
+              ? []
+              : [
+                  <a key="owner" href={toAccount(d.owner.id)}>
+                    {d.owner.login}
+                  </a>,
+                ]),
+            <>
+              <On tone={p.tone}>{p.label}</On>
+              <small>{p.more}</small>
+            </>,
+            <>
+              {d.facts?.release || d.platform || shared.common.notReported}
+              {d.version && <small>whale {d.version}</small>}
+            </>,
+            d.services.length ? (
+              <>
+                {t.devicesServicesCount(d.services.length, ready)}
+                {open > 0 && <small>{t.devicesPublicCount(open)}</small>}
+              </>
+            ) : (
+              shared.common.none
+            ),
+          ],
+        }
+      })}
+    />
+  )
+}
+
+export function DevicesView() {
+  const { locale, t } = useMessages(OPERATOR_MESSAGES)
+  const devices = useSlot<{ devices: Owned[] }>(ALL).data?.devices
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState('all')
 
@@ -372,7 +441,8 @@ export function DevicesView() {
         d.name.toLowerCase().includes(q) ||
         d.id.toLowerCase().includes(q) ||
         d.owner.login.toLowerCase().includes(q) ||
-        (d.platform || '').toLowerCase().includes(q)
+        (d.platform || '').toLowerCase().includes(q) ||
+        (d.facts?.release || '').toLowerCase().includes(q)
       )
     })
   }, [devices, query, filter])
@@ -400,41 +470,7 @@ export function DevicesView() {
           />
           {filtered.length ? (
             <div className="card">
-              <Table
-                name="all"
-                heads={[t.devicesColDevice, t.devicesColUser, t.devicesColState, t.devicesColSystem, t.devicesColServices]}
-                rows={filtered.map((d) => {
-                  const p = presence(d, now(), locale)
-                  const ready = d.services.filter((s) => s.state === 'ready').length
-                  const open = d.services.filter((s) => s.mode === 'public').length
-                  return {
-                    key: d.id,
-                    cells: [
-                      <>
-                        {d.name}
-                        <small className="mono">{d.id}</small>
-                      </>,
-                      d.owner.login,
-                      <>
-                        <On tone={p.tone}>{p.label}</On>
-                        <small>{p.more}</small>
-                      </>,
-                      <>
-                        {d.platform || shared.common.notReported}
-                        {d.version && <small>whale {d.version}</small>}
-                      </>,
-                      d.services.length ? (
-                        <>
-                          {t.devicesServicesCount(d.services.length, ready)}
-                          {open > 0 && <small>{t.devicesPublicCount(open)}</small>}
-                        </>
-                      ) : (
-                        shared.common.none
-                      ),
-                    ],
-                  }
-                })}
-              />
+              <DeviceTable of={filtered} />
             </div>
           ) : (
             <div className="card pad dim">{t.noMatchingRows}</div>
@@ -459,7 +495,7 @@ function auditCategory(action: string): string {
   if (action.startsWith('device.')) return 'device'
   if (action.startsWith('service.')) return 'service'
   if (action.startsWith('key.')) return 'key'
-  if (action.startsWith('user.')) return 'user'
+  if (action.startsWith('user.') || action.startsWith('admin.')) return 'user'
   if (action.startsWith('order.')) return 'order'
   return 'other'
 }
@@ -490,6 +526,7 @@ export function AuditView({ depth, deepen }: { depth: number; deepen: (depth: nu
       return (
         actor.toLowerCase().includes(q) ||
         e.subject.toLowerCase().includes(q) ||
+        auditSubject(e, (id) => userMap.get(id) ?? '').toLowerCase().includes(q) ||
         e.origin.toLowerCase().includes(q) ||
         e.action.toLowerCase().includes(q) ||
         actionLabel.toLowerCase().includes(q)
@@ -533,8 +570,10 @@ export function AuditView({ depth, deepen }: { depth: number; deepen: (depth: nu
                   key: `${e.at}-${e.user}-${e.action}-${e.subject}-${i}`,
                   cells: [
                     auditActionOf(e.action, locale) ?? <code>{e.action}</code>,
-                    who(e.user),
-                    <code key="on">{auditSubject(e, who)}</code>,
+                    <a key="who" href={toAccount(e.user)}>
+                      {who(e.user)}
+                    </a>,
+                    <Subject key="on" e={e} who={who} />,
                     <code key="from">{e.origin}</code>,
                     time(e.at),
                   ],

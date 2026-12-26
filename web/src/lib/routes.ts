@@ -72,11 +72,21 @@ export function accountRoute(hash: string): AccountRoute {
   return { view: 'list' }
 }
 
-export type OperatorView = 'overview' | 'users' | 'orders' | 'devices' | 'audit'
+const LISTS = ['users', 'orders', 'devices', 'audit'] as const
 
-export function operatorRoute(hash: string): OperatorView {
-  const [a] = parts(hash)
-  return a === 'users' || a === 'orders' || a === 'devices' || a === 'audit' ? a : 'overview'
+export type OperatorRoute =
+  | { view: 'overview' | (typeof LISTS)[number] }
+  | { view: 'traffic'; look: Look }
+  | { view: 'user'; id: string }
+  | { view: 'device'; id: string }
+
+export function operatorRoute(hash: string): OperatorRoute {
+  const [a, id] = parts(hash)
+  const [page, query] = a.split('?')
+  if (page === 'traffic') return { view: 'traffic', look: lookOf(query) }
+  if (a === 'u' && /^\d{1,19}$/.test(id)) return { view: 'user', id }
+  if (a === 'd' && id) return { view: 'device', id }
+  return { view: LISTS.find((v) => v === a) ?? 'overview' }
 }
 
 export const toDevice = (id: string): string => '#/d/' + encodeURIComponent(id)
