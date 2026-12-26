@@ -171,7 +171,14 @@ type StatusSeen struct {
 	Usage struct {
 		Period string `json:"period"`
 		Bytes  int64  `json:"bytes"`
+		Spare  int64  `json:"spare"` // what the account's traffic packs still hold. A hub before billing does not say
 	} `json:"usage"`
+	// Plan is the plan the account holds, when it holds one. No end date:
+	// whoever runs the hub gave it for good.
+	Plan *struct {
+		Name  string `json:"name"`
+		Until string `json:"until"`
+	} `json:"plan"`
 }
 
 func (m *Machine) Status(ctx context.Context) (*StatusSeen, error) {

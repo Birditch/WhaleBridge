@@ -24,6 +24,11 @@ type hubStore struct {
 // hubSchemaVersion is the layout of the tables below. A database of an older
 // layout is brought up to it when the hub starts, see migrate.go; one of a
 // newer layout is refused.
+//
+// The tables of plans, packs and orders (wb_accounts, wb_packs, wb_orders)
+// came after layout 2 and did not change its number: they stand beside the
+// older tables and change none of them, so a program from before them starts
+// on the same database and simply does not look at them.
 const hubSchemaVersion = "2"
 
 const Schema = `
@@ -42,7 +47,16 @@ CREATE TABLE IF NOT EXISTS wb_services (id TEXT PRIMARY KEY, uid BIGINT NOT NULL
 CREATE TABLE IF NOT EXISTS wb_totals (route TEXT PRIMARY KEY, up BIGINT NOT NULL, down BIGINT NOT NULL, streams BIGINT NOT NULL);
 CREATE TABLE IF NOT EXISTS wb_usage (uid BIGINT NOT NULL, period TEXT NOT NULL, bytes BIGINT NOT NULL, PRIMARY KEY (uid, period));
 CREATE TABLE IF NOT EXISTS wb_audit (at BIGINT NOT NULL, uid BIGINT NOT NULL, action TEXT NOT NULL, subject TEXT NOT NULL, origin TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS wb_accounts (uid BIGINT PRIMARY KEY, plan TEXT NOT NULL DEFAULT '', plan_until BIGINT NOT NULL DEFAULT 0,
+ own TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS wb_packs (id TEXT PRIMARY KEY, uid BIGINT NOT NULL, bytes BIGINT NOT NULL, used BIGINT NOT NULL DEFAULT 0,
+ created BIGINT NOT NULL, expires BIGINT NOT NULL, source TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS wb_orders (id TEXT PRIMARY KEY, uid BIGINT NOT NULL, kind TEXT NOT NULL, product TEXT NOT NULL, title TEXT NOT NULL,
+ months BIGINT NOT NULL, bytes BIGINT NOT NULL DEFAULT 0, days BIGINT NOT NULL DEFAULT 0, amount BIGINT NOT NULL, channel TEXT NOT NULL,
+ status TEXT NOT NULL, trade TEXT NOT NULL DEFAULT '', created BIGINT NOT NULL, paid BIGINT NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS wb_audit_at ON wb_audit (at);
+CREATE INDEX IF NOT EXISTS wb_packs_uid ON wb_packs (uid);
+CREATE INDEX IF NOT EXISTS wb_orders_uid ON wb_orders (uid, created);
 CREATE INDEX IF NOT EXISTS wb_sessions_uid ON wb_sessions (uid);
 CREATE INDEX IF NOT EXISTS wb_keys_uid ON wb_keys (uid);
 CREATE INDEX IF NOT EXISTS wb_devices_uid ON wb_devices (uid);

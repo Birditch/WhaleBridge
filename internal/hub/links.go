@@ -317,7 +317,7 @@ func (h *Hub) enter(w http.ResponseWriter, r *http.Request) {
 		defer h.Mu.RUnlock()
 		return h.links[link] == route
 	}
-	if why := g.Carry(t, c, cfg.Limits.Streams, current, nil); why != 0 {
+	if why := g.Carry(t, c, h.Streams(route), current, nil); why != 0 {
 		// Nothing has gone either way yet, so the answer is still plain HTTP.
 		status, text := declined(why)
 		if !current() {

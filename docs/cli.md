@@ -502,7 +502,7 @@ JSON 的主要字段：
 | `offered`、`skipped`、`autoUpdate`、`managed` | 门户提供的新版本、被跳过的版本、是否自动更新、由哪个包管理器管理 |
 | `awake` | macOS：`mains` 或 `never`（允许闲置睡眠） |
 | `tunnel` | 门户给网页服务用的域名，没有配置时不出现 |
-| `usage` | 本月流量：`period`、`bytes`、`quota` |
+| `usage` | 本月流量：`period`、`bytes`、`quota`（这个账号自己的每月额度，0 是不限）；账号有流量包时有 `spare`（流量包里还剩的字节数）；有套餐时有 `plan`（套餐的名字）和 `planUntil`（到期时间，长期有效的没有这一项） |
 | `problem`、`reason` | 问不到门户时的原因和它的代码 |
 
 `reason` 的取值：`unreachable`、`device_removed`、`device_revoked`、`account_disabled`、`unverified`、`clock`、`rate_limited`、`busy`、`unavailable`、`upgrade_required`、`state`、`error`。

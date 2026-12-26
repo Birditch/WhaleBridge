@@ -259,6 +259,13 @@ func byHand(args []string) error {
 			if len(p.Aliases) > 0 {
 				fmt.Printf("以前的地址 %s：登录过的电脑在这些地址上照常被认可，页面转到现在的地址\n", strings.Join(p.Aliases, "、"))
 			}
+			if open, plans, packs := p.Shop(); open || plans+packs > 0 {
+				how := "没有接入支付平台：只能由管理员发给账号"
+				if open {
+					how = "已接入易支付：账号可以在网页上购买"
+				}
+				fmt.Printf("套餐 %d 个，流量包 %d 个，%s\n", plans, packs, how)
+			}
 		}
 		return nil
 	case "health", "diagnose":

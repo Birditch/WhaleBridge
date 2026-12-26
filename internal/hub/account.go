@@ -29,17 +29,18 @@ func (c *hubCall) me() {
 		}
 	}
 	used, period := h.Usage[u.ID], h.Period
+	now := time.Now()
+	spare := h.spare(u.ID, now)
 	h.Mu.RUnlock()
 	var keys int
 	if h.Store.Row([]any{&keys}, "SELECT COUNT(*) FROM wb_keys WHERE uid = ?", u.ID) != nil {
 		c.fail(errUnavailable)
 		return
 	}
-	l := c.cfg.Limits
 	c.json(200, map[string]any{"id": u.ID, "login": u.Login, "name": u.Name, "avatar": u.Avatar, "admin": c.cfg.admin(&u),
-		"limits": map[string]any{"devices": l.Devices, "services": l.Services, "keys": l.Keys, "streams": l.Streams, "quota": l.Quota, "rate": l.Rate},
-		"usage":  map[string]any{"devices": devices, "services": services, "keys": keys, "bytes": used, "period": period},
-		"hub":    c.cfg.Origin, "relay": c.cfg.Relay, "tunnel": c.cfg.Tunnel.Domain})
+		"limits": limitsView(c.cfg.allowance(&u, now)), "plan": planView(c.cfg, &u, now),
+		"usage": map[string]any{"devices": devices, "services": services, "keys": keys, "bytes": used, "period": period, "spare": spare},
+		"hub":   c.cfg.Origin, "relay": c.cfg.Relay, "tunnel": c.cfg.Tunnel.Domain})
 }
 
 func (c *hubCall) listDevices() {

@@ -6,6 +6,7 @@ import (
 	"crypto/subtle"
 	"crypto/x509"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -27,6 +28,14 @@ type hubUser struct {
 	Login, Name, Avatar string
 	Created, Seen       time.Time
 	Disabled            bool
+	// Plan is the plan the account holds, by its id in hub.yaml, until
+	// PlanUntil; a plan without an end was given by an administrator. Own is
+	// what an administrator set for this account alone, and Note is theirs
+	// too: a line about the account that only administrators see.
+	Plan      string
+	PlanUntil time.Time
+	Own       *Grant
+	Note      string
 }
 
 // Device is one enrolled computer, server or other machine of an account.
@@ -112,10 +121,12 @@ type Hub struct {
 	totals   map[string]hubCount         // traffic already written down, per route
 	marks    map[*tunnel.Tunnel]hubCount // how much of a live counter that includes
 	dirty    map[string]bool
-	Period   string          // the month usage is counted for, as 2006-01
-	Usage    map[int64]int64 // bytes each account has moved in it
-	Owed     map[int64]bool  // accounts whose usage has changed since it was written down
-	capped   map[int64]bool  // accounts over their quota, whose streams have been closed
+	Period   string                   // the month usage is counted for, as 2006-01
+	Usage    map[int64]int64          // bytes each account has moved in it
+	Owed     map[int64]bool           // accounts whose usage has changed since it was written down
+	capped   map[int64]bool           // accounts over their quota, whose streams have been closed
+	packs    map[int64][]*trafficPack // traffic beyond the month's allowance, per account, soonest to end first
+	spent    map[string]bool          // packs whose use has changed since it was written down
 
 	web      *http.Server
 	site     *webui.Site            // the pages
@@ -203,7 +214,7 @@ func openHub(cfg *hubSettings, relay *tunnel.Settings, dir string, svc *tunnel.S
 		Users: map[int64]*hubUser{}, Devices: map[string]*Device{}, Services: map[string]*Service{},
 		links: map[string]string{}, hosts: map[string]string{},
 		totals: map[string]hubCount{}, marks: map[*tunnel.Tunnel]hubCount{}, dirty: map[string]bool{},
-		Usage: map[int64]int64{}, Owed: map[int64]bool{}, capped: map[int64]bool{},
+		Usage: map[int64]int64{}, Owed: map[int64]bool{}, capped: map[int64]bool{}, packs: map[int64][]*trafficPack{}, spent: map[string]bool{},
 		Flows: map[string]hubFlow{}, Grants: map[string]*hubGrant{}, Polls: map[string]*hubGrant{}, Tickets: map[string]*Ticket{},
 		Replays: map[string]time.Time{}, passes: map[string]*hubPass{}, probing: map[string]bool{},
 		keyHits: map[string]keyHit{}, dlByIP: map[string]int{}, stop: make(chan struct{}),
@@ -253,6 +264,46 @@ func (h *Hub) restore() error {
 		h.Users[u.ID] = u
 		return nil
 	}, "SELECT id, login, name, avatar, created, seen, disabled FROM wb_users"); e != nil {
+		return e
+	}
+	if e := st.rows(func(r *sql.Rows) error {
+		var uid, until int64
+		var plan, own, note string
+		if e := r.Scan(&uid, &plan, &until, &own, &note); e != nil {
+			return e
+		}
+		u := h.Users[uid]
+		if u == nil {
+			return nil
+		}
+		u.Plan, u.Note = plan, note
+		if until != 0 {
+			u.PlanUntil = time.Unix(until, 0).UTC()
+		}
+		if own != "" {
+			g := &Grant{}
+			// What cannot be read gives nothing: the limits everybody has apply.
+			if json.Unmarshal([]byte(own), g) == nil && g.valid() && !g.empty() {
+				u.Own = g
+			}
+		}
+		return nil
+	}, "SELECT uid, plan, plan_until, own, note FROM wb_accounts"); e != nil {
+		return e
+	}
+	now := time.Now()
+	if e := st.rows(func(r *sql.Rows) error {
+		p := &trafficPack{}
+		var created, expires int64
+		if e := r.Scan(&p.ID, &p.User, &p.Bytes, &p.Used, &created, &expires, &p.Source); e != nil {
+			return e
+		}
+		p.Created, p.Expires = time.Unix(created, 0).UTC(), time.Unix(expires, 0).UTC()
+		if p.left(now) > 0 {
+			h.keep(p)
+		}
+		return nil
+	}, "SELECT id, uid, bytes, used, created, expires, source FROM wb_packs ORDER BY expires, id"); e != nil {
 		return e
 	}
 	if e := st.rows(func(r *sql.Rows) error {

@@ -102,12 +102,16 @@ func (h *Hub) AddService(u *hubUser, device string, ask ServiceAsk, origin strin
 	h.Mu.RLock()
 	taken := slices.ContainsFunc(d.services, func(s *Service) bool { return s.Name == ask.Name })
 	n := len(d.services)
+	most := cfg.Limits.Services
+	if u := h.Users[d.User]; u != nil {
+		most = cfg.allowance(u, time.Now()).Services
+	}
 	h.Mu.RUnlock()
 	switch {
 	case taken:
 		return nil, refusal(409, "conflict", "这台设备已经有一个叫 "+ask.Name+" 的服务。")
-	case n >= cfg.Limits.Services:
-		return nil, refusal(409, "quota", fmt.Sprintf("每台设备最多 %d 个服务，请先移除不用的。", cfg.Limits.Services))
+	case n >= most:
+		return nil, refusal(409, "quota", fmt.Sprintf("每台设备最多 %d 个服务，请先移除不用的。", most))
 	case h.room() <= 0:
 		return nil, refusal(409, "quota", "服务器的容量已满，暂时不能增加新的服务。")
 	}

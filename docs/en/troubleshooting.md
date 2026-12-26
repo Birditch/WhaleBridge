@@ -48,7 +48,7 @@ For everyday use see the [guide](guide.md), for the options of each command see 
 | 可以访问 (Reachable) | This device's side is fine. If the other side still cannot connect, see [Other devices cannot connect](#other-devices-cannot-connect) |
 | 目标没有在运行（… 连不上）。启动那个程序就会接上 (The target is not running (… cannot be reached). It connects once that program is started) | See [The target is not running](#the-target-is-not-running) |
 | 已暂停（whale service enable … 恢复） (Paused (whale service enable … resumes it)) | Run the command in the parentheses, or resume it in the console |
-| 账号本月的流量额度已经用完，下个月恢复 (The account's traffic quota for this month is used up; it is restored next month) | The hub's operator has set a quota. It is counted by UTC month |
+| 账号本月的流量额度已经用完，下个月恢复 (The account's traffic quota for this month is used up; it is restored next month) | The hub's operator has set a quota. It is counted by UTC month. Where the hub sells traffic packs or plans, buying one under “Plan & Usage” (套餐与用量) in the console restores service at once, without waiting for next month |
 | 这台电脑还没有说它接到哪里：whale service update … --target 主机:端口 (This computer has not said where it leads yet: whale service update … --target host:port) | This happens after changing computers or losing the state, because the hub does not know the target. Run the command given |
 | 这台电脑还没有把它接上，后台服务正在处理 (This computer has not connected it yet; the background service is working on it) | Wait a minute. If it stays like this, look at `whale logs` |
 | 这台设备没有连上中继 (This device is not connected to the relay) | Solve the state of the device first |
@@ -166,7 +166,7 @@ WhaleBridge does not need to be restarted after the program has started.
 | 426 | 这个地址只接受 WebSocket 连接，不能在浏览器里直接打开。请把它填进要连接这个服务的应用里。 (This address only accepts WebSocket connections and cannot be opened directly in a browser. Enter it in the application that is to connect to this service.) | Not a fault. Every `/t/…` address is answered like this, so a browser cannot be used to check whether an address is right |
 | 404 | 这个地址无效，或者已经被更换。 (This address is invalid, or has been replaced.) | Get the current address with `whale service address` |
 | 403 | 这个地址已暂停使用。 (This address is paused.) | Resume the service. It is the same when the account has been disabled |
-| 403 | 这个地址所属的账号本月的流量额度已经用完。 (The account this address belongs to has used up its traffic quota for this month.) | It is restored next month, or contact the hub's operator |
+| 403 | 这个地址所属的账号本月的流量额度已经用完。 (The account this address belongs to has used up its traffic quota for this month.) | It is restored next month; it is restored at once when the account buys a traffic pack or a plan, or the operator raises its quota |
 | 429 | 这个地址上同时进行的连接太多了。 (Too many simultaneous connections on this address.) | Close connections that are not in use |
 | 429 | 请求过于频繁，请稍后再试。 (Requests are too frequent, please try again later.) | Wait a minute, and check whether some program keeps retrying a wrong address |
 | 502 | 设备在线，但它上面的这个服务没有运行。 (The device is online, but this service on it is not running.) | See [The target is not running](#the-target-is-not-running) |

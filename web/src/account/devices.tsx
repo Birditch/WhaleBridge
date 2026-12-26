@@ -1,4 +1,5 @@
 'use client'
+import type { ReactNode } from 'react'
 import { ACCOUNT_MESSAGES } from '@/i18n/account'
 import { useMessages, useSharedI18n } from '@/i18n/use-i18n'
 import { now } from '@/lib/api'
@@ -29,10 +30,39 @@ export function Missing({ what }: { what: string }) {
   )
 }
 
+function More() {
+  const { t } = useMessages(ACCOUNT_MESSAGES)
+  return <a href="#/billing">{t.usageMore}</a>
+}
+
+/** The traffic of the month against its limit, and what is left in packs. */
+export function Traffic() {
+  const { t } = useMessages(ACCOUNT_MESSAGES)
+  const { usage: u, limits } = useMe()
+  const q = limits.quota
+  return (
+    <>
+      {q ? `${size(u.bytes)} / ${size(q)}` : size(u.bytes)}
+      {q > 0 && (
+        <meter
+          min={0}
+          max={q}
+          low={q * 0.8}
+          high={q * 0.95}
+          optimum={0}
+          value={Math.min(u.bytes, q)}
+          aria-label={t.usageQuotaAria}
+        />
+      )}
+      <small>{q ? t.usageQuotaHint : t.usageUnlimitedHint}</small>
+      {u.spare > 0 && <small>{t.usageSpare(size(u.spare))}</small>}
+    </>
+  )
+}
+
 function Usage() {
   const { locale, t } = useMessages(ACCOUNT_MESSAGES)
   const { usage: u, limits: l } = useMe()
-  const q = l.quota
   return (
     <dl className="card use">
       <div>
@@ -49,36 +79,28 @@ function Usage() {
       <div>
         <dt>{t.usageTraffic(u.period)}</dt>
         <dd>
-          {q ? `${size(u.bytes)} / ${size(q)}` : size(u.bytes)}
-          {q > 0 && (
-            <meter
-              min={0}
-              max={q}
-              low={q * 0.8}
-              high={q * 0.95}
-              optimum={0}
-              value={Math.min(u.bytes, q)}
-              aria-label={t.usageQuotaAria}
-            />
-          )}
-          <small>{q ? t.usageQuotaHint : t.usageUnlimitedHint}</small>
+          <Traffic />
+          <small>
+            <More />
+          </small>
         </dd>
       </div>
     </dl>
   )
 }
 
-function Spent() {
+/** Says that the month's traffic is used up, whether packs carry the account on, and what can be done. */
+export function Spent({ children }: { children: ReactNode }) {
   const { t } = useMessages(ACCOUNT_MESSAGES)
   const { limits, usage } = useMe()
+  if (!limits.quota || usage.bytes < limits.quota) return null
+  const on = usage.spare > 0
   return (
-    limits.quota > 0 &&
-    usage.bytes >= limits.quota && (
-      <div className="note err">
-        <b>{t.quotaExhaustedTitle}</b>
-        {t.quotaExhaustedBody}
-      </div>
-    )
+    <div className={on ? 'note' : 'note err'}>
+      <b>{on ? t.quotaOnPacksTitle : t.quotaExhaustedTitle}</b>
+      {on ? t.quotaOnPacksBody(size(usage.spare)) : t.quotaExhaustedBody}
+      {children && <p>{children}</p>}
+    </div>
   )
 }
 
@@ -252,7 +274,9 @@ export function ListView() {
     <div>
       <Title>{t.titles.list}</Title>
       <Stale paths={[DEVICES]} />
-      <Spent />
+      <Spent>
+        <More />
+      </Spent>
       {devices.length ? (
         <>
           <Usage />
@@ -304,7 +328,9 @@ export function DeviceView({ id }: { id: string }) {
         {d.name}
       </Title>
       <Stale paths={[DEVICES]} />
-      <Spent />
+      <Spent>
+        <More />
+      </Spent>
       {d.vacant && (
         <div className="note warn">
           <b>{t.vacantBannerTitle}</b>

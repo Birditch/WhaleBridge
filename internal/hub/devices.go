@@ -116,8 +116,8 @@ func (h *Hub) enrol(u *hubUser, ask enrolAsk, origin string) (*Device, []byte, *
 	taken := d == nil && h.owned(u.ID, name) != nil
 	held := d != nil && d.Fingerprint != ""
 	n := h.count(u.ID)
+	limit := h.Cfg.Load().allowance(u, time.Now()).Devices
 	h.Mu.RUnlock()
-	limit := h.Cfg.Load().Limits.Devices
 	switch {
 	case ask.place != "" && d == nil:
 		return nil, nil, refusal(404, "not_found", "你批准时的那台设备刚刚被移除了。请重新运行 whale login。")

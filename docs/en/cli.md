@@ -550,7 +550,7 @@ The main JSON fields:
 | `offered`, `skipped`, `autoUpdate`, `managed` | The new version offered by the hub, the version that was skipped, whether updates are automatic, which package manager manages it |
 | `awake` | macOS: `mains` or `never` (idle sleep is allowed) |
 | `tunnel` | The domain the hub uses for web services; absent when not configured |
-| `usage` | Traffic this month: `period`, `bytes`, `quota` |
+| `usage` | Traffic this month: `period`, `bytes`, `quota` (this account's own monthly quota; 0 means no limit); `spare` when the account holds traffic packs (the bytes left in them); `plan` (the plan's name) and `planUntil` (when it ends; absent for a plan with no end date) when it holds a plan |
 | `problem`, `reason` | Why the hub could not be asked, and the code for it |
 
 Values of `reason`: `unreachable`, `device_removed`, `device_revoked`, `account_disabled`, `unverified`, `clock`, `rate_limited`, `busy`, `unavailable`, `upgrade_required`, `state`, `error`.
