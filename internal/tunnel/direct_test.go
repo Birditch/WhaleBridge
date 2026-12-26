@@ -1372,9 +1372,10 @@ func TestSeats(t *testing.T) {
 	// Three are without a way, one after the other. The one that has been so
 	// the longest goes for the newcomer, and only that one: the others may be
 	// back in a moment, as after a change of network.
+	// Apart by more than a clock steps: on Windows that is some 16 ms.
 	for _, i := range []int{5, 9, 2} {
 		leaves[i]()
-		time.Sleep(5 * time.Millisecond)
+		time.Sleep(50 * time.Millisecond)
 	}
 	if !rt.seatable(session(sessionsMost)) {
 		t.Fatal("有会话没有路了，应当腾得出位置")
