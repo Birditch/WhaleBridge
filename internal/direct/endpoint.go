@@ -29,6 +29,9 @@ const (
 	// settle is how long, after the first address answered, others are waited
 	// for so the nearest can be taken.
 	settle = 30 * time.Millisecond
+	// straggler is the least a second family of addresses is waited for once
+	// the first has answered the relay's question.
+	straggler = 60 * time.Millisecond
 )
 
 // Endpoint is one UDP socket and everything that is spoken on it: the
@@ -86,8 +89,12 @@ func (ep *Endpoint) Close() {
 // Port is the port the socket is bound to on this machine.
 func (ep *Endpoint) Port() uint16 { return ep.local.Port() }
 
-func (ep *Endpoint) send(p []byte, to netip.AddrPort) {
-	_, _ = ep.tr.WriteTo(p, net.UDPAddrFromAddrPort(to)) // a probe or a question that is not sent is one that was lost
+func (ep *Endpoint) send(p []byte, to netip.AddrPort) bool {
+	// A probe or a question that is not sent is one that was lost. Whoever
+	// asks a whole family of addresses this machine has no way to wants to
+	// know all the same.
+	_, e := ep.tr.WriteTo(p, net.UDPAddrFromAddrPort(to))
+	return e == nil
 }
 
 // listen takes what arrives on the socket and is no part of a connection.
@@ -127,7 +134,9 @@ func (ep *Endpoint) listen(ctx context.Context) {
 	}
 }
 
-// ask puts the question to one address of the relay until it is answered.
+// ask puts the question to one address of the relay until it is answered. It
+// gives up at once where the question cannot even be sent: an address of a
+// family this machine has no route for.
 func (ep *Endpoint) ask(ctx context.Context, relay netip.AddrPort) (at netip.AddrPort, ok bool) {
 	p, id := request()
 	ch := make(chan netip.AddrPort, 1)
@@ -139,8 +148,10 @@ func (ep *Endpoint) ask(ctx context.Context, relay netip.AddrPort) (at netip.Add
 		delete(ep.asking, id)
 		ep.mu.Unlock()
 	}()
-	for pause := 150 * time.Millisecond; ; pause *= 2 {
-		ep.send(p, relay)
+	for pause, first := 150*time.Millisecond, true; ; pause, first = pause*2, false {
+		if !ep.send(p, relay) && first {
+			return at, false
+		}
 		timer := time.NewTimer(pause)
 		select {
 		case at = <-ch:
@@ -158,6 +169,11 @@ func (ep *Endpoint) ask(ctx context.Context, relay netip.AddrPort) (at netip.Add
 // IPv4 and over IPv6 where the relay has both. It takes at most wait, and
 // returns nothing when the relay does not answer: one that listens on no UDP
 // port, or a network that lets no UDP out.
+//
+// Once one family has answered, the other is given only a little longer
+// than that answer took. A relay that has an address of each kind is common,
+// and so is a network that carries one of the two only: there the answer
+// that never comes must not hold up the one that came.
 func (ep *Endpoint) Reflexive(ctx context.Context, relay string, wait time.Duration) []netip.AddrPort {
 	host, service, e := net.SplitHostPort(relay)
 	if e != nil {
@@ -198,9 +214,21 @@ func (ep *Endpoint) Reflexive(ctx context.Context, relay string, wait time.Durat
 		}()
 	}
 	var out []netip.AddrPort
+	begun := time.Now()
+	var enough <-chan time.Time
 	for range asked {
-		if at := <-found; at.IsValid() && !slices.Contains(out, at) {
-			out = append(out, at)
+		select {
+		case at := <-found:
+			if at.IsValid() && !slices.Contains(out, at) {
+				out = append(out, at)
+				if enough == nil {
+					rest := time.NewTimer(max(2*time.Since(begun), straggler))
+					defer rest.Stop()
+					enough = rest.C
+				}
+			}
+		case <-enough:
+			return out
 		}
 	}
 	return out

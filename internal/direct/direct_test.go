@@ -152,6 +152,31 @@ func TestRelayTellsWhereADatagramCameFrom(t *testing.T) {
 	}
 }
 
+// A relay with an address of each family, on a network that carries only
+// one of them: the family that answers is not held up by the one that never
+// will. Every meeting begins with this question.
+func TestSilentFamilyDoesNotHoldUpTheOther(t *testing.T) {
+	if list, e := net.LookupIP("localhost"); e != nil || len(list) < 2 {
+		t.Skip("这台机器上 localhost 只有一个地址，摆不出两个地址族")
+	}
+	relay, e := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	must(t, e)
+	defer relay.Close()
+	go Reflect(relay)
+	ep, e := Open("")
+	must(t, e)
+	defer ep.Close()
+	_, port, _ := net.SplitHostPort(relay.LocalAddr().String())
+	began := time.Now()
+	got := ep.Reflexive(context.Background(), net.JoinHostPort("localhost", port), 5*time.Second)
+	if len(got) != 1 || !got[0].Addr().Is4() || got[0].Port() != ep.Port() {
+		t.Fatalf("应当得到 IPv4 上的那一个地址，得到 %v", got)
+	}
+	if took := time.Since(began); took > 2*time.Second {
+		t.Fatalf("一个地址族已经回答，不该再为另一个等满限期：用了 %s", took)
+	}
+}
+
 func TestRelayAnswersNoMoreThanItWasSent(t *testing.T) {
 	relay, e := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	must(t, e)
