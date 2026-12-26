@@ -214,12 +214,16 @@ func (h *Hub) Settle(g *tunnel.Engine, final bool) {
 			if st := t.Snapshot(); st.Online && (time.Since(d.Seen) > 10*time.Minute || st.Version != "" && (st.Version != d.Version || st.Platform != d.Platform)) {
 				d.Seen = time.Now().UTC().Truncate(time.Second)
 				if st.Version != "" {
+					if d.Version != "" && d.Version != st.Version {
+						h.happened(d, eventVersion, d.Version+" → "+st.Version, "")
+					}
 					d.Version, d.Platform = st.Version, st.Platform
 				}
 				online = append(online, glimpse{d.ID, d.Platform, d.Version})
 			}
 		}
 	}
+	h.noteQuotas()
 	pending := map[string]hubCount{}
 	for route := range h.dirty {
 		pending[route] = h.totals[route]
@@ -277,6 +281,7 @@ func (h *Hub) Settle(g *tunnel.Engine, final bool) {
 	}
 	h.keepTraffic(now)
 	h.keepFacts()
+	h.keepEvents()
 	for _, d := range online {
 		// When a device was last seen is for display. A round that misses it
 		// is made up for by the next.

@@ -1072,6 +1072,9 @@ func (g *Engine) serveMonitor(t *Tunnel, c *tls.Conn, raw net.Conn, name string,
 	}
 	g.present(name, &remote)
 	t.note("info", name, "device_online", "设备上线，监测连接已建立")
+	if t.Beacon && g.dir != nil {
+		g.dir.Came(t.Name, raw.RemoteAddr().String(), old != nil)
+	}
 	t.suspectAll(true)
 	// It has just come in on a fresh connection. What it was carrying before
 	// has a few seconds to show that it is still there.
@@ -1107,6 +1110,11 @@ func (g *Engine) serveMonitor(t *Tunnel, c *tls.Conn, raw net.Conn, name string,
 	if g.ctx.Err() == nil {
 		t.fail("monitor_lost", "设备监测连接中断："+why)
 		t.suspectAll(false)
+	} else {
+		why = "中继停止或重新加载"
+	}
+	if t.Beacon && g.dir != nil {
+		g.dir.Went(t.Name, why)
 	}
 }
 

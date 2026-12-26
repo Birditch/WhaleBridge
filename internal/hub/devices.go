@@ -174,6 +174,7 @@ func (h *Hub) enrol(u *hubUser, ask enrolAsk, origin string) (*Device, []byte, *
 	}) != nil {
 		return nil, nil, errUnavailable
 	}
+	ran := d.Version
 	h.Mu.Lock()
 	d.Fingerprint, d.Expires, d.Platform, d.Version = fingerprint, expires, ask.platform, ask.version
 	h.Devices[d.ID] = d
@@ -184,6 +185,17 @@ func (h *Hub) enrol(u *hubUser, ask enrolAsk, origin string) (*Device, []byte, *
 		// device's, and what it has connected is closed now.
 		h.cut(func(_, identity string) bool { return identity == d.ID })
 		h.Audit(u.ID, "device.replace", d.ID, origin)
+	}
+	switch {
+	case held:
+		h.happened(d, eventReplaced, "另一台机器接替了它，原来的密钥失效", origin)
+	case fresh:
+		h.happened(d, eventEnrolled, "新设备", origin)
+	default:
+		h.happened(d, eventEnrolled, "重新登录，回到原来的位置", origin)
+	}
+	if ran != "" && ask.version != "" && ran != ask.version {
+		h.happened(d, eventVersion, ran+" → "+ask.version, origin)
 	}
 	h.Audit(u.ID, "device.enrol", d.ID, origin)
 	return d, cert, nil
@@ -229,8 +241,9 @@ func (h *Hub) renameDevice(u *hubUser, id, name, origin string) *hubError {
 
 // revokeDevice takes a device's key away. The machine that held it is out at
 // once. The place stays, with the services and their addresses, for the
-// machine that is enrolled in its stead.
-func (h *Hub) revokeDevice(u *hubUser, id, origin string) *hubError {
+// machine that is enrolled in its stead. how says, for the events of the
+// device, by what means it was done.
+func (h *Hub) revokeDevice(u *hubUser, id, how, origin string) *hubError {
 	h.Wmu.Lock()
 	defer h.Wmu.Unlock()
 	d, e := h.mine(u, id)
@@ -240,6 +253,7 @@ func (h *Hub) revokeDevice(u *hubUser, id, origin string) *hubError {
 	if h.Store.Exec("UPDATE wb_devices SET fingerprint = '' WHERE id = ?", id) != nil {
 		return errUnavailable
 	}
+	h.happened(d, eventRevoked, how, origin)
 	h.Mu.Lock()
 	d.Fingerprint = ""
 	h.Mu.Unlock()
@@ -248,8 +262,9 @@ func (h *Hub) revokeDevice(u *hubUser, id, origin string) *hubError {
 	return nil
 }
 
-// deleteDevice removes a device for good, with everything it offers.
-func (h *Hub) deleteDevice(u *hubUser, id, origin string) *hubError {
+// deleteDevice removes a device for good, with everything it offers. how is as
+// for revokeDevice.
+func (h *Hub) deleteDevice(u *hubUser, id, how, origin string) *hubError {
 	h.Wmu.Lock()
 	defer h.Wmu.Unlock()
 	d, e := h.mine(u, id)
@@ -300,6 +315,7 @@ func (h *Hub) deleteDevice(u *hubUser, id, origin string) *hubError {
 	}) != nil {
 		return errUnavailable
 	}
+	h.happened(d, eventRemoved, how, origin)
 	h.Mu.Lock()
 	gone[id] = holder{uid: u.ID, device: id, deviceName: d.Name}
 	delete(h.Devices, id)

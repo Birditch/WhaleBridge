@@ -102,7 +102,7 @@ func (c *hubCall) editDevice() {
 }
 
 func (c *hubCall) deleteDevice() {
-	if e := c.h.deleteDevice(c.user, c.r.PathValue("id"), c.from); e != nil {
+	if e := c.h.deleteDevice(c.user, c.r.PathValue("id"), c.means(), c.from); e != nil {
 		c.fail(e)
 		return
 	}
@@ -110,9 +110,17 @@ func (c *hubCall) deleteDevice() {
 	c.w.WriteHeader(204)
 }
 
+// means says what the caller did something to a device with.
+func (c *hubCall) means() string {
+	if c.key != nil {
+		return "用 API 密钥"
+	}
+	return "在控制台里"
+}
+
 // revokeDevice takes the key of a device away and keeps its place.
 func (c *hubCall) revokeDevice() {
-	if e := c.h.revokeDevice(c.user, c.r.PathValue("id"), c.from); e != nil {
+	if e := c.h.revokeDevice(c.user, c.r.PathValue("id"), c.means(), c.from); e != nil {
 		c.fail(e)
 		return
 	}

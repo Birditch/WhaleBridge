@@ -136,6 +136,7 @@ func (h *Hub) heard(device string, in hubapi.StatusReport, from string, now time
 		return
 	}
 	a := h.acquainted(device)
+	h.moved(d, a.called.from, a.linked, from)
 	a.called = sighting{now.Unix(), from}
 	if in.Facts != nil {
 		a.told(*in.Facts, true, now)
@@ -159,7 +160,7 @@ func (g sighting) view() any {
 	if g.at == 0 {
 		return nil
 	}
-	return map[string]any{"at": tunnel.Stamp(time.Unix(g.at, 0)), "from": g.from}
+	return map[string]any{"at": tunnel.Stamp(time.Unix(g.at, 0)), "origin": g.from}
 }
 
 // profile renders a device with what is known of its computer: for its owner,

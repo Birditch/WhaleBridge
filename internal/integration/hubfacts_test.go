@@ -183,8 +183,8 @@ type profileSeen struct {
 		At time.Time
 	}
 	Enrolled, Called *struct {
-		At   time.Time
-		From string
+		At     time.Time
+		Origin string
 	}
 }
 
@@ -214,7 +214,7 @@ func TestFirstFactsStay(t *testing.T) {
 	if p.Facts == nil || p.First == nil || p.Facts.Facts != p.First.Facts || p.Facts.Version == "" || p.Facts.System == "" || p.First.At.IsZero() {
 		t.Fatalf("登录时说的应当已经记下：%+v %+v", p.Facts, p.First)
 	}
-	if p.Enrolled == nil || p.Enrolled.From != "127.0.0.1" || time.Since(p.Enrolled.At) > time.Minute || p.Called != nil {
+	if p.Enrolled == nil || p.Enrolled.Origin != "127.0.0.1" || time.Since(p.Enrolled.At) > time.Minute || p.Called != nil {
 		t.Fatalf("登记的时间和来源不对：%+v %+v", p.Enrolled, p.Called)
 	}
 	first := *p.First
@@ -233,7 +233,7 @@ func TestFirstFactsStay(t *testing.T) {
 	if p.Facts.Release != "macOS 99.1" || p.Facts.Version != "9.9.9" || p.Facts.Locale != first.Locale || *p.First != first {
 		t.Fatalf("应当更新现在的、保留最初的，没说的一项不变：现在 %+v 最初 %+v", p.Facts, p.First)
 	}
-	if p.Called == nil || p.Called.From != "127.0.0.1" || time.Since(p.Called.At) > time.Minute {
+	if p.Called == nil || p.Called.Origin != "127.0.0.1" || time.Since(p.Called.At) > time.Minute {
 		t.Fatalf("最近一次查询的时间和来源不对：%+v", p.Called)
 	}
 	// What cannot be shown is not kept, and a hub that starts again knows all

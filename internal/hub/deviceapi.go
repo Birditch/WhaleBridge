@@ -304,13 +304,14 @@ func (m *deviceCall) renew() {
 	d.Fingerprint, d.Expires = key, expires
 	h.Mu.Unlock()
 	h.Audit(m.owner.ID, "device.renew", d.ID, m.from)
+	h.happened(d, eventRenewed, "新的证书到 "+expires.Format("2006-01-02")+" 为止", m.from)
 	m.json(200, map[string]any{"certificate": string(cert), "expires": tunnel.Stamp(expires)})
 }
 
 // leave removes the device from its owner's account for good, with what it
 // offers and the addresses of that.
 func (m *deviceCall) leave() {
-	if e := m.h.deleteDevice(m.owner, m.device, m.from); e != nil && e.Status != 404 {
+	if e := m.h.deleteDevice(m.owner, m.device, "由这台设备自己移除", m.from); e != nil && e.Status != 404 {
 		m.fail(e)
 		return
 	}
@@ -322,7 +323,7 @@ func (m *deviceCall) leave() {
 // signOut gives up the key of the calling machine. The device stays in the
 // account with what it offers, and waits for a machine to sign in as it.
 func (m *deviceCall) signOut() {
-	if e := m.h.revokeDevice(m.owner, m.device, m.from); e != nil {
+	if e := m.h.revokeDevice(m.owner, m.device, "这台设备自己退出了登录", m.from); e != nil {
 		m.fail(e)
 		return
 	}
