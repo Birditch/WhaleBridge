@@ -2,8 +2,6 @@ package integration
 
 import (
 	"encoding/json"
-	"io"
-	"net/url"
 	"strings"
 	"testing"
 
@@ -67,15 +65,12 @@ func TestLookupFindsTheOwner(t *testing.T) {
 	// an address, or the part of one that leads somewhere.
 	ask := func(q string) string {
 		t.Helper()
-		res, e := captain.Get(w.base + "/api/v1/admin/lookup?q=" + url.QueryEscape(q))
-		must(t, e)
-		defer res.Body.Close()
-		raw, e := io.ReadAll(res.Body)
-		must(t, e)
+		var raw json.RawMessage
+		code := w.do(captain, "POST", "/api/v1/admin/lookup", map[string]any{"q": q}, &raw)
 		var v lookupSeen
 		must(t, json.Unmarshal(raw, &v))
-		if res.StatusCode != 200 || v.Matches == nil {
-			t.Fatalf("查 %q 返回 %d %s", q, res.StatusCode, raw)
+		if code != 200 || v.Matches == nil {
+			t.Fatalf("查 %q 返回 %d %s", q, code, raw)
 		}
 		for _, hidden := range []string{secret, label, "tunnel.test", "/t/", "address", "host"} {
 			if strings.Contains(string(raw), hidden) {
@@ -168,20 +163,30 @@ func TestLookupIsForAdministrators(t *testing.T) {
 	alice, captain := browser(), browser()
 	r.signIn(alice, 2001, "alice", "")
 	r.signIn(captain, 1001, "captain", "")
-	const path = "/api/v1/admin/lookup?q="
+	const path = "/api/v1/admin/lookup"
+	about := func(q string) any { return map[string]any{"q": q} }
 	for _, c := range []struct {
 		who  any
 		want int
-	}{{alice, 403}, {browser(), 401}, {r.newKey(captain, "read", "manage"), 403}} {
-		if code := r.do(c.who, "GET", path+"alice", nil, nil); code != c.want {
+	}{{alice, 403}, {browser(), 401}, {r.newKey(captain, "read", "manage"), 403}, {bareBrowser{captain}, 403}} {
+		if code := r.do(c.who, "POST", path, about("alice"), nil); code != c.want {
 			t.Fatalf("不是管理员在网页里查，应当返回 %d，得到 %d", c.want, code)
 		}
+	}
+	// What is asked about may let in whoever has it: an address that takes it
+	// would have it written down along the way.
+	if code := r.do(captain, "GET", path+"?q=alice", nil, nil); code != 404 {
+		t.Fatalf("要查的内容不应能放在网址里，得到 %d", code)
 	}
 	asked := 0
 	ask := func(q string, out any) int {
 		t.Helper()
 		asked++
-		return r.do(captain, "GET", path+url.QueryEscape(q), nil, out)
+		return r.do(captain, "POST", path, about(q), out)
+	}
+	asked++
+	if code := r.do(captain, "POST", path+"?q=alice", map[string]any{}, nil); code != 422 {
+		t.Fatalf("只写在网址里不算，应当返回 422，得到 %d", code)
 	}
 	for _, q := range []string{"", " \t ", strings.Repeat("鲸", 301)} {
 		if code := ask(q, nil); code != 422 {

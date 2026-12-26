@@ -105,7 +105,9 @@ func (h *Hub) whose(cfg *hubSettings, q string) (matches []any, owners []int64) 
 	return matches, owners
 }
 
-// lookup tells an administrator whose an address, a number or a name is.
+// lookup tells an administrator whose an address, a number or a name is. What
+// is asked about stands in the body and never in the address of the request,
+// which every server on the way writes down.
 func (c *hubCall) lookup() {
 	if !c.admin() {
 		return
@@ -114,7 +116,13 @@ func (c *hubCall) lookup() {
 		c.fail(refusal(429, "rate_limited", "查找过于频繁，请稍后再试。"))
 		return
 	}
-	q := strings.TrimSpace(c.r.URL.Query().Get("q"))
+	var in struct {
+		Q string `json:"q"`
+	}
+	if !c.body(&in) {
+		return
+	}
+	q := strings.TrimSpace(in.Q)
 	if n := utf8.RuneCountInString(q); n < 1 || n > lookupLongest {
 		c.fail(refusal(422, "invalid", "请给出要查的内容，1–300 个字符：服务的地址或域名、服务或设备的 ID、账号的数字 ID 或 GitHub 用户名。"))
 		return
