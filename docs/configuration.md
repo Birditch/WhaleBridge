@@ -247,6 +247,47 @@ tunnel:
 
 `allow`、`block` 管的是能不能使用这个门户：一个账号被挡住的那一刻，名下设备的连接立即断开，效果与管理员停用它相同，登记保留，放行后自动恢复。
 
+### 套餐、流量包与收款：billing
+
+可以整节不写，门户就不卖任何东西，所有账号都按 `limits` 算。怎样定套餐、怎样接入支付平台、钱和东西怎样对上，见 [operations.md](operations.md#套餐流量包与收款)。
+
+```yaml
+billing:
+  plans:
+    - id: plus
+      name: 进阶版
+      note: 10 台设备，每月 200 GiB
+      price: 9.90
+      limits:
+        devices: 10
+        quota: 214748364800
+  packs:
+    - id: p50
+      name: 50 GiB 流量包
+      price: 5.00
+      bytes: 53687091200
+      days: 90
+  epay:
+    url: https://pay.example.com/
+    pid: "1001"
+    channels: [alipay, wxpay]
+```
+
+| 键 | 默认 | 取值 | 说明 |
+|---|---|---|---|
+| `billing.plans[].id`、`billing.packs[].id` | 必填 | 小写字母、数字、连字符，以字母或数字开头，最多 24 个 | 套餐和流量包合在一起不能重名。订单和账号上记的是它，卖出去之后不要改 |
+| `….name` | 必填 | 最多 40 个字 | 网页上显示的名字 |
+| `….note` | 空 | 最多 120 个字 | 网页上名字下面的一句说明 |
+| `….price` | 必填 | 0.01 到 99999.99，最多两位小数 | 人民币元。套餐是每月的价钱，流量包是一次的价钱 |
+| `billing.plans[].limits` | 必填，至少一项 | 同上面的 `limits`：`devices`、`services`、`keys`、`streams`、`quota`、`rate` | 持有这个套餐期间，这几项换成这里的数字，没写的跟着 `limits`。`quota: 0` 是不限流量 |
+| `billing.packs[].bytes` | 必填 | 不小于 1048576（1 MiB），字节 | 这个流量包有多少流量 |
+| `billing.packs[].days` | 必填 | 1 到 3650 | 买到之后有效多少天 |
+| `billing.epay.url` | 空 | `https://` 地址 | 易支付平台的地址。只有本机调试用的替身可以是回环地址上的 `http`。`url` 和 `pid` 要么都写，要么都不写 |
+| `billing.epay.pid` | 空 | 平台给的商户 ID | 写了就必须有 `epay.key` 和 `epay.pub` 两个文件，见[旁路文件](#旁路文件) |
+| `billing.epay.channels` | `[alipay, wxpay]` | 小写字母开头的字母数字，2 到 16 个，不重复 | 让人选的支付方式，写平台给你开通的那几种 |
+
+只写 `plans`、`packs` 而不写 `epay`：网页上看得到有哪些，但不能买，由管理员发给账号。
+
 ### 不安全的设置与提示
 
 拒绝加载的（启动失败；运行中则沿用旧配置）：
@@ -260,6 +301,15 @@ tunnel:
 | `limits` 超出范围 | `hub.yaml limits 需要 devices 1..1000、services 1..64、keys 1..100、streams 1..4096` |
 | `quota`、`rate` 不对 | `hub.yaml limits 的 quota 是每个账号每月可以经过的字节数，rate 是每条连接每秒的字节数（至少 4096），0 表示不限` |
 | `tunnel.domain` 与门户重叠 | `hub.yaml tunnel.domain 不能是门户自己的域名，也不能是它的上级域名：服务的页面要和门户分开` |
+| 套餐或流量包的 `id` 不对或重名 | `hub.yaml billing 里每个套餐和流量包要有一个不重复的 id：小写字母、数字和连字符，最多 24 个` |
+| 没有 `name`，或 `name`、`note` 太长 | `hub.yaml billing 的 <id> 请填写 name（最多 40 个字），note 最多 120 个字` |
+| `price` 不对 | `hub.yaml billing 的 <id> 请填写 price：以元为单位，最多两位小数，例如 9.90` |
+| 套餐的 `limits` 是空的或超出范围 | `hub.yaml billing 的套餐 <id> 请在 limits 里写它改变的额度：…` |
+| 流量包的 `bytes`、`days` 不对 | `hub.yaml billing 的流量包 <id> 请填写 bytes（字节数，至少 1 MiB）和 days（有效天数，1..3650）` |
+| `channels` 写法不对或重复 | `hub.yaml billing.epay.channels 请填写支付平台开通的支付方式，例如 alipay、wxpay` |
+| `epay.url` 不是 https | `hub.yaml billing.epay.url 请填写支付平台的 https 地址，例如 https://pay.example.com/` |
+| 写了 `epay` 而缺密钥文件 | `epay.key 请检查文件和读权限`（或 `epay.pub`） |
+| 密钥文件的内容不是密钥，或没写 `pid` | `hub.yaml billing.epay：…（商户私钥放在同目录的 epay.key，平台公钥放在 epay.pub）`。报错里不带文件的内容 |
 
 照常运行但会记事件的，启动时和内容变化时各记一次：
 
@@ -273,12 +323,14 @@ tunnel:
 
 ### 旁路文件
 
-口令不进 YAML，各放一个只含一行的文件，权限 0600。
+口令和密钥不进 YAML，各放一个文件，权限 0600。口令的文件只含一行。
 
 | 文件 | 何时需要 | 要求 |
 |---|---|---|
 | `github.secret` | 填了 `github.client_id` | Client secret，16 到 256 个字符，不含空白 |
 | `database.secret` | 数据库需要口令 | 不存在或为空表示无口令 |
+| `epay.key` | 写了 `billing.epay` | 易支付的**商户私钥**（RSA）。PEM 文件，或平台后台页面上那一长串 base64，都可以。可以有多行 |
+| `epay.pub` | 写了 `billing.epay` | 易支付的**平台公钥**。同上 |
 
 OAuth App 的回调地址填 `<url>/auth/github/callback`。数据库驱动是 `lib/pq`。本项目只用 `sslmode=disable` 连过本机数据库，跨主机连接与其他取值没有验证过，请以驱动文档为准。
 
@@ -332,7 +384,7 @@ OAuth App 的回调地址填 `<url>/auth/github/callback`。数据库驱动是 `
 
 | 改动 | 生效方式 |
 |---|---|
-| `admins`、`allow`、`block`、`limits`、`region`、`repo`、`proxies`、`proxy_header`、`relay`、`tunnel.domain`、`github.client_id`、`github.secret` | 3 秒内生效，不动数据面。只断开被名单新挡住的账号 |
+| `admins`、`allow`、`block`、`limits`、`billing`、`region`、`repo`、`proxies`、`proxy_header`、`relay`、`tunnel.domain`、`github.client_id`、`github.secret`、`epay.key`、`epay.pub` | 3 秒内生效，不动数据面。只断开被名单新挡住的账号 |
 | `url`、`listen`、`database`、`database.secret` | 需要重启。此前记错误 `hub.yaml 的 url、listen 或 database 变化，请重新启动`，沿用旧配置 |
 | 增加或移除 `hub.yaml` | 需要重启 |
 
