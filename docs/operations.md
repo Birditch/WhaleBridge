@@ -292,6 +292,7 @@ curl -sSI https://nothing-here.t.example.net/                # 门户的 404，�
 | 443/tcp | 入 | 浏览器、经地址访问的客户端、`whale`（登录、对账、续期、下载） | 对公网放行 |
 | 80/tcp | 入 | ACME 验证，其余跳转到 443 | 对公网放行 |
 | 中继端口，示例 30643/tcp | 入 | 设备的后台服务、`whale connect`、手工模式的两端。TLS 1.3 双向认证 | 对公网放行 |
+| 同一个端口号的 UDP，示例 30643/udp | 入 | 未发布的版本才有。两台电脑直连之前，各自在这里问到自己在公网上的地址。不转发数据 | 要让不同网络的电脑直连就放行，见[直连](#直连) |
 | 19480/tcp | 回环 | 门户 HTTP，只给 nginx | **不要放行** |
 | 19441/tcp | 回环 | 管理端 | **不要放行** |
 | 5432/tcp | 回环 | PostgreSQL | **不要放行** |
@@ -302,6 +303,8 @@ curl -sSI https://nothing-here.t.example.net/                # 门户的 404，�
 ### 设备
 
 提供服务的设备和用 `whale connect` 访问的设备都不需要入站端口、公网地址或改路由器，只需要出站访问门户的 443 和中继端口。凭地址或用浏览器访问的一方只需要出站 443。
+
+未发布的版本里，两台电脑直连时各自从一个随机的 UDP 端口向外发包，同样不需要入站端口或改路由器。它们的网络不放行出站 UDP 时就不直连，数据照常经中继。
 
 ## 证书
 
@@ -439,7 +442,8 @@ scrape_configs:
 | `whalebridge_devices_online` | gauge | 在线的门户设备 |
 | `whalebridge_routes{state}` | gauge | `known`、`online`、`ready` |
 | `whalebridge_streams_active`、`whalebridge_streams_total` | gauge、counter | 进行中的流、累计流数 |
-| `whalebridge_bytes_total{direction}` | counter | `up` 发往设备，`down` 返回 |
+| `whalebridge_bytes_total{direction}` | counter | `up` 发往设备，`down` 返回。只算经中继的，直连上的不在里面 |
+| `whalebridge_direct_connections` | gauge | 未发布的版本才有。中继此刻安排着的直连有几对。它们之间的数据不经过中继，量不到 |
 | `whalebridge_handshakes_total`、`whalebridge_handshakes_resumed_total` | counter | 接受的认证连接、其中复用会话的 |
 | `whalebridge_reconnects_total`、`whalebridge_anomalies_total`、`whalebridge_failovers_total`、`whalebridge_queue_timeouts_total` | counter | 设备重新报到、值得注意的事件、确认前换通道、排队超时 |
 | `whalebridge_stream_setup_seconds_sum`、`_count` | counter | 从请求到设备确认的耗时 |
@@ -614,9 +618,32 @@ pg_dump -h 127.0.0.1 -U whalebridge -Fc whalebridge > whalebridge-$(date +%F).du
 
 <a id="流量没有配额"></a>
 
+### 直连
+
+在 `main` 分支上，还没有发布。同一个账号的两台电脑之间打得通时，`whale connect` 的数据不经过中继。运营者要知道的：
+
+| 事情 | 情况 |
+|---|---|
+| 计量和限额 | **直连上的数据不计流量、不计额度、不限速，也不占并发上限。** 它不经过这台服务器，量不到，也不花这里的带宽 |
+| 还管得了的 | 暂停服务、吊销或移除设备、停用账号、额度用完、移出允许名单，直连和经中继的连接一样立刻断开。中继重启时全部直连断开，重启完两边自己重新建立 |
+| 看得到的 | 有几对在直连：`/metrics` 的 `whalebridge_direct_connections`、`/vitals` 的 `direct`、门户接口里每个服务的 `direct`。一条路由同时最多 16 对 |
+| 要开的端口 | 和中继端口同号的 UDP。只开了 TCP 时，不在同一个网络的电脑不直连，照常经中继，不是故障 |
+| 关掉 | 在中继的 `bridge.yaml` 里写 `direct: off`，然后重启中继。这个键在中继上不热更新：只改文件不重启，程序会报“中继的 direct 变化需要重新启动”并继续用原来的设置。重启之后不再安排直连，UDP 端口也不再打开 |
+
+关于 UDP 端口：
+
+- 它只回答“我看到你从哪个地址来”，答复不比问询长，每秒答复的次数有上限（每个来源地址 20 次，合计 2000 次），不认的数据报直接丢掉。详见[安全模型](security.md#513-直连)。
+- [deploy/compose.hub.yaml](../deploy/compose.hub.yaml) 用的是主机网络，程序自己会打开这个端口，只要云厂商的安全组和主机防火墙放行。
+- [compose.yaml](../compose.yaml) 把它和 TCP 端口一起发布。
+- **来源地址要原样到达程序。** 经过会改写来源地址的转发（Docker Desktop、无根模式的 Docker、关掉了 iptables 的 Docker、放在前面的四层负载均衡）时，中继看到的是转发那一层的地址，告诉两端的也就是它，跨网络的直连因此建不起来。建不起来时数据照常经中继。Linux 上默认设置的 Docker 没有这个问题。
+- 打不开这个端口时中继照常启动，日志里有一行 `reflect_unavailable`。
+- 设备上运行 `whale netcheck`，“直连”一项会说中继的 UDP 有没有回应。
+
+官方门户的中继目前没有开放 UDP 端口。
+
 ### 流量
 
-`limits.quota` 是每个账号每个自然月（UTC）可以经过的字节数，上下行相加，名下所有服务合计。
+`limits.quota` 是每个账号每个自然月（UTC）可以经过的字节数，上下行相加，名下所有服务合计。直连上的数据不在其中，见[直连](#直连)。
 
 | 环节 | 行为 |
 |---|---|
@@ -980,7 +1007,7 @@ docker compose logs --tail 40 relay
 ```
 
 - 容器里中继要监听 `0.0.0.0:24443`，`bridge.yaml` 的 `listen` 相应填写。
-- 对外开放中继端口时设 `WB_BIND` 为要绑定的地址。
+- 对外开放中继端口时设 `WB_BIND` 为要绑定的地址。未发布的版本里，同一个端口号的 UDP 也一起发布，用途见[直连](#直连)。
 - Docker 默认网段用尽时，选一个不与现有网络重叠的私有小网段设为 `WB_SUBNET`，并在每条命令里加上 `-f compose.yaml -f deploy/compose.subnet.yaml`。不要清理其他项目的网络。
 - 这个模板的数据目录是命名卷 `relay-data`（容器内 `/data`）。备份时先 `docker compose stop relay`，再 `docker compose cp relay:/data/. <备份目录>/`。
 

@@ -292,7 +292,10 @@
 | 过期的设备证书仍然能用来向门户自证 | 这是有意的：关机很久的设备靠它续期，不用重新登录。中继不接受过期的证书 | 设备丢失或转手时，吊销它的密钥或移除它，不要等证书过期。见 [docs/operations.md](docs/operations.md#设备证书) |
 | 发布的程序没有平台代码签名 | macOS 程序没有 Apple 公证，Windows 程序没有签名，系统可能提示来源不明。APT 与 YUM 软件源里的索引和 rpm 有软件源自己的签名 | 核对校验和与发布签名。不要为了运行它而关闭系统的安全机制 |
 | 只支持单实例 | 门户和中继是同一个进程，没有高可用 | — |
-| UDP、点对点直连、多中继都没有实现 | 因而也没有相应的安全设计 | 见 [docs/roadmap.md](docs/roadmap.md) |
+| 直连上的数据不计量（未发布的版本） | 同一个账号的两台电脑直连时，数据不经过中继：不计流量和额度、不限速。暂停、吊销、额度用完仍然会立刻断开它。它也不是对门户运营者保密的办法 | 不想要不计量的流量，在中继上写 `direct: off`。见 [docs/security.md](docs/security.md#513-直连) |
+| 直连时两台电脑互相知道对方的地址（未发布的版本） | 包括内网地址和公网地址，经中继转交。对方只可能是同一个账号里、被允许访问这个服务的设备 | 不愿意的电脑在 `whale.yaml` 里写 `direct: off` |
+| 直连只在容器搭的实验环境里验证过（未发布的版本） | 没有在真实的家用路由器和运营商网络上验证，没有做过针对它的安全审计 | 见 [docs/roadmap.md](docs/roadmap.md) |
+| 多中继没有实现 | 因而也没有相应的安全设计 | 见 [docs/roadmap.md](docs/roadmap.md) |
 
 下列各项没有在真实环境里验证过，相关的安全结论因此只到代码和自动化测试为止：真实 GitHub 账号在 0.4 上的完整登录体验，`tunnel.domain` 在公网上的部署（泛域名证书、nginx），真实的 Orca 配对与连接，0.4 的后台服务由 launchd 管理的整机流程，以及 systemd 上除“deb、rpm 的系统级服务在容器里完整走过一遍”（记录见 [packaging/README.md](packaging/README.md#the-system-wide-service-end-to-end)）之外的情形：真实硬件、休眠唤醒和用户级服务，个人 Windows 电脑上的后台服务和安装包（它们只在 GitHub 的 Windows Server 机器上跑过），0.3 到 0.4 在真实数据上的迁移，以及对正式发布版本的自动更新、预检和换回。完整的清单见 [docs/operations.md](docs/operations.md#尚未验证)与 [docs/roadmap.md](docs/roadmap.md)。
 
