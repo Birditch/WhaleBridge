@@ -357,30 +357,47 @@ func (g *Engine) leaseGone(c *tls.Conn, more func([]string)) <-chan struct{} {
 	return gone
 }
 
-// looking bounds the time two ends probe each other, and ends it early when
-// the connection through the relay goes. While they look, this end sends its
-// beat on that connection as it does once they have met: the other end waits
-// for a beat no longer than leasePatience, which may be much less than the
-// looking takes when it finds nothing, and a meeting that found no path would
-// pass for one that broke, to be asked for again at once.
-func (g *Engine) looking(ctx context.Context, c *tls.Conn, gone <-chan struct{}, limit time.Duration) (context.Context, context.CancelFunc) {
-	punch, done := context.WithTimeout(ctx, limit)
+// beating sends this end's beat on the connection through the relay, from
+// the moment the two ends have said where they are until the meeting is
+// over, and returns what stops it. A beat that cannot be sent closes the
+// connection, and whoever reads it finds out.
+//
+// The beats are one unbroken series. The other end waits for each no longer
+// than leasePatience from the last thing it read. Were they to begin only
+// once the two have met, a meeting that takes its time would be over for the
+// other end before the first beat is due: one that finds no path would pass
+// for one that broke, to be asked for again at once, and one that finds its
+// path late would be taken back a little after it came about.
+func (g *Engine) beating(c *tls.Conn) (stop func()) {
+	done := make(chan struct{})
 	go func() {
 		beat := time.NewTicker(g.cadence())
 		defer beat.Stop()
 		for {
 			select {
-			case <-gone:
-				done()
-				return
-			case <-punch.Done():
+			case <-done:
 				return
 			case <-beat.C:
 				c.SetWriteDeadline(time.Now().Add(g.Pong))
 				if direct.Beat(c) != nil {
-					_ = c.NetConn().Close() // whoever reads it finds out, and gone says so
+					_ = c.NetConn().Close()
+					return
 				}
 			}
+		}
+	}()
+	return sync.OnceFunc(func() { close(done) })
+}
+
+// looking bounds the time two ends probe each other, and ends it early when
+// the connection through the relay goes.
+func looking(ctx context.Context, gone <-chan struct{}, limit time.Duration) (context.Context, context.CancelFunc) {
+	punch, done := context.WithTimeout(ctx, limit)
+	go func() {
+		select {
+		case <-gone:
+			done()
+		case <-punch.Done():
 		}
 	}()
 	return punch, done
@@ -456,9 +473,7 @@ func (e linkEnd) String() string {
 // It says that it is leaving, and the other end closes, once its own streams
 // are done: by then it has passed everything on. The end that stops waits for
 // that for as long as it is given to stop at all.
-func (l *directLink) keep(g *Engine, c *tls.Conn, gone <-chan struct{}) linkEnd {
-	beat := time.NewTicker(g.cadence())
-	defer beat.Stop()
+func (l *directLink) keep(g *Engine, gone <-chan struct{}) linkEnd {
 	stopping, leaving := g.ctx.Done(), l.s.Leaving()
 	var look *time.Ticker
 	var idle <-chan time.Time
@@ -501,11 +516,6 @@ func (l *directLink) keep(g *Engine, c *tls.Conn, gone <-chan struct{}) linkEnd 
 			case !said:
 				said = true
 				l.s.Leave()
-			}
-		case <-beat.C:
-			c.SetWriteDeadline(time.Now().Add(g.Pong))
-			if direct.Beat(c) != nil {
-				return endLease
 			}
 		}
 	}
@@ -639,12 +649,13 @@ func (g *Engine) meet(t *Tunnel, c *tls.Conn) {
 		return
 	}
 	after()
+	defer g.beating(c)()
 	aims := func(told []string) []netip.AddrPort { return reachable(ep.Usable(told, loopback)) }
 	gone := g.leaseGone(c, func(late []string) { ep.Aim(aims(late)) })
 	// The access side is the one to say that no way was found, and it began
 	// later than this side did. Were this side to give up first, the other
 	// would see a meeting taken back and ask for the next at once.
-	punch, done := g.looking(ctx, c, gone, punchLimit+punchSlack)
+	punch, done := looking(ctx, gone, punchLimit+punchSlack)
 	s, e := ep.Accept(punch, g.params(t, offer.Secret, aims(offer.At), name, key, g.Limit))
 	done()
 	if e != nil {
@@ -683,7 +694,7 @@ func (g *Engine) meet(t *Tunnel, c *tls.Conn) {
 	} else {
 		go g.answerDirect(l)
 	}
-	why := l.keep(g, c, gone)
+	why := l.keep(g, gone)
 	t.note("info", name, "direct_down", "与这个接入身份的直连结束："+why.String())
 }
 
@@ -951,9 +962,10 @@ func (g *Engine) meetOnce(t *Tunnel) (meetEnd, byte) {
 	if answer.No {
 		return meetRefused, wire.WhyNoMeet
 	}
+	defer g.beating(c)()
 	aims := func(told []string) []netip.AddrPort { return reachable(ep.Usable(told, loopback)) }
 	gone := g.leaseGone(c, func(late []string) { ep.Aim(aims(late)) })
-	punch, done := g.looking(g.ctx, c, gone, punchLimit)
+	punch, done := looking(g.ctx, gone, punchLimit)
 	s, e := ep.Dial(punch, g.params(t, offer.Secret, aims(answer.At), name, key, 0))
 	done()
 	if e != nil {
@@ -981,7 +993,7 @@ func (g *Engine) meetOnce(t *Tunnel) (meetEnd, byte) {
 	if t.senders != nil {
 		go l.receive(&t.directDown, t.inbound)
 	}
-	why := l.keep(g, c, gone)
+	why := l.keep(g, gone)
 	t.direct.CompareAndSwap(l, nil)
 	t.update(func(st *Status) { st.Direct, st.DirectNear = 0, false })
 	t.note("info", "", "direct_down", "直连结束："+why.String()+"。之后的连接经中继，能直连时再换回来")

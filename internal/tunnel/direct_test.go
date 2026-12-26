@@ -1207,3 +1207,41 @@ func TestWaitForAMeetingLeavesTimeForTheRelay(t *testing.T) {
 		t.Fatal("等约见不应当把连中继的时间用完")
 	}
 }
+
+// Two ends that take their time to find each other still have their meeting
+// when they do, and keep it. Here each end begins to look three seconds
+// late, which is several times as long as the other waits for a beat.
+func TestPathFoundLateIsKept(t *testing.T) {
+	was := reachable
+	reachable = func(at []netip.AddrPort) []netip.AddrPort {
+		time.Sleep(3 * time.Second)
+		return at
+	}
+	t.Cleanup(func() { reachable = was })
+	l := setupWith(t, 16, func(role string, c *Config) {
+		c.Direct = ""
+		c.Wait = 4 * time.Second
+	})
+	access := l.route(l.access)
+	patience := l.access.Engine().leasePatience()
+	if patience > 2*time.Second {
+		t.Fatalf("这个测试要求等心跳的时间（%s）短于两端开始找的时间", patience)
+	}
+	began := time.Now()
+	directly(t, access)
+	if took := time.Since(began); took < 2500*time.Millisecond {
+		t.Fatalf("两端应当过了三秒才找到对方，只用了 %s", took)
+	}
+	link := access.direct.Load()
+	time.Sleep(3 * patience)
+	if access.direct.Load() != link || logged(l.access, "direct_down") {
+		t.Fatal("晚一点才打通的直连不应当随后被收回")
+	}
+	if n := count(l.relay, "meet"); n != 1 {
+		t.Fatalf("应当一次就约成，中继安排了 %d 次", n)
+	}
+	must(t, call(l.Local, []byte("direct")))
+	if st := l.status(); st.Streams != 0 {
+		t.Fatalf("这个连接应当走直连，中继却经手了 %d 条", st.Streams)
+	}
+}
