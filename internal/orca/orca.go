@@ -25,6 +25,7 @@ import (
 	"whalebridge/internal/agent"
 	"whalebridge/internal/hubapi"
 	"whalebridge/internal/platform"
+	"whalebridge/internal/term"
 )
 
 // Command finds Orca's own command line. On Linux it is called orca-ide;
@@ -80,6 +81,7 @@ func Pair(ctx context.Context, mobile bool, extra []string) error {
 	if platform.SystemScope() {
 		return errors.New("whale pair 仅用于当前用户的桌面环境，不能在 --system 系统级模式下运行")
 	}
+	p := term.For(os.Stdout)
 	say := func(format string, args ...any) { fmt.Printf(format+"\n", args...) }
 	dir, e := platform.StateDir()
 	if e != nil {
@@ -118,16 +120,16 @@ func Pair(ctx context.Context, mobile bool, extra []string) error {
 	switch {
 	case now.Online:
 	case now.Manual:
-		say("注意：这台电脑现在没有连上中继。后台服务由你自己运行：请让 whale daemon 一直开着，链接才打得开。\n")
+		say("%s", p.Lead(term.Warn, "注意：这台电脑现在没有连上中继。后台服务由你自己运行：请让 whale daemon 一直开着，链接才打得开。\n"))
 	case now.Stopped || !now.Agent.Running:
-		say("注意：后台服务没有在运行，这台电脑现在连不上。链接照常生成，但要等你运行 whale start 之后才打得开。\n")
+		say("%s", p.Lead(term.Warn, "注意：后台服务没有在运行，这台电脑现在连不上。链接照常生成，但要等你运行 whale start 之后才打得开。\n"))
 	default:
-		say("注意：这台电脑还没有连上中继，后台服务正在重试。连上之后链接才打得开。\n")
+		say("%s", p.Lead(term.Warn, "注意：这台电脑还没有连上中继，后台服务正在重试。连上之后链接才打得开。\n"))
 	}
 	address := platform.Plain(svc.Address)
 	bin := Command()
 	if bin == "" {
-		say("没有找到 Orca 的命令行。请在这台电脑的 Orca 里手动生成链接：\n\n  Settings → Remote Orca Servers → This computer → Share\n  “Who will open the link” 选 Custom address，填入下面的地址，再点 Create link\n\n  %s\n\n把生成的 Access link 交给另一台设备的 Orca 即可。", address)
+		say("没有找到 Orca 的命令行。请在这台电脑的 Orca 里手动生成链接：\n\n  Settings → Remote Orca Servers → This computer → Share\n  “Who will open the link” 选 Custom address，填入下面的地址，再点 Create link\n\n  %s\n\n把生成的 Access link 交给另一台设备的 Orca 即可。", p.Accent(address))
 		return nil
 	}
 	args := []string{"pair"}
@@ -135,7 +137,7 @@ func Pair(ctx context.Context, mobile bool, extra []string) error {
 		args = append(args, "--mobile")
 	}
 	args = append(append(args, "--address", address), extra...)
-	say("正在让 Orca 生成访问链接（通告地址是这台电脑的鲸桥地址）。\n链接等同于密码，请只交给你自己的设备。\n")
+	say("正在让 Orca 生成访问链接（通告地址是这台电脑的鲸桥地址）。\n%s，请只交给你自己的设备。\n", p.Warn("链接等同于密码"))
 	cmd := exec.CommandContext(ctx, bin, args...) //nolint:gosec // G204: Orca's own command line, found on this computer, with the options the person wrote; no shell reads them
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	if e = cmd.Run(); e != nil {
