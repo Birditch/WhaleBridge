@@ -111,6 +111,49 @@ export function bytesOf(typed: string, unit: number): number | null {
 /** Bytes as a number to edit. Read back with bytesOf it is the same size, to the byte. */
 export const inUnit = (bytes: number, unit: number): string => String(bytes / unit)
 
+// --- What an administrator sets ------------------------------------------------------
+
+/** What the hub accepts. The two sizes may also be 0, for no limit. */
+export const BOUNDS: Record<Limit, [least: number, most: number]> = {
+  devices: [1, 1000],
+  services: [1, 64],
+  keys: [1, 100],
+  streams: [1, 4096],
+  quota: [1, Number.MAX_SAFE_INTEGER],
+  rate: [4096, Number.MAX_SAFE_INTEGER],
+}
+
+/** The unit a size is typed in; the others are counted. */
+export const TYPED: Partial<Record<Limit, number>> = { quota: GIB, rate: MIB }
+
+/**
+ * The limits of one account as they were typed: nothing where a field was
+ * left empty, 0 where no limit was asked for. Or the first field that does
+ * not hold a limit.
+ */
+export function readLimits(
+  typed: (k: Limit) => string,
+  free: (k: Limit) => boolean,
+): { limits: Partial<Limits>; wrong?: undefined } | { wrong: Limit } {
+  const limits: Partial<Limits> = {}
+  for (const k of LIMITS) {
+    const unit = TYPED[k]
+    if (unit && free(k)) {
+      limits[k] = 0
+      continue
+    }
+    const text = typed(k).trim()
+    if (!text) continue
+    const v = unit ? bytesOf(text, unit) : /^\d+$/.test(text) ? Number(text) : null
+    if (v === null || v < BOUNDS[k][0] || v > BOUNDS[k][1]) return { wrong: k }
+    limits[k] = v
+  }
+  return { limits }
+}
+
+/** Whether two accounts' own limits come to the same. */
+export const sameLimits = (a: Partial<Limits>, b: Partial<Limits>): boolean => LIMITS.every((k) => a[k] === b[k])
+
 /** The last second of a day, by this computer's calendar: what ends on a day still holds on it. */
 export function endOf(date: string): string | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date)

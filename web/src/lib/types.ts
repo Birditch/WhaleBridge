@@ -98,6 +98,9 @@ export interface Order {
   product: string
   title: string
   months: number
+  /** What a pack holds and how long it lasts, as it was when it was ordered. */
+  bytes?: number
+  days?: number
   amount: string
   channel: string
   status: string

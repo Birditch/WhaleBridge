@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
-  alone, bytesOf, channelOf, differing, endOf, GIB, inUnit, limitName, LIMITS, limitValue, MIB, money, orderState, orderTitle, times,
+  alone, bytesOf, channelOf, differing, endOf, GIB, inUnit, limitName, LIMITS, limitValue, MIB, money, orderState, orderTitle, readLimits,
+  sameLimits, times, type Limit,
 } from '../src/lib/billing.ts'
 import { day } from '../src/lib/format.ts'
 import type { Limits } from '../src/lib/types.ts'
@@ -80,4 +81,23 @@ test('what ends on a day holds through it', () => {
   assert.equal(day(end), '2027-03-26')
   assert.ok(Date.parse(end) - new Date(2027, 2, 26).getTime() > 86_390_000)
   for (const odd of ['', '2027', 'tomorrow']) assert.equal(endOf(odd), null)
+})
+
+test('limits typed for one account: empty is not set, and no limit has to be asked for', () => {
+  const read = (typed: Partial<Record<Limit, string>>, free: Limit[] = []) => readLimits((k) => typed[k] ?? '', (k) => free.includes(k))
+  assert.deepEqual(read({}), { limits: {} })
+  assert.deepEqual(read({ devices: ' 20 ', quota: '1.5', rate: '10' }), { limits: { devices: 20, quota: 1.5 * GIB, rate: 10 * MIB } })
+  assert.deepEqual(read({}, ['quota', 'rate']), { limits: { quota: 0, rate: 0 } })
+  assert.deepEqual(read({ quota: 'left over' }, ['quota']), { limits: { quota: 0 } })
+  const wrong: [Limit, string[]][] = [
+    ['devices', ['0', '1001', '2.5', '-1', 'x']],
+    ['services', ['65']],
+    ['keys', ['101']],
+    ['streams', ['4097']],
+    ['quota', ['0', '-1', 'x']], // 0 would lift the limit, which has a box of its own
+    ['rate', ['0', '0.001']],
+  ]
+  for (const [k, values] of wrong) for (const v of values) assert.deepEqual(read({ [k]: v }), { wrong: k }, `${k} ${v}`)
+  assert.ok(sameLimits({ devices: 1 }, { devices: 1 }))
+  assert.ok(!sameLimits({ quota: 0 }, {}))
 })
