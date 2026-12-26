@@ -40,13 +40,30 @@ const FlowLimit = 1024
 // on the machine the service is on. Without a bound that holds across
 // sessions, whoever may begin sessions could have as many flows as it took
 // to leave that machine without sockets for anything else.
-type Room struct{ left atomic.Int64 }
+//
+// A few flows of every table are its own and take none of that room. A table
+// makes room for a new flow by ending one it has. Were the room all there is,
+// a session that filled it would leave every other session without a single
+// flow, and with none to end for one.
+type Room struct {
+	left atomic.Int64
+	each int
+}
 
-// NewRoom makes room for that many flows.
-func NewRoom(flows int) *Room {
-	r := &Room{}
+// NewRoom makes room for that many flows between the tables, and lets every
+// table have each of its own besides.
+func NewRoom(flows, each int) *Room {
+	r := &Room{each: each}
 	r.left.Store(int64(flows))
 	return r
+}
+
+// own is how many flows of a table take none of the room.
+func (r *Room) own() int {
+	if r == nil {
+		return 0
+	}
+	return r.each
 }
 
 func (r *Room) take() bool {
@@ -65,8 +82,6 @@ func (r *Room) give() {
 		r.left.Add(1)
 	}
 }
-
-func (r *Room) full() bool { return r != nil && r.left.Load() <= 0 }
 
 // Left is how many flows more there is room for.
 func (r *Room) Left() int { return int(max(r.left.Load(), 0)) }
@@ -122,6 +137,7 @@ type Table struct {
 
 	mu       sync.Mutex
 	flows    map[uint32]*served
+	own      int // how many of them are the table's own, see Room
 	seats    []*seat
 	vacant   time.Time // since when no carrier has been there
 	closed   bool
@@ -136,8 +152,9 @@ type seat struct {
 
 type served struct {
 	pulse
-	id   uint32
-	conn net.Conn
+	id     uint32
+	conn   net.Conn
+	shared bool // takes of the room the tables share
 }
 
 // NewTable makes a table. dial opens one more socket to the service. room,
@@ -225,17 +242,13 @@ func (t *Table) Receive(p []byte) {
 
 // flow returns the flow with that number and begins it when it is new. It is
 // nil when the table is closed, when no socket to the service can be opened,
-// and when there is no room that this table could make.
+// and when there is no room and none that this table could make.
 func (t *Table) flow(id uint32) *served {
 	t.mu.Lock()
-	f, closed, none := t.flows[id], t.closed, len(t.flows) == 0
+	f, closed := t.flows[id], t.closed
 	t.mu.Unlock()
 	if f != nil || closed {
 		return f
-	}
-	if none && t.room.full() {
-		t.failures.Add(1)
-		return nil
 	}
 	// The socket is opened with the lock let go. Where the target is a name
 	// that is a question to a resolver, and everything else the table does,
@@ -251,26 +264,48 @@ func (t *Table) flow(id uint32) *served {
 		_ = conn.Close() // begun meanwhile by a packet that came another way
 		return f
 	}
-	// One flow more takes the place of the one that has been quiet the
-	// longest, in this table: what the others hold is theirs.
-	for len(t.flows) >= FlowLimit || !t.room.take() {
-		if !t.evict() {
-			_ = conn.Close()
-			t.failures.Add(1)
-			return nil
-		}
+	shared, ok := t.admit()
+	if !ok {
+		_ = conn.Close()
+		t.failures.Add(1)
+		return nil
 	}
-	f = &served{id: id, conn: conn}
+	f = &served{id: id, conn: conn, shared: shared}
 	t.flows[id] = f
 	go t.answer(f)
 	return f
+}
+
+// admit finds the place of one flow more and reports whether it is of the
+// room the tables share. Where there is none, the new flow takes the place of
+// the one that has been quiet the longest, in this table: what the others
+// hold is theirs. The caller holds the lock.
+func (t *Table) admit() (shared, ok bool) {
+	for {
+		if len(t.flows) < FlowLimit {
+			if t.own < t.room.own() {
+				t.own++
+				return false, true
+			}
+			if t.room.take() {
+				return true, true
+			}
+		}
+		if !t.evict() {
+			return false, false
+		}
+	}
 }
 
 // drop ends a flow of the table. The caller holds the lock.
 func (t *Table) drop(f *served) {
 	delete(t.flows, f.id)
 	_ = f.conn.Close()
-	t.room.give()
+	if f.shared {
+		t.room.give()
+	} else if t.own > 0 {
+		t.own--
+	}
 }
 
 // answer passes on what the service sends back on one flow.

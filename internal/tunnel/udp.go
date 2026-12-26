@@ -37,6 +37,9 @@ const (
 	// sessionsMost is how many access sides one route of a device keeps flows
 	// for at a time.
 	sessionsMost = 64
+	// flowsEach is how many flows every one of them has to itself, whatever
+	// the others do. The rest, datagram.FlowLimit, they have between them.
+	flowsEach = 16
 	// sessionLinger is how long the flows of an access side are kept once
 	// nothing carries to it any more. It is back within that after a relay
 	// restart or a change of network, and finds its flows as it left them.
@@ -228,7 +231,7 @@ func (t *Tunnel) seat(session [datagram.SessionSize]byte, c datagram.Carrier, ra
 			t.tables = map[[datagram.SessionSize]byte]*datagram.Table{}
 		}
 		if t.room == nil {
-			t.room = datagram.NewRoom(datagram.FlowLimit)
+			t.room = datagram.NewRoom(datagram.FlowLimit, flowsEach)
 		}
 		tb = datagram.NewTable(func() (net.Conn, error) { return t.Reach(t.g.life, t.g.Dial) }, t.g.Ages, t.room)
 		t.tables[session] = tb
