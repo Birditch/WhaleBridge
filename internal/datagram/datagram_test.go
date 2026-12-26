@@ -616,7 +616,7 @@ func TestDatagramsWaitForASocketOnlySoLong(t *testing.T) {
 	}, Ages{}, room)
 	defer tb.Close()
 	big := make([]byte, 60000)
-	fit := heldMost / len(big)
+	fit := heldMost / (len(big) + heldOver)
 	for range fit + 3 {
 		tb.Receive(Data(7, big))
 	}
@@ -627,6 +627,24 @@ func TestDatagramsWaitForASocketOnlySoLong(t *testing.T) {
 	eventually(t, func() bool { return tb.Flows() == 0 })
 	if tb.Failures() != int64(fit+3) || room.Left() != 4 {
 		t.Fatalf("套接字开不了时，等着的数据报都应当记为丢失，余量还回：丢了 %d 个，余量还剩 %d", tb.Failures(), room.Left())
+	}
+}
+
+// Datagrams that are empty take memory while they wait as well, and count.
+func TestEmptyDatagramsDoNotWaitWithoutBound(t *testing.T) {
+	hold := make(chan struct{})
+	tb := NewTable(func() (net.Conn, error) {
+		<-hold
+		return nil, errors.New("nobody there")
+	}, Ages{}, nil)
+	defer tb.Close()
+	defer close(hold)
+	const sent = 3 * heldMost / heldOver
+	for range sent {
+		tb.Receive(Data(7, nil))
+	}
+	if lost := tb.Failures(); lost != sent-heldMost/heldOver {
+		t.Fatalf("空的数据报也应当算进排队的上限：%d 个里丢了 %d 个", sent, lost)
 	}
 }
 

@@ -38,8 +38,11 @@ const FlowLimit = 1024
 
 const (
 	// heldMost is how many bytes of datagrams one table keeps for flows whose
-	// socket is not open yet. What comes beyond that is lost.
+	// socket is not open yet. What comes beyond that is lost. heldOver is
+	// what each of them counts for besides its bytes: an empty datagram takes
+	// memory too.
 	heldMost = 1 << 20
+	heldOver = 64
 	// unplacedMost is how many flows of a table may be waiting for their
 	// socket without a place among the flows yet, see begin.
 	unplacedMost = 64
@@ -149,7 +152,7 @@ type Table struct {
 	flows    map[uint32]*served
 	opening  map[uint32]*opening // flows whose socket is being opened
 	unplaced int                 // how many of those have no place among the flows yet
-	held     int                 // bytes of datagrams that wait for those
+	held     int                 // what the datagrams that wait for those count for
 	own      int                 // how many places are the table's own, see Room
 	seats    []*seat
 	vacant   time.Time // since when no carrier has been there
@@ -297,13 +300,13 @@ func (t *Table) begin(id uint32, payload []byte) {
 		t.opening[id] = o
 		go t.open(id, o)
 	}
-	if t.held+len(payload) > heldMost {
+	if t.held+len(payload)+heldOver > heldMost {
 		t.failures.Add(1)
 		return
 	}
 	// Whoever brought the datagram may use its memory again.
 	o.wait = append(o.wait, bytes.Clone(payload))
-	t.held += len(payload)
+	t.held += len(payload) + heldOver
 }
 
 // open opens the socket of a flow, sends what has waited for it, and from
@@ -335,7 +338,7 @@ func (t *Table) open(id uint32, o *opening) {
 		waiting := o.wait
 		o.wait = nil
 		for _, payload := range waiting {
-			t.held -= len(payload)
+			t.held -= len(payload) + heldOver
 		}
 		t.mu.Unlock()
 		for _, payload := range waiting {
@@ -363,7 +366,7 @@ func (t *Table) open(id uint32, o *opening) {
 func (t *Table) quit(id uint32, o *opening) {
 	delete(t.opening, id)
 	for _, payload := range o.wait {
-		t.held -= len(payload)
+		t.held -= len(payload) + heldOver
 	}
 	o.wait = nil
 	if o.placed {
