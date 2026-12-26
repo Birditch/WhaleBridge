@@ -249,6 +249,47 @@ How the lists are matched: an entry of digits only is treated only as a numeric 
 
 `allow` and `block` decide whether an account can use this hub at all. The moment an account is shut out, the connections of its devices are dropped immediately. The effect is the same as an administrator disabling it: the enrolments are kept, and everything recovers automatically once the account is let in again.
 
+### Plans, traffic packs and payment: billing
+
+The whole section can be left out. The hub then sells nothing and every account is counted by `limits`. How to decide on plans, how to connect a payment platform, and how money and goods are matched are in [operations.md (in Chinese)](../operations.md#套餐流量包与收款).
+
+```yaml
+billing:
+  plans:
+    - id: plus
+      name: 进阶版
+      note: 10 台设备，每月 200 GiB
+      price: 9.90
+      limits:
+        devices: 10
+        quota: 214748364800
+  packs:
+    - id: p50
+      name: 50 GiB 流量包
+      price: 5.00
+      bytes: 53687091200
+      days: 90
+  epay:
+    url: https://pay.example.com/
+    pid: "1001"
+    channels: [alipay, wxpay]
+```
+
+| Key | Default | Values | Description |
+|---|---|---|---|
+| `billing.plans[].id`, `billing.packs[].id` | Required | Lower-case letters, digits and hyphens, starting with a letter or digit, at most 24 | Plans and packs together must not share an id. It is what orders and accounts record, so do not change it after something was sold |
+| `….name` | Required | At most 40 characters | The name shown on the pages |
+| `….note` | Empty | At most 120 characters | One line of explanation under the name |
+| `….price` | Required | 0.01 to 99999.99, at most two decimals | Chinese yuan. For a plan it is the price per month, for a pack the price once |
+| `billing.plans[].limits` | Required, at least one entry | As in `limits` above: `devices`, `services`, `keys`, `streams`, `quota`, `rate` | While an account holds the plan, these numbers replace those of `limits`; what is not written follows `limits`. `quota: 0` means unlimited traffic |
+| `billing.packs[].bytes` | Required | At least 1048576 (1 MiB), in bytes | How much traffic the pack holds |
+| `billing.packs[].days` | Required | 1 to 3650 | For how many days it is valid after it was bought |
+| `billing.epay.url` | Empty | An `https://` address | The address of the epay (易支付) platform. Only a stand-in for debugging on the local machine may be `http` on a loopback address. `url` and `pid` are either both written or both left out |
+| `billing.epay.pid` | Empty | The merchant ID the platform gave you | When written, the two files `epay.key` and `epay.pub` are required; see [Side files](#side-files) |
+| `billing.epay.channels` | `[alipay, wxpay]` | Letters and digits starting with a lower-case letter, 2 to 16 characters, no repeats | The payment methods people can choose from. Write the ones the platform has opened for you |
+
+With `plans` and `packs` but without `epay`, the pages show what there is, but nothing can be bought: administrators give them to accounts.
+
 ### Unsafe settings and warnings
 
 Refused at load (startup fails; when already running, the old configuration stays in use):
@@ -262,6 +303,15 @@ Refused at load (startup fails; when already running, the old configuration stay
 | `limits` out of range | `hub.yaml limits 需要 devices 1..1000、services 1..64、keys 1..100、streams 1..4096` (hub.yaml limits needs devices 1..1000, services 1..64, keys 1..100, streams 1..4096) |
 | `quota` or `rate` is wrong | `hub.yaml limits 的 quota 是每个账号每月可以经过的字节数，rate 是每条连接每秒的字节数（至少 4096），0 表示不限` (in hub.yaml limits, quota is the number of bytes each account may move per month and rate is the bytes per second of each connection (at least 4096); 0 means no limit) |
 | `tunnel.domain` overlaps with the hub | `hub.yaml tunnel.domain 不能是门户自己的域名，也不能是它的上级域名：服务的页面要和门户分开` (hub.yaml tunnel.domain can be neither the hub's own domain nor a parent domain of it: the pages of services must be separate from the hub) |
+| The `id` of a plan or pack is wrong or repeated | `hub.yaml billing 里每个套餐和流量包要有一个不重复的 id：小写字母、数字和连字符，最多 24 个` (every plan and pack in hub.yaml billing needs an id of its own: lower-case letters, digits and hyphens, at most 24) |
+| `name` is missing, or `name` or `note` is too long | `hub.yaml billing 的 <id> 请填写 name（最多 40 个字），note 最多 120 个字` (for <id> in hub.yaml billing, fill in name, at most 40 characters; note is at most 120) |
+| `price` is wrong | `hub.yaml billing 的 <id> 请填写 price：以元为单位，最多两位小数，例如 9.90` (for <id> in hub.yaml billing, fill in price in yuan with at most two decimals, for example 9.90) |
+| The `limits` of a plan are empty or out of range | `hub.yaml billing 的套餐 <id> 请在 limits 里写它改变的额度：…` (for the plan <id> in hub.yaml billing, write the limits it changes) |
+| The `bytes` or `days` of a pack are wrong | `hub.yaml billing 的流量包 <id> 请填写 bytes（字节数，至少 1 MiB）和 days（有效天数，1..3650）` (for the pack <id> in hub.yaml billing, fill in bytes, at least 1 MiB, and days, 1..3650) |
+| `channels` is malformed or repeats an entry | `hub.yaml billing.epay.channels 请填写支付平台开通的支付方式，例如 alipay、wxpay` (in hub.yaml billing.epay.channels, write the payment methods the platform has opened, for example alipay, wxpay) |
+| `epay.url` is not https | `hub.yaml billing.epay.url 请填写支付平台的 https 地址，例如 https://pay.example.com/` (in hub.yaml billing.epay.url, write the https address of the payment platform) |
+| `epay` is written and a key file is missing | `epay.key 请检查文件和读权限` (check the file epay.key and its read permission), or the same for `epay.pub` |
+| A key file does not hold a key, or `pid` is missing | `hub.yaml billing.epay：…（商户私钥放在同目录的 epay.key，平台公钥放在 epay.pub）` (the merchant private key goes in epay.key in the same directory, the platform public key in epay.pub). The error does not contain what is in the file |
 
 Runs as usual but logs an event, once at startup and once whenever the content changes:
 
@@ -275,12 +325,14 @@ Runs as usual but logs an event, once at startup and once whenever the content c
 
 ### Side files
 
-Passwords do not go into the YAML. Each goes in its own file containing a single line, with permissions 0600.
+Passwords and keys do not go into the YAML. Each goes in its own file, with permissions 0600. A password file contains a single line.
 
 | File | When it is needed | Requirements |
 |---|---|---|
 | `github.secret` | `github.client_id` is filled in | Client secret, 16 to 256 characters, no whitespace |
 | `database.secret` | The database needs a password | Missing or empty means no password |
+| `epay.key` | `billing.epay` is written | The **merchant private key** (RSA) of the epay platform. A PEM file, or the long base64 string from the platform's back office page; either works. It may span several lines |
+| `epay.pub` | `billing.epay` is written | The **platform public key** of the epay platform. As above |
 
 The callback URL of the OAuth App is `<url>/auth/github/callback`. The database driver is `lib/pq`. This project has only connected to a database on the same machine with `sslmode=disable`; connections across hosts and other values have not been verified, so follow the driver's documentation.
 
@@ -334,7 +386,7 @@ The hub looks at the files every 3 seconds.
 
 | Change | How it takes effect |
 |---|---|
-| `admins`, `allow`, `block`, `limits`, `region`, `repo`, `proxies`, `proxy_header`, `relay`, `tunnel.domain`, `github.client_id`, `github.secret` | Within 3 seconds, without touching the data plane. Only accounts newly shut out by the lists are disconnected |
+| `admins`, `allow`, `block`, `limits`, `billing`, `region`, `repo`, `proxies`, `proxy_header`, `relay`, `tunnel.domain`, `github.client_id`, `github.secret`, `epay.key`, `epay.pub` | Within 3 seconds, without touching the data plane. Only accounts newly shut out by the lists are disconnected |
 | `url`, `listen`, `database`, `database.secret` | Requires a restart. Until then the error `hub.yaml 的 url、listen 或 database 变化，请重新启动` (url, listen or database in hub.yaml changed, please restart) is logged and the old configuration stays in use |
 | Adding or removing `hub.yaml` | Requires a restart |
 

@@ -130,7 +130,18 @@ What exists: request rate limits by source (login, API, address guessing and dow
 a limit on simultaneous connections per service (the idle connections that access sides keep ready for one service are, taken together, limited to the same number, so that one account cannot fill what the relay has for everybody with connections that cost it nothing), a rate limit per stream (`limits.rate`), a monthly traffic quota per account (`limits.quota`, settled about every 30 seconds,
 so it may be exceeded by at most about 30 seconds of traffic), administrators disabling accounts, and handshake and idle timeouts.
 
-What does not exist: adjusting the quota for an individual account, block or allow lists by IP or country, automatic banning, DDoS scrubbing. Against high-volume attacks you have to rely on the hosting provider or upstream protection.
+These numbers can differ from account to account: the plan an account holds, and what an administrator set for it alone, take precedence over what `hub.yaml` gives everybody; see the [operations manual (in Chinese)](../operations.md#每个账号设备和服务).
+
+What does not exist: block or allow lists by IP or country, automatic banning, DDoS scrubbing. Against high-volume attacks you have to rely on the hosting provider or upstream protection.
+
+**Payment.** A hub can be connected to an epay (易支付) platform to sell plans and traffic packs. Without one, this part does not exist. With one:
+
+- The hub does not handle payment details. People are sent to the platform's page to pay; the hub knows only the order number, the amount, the payment method and the platform's transaction number.
+- Whether something is handed over depends on one thing: the platform says, under its signature (RSA, SHA-256), that the money for this order has arrived, the merchant ID matches, the time in the notice is within 5 minutes of the server's, and **the amount equals that of the order the hub recorded**. What the browser carries when it comes back after paying goes through the same checks; whichever arrives first, the goods are given once.
+- A notice whose signature does not verify gets only `fail`, with nothing about what was wrong. The notice endpoint is rate-limited by source.
+- The merchant private key and the platform public key are in `epay.key` and `epay.pub` beside `hub.yaml`. They are not in the YAML, and their contents do not appear in errors or logs. If the private key leaks, others can start collecting money in your merchant's name; they cannot make the hub give things away, which would take the platform's private key.
+- The boundary of trust is the platform: when it says the money arrived, the hub hands over. If the platform is compromised or lies, the hub cannot tell.
+- This part has only been verified in tests, in which the tests themselves play the platform. It has not been connected to a real platform; see [not yet verified (in Chinese)](../operations.md#尚未验证).
 
 ### 5.9 Supply chain: installation and updates
 
