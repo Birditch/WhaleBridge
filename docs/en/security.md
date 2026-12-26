@@ -253,9 +253,10 @@ so that another QUIC connection is not mistaken for this one.
 | Usage: total bytes and number of connections per route, monthly total per account | Quota and statistics | The totals of a route are merged into the site-wide total after it is deleted; monthly totals for 13 months |
 | Traffic over time: bytes and number of connections of each service in each hour and on each day, and the bytes on direct connections that the device reports | Seeing where and when traffic is used | By the hour for 35 days, by the day for 400 days. Not deleted earlier when the service or device is removed |
 | Facts about the computer: see below | Finding the cause when something goes wrong | As long as the device exists |
-| Device events: when it logged in, came online, went offline and why, changed version, changed source IP, renewed its certificate, was revoked or removed | The same | 90 days. Not deleted earlier when the device is removed |
+| Device events: when it logged in, came online, went offline and why, changed version, changed source IP, renewed its certificate, was revoked or removed; when the account used up its traffic for the month | The same | 90 days. Not deleted earlier when the device is removed |
 | Logins: time, source IP and browser (at most 200 characters) of the first and the latest login on the web page, and how many there were; when the GitHub account was created, its public email and its home page | Telling whether it is really you, and being able to reach you | As long as the account exists |
-| Audit log: who did what and when, source IP | Auditing | 180 days |
+| Plan, traffic packs and orders; limits the operator set for the account alone, and the operator's note | Deciding how much may be used, and what was sold | As long as the account exists |
+| Audit log: who did what to what and when, what that was called at the time, source IP | Auditing | 180 days. Not deleted earlier when the device, service or key is removed |
 
 **Not stored:** the target addresses of services (only on the device), who the visitors are and which paths they accessed, the content of requests and responses, DNS queries.
 
@@ -278,7 +279,8 @@ Two things to keep in mind: the name of the device in the account is by default 
 
 What was said first is kept beside what is true now, so that "what was it like in the beginning" can be answered. When another machine takes over the device, the current facts are replaced by what the new machine says.
 
-**Who can see it.** You: the console and the API (`/api/v1/devices`, `/api/v1/me`) show what is kept about you; the source IP addresses of logins and the email are shown only after you have logged in on the web page yourself, not to a program that holds an API key.
+**Who can see it.** You: the account, this month's usage and the logins are at `/api/v1/me`; devices, services and the facts about the computers at `/api/v1/devices`; device events and when the traffic ran out at `/api/v1/events` (also those of devices you have removed); traffic over time at `/api/v1/traffic`; plan, traffic packs and the latest 20 orders at `/api/v1/billing`. The source IP addresses of logins and the email are shown only after you have logged in on the web page yourself, not to a program that holds an API key.
+**Some things you cannot see yourself, only the hub's operator can:** the audit log, the note the operator may have written about your account, and the monthly totals of earlier months. To learn what they say, ask the operator.
 The hub's operator: can see this for all accounts, and can export what there is about one account to a file; the export is recorded in the audit log, and the file contains no `link` addresses, keys or sessions.
 When somebody complains about an address, the operator can use that address to find which service of which account it belongs to. It does not work the other way round: the account does not show its `link` addresses.
 Other accounts cannot see it. Another device of the same account sees only the name of the device, its system, whether it is online, and its services, and none of the above.

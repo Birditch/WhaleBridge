@@ -801,7 +801,8 @@ ORDER BY t.up + t.down DESC LIMIT 20;
 | `wb_traffic_hours` | 一个服务在一个小时（UTC）里的上行、下行字节和新开的流 | 35 天 |
 | `wb_traffic_days` | 一个服务在一天（UTC）里的，同上 | 400 天 |
 
-- 和 `wb_usage` 用的是同一次结算、同一笔数，所以一个月里每天的 `up + down` 加起来就是这个账号那个月的用量。升级到这个版本之前的没有明细，也补不出来：接口的回答里有一项 `kept`，说从什么时候起才有保留，更早的 0 不说明什么。
+- 和 `wb_usage` 用的是同一次结算、同一笔数，所以一个月里每天的 `up + down` 加起来就是这个账号那个月的用量。升级到这个版本之前的没有明细，也补不出来。
+- 接口的回答里有两个时刻：`kept` 是保留到哪里，更早的已经删了；`since` 是从什么时候起才有记录，取 `kept` 和这个门户开始记明细的时刻中较晚的一个。在 `since` 之前就结束了的那些段，0 只说明没有记，不说明没有流量；`since` 落在中间的那一段只记了后面一部分。中途退回旧版本运行过的话，那段时间也是 0，从回答里看不出来。
 - 写不进数据库时先留在内存里，下一轮连同新的一起写。写的是这个小时的总数而不是增加了多少，所以重写不会多算。门户被强行结束（断电、`kill -9`）时，最近 30 秒的会丢，`wb_usage` 也是这样。
 - 服务和设备移除之后，它们的明细还在，行里留着当时的名字。
 - `bridge.yaml` 里手工配置的路由也记，账号写的是 0。
@@ -1055,7 +1056,7 @@ sudo /opt/whalebridge/deploy-hub.sh --rollback
 
 - 只能回到**上一次**部署，镜像和下载文件一起换回。再执行一次会换回来。
 - 退回 0.5.0 或更早的版本之前，**先把 `hub.yaml` 里的 `billing` 一节拿掉**：旧程序不认识这个键，见到它不肯启动。数据库不用动：套餐、流量包和订单在另外三张表里（`wb_accounts`、`wb_packs`、`wb_orders`），旧程序不看它们，照常启动；这期间所有账号都按 `hub.yaml` 的 `limits` 算，流量包不计。再升回来时，套餐、流量包和订单都还在。这条路在 SQLite 上用发布的 0.5.0 程序试过，PostgreSQL 上没有。
-- 退回 0.6.0 或更早的版本时，流量明细、设备的情况、设备事件和登录的情况也是这样：它们在另外六张表里（`wb_traffic_hours`、`wb_traffic_days`、`wb_direct`、`wb_facts`、`wb_events`、`wb_logins`），原有的表一列都没有动，旧程序不看它们，照常启动。退回去的那段时间不记，再升回来时以前记的还在，从那时起接着记。只是旧程序也不会清理它们，长期停在旧版本上又在意里面的来源 IP 时，可以整张删掉，新程序启动时会重建空的。在 SQLite 上用加这些表之前的程序试过一个来回，PostgreSQL 上没有。
+- 退回 0.6.0 或更早的版本时，流量明细、设备的情况、设备事件和登录的情况也是这样：它们在另外六张表里（`wb_traffic_hours`、`wb_traffic_days`、`wb_direct`、`wb_facts`、`wb_events`、`wb_logins`），旧程序不看它们，照常启动。原有的表里只有 `wb_audit` 在末尾多了一列 `name`（操作记录里当时的名字），它有默认值，旧程序照常读写，只是那时写下的记录没有名字。退回去的那段时间不记，再升回来时以前记的还在，从那时起接着记。只是旧程序也不会清理它们，长期停在旧版本上又在意里面的来源 IP 时，可以整张删掉，新程序启动时会重建空的。在 SQLite 上用 0.6.0 的程序试过一个来回，PostgreSQL 上没有。
 - 更早的镜像还在本机时，可以手工把 `.env` 的 `WB_IMAGE` 改成它再 `docker compose up -d`，下载文件自己对应处理。
 
 从 0.4 退回 0.3，旧程序见到更高的 `schema` 会拒绝启动，要先把它改回去：
@@ -1164,7 +1165,7 @@ ssh -N -L 19441:127.0.0.1:19441 <服务器>
 管理员在控制台里可以看到最近的记录，接口是 `GET /api/v1/admin/audit?limit=<1 到 500>`。完整的记录在数据库里：
 
 ```sql
-SELECT to_timestamp(at / 1000.0) AS at, uid, action, subject, origin
+SELECT to_timestamp(at / 1000.0) AS at, uid, action, subject, name, origin
 FROM wb_audit
 WHERE uid = <GitHub 数字 ID>
 ORDER BY at DESC;
@@ -1185,6 +1186,8 @@ ORDER BY at DESC;
 
 0.3 留下的记录用旧的名字（`bridge.*`、`identity.*`、`machine.leave`），在 180 天内会一直混在里面。
 
+- `subject` 是对什么做的，设备、服务、密钥和账号写的是 ID；`name` 是它**当时**的名字，移除或改名之后仍然是那时的：服务写成 `设备/服务`，改名记的是新名字，管理员对账号做的事记那个账号的用户名，订单记买的是什么。`subject` 本来就是名字的（登录、退出、批准或拒绝 `whale login`）没有 `name`，是空的；升级到这个版本之前的记录也是空的。
+- 操作记录只有管理员看得到，账号自己看不到。
 - 审计记的是管理动作，不记每一次连接，也不记内容。
 - 记录是在动作生效之后写的。数据库当时写不进去，动作不会被撤销，这一条就缺了，容器日志里会有一条 `audit_lost`，写明是哪一种动作。
 
@@ -1192,14 +1195,15 @@ ORDER BY at DESC;
 
 ### 查一个账号或一台设备
 
-有人说“昨天晚上连不上”，从这里查起。下面的接口都只有管理员能用；设备事件和流量，每个人也看得到自己的。
+有人说“昨天晚上连不上”，从这里查起。下面的接口都只有管理员能用；设备事件和流量，每个人也看得到自己的，见[后面](#设备事件)。
 
 | 接口 | 给什么 |
 |---|---|
 | `GET /api/v1/admin/users/<GitHub 数字 ID>` | 账号：额度、套餐、用量，第一次和最近一次登录的时间、来源 IP 和浏览器，一共登录过几次，GitHub 账号的建立时间、公开邮箱和主页 |
 | `GET /api/v1/admin/users/<GitHub 数字 ID>/timeline?limit=<1 到 500>` | 按时间排好的一张单子，新的在前：这个账号做了什么、管理员对它做了什么、它的设备发生了什么 |
+| `GET /api/v1/admin/devices?account=<GitHub 数字 ID>` | 这个账号现在有的设备和服务；不带 `account` 是全部账号的 |
 | `GET /api/v1/admin/devices/<设备 ID>` | 设备：第一次登录时和现在各是什么系统、版本和设置，登记和最近一次查询的时间与来源 IP |
-| `GET /api/v1/admin/devices/<设备 ID>/events?limit=<1 到 500>` | 这台设备发生过的事，移除之后也还查得到 |
+| `GET /api/v1/admin/devices/<设备 ID>/events?limit=<1 到 500>` | 这台设备发生过的事，每条写明是哪个账号的（`owner`），移除之后也还查得到 |
 | `POST /api/v1/admin/lookup`，请求体 `{"q": "<手里有的东西>"}` | 它是谁的：哪个账号，哪台设备，哪个服务。见下 |
 | `GET /api/v1/admin/users/<GitHub 数字 ID>/export` | 账号、设备、事件这几样全部，加上订单、每月用量、最近 35 天每天的流量，合成一个 JSON 文件。导出这件事记进审计（`user.export`） |
 
@@ -1213,20 +1217,42 @@ ORDER BY at DESC;
 
 回答是 `{"matches": [{"what", "account", "device", "service"}]}`，`what` 是 `service`、`device` 或 `account`，最多 20 项，没有查到就是空的。回答里不会有地址。**只查得到现在还有效的地址**：主人换过地址、把服务改回 `private` 或移除之后，旧地址查不到是谁的。
 
-设备事件的种类：
+#### 设备事件
 
-| `kind` | 什么时候记 | `detail` |
+每个人看得到自己账号的：
+
+| 接口 | 谁能用 | 给什么 |
 |---|---|---|
-| `enrolled` | 一台电脑登录成新设备，或退出之后回到原来的位置 | 是哪一种 |
-| `replaced` | 一次新的登录接替了它（另一台机器，或者同一台重装之后），原来的密钥失效 | |
-| `online` | 连上了中继 | 顶掉还没断开的旧连接时写明 |
-| `offline` | 和中继断开了 | 中继知道的原因，和日志里的 `monitor_lost` 是同一句，含义见[按现象查](#门户与中继)；中继自己停止或重新加载时写明 |
-| `version` | 换了一个版本的 whale | 从哪个到哪个 |
-| `address` | 来源 IP 变了。电脑到中继和到门户可能各用一个地址（IPv4 和 IPv6），两边都没见过的才算 | 从哪个到哪个 |
-| `renewed` | 更新了证书 | 新的到什么时候 |
-| `revoked`、`removed` | 密钥被撤销、设备被移除 | 在控制台里、用 API 密钥，还是由设备自己 |
-| `quota_used`、`quota_restored` | 账号用完了本月流量、又可以用了。是整个账号的事，不属于哪一台设备 | 哪个月 |
-| `dropped` | 见下 | 有多少条没有逐条记 |
+| `GET /api/v1/events?limit=<1 到 500>` | 每个人自己登录之后；有 `read` 权限的 API 密钥 | 自己账号的全部事件，新的在前，包括已经移除的设备的。加 `scope=account` 只要整个账号的（流量用完、又可以用了） |
+| `GET /api/v1/devices/<设备 ID>/events?limit=<1 到 500>` | 同上 | 其中一台设备的，连同它在的时候整个账号发生的 |
+
+每条事件有 `kind`（种类）、`code`（代码）、`args`（参数）和 `detail`（一句中文说明）。给程序用的是 `code` 和 `args`，它们不会变；`detail` 是给人看的，以后可能改写。没有参数时 `args` 是 `{}`。整个账号的事件 `device` 是 `null`。
+
+| `kind` | `code` | 什么时候记 | `args` |
+|---|---|---|---|
+| `enrolled` | `enrolled.new` | 一台电脑登录成新设备 | |
+| | `enrolled.back` | 退出登录或被撤销之后重新登录，回到原来的位置 | |
+| `replaced` | `replaced` | 一次新的登录接替了它（另一台机器，或者同一台重装之后），原来的密钥失效 | |
+| `online` | `online` | 连上了中继 | |
+| | `online.reconnected` | 连上了，并且顶掉了一条还没断开的旧连接 | |
+| `offline` | `offline.closed` | 设备那一侧关闭了连接：程序退出或重启了 | |
+| | `offline.silent` | 设备不再应答，由操作系统的探测发现 | |
+| | `offline.timeout` | 设备不再应答，由心跳发现 | |
+| | `offline.reset` | 连接被重置 | |
+| | `offline.cut` | 门户或中继断开了它，例如密钥被撤销、账号被停用 | |
+| | `offline.relay` | 中继自己停止或重新加载 | |
+| | `offline.garbled` | 对方发来了不该有的内容 | |
+| | `offline.broken` | 其他原因 | |
+| `version` | `version` | 换了一个版本的 whale | `from`、`to`：版本号 |
+| `address` | `address` | 来源 IP 变了。电脑到中继和到门户可能各用一个地址（IPv4 和 IPv6），两边都没见过的才算 | `from`、`to`：IP 地址 |
+| `renewed` | `renewed` | 更新了证书 | `until`：新证书到什么时候（RFC 3339） |
+| `revoked` | `revoked.console`、`revoked.key`、`revoked.device` | 密钥被撤销：在控制台里、用 API 密钥、这台设备自己退出了登录 | |
+| `removed` | `removed.console`、`removed.key`、`removed.device` | 设备被移除：在控制台里、用 API 密钥、由这台设备自己 | |
+| `quota_used` | `quota_used` | 账号用完了本月流量。整个账号的事 | `period`：哪个月，如 `2026-12` |
+| `quota_restored` | `quota_restored` | 账号又可以用了。整个账号的事 | `period`：同上 |
+| `dropped` | `dropped` | 见下 | `count`：有多少条没有逐条记（数字） |
+
+断开的几种原因和日志里的 `monitor_lost` 是同一句话，含义见[按现象查](#门户与中继)。管理员的时间线里，操作记录和事件排在一起，每一项的字段相同：操作记录的 `code` 是空的，`name` 是当时的名字；事件反过来，`name` 是空的。
 
 - 保留 90 天。`online`、`offline`、`version`、`address`、`renewed` 这些设备自己就能反复引起的，一台设备一小时最多逐条记 60 条，多出来的合计在一条 `dropped` 里。人做的事始终逐条记。
 - 数据库写不进去时先留在内存里，最多一万条，恢复之后补上，时间是当时的。再多就丢，日志里有一条 `events_lost`。
@@ -1236,7 +1262,7 @@ ORDER BY at DESC;
 直接查数据库（PostgreSQL），例如哪些设备最近一天掉线最多：
 
 ```sql
-SELECT e.device, e.name, u.login, COUNT(*) AS times, MAX(e.detail) AS why
+SELECT e.device, e.name, u.login, COUNT(*) AS times, MAX(e.code) AS why
 FROM wb_events e JOIN wb_users u ON u.id = e.uid
 WHERE e.kind = 'offline' AND e.at > (extract(epoch from now() - interval '1 day') * 1000)::bigint
 GROUP BY 1, 2, 3 ORDER BY 4 DESC LIMIT 20;
