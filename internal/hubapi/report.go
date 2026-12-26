@@ -7,6 +7,7 @@ import "regexp"
 // says nothing, and so does a device from before there was anything to say. A
 // hub from before then does not look at it.
 type StatusReport struct {
+	Facts  *Facts        `json:"facts,omitempty"` // when they are not what the hub last said it has
 	Direct *DirectReport `json:"direct,omitempty"`
 }
 

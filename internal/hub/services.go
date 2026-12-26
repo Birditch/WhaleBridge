@@ -456,6 +456,7 @@ type deviceCopy struct {
 	tunnel   *tunnel.Tunnel
 	reached  bool // connected to the relay, on its own route or on one of its services
 	services []serviceCopy
+	known    known
 }
 
 // copyDevice is called with mu held.
@@ -469,6 +470,9 @@ func (h *Hub) copyDevice(g *tunnel.Engine, d *Device) deviceCopy {
 		c.tunnel = g.Peek(d.ID)
 	}
 	c.reached = h.reachable(g, d)
+	if a := h.known[d.ID]; a != nil {
+		c.known = a.known
+	}
 	for _, s := range d.services {
 		c.services = append(c.services, h.copyService(g, s))
 	}

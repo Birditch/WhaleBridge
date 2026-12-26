@@ -63,9 +63,10 @@ func (h *Hub) room() int {
 type enrolAsk struct {
 	name, csr         string
 	platform, version string
-	resume            string // the device this machine was before its key was taken away
-	replace           bool   // take the place of the device that has the name
-	unique            bool   // take a free name when this one belongs to another device
+	facts             hubapi.Facts // what it says of itself
+	resume            string       // the device this machine was before its key was taken away
+	replace           bool         // take the place of the device that has the name
+	unique            bool         // take a free name when this one belongs to another device
 	// Set for a sign-in somebody approved in the browser, which is for one
 	// outcome only: place is the device they agreed to hand over, and without
 	// one the machine never takes a place that exists.
@@ -147,16 +148,36 @@ func (h *Hub) enrol(u *hubUser, ask enrolAsk, origin string) (*Device, []byte, *
 	expires = expires.Truncate(time.Second)
 	if fresh {
 		d = &Device{ID: id, User: u.ID, Name: name, Created: now}
-		if h.Store.Exec("INSERT INTO wb_devices (id, uid, name, fingerprint, created, expires, seen, platform, version) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)",
-			d.ID, d.User, d.Name, fingerprint, now.Unix(), expires.Unix(), ask.platform, ask.version) != nil {
-			return nil, nil, errUnavailable
+	}
+	// What it says of itself is what this machine is, even where another one
+	// had the place: nothing of that one is mixed in. The first word stays.
+	var k known
+	h.Mu.RLock()
+	if a := h.known[id]; a != nil {
+		k = a.known
+	}
+	h.Mu.RUnlock()
+	k.enrolled = sighting{now.Unix(), origin}
+	k.told(ask.facts, false, now)
+	if h.Store.tx(func(run func(string, ...any) error) error {
+		var e error
+		if fresh {
+			e = run("INSERT INTO wb_devices (id, uid, name, fingerprint, created, expires, seen, platform, version) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)",
+				d.ID, d.User, d.Name, fingerprint, now.Unix(), expires.Unix(), ask.platform, ask.version)
+		} else {
+			e = run("UPDATE wb_devices SET fingerprint = ?, expires = ?, platform = ?, version = ? WHERE id = ?", fingerprint, expires.Unix(), ask.platform, ask.version, d.ID)
 		}
-	} else if h.Store.Exec("UPDATE wb_devices SET fingerprint = ?, expires = ?, platform = ?, version = ? WHERE id = ?", fingerprint, expires.Unix(), ask.platform, ask.version, d.ID) != nil {
+		if e != nil {
+			return e
+		}
+		return run(keepKnown, k.values(d.ID, d.User)...)
+	}) != nil {
 		return nil, nil, errUnavailable
 	}
 	h.Mu.Lock()
 	d.Fingerprint, d.Expires, d.Platform, d.Version = fingerprint, expires, ask.platform, ask.version
 	h.Devices[d.ID] = d
+	h.known[d.ID] = &acquaintance{known: k, kept: k}
 	h.Mu.Unlock()
 	if held {
 		// The machine that had the place is out: its key is no longer the
@@ -272,6 +293,9 @@ func (h *Hub) deleteDevice(u *hubUser, id, origin string) *hubError {
 		if e := run("DELETE FROM wb_services WHERE device = ?", id); e != nil {
 			return e
 		}
+		if e := run("DELETE FROM wb_facts WHERE device = ?", id); e != nil {
+			return e
+		}
 		return run("DELETE FROM wb_devices WHERE id = ?", id)
 	}) != nil {
 		return errUnavailable
@@ -279,6 +303,7 @@ func (h *Hub) deleteDevice(u *hubUser, id, origin string) *hubError {
 	h.Mu.Lock()
 	gone[id] = holder{uid: u.ID, device: id, deviceName: d.Name}
 	delete(h.Devices, id)
+	delete(h.known, id)
 	for _, s := range d.services {
 		h.unlist(s)
 	}

@@ -24,6 +24,7 @@
 //	direct.go      what devices report of direct connections, turned into what is new of it
 //	authority.go   the authority that signs the certificates of enrolled devices
 //	devices.go     enrolling, renaming, revoking and removing devices
+//	facts.go       what is known of the computer behind a device
 //	services.go    services: registering, changing, addresses, what the API shows of them
 //	errors.go      a refusal, as the API reports it
 //

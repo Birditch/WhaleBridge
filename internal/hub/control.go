@@ -276,6 +276,7 @@ func (h *Hub) Settle(g *tunnel.Engine, final bool) {
 		h.Mu.Unlock()
 	}
 	h.keepTraffic(now)
+	h.keepFacts()
 	for _, d := range online {
 		// When a device was last seen is for display. A round that misses it
 		// is made up for by the next.

@@ -26,10 +26,10 @@ type hubStore struct {
 // newer layout is refused.
 //
 // The tables of plans, packs and orders (wb_accounts, wb_packs, wb_orders) and
-// those of traffic over time (wb_traffic_hours, wb_traffic_days, wb_direct) came
-// after layout 2 and did not change its number: they stand beside the older tables
-// and change none of them, so a program from before them starts on the same
-// database and simply does not look at them.
+// those that help to trace a problem (wb_traffic_hours, wb_traffic_days,
+// wb_direct, wb_facts) came after layout 2 and did not change its number: they
+// stand beside the older tables and change none of them, so a program from
+// before them starts on the same database and simply does not look at them.
 const hubSchemaVersion = "2"
 
 const Schema = `
@@ -63,6 +63,9 @@ CREATE TABLE IF NOT EXISTS wb_traffic_days (service TEXT NOT NULL, at BIGINT NOT
  direct_up BIGINT NOT NULL, direct_down BIGINT NOT NULL, PRIMARY KEY (service, at));
 CREATE TABLE IF NOT EXISTS wb_direct (service TEXT NOT NULL, boot TEXT NOT NULL, up BIGINT NOT NULL, down BIGINT NOT NULL, since BIGINT NOT NULL,
  PRIMARY KEY (service, boot));
+CREATE TABLE IF NOT EXISTS wb_facts (device TEXT PRIMARY KEY, uid BIGINT NOT NULL, first TEXT NOT NULL, first_at BIGINT NOT NULL,
+ latest TEXT NOT NULL, latest_at BIGINT NOT NULL, enrolled_at BIGINT NOT NULL, enrolled_from TEXT NOT NULL,
+ called_at BIGINT NOT NULL, called_from TEXT NOT NULL, linked_from TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS wb_audit_at ON wb_audit (at);
 CREATE INDEX IF NOT EXISTS wb_traffic_hours_at ON wb_traffic_hours (at);
 CREATE INDEX IF NOT EXISTS wb_traffic_hours_uid ON wb_traffic_hours (uid, at);

@@ -39,20 +39,15 @@ const (
 	directHour = 4 << 40
 )
 
-// heard takes in what a device says of itself with its status call.
-func (h *Hub) heard(device string, in hubapi.StatusReport, now time.Time) {
-	h.Mu.Lock()
-	defer h.Mu.Unlock()
-	d := h.Devices[device]
-	if d == nil {
+// reportDirect takes in a device's report. The caller holds mu.
+func (h *Hub) reportDirect(d *Device, r *hubapi.DirectReport, now time.Time) {
+	if r == nil || !hubapi.ValidBoot.MatchString(r.Boot) || len(r.Services) > hubapi.DirectMost {
 		return
 	}
-	if r := in.Direct; r != nil && hubapi.ValidBoot.MatchString(r.Boot) && len(r.Services) <= hubapi.DirectMost {
-		for _, b := range r.Services {
-			// Of its own services a device may speak, and of no other's.
-			if s := h.Services[b.ID]; s != nil && s.Device == device {
-				h.bookDirect(s, r.Boot, b, now)
-			}
+	for _, b := range r.Services {
+		// Of its own services a device may speak, and of no other's.
+		if s := h.Services[b.ID]; s != nil && s.Device == d.ID {
+			h.bookDirect(s, r.Boot, b, now)
 		}
 	}
 }

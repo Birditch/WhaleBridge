@@ -57,7 +57,7 @@ func (c *hubCall) listDevices() {
 	sortDevices(list)
 	views := []any{}
 	for i := range list {
-		views = append(views, list[i].view(false, true))
+		views = append(views, list[i].profile(false, true))
 	}
 	c.json(200, map[string]any{"devices": views})
 }
@@ -78,7 +78,7 @@ func (c *hubCall) device(id string, status int) {
 		c.fail(refusal(404, "not_found", "找不到这台设备。"))
 		return
 	}
-	c.json(status, cp.view(false, true))
+	c.json(status, cp.profile(false, true))
 }
 
 func (c *hubCall) getDevice() { c.device(c.r.PathValue("id"), 200) }

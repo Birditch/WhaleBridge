@@ -200,9 +200,10 @@ func (m *deviceCall) status() {
 	// What it says of itself on the way is taken in when it can be read. The
 	// question is answered either way: it is what a device lives by.
 	var in hubapi.StatusReport
-	if json.Unmarshal(m.body, &in) == nil {
-		h.heard(m.device, in, time.Now())
+	if json.Unmarshal(m.body, &in) != nil {
+		in = hubapi.StatusReport{}
 	}
+	h.heard(m.device, in, m.from, time.Now())
 	cp, ok := m.snapshot()
 	if !ok {
 		m.fail(errDeviceGone)
@@ -220,7 +221,10 @@ func (m *deviceCall) status() {
 	spare := h.spare(u.ID, now)
 	h.Mu.RUnlock()
 	l := m.cfg.allowance(&u, now)
-	m.json(200, map[string]any{"device": cp.view(false, true), "account": m.owner.Login, "hub": m.cfg.Origin, "relay": m.cfg.Relay, "pool": h.pool,
+	view := cp.view(false, true)
+	// Back to the one who said it: what differs from it is said again.
+	view["facts"] = factsView(cp.known.latest, cp.known.latestAt)
+	m.json(200, map[string]any{"device": view, "account": m.owner.Login, "hub": m.cfg.Origin, "relay": m.cfg.Relay, "pool": h.pool,
 		"offered": h.Shelf.offered(), "tunnel": m.cfg.Tunnel.Domain,
 		"limits": map[string]any{"devices": l.Devices, "services": l.Services, "streams": l.Streams, "quota": l.Quota, "rate": l.Rate},
 		"usage":  map[string]any{"period": period, "bytes": used, "spare": spare}, "plan": planView(m.cfg, &u, now)})
@@ -230,6 +234,7 @@ func (m *deviceCall) status() {
 // it is told about the service its tunnel became. That is enough for it to
 // keep working, and to find the release that replaces it.
 func (m *deviceCall) legacyStatus() {
+	m.h.heard(m.device, hubapi.StatusReport{}, m.from, time.Now())
 	cp, ok := m.snapshot()
 	if !ok {
 		m.fail(errMachineGone)

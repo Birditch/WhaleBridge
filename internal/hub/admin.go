@@ -392,9 +392,29 @@ func (c *hubCall) listAllDevices() {
 	sortDevices(list)
 	views := make([]any, 0, len(list))
 	for i := range list {
-		views = append(views, list[i].view(true, false))
+		views = append(views, list[i].profile(true, false))
 	}
 	c.json(200, map[string]any{"devices": views})
+}
+
+// showAnyDevice shows whoever runs the hub one device, as listAllDevices does.
+func (c *hubCall) showAnyDevice() {
+	if !c.admin() {
+		return
+	}
+	h, g := c.h, c.h.svc.Engine()
+	h.Mu.RLock()
+	d := h.Devices[c.r.PathValue("id")]
+	var cp deviceCopy
+	if d != nil {
+		cp = h.copyDevice(g, d)
+	}
+	h.Mu.RUnlock()
+	if d == nil {
+		c.fail(refusal(404, "not_found", "找不到这台设备。"))
+		return
+	}
+	c.json(200, cp.profile(true, false))
 }
 
 // overview tells whoever runs the hub how the relay is performing operationally,
