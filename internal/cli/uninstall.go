@@ -4,10 +4,10 @@ import (
 	"context"
 	"errors"
 	"flag"
-	"fmt"
 
 	"whalebridge/internal/agent"
 	"whalebridge/internal/exit"
+	"whalebridge/internal/term"
 )
 
 func cmdUninstall(ctx context.Context, args []string) error {
@@ -30,16 +30,16 @@ func cmdUninstall(ctx context.Context, args []string) error {
 	}
 	done, trouble, next := agent.Purge(ctx, false)
 	for _, line := range done {
-		fmt.Println(line)
+		say(term.Plain, "%s", line)
 	}
 	if len(done) == 0 && len(trouble) == 0 {
-		fmt.Println("这台电脑上没有需要清理的东西。")
+		say(term.OK, "这台电脑上没有需要清理的东西。")
 	}
 	for _, line := range trouble {
-		fmt.Println("没有完成：" + line)
+		say(term.Bad, "没有完成：%s", line)
 	}
 	for _, line := range next {
-		fmt.Println("下一步：" + line)
+		say(term.Bold, "下一步：%s", line)
 	}
 	if len(trouble) > 0 {
 		// Each line has said what is left. The command still did not do all it

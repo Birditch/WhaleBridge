@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"whalebridge/internal/platform"
+	"whalebridge/internal/term"
 	"whalebridge/internal/tunnel"
 	"whalebridge/internal/version"
 )
@@ -241,83 +242,105 @@ func StateText(v Offered) string {
 	return v.State
 }
 
+// StateStyle says how StateText looks to somebody who only glances at it: in
+// order, waiting for something or switched off, or broken.
+func StateStyle(v Offered) term.Style {
+	switch v.State {
+	case "ready":
+		return term.OK
+	case "paused", "not_served", "device_offline", "new", "no_slots":
+		return term.Warn
+	case "quota", "target_down":
+		return term.Bad
+	case "":
+		if v.Local == "unreachable" {
+			return term.Bad
+		}
+	}
+	return term.Plain
+}
+
 func (o *Standing) Print(w io.Writer) {
-	line := func(k, v string) { _, _ = fmt.Fprintf(w, "  %s  %s\n", k, v) }
-	_, _ = fmt.Fprintf(w, "鲸桥 %s\n", o.Version)
+	p := term.For(w)
+	// A label is padded already. What is said is either put down as it is or
+	// has a style, which goes to what it says first.
+	line := func(k, v string) { _, _ = fmt.Fprintf(w, "  %s  %s\n", p.Dim(k), v) }
+	styled := func(s term.Style, k, v string) { line(k, p.Lead(s, v)) }
+	_, _ = fmt.Fprintln(w, p.Bold("鲸桥 "+o.Version))
 	if !o.Enrolled {
-		line("状态    ", "这台电脑还没有登录。运行 "+platform.Administrator("whale login")+" 开始")
+		styled(term.Warn, "状态    ", "这台电脑还没有登录。运行 "+platform.Administrator("whale login")+" 开始")
 		// Somebody without administrator rights looks at their own service by
 		// default, and may not know the machine has one of its own.
 		if note := platform.MachineNote(); note != "" {
-			line("提示    ", note)
+			styled(term.Plain, "提示    ", note)
 		}
 		return
 	}
-	name := o.Name
+	name := p.Bold(o.Name)
 	if o.Account != "" {
 		name += "（账号 " + o.Account + "）"
 	}
 	line("这台设备", name)
 	switch {
 	case o.SignedOut:
-		line("状态    ", "已经退出登录。运行 whale login 重新登录，下面这些服务的设置都还在")
+		styled(term.Warn, "状态    ", "已经退出登录。运行 whale login 重新登录，下面这些服务的设置都还在")
 	case o.Reason == "state":
-		line("状态    ", o.Problem)
+		styled(term.Bad, "状态    ", o.Problem)
 	case o.Reason == "device_removed":
-		line("状态    ", "这台设备已经从账号里移除。运行 whale login 重新登录")
+		styled(term.Bad, "状态    ", "这台设备已经从账号里移除。运行 whale login 重新登录")
 	case o.Reason == "device_revoked":
-		line("状态    ", "这台电脑的密钥已经被吊销：在控制台里被退出登录，或被另一台电脑接替。设备和服务都还在，运行 whale login 重新登录")
+		styled(term.Bad, "状态    ", "这台电脑的密钥已经被吊销：在控制台里被退出登录，或被另一台电脑接替。设备和服务都还在，运行 whale login 重新登录")
 	case o.Reason == "account_disabled":
-		line("状态    ", "账号已被停用，这台设备暂时不能使用。登记保留，恢复后自动接上")
+		styled(term.Bad, "状态    ", "账号已被停用，这台设备暂时不能使用。登记保留，恢复后自动接上")
 	case o.Reason == "unverified":
-		line("状态    ", "门户没有认可这台电脑的请求。请确认系统时间正确、whale 是最新版本（whale update）。登记没有改动")
+		styled(term.Bad, "状态    ", "门户没有认可这台电脑的请求。请确认系统时间正确、whale 是最新版本（whale update）。登记没有改动")
 	case o.Reason == "clock":
-		line("状态    ", "这台电脑的时钟和服务器相差太多，请校准系统时间。登记没有改动")
+		styled(term.Bad, "状态    ", "这台电脑的时钟和服务器相差太多，请校准系统时间。登记没有改动")
 	case o.Reason == "upgrade_required":
-		line("状态    ", "这个版本的 whale 太旧，门户已经不再和它通信。请运行 whale update")
+		styled(term.Bad, "状态    ", "这个版本的 whale 太旧，门户已经不再和它通信。请运行 whale update")
 	case o.Reason == "unreachable":
-		line("状态    ", "连不上门户 "+o.Hub+"，请检查网络。后台服务会自己重试")
+		styled(term.Bad, "状态    ", "连不上门户 "+o.Hub+"，请检查网络。后台服务会自己重试")
 	case o.Problem != "":
-		line("状态    ", "暂时无法从门户取得状态："+o.Problem)
+		styled(term.Bad, "状态    ", "暂时无法从门户取得状态："+o.Problem)
 	case !o.Online && o.Manual && !o.Agent.ByHand:
-		line("状态    ", "已登录，还没有连接：等你运行 whale daemon")
+		styled(term.Warn, "状态    ", "已登录，还没有连接：等你运行 whale daemon")
 	case !o.Online && o.Stopped && !o.Agent.Running && !o.Agent.ByHand:
-		line("状态    ", "没有连接：后台服务已经停掉。运行 whale start 恢复")
+		styled(term.Warn, "状态    ", "没有连接：后台服务已经停掉。运行 whale start 恢复")
 	case !o.Online && !o.Agent.Running && !o.Agent.ByHand:
-		line("状态    ", "没有连接：后台服务没有在运行。运行 whale start 启动")
+		styled(term.Bad, "状态    ", "没有连接：后台服务没有在运行。运行 whale start 启动")
 	case !o.Online && o.Expired:
-		line("状态    ", "没有连接：这台电脑的证书已经过期，后台服务正在向门户续期，续上就会接上")
+		styled(term.Warn, "状态    ", "没有连接：这台电脑的证书已经过期，后台服务正在向门户续期，续上就会接上")
 	case !o.Online:
-		line("状态    ", "没有连上中继 "+o.Relay+"，正在重试。whale doctor 可以看卡在哪一步")
+		styled(term.Warn, "状态    ", "没有连上中继 "+o.Relay+"，正在重试。whale doctor 可以看卡在哪一步")
 	default:
-		line("状态    ", "已连上中继 "+o.Relay)
+		styled(term.OK, "状态    ", "已连上中继 "+o.Relay)
 	}
 	if !o.SignedOut {
 		switch {
 		case o.Agent.Running && o.Agent.Disabled:
-			line("后台服务", "运行中（进程 "+strconv.Itoa(o.Agent.PID)+"），但已在“系统设置 → 通用 → 登录项与扩展”里被关闭，下次登录不会自动启动。在那里重新打开，或运行 whale start")
+			styled(term.Warn, "后台服务", "运行中（进程 "+strconv.Itoa(o.Agent.PID)+"），但已在“系统设置 → 通用 → 登录项与扩展”里被关闭，下次登录不会自动启动。在那里重新打开，或运行 whale start")
 		case o.Agent.Running && o.Agent.Scope == "system":
-			line("后台服务", "运行中（进程 "+strconv.Itoa(o.Agent.PID)+"），系统级服务，开机自动启动")
+			styled(term.OK, "后台服务", "运行中（进程 "+strconv.Itoa(o.Agent.PID)+"），系统级服务，开机自动启动")
 		case o.Agent.Running:
-			line("后台服务", "运行中（进程 "+strconv.Itoa(o.Agent.PID)+"），登录后自动启动")
+			styled(term.OK, "后台服务", "运行中（进程 "+strconv.Itoa(o.Agent.PID)+"），登录后自动启动")
 		case o.Agent.ByHand:
-			line("后台服务", "手动运行中：有一个 whale daemon 在运行，它不是 whale 自己装的后台服务（是你自己运行的，或者由 brew services 这样的服务管理器启动的），结束后这台设备就离线。要改用 whale 自己的后台服务，先结束它，再运行 whale start")
+			styled(term.OK, "后台服务", "手动运行中：有一个 whale daemon 在运行，它不是 whale 自己装的后台服务（是你自己运行的，或者由 brew services 这样的服务管理器启动的），结束后这台设备就离线。要改用 whale 自己的后台服务，先结束它，再运行 whale start")
 		case o.Agent.Disabled:
-			line("后台服务", "已在“系统设置 → 通用 → 登录项与扩展”里被关闭，所以没有运行。在那里重新打开，或运行 whale start")
+			styled(term.Warn, "后台服务", "已在“系统设置 → 通用 → 登录项与扩展”里被关闭，所以没有运行。在那里重新打开，或运行 whale start")
 		case o.Agent.Installed:
-			line("后台服务", "已安装，但没有在运行。原因见日志：whale logs")
+			styled(term.Bad, "后台服务", "已安装，但没有在运行。原因见日志：whale logs")
 		case o.Manual:
-			line("后台服务", "没有安装（按你的要求）")
+			styled(term.Plain, "后台服务", "没有安装（按你的要求）")
 		// The machine's service comes with the package and stays where it is:
 		// what "whale start" does to it is switch it on, not install it.
 		case o.Stopped && o.Agent.Scope == "system":
-			line("后台服务", "已经停掉，开机不会自动启动。whale start 会重新启用并启动")
+			styled(term.Warn, "后台服务", "已经停掉，开机不会自动启动。whale start 会重新启用并启动")
 		case o.Stopped:
-			line("后台服务", "已经停掉，不会自动启动。whale start 会重新安装并启动")
+			styled(term.Warn, "后台服务", "已经停掉，不会自动启动。whale start 会重新安装并启动")
 		case o.Agent.Scope == "system":
-			line("后台服务", "没有启用（whale start 会启用并启动）")
+			styled(term.Warn, "后台服务", "没有启用（whale start 会启用并启动）")
 		default:
-			line("后台服务", "没有安装（whale start 会安装并启动）")
+			styled(term.Warn, "后台服务", "没有安装（whale start 会安装并启动）")
 		}
 		// Wherever a service is installed, however it is doing: when something
 		// is wrong, this is where to look.
@@ -326,75 +349,76 @@ func (o *Standing) Print(w io.Writer) {
 		}
 	}
 	if len(o.Services) == 0 {
-		line("服务    ", "还没有。添加一个：whale service add <模板> [端口]，例如 whale service add ssh。模板见 whale service templates")
+		styled(term.Plain, "服务    ", "还没有。添加一个：whale service add <模板> [端口]，例如 whale service add ssh。模板见 whale service templates")
 	}
+	inner := func(k, v string) { line("        ", p.Dim(k)+"  "+v) }
 	for _, v := range o.Services {
-		head := v.Name + "（" + v.Proto
+		how := "（" + v.Proto
 		if v.Mode != "" {
-			head += "，" + ModeText(v.Mode)
+			how += "，" + ModeText(v.Mode)
 		}
-		line("服务    ", head+"）")
+		line("服务    ", p.Bold(v.Name)+how+"）")
 		if !o.SignedOut {
-			line("        ", "状态  "+StateText(v))
+			inner("状态", p.Lead(StateStyle(v), StateText(v)))
 		}
 		if v.Target != "" {
 			to := v.Target
 			if v.AllowLAN {
 				to += "（局域网目标）"
 			}
-			line("        ", "目标  "+to)
+			inner("目标", to)
 		}
 		if v.Address != "" {
-			line("        ", "地址  "+platform.Plain(v.Address))
+			inner("地址", p.Accent(platform.Plain(v.Address)))
 		}
 		if v.Trouble != "" {
-			line("        ", "最近  "+v.Trouble)
+			inner("最近", v.Trouble)
 		}
 		if v.Streams > 0 || v.Up+v.Down > 0 {
-			line("        ", fmt.Sprintf("流量  收 %s，发 %s，共 %d 次连接", Size(v.Up), Size(v.Down), v.Streams))
+			inner("流量", fmt.Sprintf("收 %s，发 %s，共 %d 次连接", Size(v.Up), Size(v.Down), v.Streams))
 		}
 		if v.Direct > 0 {
-			line("        ", fmt.Sprintf("直连  有 %d 台电脑正和它直连，它们之间的数据不经过中继，也不计入上面的流量和额度", v.Direct))
+			inner("直连", fmt.Sprintf("有 %d 台电脑正和它直连，它们之间的数据不经过中继，也不计入上面的流量和额度", v.Direct))
 		}
 	}
 	if o.Direct == "off" && !o.SignedOut {
-		line("直连    ", "已关闭：whale.yaml 里写了 direct: off，这台电脑和别的电脑之间的数据都经中继")
+		styled(term.Plain, "直连    ", "已关闭：whale.yaml 里写了 direct: off，这台电脑和别的电脑之间的数据都经中继")
 	}
 	if u := o.Usage; u != nil && u.Quota > 0 {
 		line("额度    ", fmt.Sprintf("%s 已用 %s，共 %s", u.Period, Size(u.Bytes), Size(u.Quota)))
 	}
 	if o.SignedOut {
 		if o.Agent.Scope == "system" && platform.Administrator("") != "" {
-			line("提示    ", "这是系统级的后台服务：上面提到的 whale 命令要在前面加 sudo")
+			styled(term.Plain, "提示    ", "这是系统级的后台服务：上面提到的 whale 命令要在前面加 sudo")
 		}
 		return
 	}
 	switch o.Awake {
 	case "mains":
-		line("睡眠    ", "接着电源时不闲置睡眠，有人连接时用电池也保持唤醒。要允许睡眠：whale login --allow-sleep")
+		styled(term.Plain, "睡眠    ", "接着电源时不闲置睡眠，有人连接时用电池也保持唤醒。要允许睡眠：whale login --allow-sleep")
 	case "never":
-		line("睡眠    ", "允许闲置睡眠（睡着后连不上，唤醒后自动接上）。要保持唤醒：whale login --allow-sleep=false")
+		styled(term.Plain, "睡眠    ", "允许闲置睡眠（睡着后连不上，唤醒后自动接上）。要保持唤醒：whale login --allow-sleep=false")
 	}
 	if o.Certificate != "" {
 		if o.Expired {
-			line("证书    ", o.Certificate+" 已经过期。后台服务会自动向门户续期；一直没有恢复的话，运行 whale login")
+			styled(term.Bad, "证书    ", o.Certificate+" 已经过期。后台服务会自动向门户续期；一直没有恢复的话，运行 whale login")
 		} else {
-			line("证书    ", o.Certificate+" 到期，到期前自动续期")
+			styled(term.Plain, "证书    ", o.Certificate+" 到期，到期前自动续期")
 		}
 	}
 	switch {
 	case o.Offered != "" && version.Newer(o.Offered, o.Version) && o.Managed != "":
-		line("更新    ", "有新版本 "+o.Offered+"。"+platform.UpgradeWith(o.Managed))
+		styled(term.Accent, "更新    ", "有新版本 "+o.Offered+"。"+platform.UpgradeWith(o.Managed))
 	case o.Offered != "" && version.Newer(o.Offered, o.Version) && o.Skipped == o.Offered:
-		line("更新    ", "有新版本 "+o.Offered+"，但它在这台电脑上没有通过检查，已跳过，不再自动安装。可以运行 whale update 再试一次")
+		styled(term.Warn, "更新    ", "有新版本 "+o.Offered+"，但它在这台电脑上没有通过检查，已跳过，不再自动安装。可以运行 whale update 再试一次")
 	case o.Offered != "" && version.Newer(o.Offered, o.Version) && o.AutoUpdate:
-		line("更新    ", "有新版本 "+o.Offered+"，空闲时自动安装（或运行 whale update）")
+		styled(term.Accent, "更新    ", "有新版本 "+o.Offered+"，空闲时自动安装（或运行 whale update）")
 	case o.Offered != "" && version.Newer(o.Offered, o.Version):
-		line("更新    ", "有新版本 "+o.Offered+"：whale update")
+		styled(term.Accent, "更新    ", "有新版本 "+o.Offered+"：whale update")
 	}
 	// One remark for all the commands named above, where they take a word in
 	// front that the lines themselves do not carry.
 	if o.Agent.Scope == "system" && platform.Administrator("") != "" {
-		line("提示    ", "这是系统级的后台服务：上面提到的 whale 命令要在前面加 sudo")
+		styled(term.Plain, "提示    ", "这是系统级的后台服务：上面提到的 whale 命令要在前面加 sudo")
 	}
 }

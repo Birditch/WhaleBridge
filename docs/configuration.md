@@ -162,6 +162,7 @@ services:
 | `WHALE_SCOPE` | `system` 或 `user`，见上一节 |
 | `WHALE_LOG_LEVEL` | `debug`、`info`（默认）、`warn`、`error`。对 `whale run` 同样有效 |
 | `WHALE_LOG_FORMAT` | `text`（默认）或 `json`。json 每行一个对象，字段 `time`、`level`、`msg`，连接事件另有 `code`、`route`、`peer` |
+| `WHALE_COLOR` | `auto`（默认）、`always` 或 `never`：输出要不要颜色，见[命令行参考](cli.md#颜色) |
 | `WHALE_NO_BROWSER` | 非空时不打开浏览器，只打印地址 |
 | `WHALE_ORCA` | `whale pair` 用的 Orca 命令行程序的路径 |
 | `WHALE_POLL_MS` | 登录轮询的间隔，仅供测试 |

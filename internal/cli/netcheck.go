@@ -17,6 +17,7 @@ import (
 	"whalebridge/internal/direct"
 	"whalebridge/internal/exit"
 	"whalebridge/internal/platform"
+	"whalebridge/internal/term"
 	"whalebridge/internal/version"
 )
 
@@ -77,15 +78,16 @@ func measureDirect(ctx context.Context, m *agent.Machine) *directCheck {
 }
 
 func (d *directCheck) print(w io.Writer) {
-	_, _ = fmt.Fprintln(w, "直连（两台电脑之间的数据不经过中继）")
+	p := term.For(w)
+	_, _ = fmt.Fprintln(w, p.Bold("直连")+"（两台电脑之间的数据不经过中继）")
 	switch {
 	case d.Off:
-		_, _ = fmt.Fprintln(w, "  已关闭  whale.yaml 里写了 direct: off，这台电脑的数据都经中继")
+		_, _ = fmt.Fprintln(w, "  "+p.Warn("已关闭")+"  whale.yaml 里写了 direct: off，这台电脑的数据都经中继")
 	case !d.OK:
-		_, _ = fmt.Fprintln(w, "  UDP     中继没有回应：这个网络不放行 UDP，或者中继没有开放 UDP 端口")
+		_, _ = fmt.Fprintln(w, "  "+p.Dim("UDP   ")+"  "+p.Warn("中继没有回应")+"：这个网络不放行 UDP，或者中继没有开放 UDP 端口")
 		_, _ = fmt.Fprintln(w, "          同一个局域网里的两台电脑仍然可以直连；其余情况数据经中继转发，不影响使用")
 	default:
-		_, _ = fmt.Fprintf(w, "  UDP     中继有回应，它看到这台电脑的地址是 %s\n", strings.Join(d.Seen, "、"))
+		_, _ = fmt.Fprintf(w, "  %s  %s，它看到这台电脑的地址是 %s\n", p.Dim("UDP   "), p.OK("中继有回应"), strings.Join(d.Seen, "、"))
 		switch {
 		case d.Same:
 			_, _ = fmt.Fprintln(w, "          中继就在这台电脑上")
@@ -171,19 +173,20 @@ func cmdNetcheck(ctx context.Context, args []string) error {
 			return e
 		}
 	} else {
-		fmt.Printf("门户 %s\n", r.Hub.Address)
+		p := term.For(os.Stdout)
+		fmt.Printf("%s %s\n", p.Bold("门户"), r.Hub.Address)
 		if len(r.Hub.Resolved) > 0 {
-			fmt.Printf("  解析    %s\n", strings.Join(r.Hub.Resolved, "、"))
+			fmt.Printf("  %s  %s\n", p.Dim("解析  "), strings.Join(r.Hub.Resolved, "、"))
 		}
 		if r.Hub.OK {
-			fmt.Printf("  HTTPS   通，%.0f ms（含连接建立）\n", r.Hub.Ms)
+			fmt.Printf("  %s  %s，%.0f ms（含连接建立）\n", p.Dim("HTTPS "), p.OK("通"), r.Hub.Ms)
 			if skew := r.Hub.SkewSec; skew > 60 || skew < -60 {
-				fmt.Printf("  ✗ 时钟  这台电脑的时间和门户相差约 %.0f 秒。相差几分钟以上时门户不认可请求，请校准系统时间\n", skew)
+				fmt.Printf("  %s  这台电脑的时间和门户相差约 %.0f 秒。相差几分钟以上时门户不认可请求，请校准系统时间\n", p.Bad("✗ 时钟"), skew)
 			} else {
-				fmt.Println("  时钟    和门户一致")
+				fmt.Println("  " + p.Dim("时钟  ") + "  " + p.OK("和门户一致"))
 			}
 		} else {
-			fmt.Println("  ✗ " + r.Hub.Error)
+			fmt.Println("  " + p.Lead(term.Bad, "✗ "+r.Hub.Error))
 		}
 		switch {
 		case r.Relay != nil:
@@ -192,11 +195,11 @@ func cmdNetcheck(ctx context.Context, args []string) error {
 				r.Direct.print(os.Stdout)
 			}
 		case errors.Is(opened, agent.ErrNotEnrolled) || errors.Is(opened, agent.ErrLoggedOut):
-			fmt.Println("中继\n  这台电脑还没有登录，登录后才知道它用哪台中继、才有证书可以握手。")
+			fmt.Println(p.Bold("中继") + "\n  这台电脑还没有登录，登录后才知道它用哪台中继、才有证书可以握手。")
 		default:
-			fmt.Println("中继\n  ✗ " + opened.Error())
+			fmt.Println(p.Bold("中继") + "\n  " + p.Lead(term.Bad, "✗ "+opened.Error()))
 		}
-		fmt.Printf("本机网络\n  IPv4 %s，IPv6 %s\n", has(r.IPv4), has(r.IPv6))
+		fmt.Printf("%s\n  %s %s，%s %s\n", p.Bold("本机网络"), p.Dim("IPv4"), has(r.IPv4), p.Dim("IPv6"), has(r.IPv6))
 		if r.Proxied {
 			fmt.Println("  环境变量里设置了代理。访问门户会经过它；到中继的隧道是直连的 TLS，不走代理")
 		}

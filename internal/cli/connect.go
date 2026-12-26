@@ -16,6 +16,7 @@ import (
 	"whalebridge/internal/agent"
 	"whalebridge/internal/exit"
 	"whalebridge/internal/logs"
+	"whalebridge/internal/term"
 	"whalebridge/internal/tunnel"
 )
 
@@ -103,18 +104,20 @@ func cmdConnect(ctx context.Context, args []string) error {
 		return fmt.Errorf("%s 监听失败：端口可能已被占用，换一个 --listen", local)
 	}
 	defer svc.Close()
+	p := term.For(os.Stdout)
+	taken := p.OK("已接上 " + where.Device.Name + "/" + where.Name)
 	if datagrams {
-		fmt.Printf("已接上 %s/%s（udp）。发到本机 %s 的 UDP 数据报就是发给它的。Ctrl-C 结束。\n", where.Device.Name, where.Name, local)
+		fmt.Printf("%s（udp）。发到本机 %s 的 UDP 数据报就是发给它的。Ctrl-C 结束。\n", taken, p.Accent(local))
 	} else {
-		fmt.Printf("已接上 %s/%s（%s）。连接本机的 %s 就是连接它。Ctrl-C 结束。\n", where.Device.Name, where.Name, where.Proto, local)
+		fmt.Printf("%s（%s）。连接本机的 %s 就是连接它。Ctrl-C 结束。\n", taken, where.Proto, p.Accent(local))
 	}
 	if took, e := ProbeRoute(ctx, cfg); e != nil {
-		fmt.Printf("注意：现在探测不通（%v）。这个端口会一直开着，对方恢复后就能用。\n", e)
+		say(term.Warn, "注意：现在探测不通（%v）。这个端口会一直开着，对方恢复后就能用。", e)
 	} else {
-		fmt.Printf("端到端探测通过，%.0f ms。\n", ms(took))
+		fmt.Printf("%s，%.0f ms。\n", p.OK("端到端探测通过"), ms(took))
 	}
 	if cfg.Direct == "only" {
-		fmt.Println("只走直连：直连建立之前，连接会被直接关闭，不经中继。")
+		say(term.Bold, "只走直连：直连建立之前，连接会被直接关闭，不经中继。")
 	}
 	sayDirect(ctx, svc.Engine().ByRoute[where.Route])
 	return nil
@@ -160,13 +163,13 @@ func sayDirect(ctx context.Context, t *tunnel.Tunnel) {
 			if st.DirectNear {
 				where = "同一个网络内"
 			}
-			fmt.Printf("已直连（%s），往返 %.0f ms。之后的连接不经过中继。\n", where, st.DirectRTTms)
+			say(term.OK, "已直连（%s），往返 %.0f ms。之后的连接不经过中继。", where, st.DirectRTTms)
 		case "down":
-			fmt.Println("直连断开，之后的连接经中继；能直连时会自动换回来。")
+			say(term.Warn, "直连断开，之后的连接经中继；能直连时会自动换回来。")
 		case "none":
-			fmt.Println("没能直连：两端之间打不通。数据经中继转发，不影响使用。")
+			say(term.Warn, "没能直连：两端之间打不通。数据经中继转发，不影响使用。")
 		case "off":
-			fmt.Printf("没有直连：%s。数据经中继转发。\n", st.DirectNote)
+			say(term.Warn, "没有直连：%s。数据经中继转发。", st.DirectNote)
 		}
 		said = state
 	}

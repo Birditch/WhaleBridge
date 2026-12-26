@@ -9,6 +9,7 @@ import (
 	"whalebridge/internal/agent"
 	"whalebridge/internal/exit"
 	"whalebridge/internal/platform"
+	"whalebridge/internal/term"
 )
 
 type relaySeen struct {
@@ -42,6 +43,7 @@ func cmdRelayList(ctx context.Context, args []string) error {
 	if *asJSON {
 		return emit(out)
 	}
+	p := term.For(os.Stdout)
 	for _, r := range out.Relays {
 		region := "未标注地区"
 		if r.Region != nil && *r.Region != "" {
@@ -49,9 +51,9 @@ func cmdRelayList(ctx context.Context, args []string) error {
 		}
 		mark := ""
 		if r.Address == m.State.Relay {
-			mark = "  ← 这台设备在用"
+			mark = "  " + p.OK("← 这台设备在用")
 		}
-		fmt.Printf("%s  %s  %s%s\n", r.ID, r.Address, region, mark)
+		fmt.Printf("%s  %s  %s%s\n", p.Bold(r.ID), r.Address, region, mark)
 	}
 	return nil
 }

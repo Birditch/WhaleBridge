@@ -195,7 +195,7 @@ WHALE_DEV_HUB=http://127.0.0.1:端口 npm --prefix web run dev
 |---|---|---|
 | `cmd/whale` | 入口，只调用 `cli.Main()` | `cli` |
 | `internal/cli` | 命令行：每条命令的参数、输出和退出码 | 下面几乎全部 |
-| `internal/agent` | 登录了的设备：登录与登记、`whale.yaml`、服务与引擎的对应、后台进程、自动更新、卸载 | `tunnel`、`templates`、`platform`、`hubapi`、`wire`、`logs`、`exit`、`version` |
+| `internal/agent` | 登录了的设备：登录与登记、`whale.yaml`、服务与引擎的对应、后台进程、自动更新、卸载 | `tunnel`、`templates`、`platform`、`term`、`hubapi`、`wire`、`logs`、`exit`、`version` |
 | `internal/hub` | 门户（控制平面）：账号、设备、服务、授权、证书签发、额度、网页域名、下载、网页与 API | `tunnel`、`webui`、`hubapi`、`wire`、`version`，以及根包里的安装脚本 |
 | `internal/tunnel` | 数据面：引擎、三种角色（中继、设备、访问端）、证书与配置、中继的进程和本机管理端 | `wire`、`datagram`、`direct`、`logs`、`version` |
 | `internal/wire` | 线协议：前言、角色、控制字节 | `version` |
@@ -203,8 +203,9 @@ WHALE_DEV_HUB=http://127.0.0.1:端口 npm --prefix web run dev
 | `internal/direct` | 两台电脑直连：一个 UDP 套接字上的地址问询、探测和 QUIC 连接，中继一侧的地址答复，约见时两端交换的消息 | 无 |
 | `internal/hubapi` | 设备端与门户之间的约定：路径、请求与回答的形状 | 无 |
 | `internal/templates` | 服务模板 | `exit` |
-| `internal/orca` | 对 Orca 的适配，只有命令行引用它 | `agent`、`hubapi`、`platform` |
+| `internal/orca` | 对 Orca 的适配，只有命令行引用它 | `agent`、`hubapi`、`platform`、`term` |
 | `internal/platform` | 系统集成：launchd、systemd、Windows 服务、锁、终端、路径 | `exit`（Windows 上另有 `logs`） |
+| `internal/term` | 终端里的颜色：一个输出流要不要颜色，一段文字算哪一种（正常、等待、出错、标签、可以照着输入的命令） | `platform`、`exit` |
 | `internal/webui` | 把构建好的网页编进程序并提供出去，逐页计算内容安全策略 | 无 |
 | `internal/logs` | 日志与运行事件 | 无 |
 | `internal/exit` | 退出码 | 无 |

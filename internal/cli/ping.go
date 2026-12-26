@@ -8,12 +8,14 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"os"
 	"strings"
 	"time"
 
 	"whalebridge/internal/agent"
 	"whalebridge/internal/exit"
 	"whalebridge/internal/platform"
+	"whalebridge/internal/term"
 	"whalebridge/internal/tunnel"
 	"whalebridge/internal/wire"
 )
@@ -102,20 +104,21 @@ func measureRelay(ctx context.Context, m *agent.Machine) (r relayCheck) {
 }
 
 func (r relayCheck) print(w io.Writer) {
-	_, _ = fmt.Fprintf(w, "中继 %s\n", r.Address)
+	p := term.For(w)
+	_, _ = fmt.Fprintf(w, "%s %s\n", p.Bold("中继"), r.Address)
 	if len(r.Resolved) > 0 {
-		_, _ = fmt.Fprintf(w, "  解析    %s\n", strings.Join(r.Resolved, "、"))
+		_, _ = fmt.Fprintf(w, "  %s  %s\n", p.Dim("解析  "), strings.Join(r.Resolved, "、"))
 	}
 	if r.ConnectMs > 0 {
-		_, _ = fmt.Fprintf(w, "  TCP     %.1f ms（约等于一次往返）\n", r.ConnectMs)
+		_, _ = fmt.Fprintf(w, "  %s %.1f ms（约等于一次往返）\n", p.Dim("TCP    "), r.ConnectMs)
 	}
 	if r.SecureMs > 0 {
-		_, _ = fmt.Fprintf(w, "  TLS 1.3 %.1f ms（含 TCP），协议 %s\n", r.SecureMs, r.Protocol)
+		_, _ = fmt.Fprintf(w, "  %s %.1f ms（含 TCP），协议 %s\n", p.Dim("TLS 1.3"), r.SecureMs, r.Protocol)
 	}
 	if r.OK {
-		_, _ = fmt.Fprintln(w, "  证书    中继接受这台电脑的证书")
+		_, _ = fmt.Fprintln(w, "  "+p.Dim("证书  ")+"  "+p.OK("中继接受这台电脑的证书"))
 	} else {
-		_, _ = fmt.Fprintln(w, "  ✗ "+r.Error)
+		_, _ = fmt.Fprintln(w, "  "+p.Lead(term.Bad, "✗ "+r.Error))
 	}
 }
 
@@ -228,6 +231,7 @@ func cmdPing(ctx context.Context, args []string) error {
 		Ms    float64 `json:"ms,omitempty"`
 		Error string  `json:"error,omitempty"`
 	}
+	p := term.For(os.Stdout)
 	var tries []try
 	failed := 0
 	var last error
@@ -263,9 +267,9 @@ func cmdPing(ctx context.Context, args []string) error {
 		}
 		if !*asJSON {
 			if t.OK {
-				fmt.Printf("%s/%s：通，%.1f ms\n", d.Name, s.Name, t.Ms)
+				fmt.Printf("%s/%s：%s，%.1f ms\n", d.Name, s.Name, p.OK("通"), t.Ms)
 			} else {
-				fmt.Printf("%s/%s：不通，%s\n", d.Name, s.Name, t.Error)
+				fmt.Printf("%s/%s：%s，%s\n", d.Name, s.Name, p.Bad("不通"), p.Prose(t.Error))
 			}
 		}
 	}
@@ -278,9 +282,9 @@ func cmdPing(ctx context.Context, args []string) error {
 			return e
 		}
 	} else if d.Self {
-		fmt.Println("（探测由中继发起：中继 → 这台设备 → 目标端口。耗时是这一段的，不含访问者到中继的路程）")
+		fmt.Println(p.Dim("（探测由中继发起：中继 → 这台设备 → 目标端口。耗时是这一段的，不含访问者到中继的路程）"))
 	} else {
-		fmt.Println("（探测从这台电脑发起：这里 → 中继 → 对方设备 → 目标端口，包含 TCP 和 TLS 建立）")
+		fmt.Println(p.Dim("（探测从这台电脑发起：这里 → 中继 → 对方设备 → 目标端口，包含 TCP 和 TLS 建立）"))
 	}
 	if failed > 0 {
 		if failed == len(tries) && last != nil {
