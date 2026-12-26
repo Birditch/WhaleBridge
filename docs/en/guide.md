@@ -413,7 +413,7 @@ sudo loginctl enable-linger "$USER"
 
 In environments without a systemd user session (most containers, for example) the background service cannot be installed. Keep `whale daemon` running yourself.
 
-**Sleep.** A sleeping computer cannot be reached; it recovers by itself after waking. On macOS, while on mains power, the background service prevents idle sleep. On battery it only keeps the computer awake while someone is connected. Closing the lid still puts it to sleep. If you do not want this: `whale login --allow-sleep`; to change it back, add `=false`. On Linux and Windows it does not interfere with sleep.
+**Sleep.** A sleeping computer cannot be reached; it recovers by itself after waking. On macOS, while on mains power, the background service prevents idle sleep. On battery it only keeps the computer awake while its lid is open and someone is connected. **On battery with the lid closed it holds nothing back, whoever is connected, and the computer sleeps as usual**: a closed laptop is most likely in a bag and must not keep running. The same goes for a battery below 20%. If you do not want it to hold back sleep on mains power either: `whale login --allow-sleep`; to change it back, add `=false`. On Linux and Windows it does not interfere with sleep; what happens when the lid is closed is up to the system's own settings.
 
 ## Checking the status
 
