@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { ACCOUNT_MESSAGES } from '../src/i18n/account.ts'
 import { APPROVE_MESSAGES } from '../src/i18n/approve.ts'
 import { HOME_MESSAGES } from '../src/i18n/home.ts'
+import { INSIGHT_MESSAGES } from '../src/i18n/insight.ts'
 import { OPERATOR_MESSAGES } from '../src/i18n/operator.ts'
 import { SCENARIOS } from '../src/i18n/scenarios.ts'
 import { SHARED_MESSAGES } from '../src/i18n/shared.ts'
@@ -58,7 +59,7 @@ test('English meanings cover every service state, mode, presence, and expiry', (
 })
 
 test('route-scoped message bundles stay structurally aligned across locales', () => {
-  for (const bundle of [SHARED_MESSAGES, HOME_MESSAGES, ACCOUNT_MESSAGES, APPROVE_MESSAGES, OPERATOR_MESSAGES]) {
+  for (const bundle of [SHARED_MESSAGES, HOME_MESSAGES, ACCOUNT_MESSAGES, APPROVE_MESSAGES, INSIGHT_MESSAGES, OPERATOR_MESSAGES]) {
     assert.deepEqual(Object.keys(bundle.en).sort(), Object.keys(bundle.zh).sort())
   }
   assert.deepEqual(

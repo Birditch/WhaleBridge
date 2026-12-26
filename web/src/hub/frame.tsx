@@ -136,7 +136,7 @@ export function Frame({
             </div>
             {me && (
               <div className="me">
-                <Self me={me} />
+                <Self me={me} page={surface === 'admin' ? '/app#/me' : '#/me'} />
               </div>
             )}
           </div>
@@ -182,17 +182,17 @@ export function Frame({
   )
 }
 
-function Self({ me }: { me: Me }) {
+function Self({ me, page }: { me: Me; page: string }) {
   const { t } = useSharedI18n()
   const src = face(me.avatar)
   return (
     <>
-      <div className="me-chip">
+      <a className="me-chip" href={page} aria-label={t.frame.meAria(me.login)}>
         {/* A small picture from GitHub: there is nothing here that could make it smaller. */}
         {/* eslint-disable-next-line @next/next/no-img-element */}
         {src && <img className="av" src={src} alt="" referrerPolicy="no-referrer" />}
         <span title={me.login}>{me.login}</span>
-      </div>
+      </a>
       <Act
         className="ghost"
         run={async () => {

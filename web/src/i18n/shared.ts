@@ -58,6 +58,7 @@ export interface SharedMessages {
     consoleUnavailable: string
     noscript: string
     signOut: string
+    meAria: (login: string) => string
     signOutFailed: (msg: string) => string
     staleTitle: string
     staleBody: (err: string, at: string) => string
@@ -132,6 +133,7 @@ export const SHARED_MESSAGES: Record<Locale, SharedMessages> = {
       consoleUnavailable: '暂时打不开控制台',
       noscript: '控制台需要启用 JavaScript。',
       signOut: '退出',
+      meAria: (login) => `你的账号 ${login}`,
       signOutFailed: (msg) => '没有退出：' + msg,
       staleTitle: '没有读到最新数据',
       staleBody: (err, at) => `${err}下面是 ${at} 的内容，稍后自动重试。`,
@@ -204,6 +206,7 @@ export const SHARED_MESSAGES: Record<Locale, SharedMessages> = {
       consoleUnavailable: 'Cannot open console',
       noscript: 'The console requires JavaScript.',
       signOut: 'Sign out',
+      meAria: (login) => `Your account ${login}`,
       signOutFailed: (msg) => 'Could not sign out: ' + msg,
       staleTitle: 'Showing cached data',
       staleBody: (err, at) => `${err} Displaying data from ${at}; retrying automatically.`,

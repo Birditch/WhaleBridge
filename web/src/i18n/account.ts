@@ -3,10 +3,11 @@ import type { Locale } from '@/lib/locale'
 
 export interface AccountMessages {
   tabDevices: string
+  tabTraffic: string
   tabKeys: string
   tabBilling: string
   adminPortalLink: string
-  titles: { list: string; device: string; service: string; keys: string; billing: string }
+  titles: { list: string; traffic: string; device: string; service: string; keys: string; billing: string; me: string }
   backToDevices: string
   missingTitle: (what: string) => string
   missingBody: string
@@ -69,6 +70,8 @@ export interface AccountMessages {
   factJoined: string
   factCertExpiry: string
   factDeviceId: string
+  meLead: string
+  meElsewhere: string
   sectionServices: string
   sectionDisableDevice: string
   revokeKeyTitle: string
@@ -285,10 +288,19 @@ export interface AccountMessages {
 export const ACCOUNT_MESSAGES: Record<Locale, AccountMessages> = {
   zh: {
     tabDevices: '设备与服务',
+    tabTraffic: '流量',
     tabKeys: 'API 密钥',
     tabBilling: '套餐与用量',
     adminPortalLink: '管理后台',
-    titles: { list: '设备与服务', device: '设备', service: '服务', keys: 'API 密钥', billing: '套餐与用量' },
+    titles: {
+      list: '设备与服务',
+      traffic: '流量',
+      device: '设备',
+      service: '服务',
+      keys: 'API 密钥',
+      billing: '套餐与用量',
+      me: '你的账号',
+    },
     backToDevices: '设备与服务',
     missingTitle: (what) => '找不到' + what,
     missingBody: '它可能已被移除，或者不属于你的账号。',
@@ -352,6 +364,8 @@ export const ACCOUNT_MESSAGES: Record<Locale, AccountMessages> = {
     factJoined: '加入账号',
     factCertExpiry: '证书到期',
     factDeviceId: '设备 ID',
+    meLead: '门户记着你第一次和最近一次用 GitHub 登录网页的时间、来源 IP 和浏览器，以及你的 GitHub 主页上谁都看得到的几项。你和门户的管理员看得到，别的账号看不到。',
+    meElsewhere: '每台电脑的情况和发生过的事，在那台设备自己的页面上。',
     sectionServices: '服务',
     sectionDisableDevice: '停用这台设备',
     revokeKeyTitle: '吊销密钥',
@@ -596,10 +610,19 @@ export const ACCOUNT_MESSAGES: Record<Locale, AccountMessages> = {
   },
   en: {
     tabDevices: 'Devices & Services',
+    tabTraffic: 'Traffic',
     tabKeys: 'API Keys',
     tabBilling: 'Plan & Usage',
     adminPortalLink: 'Admin',
-    titles: { list: 'Devices & Services', device: 'Device', service: 'Service', keys: 'API Keys', billing: 'Plan & Usage' },
+    titles: {
+      list: 'Devices & Services',
+      traffic: 'Traffic',
+      device: 'Device',
+      service: 'Service',
+      keys: 'API Keys',
+      billing: 'Plan & Usage',
+      me: 'Your account',
+    },
     backToDevices: 'Devices & Services',
     missingTitle: (what) => `${what} not found`,
     missingBody: 'It may have been removed or does not belong to your account.',
@@ -664,6 +687,9 @@ export const ACCOUNT_MESSAGES: Record<Locale, AccountMessages> = {
     factJoined: 'Enrolled',
     factCertExpiry: 'Certificate expiry',
     factDeviceId: 'Device ID',
+    meLead:
+      'The hub keeps the time, source IP and browser of your first and latest sign-in with GitHub on the web, and a few things from your GitHub profile that anyone can see. You and the administrators of this hub can see them. Other accounts cannot.',
+    meElsewhere: 'What is known about each computer, and what happened to it, is on the page of that device.',
     sectionServices: 'Services',
     sectionDisableDevice: 'Disable this device',
     revokeKeyTitle: 'Revoke key',

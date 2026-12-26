@@ -2,13 +2,14 @@
 import { useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { ACCOUNT_MESSAGES } from '@/i18n/account'
+import { INSIGHT_MESSAGES } from '@/i18n/insight'
 import { useMessages, useSharedI18n } from '@/i18n/use-i18n'
 import { now } from '@/lib/api'
 import { useOrigin } from '@/lib/browser'
 import { loginCommand } from '@/lib/commands'
 import { ago, ms, num, size, stamp, time } from '@/lib/format'
 import { direct, MODE, modeOf, offers, protoOf, reach, verdict, WIDTH } from '@/lib/meaning'
-import { toDevice } from '@/lib/routes'
+import { toDevice, toTraffic } from '@/lib/routes'
 import { masked, ref, safeToken, web } from '@/lib/safe'
 import type { Mode, Service } from '@/lib/types'
 import { ExternalIcon } from '@/parts/icons'
@@ -189,6 +190,7 @@ function Range({ s }: { s: Service }) {
 
 function Running({ s }: { s: Service }) {
   const { locale, t } = useMessages(ACCOUNT_MESSAGES)
+  const { t: insight } = useMessages(INSIGHT_MESSAGES)
   const me = useMe()
   const { pool: p, probe: b, lastError: e, traffic } = s
   const [directly, directNote] = direct(s.direct, locale)
@@ -227,6 +229,9 @@ function Running({ s }: { s: Service }) {
       </dl>
       <div className="line">
         <p className="dim">{t.probeExplain}</p>
+        <a className="btn" href={toTraffic({ service: s.id })}>
+          {insight.glanceMore}
+        </a>
         <Act run={() => probe(s)}>{t.probeBtn}</Act>
       </div>
     </div>

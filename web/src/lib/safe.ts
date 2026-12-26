@@ -24,3 +24,7 @@ export const masked = (address: string): string => address.replace(/[^/]+$/, 'â€
 /** Avatars come from GitHub or not at all. */
 export const face = (avatar: string | null | undefined): string | null =>
   String(avatar || '').startsWith('https://avatars.githubusercontent.com/') ? (avatar as string) : null
+
+/** The page of somebody on GitHub, or nothing. */
+export const profile = (address: string | null | undefined): string | null =>
+  String(address || '').startsWith('https://github.com/') ? (address as string) : null

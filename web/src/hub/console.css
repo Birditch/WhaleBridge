@@ -134,6 +134,16 @@ main:focus {
   border: 1px solid var(--line);
 }
 
+a.me-chip {
+  color: inherit;
+  text-decoration: none;
+}
+
+a.me-chip:hover {
+  border-color: var(--acc-border);
+  color: var(--acc);
+}
+
 .me-chip:has(.av) {
   padding-left: 4px;
 }
@@ -364,19 +374,28 @@ main:focus {
   box-shadow: none;
 }
 
+a.filter-pill,
+span.filter-pill {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+
 .filter-pill:hover:not(:disabled) {
   border-color: var(--acc-border);
   color: var(--acc);
 }
 
-.filter-pill[aria-pressed='true'] {
+.filter-pill[aria-pressed='true'],
+.filter-pill[aria-current] {
   background: var(--accw);
   border-color: var(--acc-border);
   color: var(--acc);
   font-weight: 650;
 }
 
-.shell-admin .filter-pill[aria-pressed='true'] {
+.shell-admin .filter-pill[aria-pressed='true'],
+.shell-admin .filter-pill[aria-current] {
   background: var(--warnw);
   border-color: var(--warn-border);
   color: var(--warn);
@@ -566,6 +585,22 @@ td.n {
   .svc th:nth-child(5) {
     width: 14%;
   }
+  .shares,
+  .moved {
+    table-layout: fixed;
+  }
+  .shares th:nth-child(1) {
+    width: 36%;
+  }
+  .shares th:nth-child(2) {
+    width: 36%;
+  }
+  .events th:nth-child(1) {
+    width: 17%;
+  }
+  .events td:nth-child(4) {
+    white-space: nowrap;
+  }
 }
 
 @media (min-width: 1100px) {
@@ -701,7 +736,7 @@ td.n {
 }
 
 /* Plans & Traffic Packs */
-.sect > .lead {
+.lead {
   max-width: 62em;
   margin-bottom: 12px;
 }
@@ -790,6 +825,191 @@ td.n {
 
 .plan > button {
   margin-top: auto;
+}
+
+/* What the traffic is narrowed to */
+.only {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.only li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 4px 0 12px;
+  border: 1px solid var(--line2);
+  border-radius: var(--r-pill);
+  background: var(--card);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.only span {
+  color: var(--ink2);
+  white-space: nowrap;
+}
+
+.only .drop {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  color: var(--ink2);
+  font-size: 17px;
+  line-height: 1;
+  text-decoration: none;
+}
+
+.only .drop:hover {
+  background: var(--sunk);
+  color: var(--ink);
+}
+
+/* Traffic charts. The two colours were checked against both card backgrounds and for colour blindness;
+   that one stands on the other, and says so, is what tells them apart without colour. */
+.chart {
+  --to: light-dark(#b8642a, #c0692e);
+  --from: light-dark(#1f8fb3, #2a93bd);
+}
+
+.pad > h2 + .dim {
+  margin-top: 4px;
+}
+
+.readout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 20px;
+  min-height: 26px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.readout > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 20px;
+}
+
+.readout span {
+  color: var(--ink2);
+}
+
+.readout span b {
+  color: var(--ink);
+}
+
+.readout small {
+  margin: 0 5px;
+  color: var(--ink3);
+  font-size: 12px;
+}
+
+.swatch {
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  margin-right: 6px;
+  border-radius: 3px;
+}
+
+.swatch.to {
+  background: var(--to);
+}
+
+.swatch.from {
+  background: var(--from);
+}
+
+.plot {
+  margin-top: 6px;
+  min-height: 214px;
+  border-radius: var(--r-sm);
+  cursor: crosshair;
+  touch-action: manipulation;
+}
+
+.plot.direct {
+  min-height: 130px;
+}
+
+.plot svg {
+  display: block;
+}
+
+.plot line {
+  stroke: var(--line);
+}
+
+.plot text {
+  fill: var(--ink3);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.plot .to {
+  fill: var(--to);
+}
+
+.plot .from {
+  fill: var(--from);
+}
+
+.plot .picked {
+  fill: var(--sunk);
+}
+
+.plot:hover .picked,
+.plot:focus-visible .picked {
+  fill: var(--accw);
+}
+
+.plot .dark {
+  fill: var(--sunk);
+}
+
+.card + .card.pad,
+.card.numbers {
+  margin-top: 18px;
+}
+
+.use + .card.pad {
+  margin-top: 0;
+}
+
+.numbers > summary {
+  margin: 14px 22px;
+}
+
+.moved td,
+.shares td {
+  font-variant-numeric: tabular-nums;
+}
+
+.share {
+  display: block;
+  width: 100%;
+  max-width: 260px;
+  height: 6px;
+  margin: 5px 0 3px;
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.share rect {
+  fill: var(--sunk);
+}
+
+.share .part {
+  fill: var(--ink3);
 }
 
 /* Mode Selector List */

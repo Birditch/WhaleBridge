@@ -1,17 +1,20 @@
 'use client'
 import type { ReactNode } from 'react'
 import { ACCOUNT_MESSAGES } from '@/i18n/account'
+import { INSIGHT_MESSAGES } from '@/i18n/insight'
 import { useMessages, useSharedI18n } from '@/i18n/use-i18n'
 import { now } from '@/lib/api'
 import { useOrigin } from '@/lib/browser'
 import { ADD, installCommand, loginCommand } from '@/lib/commands'
 import { ms, num, size, time } from '@/lib/format'
 import { expiry, modeOf, presence, protoOf, reach, verdict } from '@/lib/meaning'
-import { toDevice, toService } from '@/lib/routes'
+import { toDevice, toService, type Look } from '@/lib/routes'
 import { web } from '@/lib/safe'
-import type { Device, Service } from '@/lib/types'
+import type { Device, Happening, Service } from '@/lib/types'
+import { Events, Machine, Seen } from '@/hub/machine'
 import { Back, Blank, Command, Fact, On, Pending, Stale, Table, Title } from '@/hub/pieces'
-import { copy, DEVICES, useDevices, useMe, useSlot } from '@/hub/store'
+import { copy, DEVICES, eventsOf, TRAFFIC, useDevices, useMe, useSlot } from '@/hub/store'
+import { Glance } from '@/hub/traffic'
 import { removeDevice, renameDevice, revokeDevice } from './actions'
 
 export function Home() {
@@ -299,7 +302,28 @@ export function ListView() {
   )
 }
 
-export function DeviceView({ id }: { id: string }) {
+/** The traffic on the page of a device: the last day, or the last month of one that is no longer there. */
+export const lately = (id: string, gone: boolean): Look => ({ span: gone ? 'day' : 'hour', device: id })
+
+/** A device that was taken out of the account leaves its records behind. */
+function Gone({ id, depth, deepen }: { id: string; depth: number; deepen: (depth: number) => void }) {
+  const { t } = useMessages(ACCOUNT_MESSAGES)
+  const { t: insight } = useMessages(INSIGHT_MESSAGES)
+  const path = eventsOf(id)
+  const events = useSlot<{ events: Happening[] }>(path + depth)
+  if (events.missing) return <Missing what={t.missingDeviceWord} />
+  if (!events.data) return <Pending path={path + depth} />
+  const name = events.data.events.find((e) => e.device)?.device?.name
+  return (
+    <>
+      <Title sub={insight.removedBody}>{name ? insight.removedNamed(name) : insight.removedTitle}</Title>
+      <Glance base={TRAFFIC} look={lately(id, true)} />
+      <Events path={path} depth={depth} deepen={deepen} />
+    </>
+  )
+}
+
+export function DeviceView({ id, depth, deepen }: { id: string; depth: number; deepen: (depth: number) => void }) {
   const { locale, t } = useMessages(ACCOUNT_MESSAGES)
   const { t: shared } = useSharedI18n()
   const { data } = useSlot(DEVICES)
@@ -309,7 +333,7 @@ export function DeviceView({ id }: { id: string }) {
     return (
       <div>
         <Home />
-        {data ? <Missing what={t.missingDeviceWord} /> : <Pending path={DEVICES} />}
+        {data ? <Gone id={id} depth={depth} deepen={deepen} /> : <Pending path={DEVICES} />}
       </div>
     )
   const p = presence(d, now(), locale)
@@ -343,10 +367,15 @@ export function DeviceView({ id }: { id: string }) {
           <Fact k={t.factState} more={p.more}>
             {p.label}
           </Fact>
-          <Fact k={t.factSystem}>{d.platform || shared.common.notReported}</Fact>
-          <Fact k={t.factVersion}>{d.version || shared.common.notReported}</Fact>
+          {!d.facts && (
+            <>
+              <Fact k={t.factSystem}>{d.platform || shared.common.notReported}</Fact>
+              <Fact k={t.factVersion}>{d.version || shared.common.notReported}</Fact>
+            </>
+          )}
           <Fact k={t.factRtt}>{d.rttMs == null ? shared.common.noData : ms(d.rttMs, locale)}</Fact>
           <Fact k={t.factJoined}>{time(d.created)}</Fact>
+          <Seen of={d} />
           <Fact k={t.factCertExpiry} more={end.more} tone={end.tone}>
             {end.value}
           </Fact>
@@ -361,6 +390,9 @@ export function DeviceView({ id }: { id: string }) {
           <Offered d={d} />
         </div>
       </section>
+      <Glance base={TRAFFIC} look={lately(id, false)} />
+      <Machine of={d} />
+      <Events path={eventsOf(id)} depth={depth} deepen={deepen} />
       <section className="sect">
         <h2>{t.sectionDisableDevice}</h2>
         <div className="card rows">

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { face, masked, ref, safeToken, web } from '../src/lib/safe.ts'
+import { face, masked, profile, ref, safeToken, web } from '../src/lib/safe.ts'
 
 test('only http and https addresses become links', () => {
   assert.equal(web('https://web-1.example.net'), 'https://web-1.example.net')
@@ -30,4 +30,10 @@ test('avatars come from GitHub alone', () => {
   assert.equal(face(good), good)
   for (const a of ['', null, undefined, 'http://avatars.githubusercontent.com/u/1', 'https://avatars.githubusercontent.com.evil.example/u/1', 'https://evil.example/https://avatars.githubusercontent.com/', 'data:image/png,x'])
     assert.equal(face(a), null, String(a))
+})
+
+test('a profile is a page of GitHub or no link at all', () => {
+  assert.equal(profile('https://github.com/alice'), 'https://github.com/alice')
+  for (const a of [null, undefined, '', 'javascript:alert(1)', 'http://github.com/alice', 'https://github.com.example.net/alice', 'https://example.net/github.com/'])
+    assert.equal(profile(a), null, String(a))
 })
