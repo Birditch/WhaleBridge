@@ -140,6 +140,19 @@ next 16.5.3
   License: Apache-2.0
   Copyright 2024 SWC contributors.
 
+Feather icons (copied into web/src/parts/icons.tsx, not an npm package)
+  License: MIT
+  Copyright (c) 2013-2023 Cole Bemis
+  Most of the line icons in the pages are its drawings, or drawn after them.
+  https://feathericons.com
+
+Octicons (one drawing in web/src/parts/icons.tsx, not an npm package)
+  License: MIT
+  Copyright (c) GitHub Inc.
+  The GitHub mark beside the links to GitHub. The mark is GitHub's logo; the
+  license covers the drawing, not the use of the name or the logo.
+  https://primer.style/octicons
+
 The other packages named in web/package-lock.json are tools of the build.
 Nothing of them is in what is built. The packages react and react-dom are
 installed because Next.js requires them; the React that reaches the pages is
