@@ -20,7 +20,50 @@ export interface Service {
   lastError: { code: string; text: string; at: string } | null
 }
 
-export interface Device {
+/** What a computer said of itself. An empty text or a zero says that it could not tell. */
+export interface Facts {
+  /** darwin, linux or windows. */
+  system: string
+  release: string
+  kernel: string
+  arch: string
+  cpus: number
+  memoryGiB: number
+  version: string
+  /** What put whale there: homebrew, scoop, deb, rpm, msi, script or file. */
+  package: string
+  /** Whose service it is: user or system. */
+  scope: string
+  /** What keeps it running: launchd, systemd, windows or none. */
+  manager: string
+  /** container, wsl, vm or none. */
+  virtual: string
+  zone: string
+  offset: string
+  locale: string
+  /** on or off, as update is. */
+  direct: string
+  update: string
+}
+
+/** When something came, and from which address. */
+export interface Sighting {
+  at: string
+  origin: string
+}
+
+/** What the hub knows of the computer behind a device. All of it is null for one that has not said or done it yet. */
+export interface Known {
+  /** How the computer is now, and how it was when it signed in for the first time. */
+  facts: (Facts & { at: string }) | null
+  first: (Facts & { at: string }) | null
+  /** When it took the place it has. */
+  enrolled: Sighting | null
+  /** Its latest status call. */
+  called: Sighting | null
+}
+
+export interface Device extends Known {
   id: string
   name: string
   online: boolean
@@ -57,7 +100,18 @@ export interface Held {
   until?: string
 }
 
-export interface Me {
+/** One time somebody signed in on the web. agent is the browser, as it calls itself. */
+export interface Entrance extends Sighting {
+  agent: string
+}
+
+/** How an account signed in on the web, and what GitHub says of it to everybody. Null until it signs in again after the hub began to keep this. */
+export interface Origins {
+  logins: { first: Entrance; latest: Entrance; count: number } | null
+  github: { created: string | null; email: string | null; profile: string | null } | null
+}
+
+export interface Me extends Origins {
   id: number
   login: string
   name: string
@@ -161,4 +215,47 @@ export interface Request {
   expires: string
   blocked?: string
   place?: Place
+}
+
+/** What moved in some time: through the relay, and on direct connections, which only the device can count. up is towards the service. */
+export interface Moved {
+  up: number
+  down: number
+  streams: number
+  directUp: number
+  directDown: number
+}
+
+export interface Named {
+  id: string
+  name: string
+  removed: boolean
+}
+
+/** Whose it is. Only an administrator is told; null is a route of the relay's own configuration. */
+export interface Owned {
+  owner?: { id: number; login: string } | null
+}
+
+export interface Traffic {
+  span: 'hour' | 'day'
+  from: string
+  to: string
+  /** Before this nothing is kept: a zero there says nothing. */
+  kept: string
+  totals: Moved
+  series: (Moved & { at: string })[]
+  devices: (Named & Owned & Moved)[]
+  services: (Named & Owned & Moved & { device: Named | null })[]
+  /** Only of the whole hub. */
+  accounts?: ({ id: number; login: string; name: string } & Moved)[]
+}
+
+/** Something that happened to a device, or to a whole account when it names none. */
+export interface Happening {
+  at: string
+  kind: string
+  detail: string
+  origin: string
+  device: { id: string; name: string } | null
 }
