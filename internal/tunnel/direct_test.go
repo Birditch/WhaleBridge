@@ -85,7 +85,10 @@ func TestConnectionsGoDirect(t *testing.T) {
 // meeting that is under way, rather than begin on the relay and stay there
 // for as long as it lives.
 func TestFirstConnectionWaitsForTheMeeting(t *testing.T) {
-	l := setupWith(t, 16, meeting)
+	l := setupWith(t, 16, func(role string, c *Config) {
+		c.Direct = ""
+		c.Wait = 4 * time.Second // the wait for a meeting is at most half of it
+	})
 	l.access.Close()
 	l.access = launch(t, l.path("access"))
 	began := time.Now()
@@ -1113,5 +1116,28 @@ func TestNoPathIsFoundOutOnceAndSaid(t *testing.T) {
 	time.Sleep(time.Second)
 	if n := count(l.relay, "meet"); n != 1 {
 		t.Fatalf("打不通之后不应当马上再约，中继安排了 %d 次", n)
+	}
+}
+
+// The wait for a meeting comes out of the time a local connection has to get
+// its go-ahead, and never uses it up: where that time is short, a connection
+// made while two ends look for each other still gets through the relay.
+func TestWaitForAMeetingLeavesTimeForTheRelay(t *testing.T) {
+	nowhere(t)
+	l := setupWith(t, 16, func(role string, c *Config) {
+		c.Direct = ""
+		c.Wait = time.Second // less than a connection waits for a meeting when it has the time
+	})
+	access := l.route(l.access)
+	began := time.Now()
+	must(t, call(l.Local, []byte("in time")))
+	if took := time.Since(began); took < 300*time.Millisecond || took > 950*time.Millisecond {
+		t.Fatalf("应当等约见大约半秒再经中继，用了 %s", took)
+	}
+	if st := l.status(); st.Streams != 1 || access.direct.Load() != nil {
+		t.Fatalf("这个连接应当经中继：%d 条", st.Streams)
+	}
+	if logged(l.access, "relay_timeout") {
+		t.Fatal("等约见不应当把连中继的时间用完")
 	}
 }

@@ -1095,7 +1095,10 @@ func (g *Engine) localDirect(ctx context.Context, t *Tunnel, c net.Conn) bool {
 		}
 		return only
 	}
-	wait := g.grace()
+	// The wait for a meeting comes out of the one budget a local connection
+	// has up to the go-ahead, see serveLocal. It never takes more than half:
+	// the way through the relay has to fit into what is left.
+	wait := min(g.grace(), g.Wait/2)
 	if only {
 		wait = g.Wait
 	}
