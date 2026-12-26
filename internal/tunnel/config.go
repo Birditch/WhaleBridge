@@ -71,7 +71,7 @@ type Config struct {
 	// Device on macOS: by default the process asks the system not to idle-sleep
 	// while it runs, because a sleeping device is an unreachable one.
 	AllowSleep bool `yaml:"allow_sleep,omitempty"`
-	// Added in 0.5. Direct says whether two ends may meet without the relay
+	// Added after 0.4. Direct says whether two ends may meet without the relay
 	// in between: empty or auto for yes, off for no. On an access side, only
 	// carries nothing through the relay at all.
 	Direct string `yaml:"direct,omitempty"`

@@ -638,8 +638,12 @@ func (g *Engine) keepDirect(t *Tunnel) {
 				rest = 5 * time.Minute
 				say("off", wire.Reason(why))
 			case wire.WhyOffline, wire.WhyWait, wire.WhyClosing:
-				// The device is not there, or busy: it may be back any moment.
-				rest = min(g.RetryMax<<min(misses, 4), max(time.Minute, g.RetryMax))
+				// The device is not there, or busy: it may be back any moment,
+				// as after a restart of the relay, when it is there again
+				// within a second. Asked soon the first times and seldom
+				// after that, a device that stays away costs the relay a
+				// question a minute.
+				rest = min(g.RetryMin<<min(misses, 8), max(time.Minute, g.RetryMax))
 				say("waiting", wire.Reason(why))
 			default:
 				rest = time.Minute
