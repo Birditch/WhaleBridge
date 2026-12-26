@@ -768,8 +768,11 @@ td.n {
   gap: 14px;
 }
 
+.plan dt {
+  flex: 1 0 40%;
+}
+
 .plan dd {
-  flex: none;
   text-align: right;
   font-weight: 650;
   font-size: 15.5px;
@@ -1155,7 +1158,7 @@ dialog .foot {
   .bar {
     min-height: 54px;
     gap: 8px 10px;
-    padding: 8px 0;
+    padding-block: 8px;
   }
   .brand small {
     display: none;
@@ -1172,6 +1175,11 @@ dialog .foot {
     padding-top: 4px;
     overflow-x: auto;
     scrollbar-width: none;
+    gap: 4px;
+  }
+  #nav a {
+    padding: 7px 9px;
+    font-size: 13px;
   }
   main.wrap {
     padding-top: 20px;
