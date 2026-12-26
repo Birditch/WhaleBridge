@@ -13,6 +13,7 @@
 #   WB_HOME   the deployment directory, /opt/whalebridge unless set. It holds compose.yaml,
 #             .env (WB_RELAY_DIR; WB_IMAGE is written here), build/ (Dockerfile, .dockerignore,
 #             deploy/volume) and relay/ (the configuration directory, owned by 65532).
+#             When $WB_HOME/allowed_signers is present, SHA256SUMS.sig is verified against it.
 set -eu
 home=${WB_HOME:-/opt/whalebridge}
 env=$home/.env
@@ -27,18 +28,34 @@ if [ ! -f "$env" ] || [ ! -f "$home/compose.yaml" ] || [ ! -d "$home/relay" ]; t
     exit 1
 fi
 
+valid_image() {
+    case $1 in
+        "" | *[!0-9A-Za-z._:/@-]*) return 1 ;;
+    esac
+    return 0
+}
+
 current() { sed -n 's/^WB_IMAGE=//p' "$env"; }
 
-# run <image>: point the deployment at an image and wait for it to answer.
-run() {
+set_image() {
+    valid_image "$1" || { echo "镜像名称不合法：$1" >&2; return 1; }
     tmp=$(mktemp "$home/.env.XXXXXX")
-    if grep -q '^WB_IMAGE=' "$env"; then
-        sed "s|^WB_IMAGE=.*|WB_IMAGE=$1|" "$env" > "$tmp"
-    else
-        { cat "$env"; echo "WB_IMAGE=$1"; } > "$tmp"
+    if ! awk -v img="$1" '
+        BEGIN { done = 0 }
+        /^WB_IMAGE=/ { print "WB_IMAGE=" img; done = 1; next }
+        { print }
+        END { if (!done) print "WB_IMAGE=" img }
+    ' "$env" > "$tmp"; then
+        rm -f "$tmp"
+        return 1
     fi
     chmod 600 "$tmp"
     mv -f "$tmp" "$env"
+}
+
+# run <image>: point the deployment at an image and wait for it to answer.
+run() {
+    set_image "$1" || return 1
     docker compose --project-directory "$home" up -d --remove-orphans
     n=0
     state=starting
@@ -70,9 +87,15 @@ back() {
         echo "没有记录上一个镜像，无法回滚" >&2
         return 1
     fi
+    valid_image "$previous" || { echo "记录的上一个镜像名称不合法：$previous" >&2; return 1; }
     now=$(current)
+    if ! run "$previous"; then
+        if [ -n "$now" ] && valid_image "$now"; then
+            set_image "$now" || true
+        fi
+        return 1
+    fi
     exchange
-    run "$previous" || return 1
     echo "$now" > "$home/.previous-image"
 }
 
@@ -90,6 +113,16 @@ stage=$(cd "$stage" && pwd)
 for file in $programs SHA256SUMS; do
     [ -f "$stage/$file" ] || { echo "$stage 里缺少 $file" >&2; exit 1; }
 done
+# When the host keeps allowed_signers, verify the release signature before trusting a single byte.
+if [ -f "$home/allowed_signers" ]; then
+    [ -f "$stage/SHA256SUMS.sig" ] || { echo "$stage 里缺少 SHA256SUMS.sig，已配置 $home/allowed_signers 时必须验证签名" >&2; exit 1; }
+    command -v ssh-keygen >/dev/null 2>&1 || { echo "已配置 $home/allowed_signers 但系统缺少 ssh-keygen，无法验证签名" >&2; exit 1; }
+    ssh-keygen -Y verify -f "$home/allowed_signers" -I whalebridge-release -n whalebridge-release \
+        -s "$stage/SHA256SUMS.sig" < "$stage/SHA256SUMS" >/dev/null 2>&1 || {
+        echo "SHA256SUMS.sig 签名校验失败，拒绝部署" >&2
+        exit 1
+    }
+fi
 # Every file the list names and that is here has to match it. A directory of
 # release assets may lack the archives nothing here needs.
 (cd "$stage" && sha256sum -c --ignore-missing SHA256SUMS >/dev/null) || { echo "$stage 里的文件和 SHA256SUMS 不一致" >&2; exit 1; }
@@ -98,6 +131,26 @@ listed=$(sed -E 's|^[0-9a-f]{64} [ *](\./)?||' "$stage/SHA256SUMS")
 for file in $programs; do
     echo "$listed" | grep -q -x -F "$file" || { echo "SHA256SUMS 里没有 $file" >&2; exit 1; }
 done
+# When RELEASE.json lists per-file hashes, confirm every program matches the manifest too.
+if grep -q '"files"' "$stage/RELEASE.json"; then
+    for file in $programs; do
+        want=$(awk -v f="\"$file\"" '
+            index($0, f) { found = 1; next }
+            found && /"sha256"/ {
+                sub(/.*"sha256"[[:space:]]*:[[:space:]]*"/, "")
+                sub(/".*/, "")
+                print
+                exit
+            }
+            found && /\}/ { found = 0 }
+        ' "$stage/RELEASE.json")
+        got=$(sha256sum "$stage/$file" | cut -d' ' -f1)
+        if [ -z "$want" ] || [ "$want" != "$got" ]; then
+            echo "RELEASE.json 里 $file 的校验和与实际文件不一致" >&2
+            exit 1
+        fi
+    done
+fi
 
 case $(uname -m) in
     x86_64 | amd64) arch=amd64 ;;
@@ -106,7 +159,7 @@ case $(uname -m) in
 esac
 program=$stage/whalebridge-linux-$arch
 chmod 0755 "$program"
-# "WhaleBridge 0.3.0 (fba547dc2380) linux amd64 go1.27.5"
+# "WhaleBridge 0.5.0 (e65beca6e9a4) linux amd64 go1.27.5": the second and third words are read
 said=$("$program" version)
 version=$(echo "$said" | cut -d' ' -f2)
 revision=$(echo "$said" | cut -d' ' -f3 | tr -d '()')
@@ -131,9 +184,9 @@ docker build -q --build-arg VERSION="$version" --build-arg REVISION="$revision" 
 echo "已构建镜像 $image"
 
 previous=$(current)
-# The programs on offer change together with the image: the set from before is
-# kept whole, and the new one is filled in beside it before it takes its place.
-rm -rf "$kept" "$shelf.new"
+# Prepare the new download set off to the side, and only swap it in once the new
+# container passes its health check so clients never fetch an unverified release.
+rm -rf "$shelf.new"
 mkdir -m 0755 "$shelf.new"
 for file in $programs SHA256SUMS RELEASE.json RELEASE.json.sig; do
     install -m 0644 "$stage/$file" "$shelf.new/"
@@ -144,24 +197,24 @@ if [ -f "$stage/SHA256SUMS.sig" ]; then
     install -m 0644 "$stage/SHA256SUMS.sig" "$shelf.new/"
 fi
 chown -R 65532:65532 "$shelf.new"
-# There is nothing to keep the first time.
-if [ -d "$shelf" ]; then
-    mv "$shelf" "$kept"
-fi
-mv "$shelf.new" "$shelf"
 
 if run "$image"; then
+    rm -rf "$kept"
+    if [ -d "$shelf" ]; then
+        mv "$shelf" "$kept"
+    fi
+    mv "$shelf.new" "$shelf"
     if [ -n "$previous" ]; then
         echo "$previous" > "$home/.previous-image"
     fi
     exit 0
 fi
+rm -rf "$shelf.new"
 if [ -z "$previous" ]; then
     echo "新版本没有起来。这是第一次部署，没有可以换回的版本，请按上面的日志处理" >&2
     exit 1
 fi
 echo "新版本没有起来，换回 $previous" >&2
-exchange
 if ! run "$previous"; then
     echo "换回也没有成功，门户现在没有在运行，请立即人工处理。" >&2
     # A version does not start on a database that a later one has converted. This script

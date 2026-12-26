@@ -201,6 +201,77 @@ class DeployTests(unittest.TestCase):
         self.assertIn("换回也没有成功", said)
         self.assertNotIn("数据库", said)
 
+    def test_failed_rollback_leaves_current_env_and_downloads_intact(self):
+        one, two = "whalebridge:1.0.0-abcdef123456", "whalebridge:1.1.0-abcdef123456"
+        self.healthy(one, two)
+        self.assertEqual(self.deploy(self.stage("1.0.0"))[0], 0)
+        self.assertEqual(self.deploy(self.stage("1.1.0"))[0], 0)
+        # Previous image fails to come up on rollback: downloads and .env must remain on 1.1.0.
+        self.healthy(two)
+        code, said = self.deploy("--rollback")
+        self.assertEqual(code, 1, said)
+        self.assertEqual((self.image(), self.offered()), (two, "1.1.0"))
+        # Invalid image name in .previous-image is refused cleanly.
+        (self.home / ".previous-image").write_text("bad|image;rm\n", encoding="utf-8")
+        code, said = self.deploy("--rollback")
+        self.assertEqual(code, 1, said)
+        self.assertIn("不合法", said)
+
+    @unittest.skipUnless(shutil.which("ssh-keygen"), "需要 ssh-keygen 验证签名")
+    def test_allowed_signers_and_manifest_hashes_are_enforced(self):
+        key = self.root / "relkey"
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", key], check=True)
+        pub = " ".join((self.root / "relkey.pub").read_text(encoding="utf-8").split()[:2])
+        (self.home / "allowed_signers").write_text(
+            f'whalebridge-release namespaces="whalebridge-release" {pub}\n', encoding="utf-8"
+        )
+        folder = self.stage("2.0.0", signed=False)
+        image = "whalebridge:2.0.0-abcdef123456"
+        self.healthy(image)
+        # Missing signature is rejected when allowed_signers is configured.
+        code, said = self.deploy(folder)
+        self.assertEqual(code, 1, said)
+        self.assertIn("缺少 SHA256SUMS.sig", said)
+        # Tampered signature is rejected.
+        (folder / "SHA256SUMS.sig").write_text("not a sig\n", encoding="utf-8")
+        code, said = self.deploy(folder)
+        self.assertEqual(code, 1, said)
+        self.assertIn("签名校验失败", said)
+        # Valid signature + valid RELEASE.json per-file hashes succeed.
+        sig = subprocess.run(
+            ["ssh-keygen", "-q", "-Y", "sign", "-f", key, "-n", "whalebridge-release"],
+            input=(folder / "SHA256SUMS").read_bytes(),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            check=True,
+        ).stdout
+        (folder / "SHA256SUMS.sig").write_bytes(sig)
+        entries = ",\n".join(
+            f'    "{n}": {{\n      "sha256": "{hashlib.sha256((folder / n).read_bytes()).hexdigest()}",\n      "size": {(folder / n).stat().st_size}\n    }}'
+            for n in PROGRAMS
+        )
+        (folder / "RELEASE.json").write_text(f'{{\n  "version": "2.0.0",\n  "files": {{\n{entries}\n  }}\n}}\n', encoding="utf-8")
+        code, said = self.deploy(folder)
+        self.assertEqual((code, self.image(), self.offered()), (0, image, "2.0.0"), said)
+        # Mismatched file hash inside RELEASE.json is rejected.
+        bad = self.stage("2.1.0", signed=False)
+        (bad / "SHA256SUMS.sig").write_bytes(
+            subprocess.run(
+                ["ssh-keygen", "-q", "-Y", "sign", "-f", key, "-n", "whalebridge-release"],
+                input=(bad / "SHA256SUMS").read_bytes(),
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                check=True,
+            ).stdout
+        )
+        (bad / "RELEASE.json").write_text(
+            f'{{\n  "version": "2.1.0",\n  "files": {{\n    "{PROGRAMS[0]}": {{\n      "sha256": "{"0" * 64}",\n      "size": 1\n    }}\n  }}\n}}\n',
+            encoding="utf-8",
+        )
+        code, said = self.deploy(bad)
+        self.assertEqual(code, 1, said)
+        self.assertIn("RELEASE.json 里", said)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -16,4 +16,4 @@ USER 65532:65532
 EXPOSE 24443 24443/udp 19441
 HEALTHCHECK --interval=15s --timeout=5s --start-period=5s --retries=3 CMD ["/whale","health","-config","/etc/whalebridge/bridge.yaml"]
 ENTRYPOINT ["/whale"]
-CMD ["run","-container","-config","/etc/whalebridge/bridge.yaml"]
+CMD ["run","-config","/etc/whalebridge/bridge.yaml"]
