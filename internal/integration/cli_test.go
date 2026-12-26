@@ -183,6 +183,7 @@ func TestExitStatuses(t *testing.T) {
 		{exit.Usage, []string{"connect", "db", "--pool", "-1"}},
 		{exit.Usage, []string{"connect", "db", "--pool", "many"}},
 		{exit.Usage, []string{"connect", "db", "--stdio", "--pool", "2"}},
+		{exit.Usage, []string{"connect", "db", "--direct", "sometimes"}},
 		{exit.SignedOut, []string{"pair"}},
 		{exit.SignedOut, []string{"update", "--auto", "off"}},
 		{0, []string{"status"}},
