@@ -45,10 +45,13 @@ func (h *Hub) tallies() map[int64]tally {
 // userView is an account as whoever runs the hub sees it: what it holds and
 // has used, what it may, and why it may: the plan it has and what was set
 // for it alone.
-func userView(cfg *hubSettings, u hubUser, t tally, keys int, spare int64, now time.Time) map[string]any {
+func userView(cfg *hubSettings, u hubUser, t tally, keys int, held holding, now time.Time) map[string]any {
 	v := map[string]any{"id": u.ID, "login": u.Login, "name": u.Name, "avatar": u.Avatar, "created": tunnel.Stamp(u.Created), "seen": tunnel.Stamp(u.Seen),
-		"disabled": u.Disabled, "admin": cfg.admin(&u), "devices": t.devices, "services": t.services, "keys": keys, "bytes": t.bytes, "spare": spare,
-		"limits": limitsView(cfg.allowance(&u, now)), "plan": planView(cfg, &u, now), "note": u.Note}
+		"disabled": u.Disabled, "admin": cfg.admin(&u), "devices": t.devices, "services": t.services, "keys": keys, "bytes": t.bytes, "spare": held.spare,
+		"limits": limitsView(cfg.allowance(&u, now)), "plan": planView(cfg, &u, now), "note": u.Note, "packs": held.packs}
+	if held.packs == nil {
+		v["packs"] = []any{}
+	}
 	if !u.Own.empty() {
 		v["own"] = u.Own
 	}
@@ -59,6 +62,13 @@ func userView(cfg *hubSettings, u hubUser, t tally, keys int, spare int64, now t
 		v["lapsed"] = u.Plan
 	}
 	return v
+}
+
+// holding is the traffic an account has in packs: what is left in all of
+// them, and each of them.
+type holding struct {
+	spare int64
+	packs []any
 }
 
 func (c *hubCall) listUsers() {
@@ -82,9 +92,9 @@ func (c *hubCall) listUsers() {
 		users = append(users, *u)
 	}
 	owns, period := h.tallies(), h.Period
-	now, spare := time.Now(), map[int64]int64{}
+	now, held := time.Now(), map[int64]holding{}
 	for uid := range h.packs {
-		spare[uid] = h.spare(uid, now)
+		held[uid] = holding{h.spare(uid, now), h.packViews(uid, now)}
 	}
 	h.Mu.RUnlock()
 	// By when they came, and by number among those of the same second, so
@@ -92,7 +102,7 @@ func (c *hubCall) listUsers() {
 	slices.SortFunc(users, func(a, b hubUser) int { return cmp.Or(a.Created.Compare(b.Created), cmp.Compare(a.ID, b.ID)) })
 	views := []any{}
 	for _, u := range users {
-		views = append(views, userView(c.cfg, u, owns[u.ID], keys[u.ID], spare[u.ID], now))
+		views = append(views, userView(c.cfg, u, owns[u.ID], keys[u.ID], held[u.ID], now))
 	}
 	plans := []any{}
 	for _, p := range c.cfg.Billing.Plans {
@@ -147,7 +157,7 @@ func (c *hubCall) showUser(uid int64) {
 	u := h.Users[uid]
 	var view map[string]any
 	if u != nil {
-		view = userView(c.cfg, *u, h.tallies()[uid], keys, h.spare(uid, now), now)
+		view = userView(c.cfg, *u, h.tallies()[uid], keys, holding{h.spare(uid, now), h.packViews(uid, now)}, now)
 	}
 	h.Mu.RUnlock()
 	if view == nil {
@@ -280,6 +290,41 @@ func (c *hubCall) grantPack() {
 	h.Mu.Unlock()
 	h.Wmu.Unlock()
 	h.Audit(c.user.ID, "user.pack", strconv.FormatInt(uid, 10)+" "+strconv.FormatInt(in.Bytes, 10), c.from)
+	c.showUser(uid)
+}
+
+// takePack takes a pack away from an account: after a refund, or one given
+// by mistake. What was already used of it stays used.
+func (c *hubCall) takePack() {
+	if !c.admin() {
+		return
+	}
+	uid, e := strconv.ParseInt(c.r.PathValue("id"), 10, 64)
+	id := c.r.PathValue("pack")
+	if e != nil || id == "" {
+		c.fail(refusal(422, "invalid", "请给出用户 ID 和流量包的 ID。"))
+		return
+	}
+	h := c.h
+	h.Wmu.Lock()
+	h.Mu.RLock()
+	at := slices.IndexFunc(h.packs[uid], func(p *trafficPack) bool { return p.ID == id })
+	h.Mu.RUnlock()
+	if at < 0 {
+		h.Wmu.Unlock()
+		c.fail(refusal(404, "not_found", "这个账号没有这个流量包，可能已经过期或被收回。"))
+		return
+	}
+	if h.Store.Exec("DELETE FROM wb_packs WHERE id = ? AND uid = ?", id, uid) != nil {
+		h.Wmu.Unlock()
+		c.fail(errUnavailable)
+		return
+	}
+	h.Mu.Lock()
+	h.packs[uid] = slices.DeleteFunc(h.packs[uid], func(p *trafficPack) bool { return p.ID == id })
+	h.Mu.Unlock()
+	h.Wmu.Unlock()
+	h.Audit(c.user.ID, "user.pack.delete", strconv.FormatInt(uid, 10)+" "+id, c.from)
 	c.showUser(uid)
 }
 

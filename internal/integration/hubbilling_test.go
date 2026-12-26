@@ -390,6 +390,10 @@ func TestAdministratorSetsWhatOneAccountMayUse(t *testing.T) {
 		Plan  *struct{ ID, Until string }
 		Note  string
 		Spare int64
+		Packs []struct {
+			ID, Source  string
+			Bytes, Used int64
+		}
 	}
 	var got userSeen
 	edit := func(who *http.Client, uid int64, body map[string]any) int {
@@ -484,6 +488,28 @@ func TestAdministratorSetsWhatOneAccountMayUse(t *testing.T) {
 	}
 	if code := s.do(bob, "POST", "/api/v1/admin/users/2001/packs", map[string]any{"bytes": 5 << 20, "days": 7}, nil); code != 403 {
 		t.Fatalf("不是管理员不能给流量包：%d", code)
+	}
+	// It can be taken back, by whoever runs the hub and nobody else, and is
+	// then gone for good.
+	if len(got.Packs) != 1 || got.Packs[0].Source != "admin" || got.Packs[0].Bytes != 5<<20 || got.Packs[0].ID == "" {
+		t.Fatalf("管理员应当看到这个流量包和它的来历：%+v", got.Packs)
+	}
+	pack := "/api/v1/admin/users/2001/packs/" + got.Packs[0].ID
+	if code := s.do(alice, "DELETE", pack, nil, nil); code != 403 {
+		t.Fatalf("不是管理员不能收回流量包：%d", code)
+	}
+	if code := s.do(captain, "DELETE", "/api/v1/admin/users/2002/packs/"+got.Packs[0].ID, nil, nil); code != 404 {
+		t.Fatalf("别的账号名下没有这个流量包：%d", code)
+	}
+	if code := s.do(captain, "DELETE", pack, nil, &got); code != 200 || got.Spare != 0 || len(got.Packs) != 0 {
+		t.Fatalf("收回流量包之后不应当还有：%d %+v", code, got)
+	}
+	if code := s.do(captain, "DELETE", pack, nil, nil); code != 404 {
+		t.Fatalf("收回过的流量包不能再收回一次：%d", code)
+	}
+	s.restart(nil)
+	if got := s.holding(alice); len(got.Packs) != 0 {
+		t.Fatalf("重启之后收回的流量包不应当回来：%+v", got)
 	}
 }
 

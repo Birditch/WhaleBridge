@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"whalebridge/internal/epay"
+	"whalebridge/internal/tunnel"
 )
 
 // What an account may hold and use is settled in three steps: hub.yaml gives
@@ -249,6 +250,18 @@ func (h *Hub) spare(uid int64, now time.Time) (n int64) {
 		n += p.left(now)
 	}
 	return n
+}
+
+// packViews lists the packs of an account that have not run out of time, as
+// whoever runs the hub sees them. The caller holds mu.
+func (h *Hub) packViews(uid int64, now time.Time) []any {
+	list := []any{}
+	for _, p := range h.packs[uid] {
+		if now.Before(p.Expires) {
+			list = append(list, map[string]any{"id": p.ID, "bytes": p.Bytes, "used": p.Used, "expires": tunnel.Stamp(p.Expires), "source": p.Source})
+		}
+	}
+	return list
 }
 
 // draw takes traffic out of an account's packs, from the one that ends
