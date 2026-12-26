@@ -87,7 +87,7 @@
 
 ### 5.4 门户网页：会话、CSRF、XSS
 
-- 仅 GitHub OAuth 登录（带 PKCE 与 state）；会话 Cookie 为 `__Host-` 前缀、`HttpOnly`、`Secure`、`SameSite=Lax`，有效期 30 天。
+- 仅 GitHub OAuth 登录（带 PKCE 与 state）。门户在请求里写明回调地址；换域名期间（`hub.yaml` 里列着 `aliases`）不写，回到哪里由 OAuth App 里登记的那一个地址决定，state 和 PKCE 照旧，开始登录的浏览器之外谁也完成不了它。会话 Cookie 为 `__Host-` 前缀、`HttpOnly`、`Secure`、`SameSite=Lax`，有效期 30 天。
 - 改变状态的请求必须带 `X-Whale-Hub: 1` 请求头，且 `Origin` 必须是门户自己；跨站请求被拒。
 - 页面不把接口返回的数据当作 HTML 插入；设备名、服务名等都按文本处理。
 

@@ -93,6 +93,20 @@ func (s *hubSettings) origins() []string {
 	return append([]string{s.Origin}, s.Aliases...)
 }
 
+// callback is where GitHub is asked to send a person back to after a
+// sign-in, or "" to leave that to the OAuth App. A hub that lists addresses
+// it had before leaves it out: GitHub sends people only to an address the
+// App names, the old one until its owner changes it, and treats a request
+// that names another as an error. Left out, the App's own is used, and
+// whichever that is leads here, the old one by way of the redirect a page
+// there gets: signing in works on either side of that change.
+func (s *hubSettings) callback() string {
+	if len(s.Aliases) > 0 {
+		return ""
+	}
+	return s.Origin + "/auth/github/callback"
+}
+
 // spoken is the hub's address as a request used it: one it had before when
 // the request came in under that name, its own otherwise. A program from
 // before the move insists on being answered with the address it asked at.

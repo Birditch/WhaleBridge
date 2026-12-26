@@ -336,7 +336,7 @@ billing:
 | `epay.key` | 写了 `billing.epay` | 易支付的**商户私钥**（RSA）。PEM 文件，或平台后台页面上那一长串 base64，都可以。可以有多行 |
 | `epay.pub` | 写了 `billing.epay` | 易支付的**平台公钥**。同上 |
 
-OAuth App 的回调地址填 `<url>/auth/github/callback`。数据库驱动是 `lib/pq`。本项目只用 `sslmode=disable` 连过本机数据库，跨主机连接与其他取值没有验证过，请以驱动文档为准。
+OAuth App 的回调地址填 `<url>/auth/github/callback`。门户换域名期间（`aliases` 里列着老地址时），App 里登记的是老地址还是新地址都登录得上，见 [operations.md](operations.md#更换门户的域名)。数据库驱动是 `lib/pq`。本项目只用 `sslmode=disable` 连过本机数据库，跨主机连接与其他取值没有验证过，请以驱动文档为准。
 
 ### 下载目录
 

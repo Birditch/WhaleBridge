@@ -89,7 +89,7 @@ Create this kind of key only when needed, set an expiry, and delete it after use
 
 ### 5.4 The hub's web pages: sessions, CSRF, XSS
 
-- Login is by GitHub OAuth only (with PKCE and state). The session cookie has the `__Host-` prefix, `HttpOnly`, `Secure` and `SameSite=Lax`, and is valid for 30 days.
+- Login is by GitHub OAuth only (with PKCE and state). The hub names its callback address in the request; while it is moving to another domain (`aliases` is set in `hub.yaml`) it names none, and where a person comes back to is decided by the one address registered in the OAuth App. State and PKCE apply as before: only the browser that began a sign-in can finish it. The session cookie has the `__Host-` prefix, `HttpOnly`, `Secure` and `SameSite=Lax`, and is valid for 30 days.
 - Requests that change state must carry the `X-Whale-Hub: 1` header, and `Origin` must be the hub itself; cross-site requests are refused.
 - The pages do not insert data returned by the API as HTML; device names, service names and so on are all handled as text.
 

@@ -147,7 +147,7 @@ func TestProbeIsNoMove(t *testing.T) {
 	r := hubStage(t, func(c *hub.Config) { c.ProxyHeader, c.Proxies = "X-Forwarded-For", []string{"127.0.0.1/32"} })
 	first, second, third := r.doorway(four), r.doorway(four), r.doorway(six)
 	r.moved(first.URL)
-	r.base = first.URL
+	r.base, r.app = first.URL, first.URL+"/auth/github/callback" // the OAuth App names the new address
 	alice := browser()
 	r.signIn(alice, 2001, "alice", "")
 	home, e := r.device(r.newKey(alice, "enroll"), "home", false)
