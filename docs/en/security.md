@@ -81,7 +81,7 @@ Residual risk: the private key is not protected by a passphrase, and it is not k
 
 - A key is shown only once, when it is created, and the hub stores only a digest. It has a scope (such as `enroll`, `manage`) and an expiry.
 - No key of any scope can add services or widen access. The worst that `manage` can do is pause, narrow, delete, change addresses and revoke devices: it can damage availability, but it cannot enlarge the exposure.
-- `read` returns the lists of devices and services, and these include `link` addresses.
+- `read` returns the lists of devices and services, and these include `link` addresses; it also returns the facts about each computer, the device events and the traffic. Source IP addresses, logins and the email are not given to any API key.
 
 Residual risk: `enroll` can enrol the machine holding the key as a device in your account. Once enrolled it is a device and no longer bound by the limits of the key: it can reach the private services in the account that have no allow list,
 and it can offer its own services and decide who may access them. When it enrols with `replace`, it takes the place of the device with the same name, and that device's services, addresses and its places in the allow lists of other services all go to the new machine.
@@ -275,13 +275,13 @@ so that another QUIC connection is not mistaken for this one.
 | Whether direct connections and automatic updates are on | |
 
 **Deliberately not collected:** hardware serial numbers and hardware identifiers, addresses of network cards, user names of the system, the home directory or any other path, names of Wi-Fi networks, which programs are installed or running, the precise location.
-Two things to keep in mind: the name of the device in the account is by default the name of the computer; if you do not want that, add `--name` when you log in. And a source IP address gives away the rough region: the hub records the address at enrolment, the one of the latest status query, and changes of the address.
+Two things to keep in mind: the name of the device in the account is by default the name of the computer; if you do not want that, add `--name` when you log in. And a source IP address gives away the rough region: the hub records the address at enrolment, the one of the latest status query, the one from which the device last connected to the relay, and changes of the address.
 
 What was said first is kept beside what is true now, so that "what was it like in the beginning" can be answered. When another machine takes over the device, the current facts are replaced by what the new machine says.
 
-**Who can see it.** You: the account, this month's usage and the logins are at `/api/v1/me`; devices, services and the facts about the computers at `/api/v1/devices`; device events and when the traffic ran out at `/api/v1/events` (also those of devices you have removed); traffic over time at `/api/v1/traffic`; plan, traffic packs and the latest 20 orders at `/api/v1/billing`. The source IP addresses of logins and the email are shown only after you have logged in on the web page yourself, not to a program that holds an API key.
+**Who can see it.** You: the account, this month's usage and the logins are at `/api/v1/me`; devices, services and the facts about the computers at `/api/v1/devices`; device events and when the traffic ran out at `/api/v1/events` (also those of devices you have removed); traffic over time at `/api/v1/traffic`; plan, traffic packs and the latest 20 orders at `/api/v1/billing`. Source IP addresses (of logins, of devices and in events) and the email are shown only after you have logged in on the web page yourself, not to a program that holds an API key.
 **Some things you cannot see yourself, only the hub's operator can:** the audit log, the note the operator may have written about your account, and the monthly totals of earlier months. To learn what they say, ask the operator.
-The hub's operator: can see this for all accounts, and can export what there is about one account to a file; the export is recorded in the audit log, and the file contains no `link` addresses, keys or sessions.
+The hub's operator: can see this for all accounts, and can export what is still kept about one account to a file; the export is recorded in the audit log. The file contains no `link` addresses, keys or sessions, and does not say which administrator did something to the account, or from which address.
 When somebody complains about an address, the operator can use that address to find which service of which account it belongs to. It does not work the other way round: the account does not show its `link` addresses.
 Other accounts cannot see it. Another device of the same account sees only the name of the device, its system, whether it is online, and its services, and none of the above.
 
