@@ -1,18 +1,24 @@
-## WhaleBridge 鲸桥 0.5.0
+## WhaleBridge 鲸桥 0.6.0
 
 把自己电脑上的服务安全地接出去：SSH、网页应用、HTTP 接口、WebSocket 应用、NAS 管理页、远程桌面，或者任何 TCP、UDP 服务。不需要公网 IP，不用在路由器上开端口。默认只有你自己账号里的其他设备能连。
 
 ### 这个版本变了什么
 
-- **UDP 服务。** `whale service add udp <端口>` 接出一个 UDP 服务，另一台登录了同一账号的电脑用 `whale connect <设备>/<服务>` 在本机开一个 UDP 端口。游戏服务器、DNS、WireGuard 这类只走 UDP 的程序可以用了。它只有 `private` 一种访问方式。
-- **直连。** 你自己的两台电脑之间打得通时，`whale connect` 的数据不再经过中继，TCP 和 UDP 服务都是：延迟只剩两台电脑之间的距离。不用设置，默认就开着。打不通时照旧经中继，用法没有任何不同；直连中途断了，新的连接马上经中继，之后程序自己再试。
-- **看得到走的是哪条路。** `whale connect` 在直连建立、断开、打不通时各说一句；`whale status` 和门户的网页写出有几台电脑正和一个服务直连；`whale netcheck` 多一项，检查中继的 UDP 有没有回应。
-- **可以关掉。** `whale connect --direct off` 这一次只经中继，`--direct only` 只走直连；电脑的 `whale.yaml` 里写 `direct: off` 就始终只经中继；中继的运营者在 `bridge.yaml` 里写 `direct: off`，这台中继就不安排直连。
+- **官方门户搬到 [whalebridge.dev](https://whalebridge.dev)。** 新装的程序默认连它，安装命令和 Linux 软件源的地址也换了。已经登录的电脑不用做任何事：它们记着登录时的地址，更新到这一版之后自己跟过去，不重启、不掉线。原来的 `bridge.birditch.net` 继续可用。
+- **自己搭的门户也可以换域名。** `hub.yaml` 新增 `aliases`，写门户以前用过的地址。在老地址上，以前登录的电脑照常被认可并得知新地址，人打开的页面转到新域名，接口、下载和安装脚本原地回答。步骤见[运维手册](docs/operations.md#更换门户的域名)。
+- **每个账号的额度可以单独调。** 管理员在管理后台的「用户管理」里给一个账号单独设设备数、每台设备的服务数、API 密钥数、同时的连接数、每月流量和速率。
+- **套餐和流量包。** 运营者在 `hub.yaml` 的 `billing` 里定卖什么、什么价钱。套餐按月算，持有期间换一组额度；流量包在本月额度用完之后接着用。接了易支付平台，账号在控制台的「套餐与用量」页里自己买；不接，由管理员发放。**收款只在测试里验证过，没有接过真实的支付平台。**
+- **命令行有了颜色。** 状态好不好、检查过没过、哪一句是报错、哪一段可以照着输入，一眼看得出来。写到文件、管道和 `--json` 里的仍然没有颜色；不想要时用 `--color=never` 或者设 `NO_COLOR`。
+- **macOS：用电池并且合上盖子的笔记本不会再被拖着不睡。** 以前有人连着时，后台服务会请系统保持唤醒，合着盖子放进包里也一样。现在用电池并且合上盖子时什么都不申请，电量不到 20% 时也一样。
+- **`whale pair` 不再显示一条打不开的链接**，只给能用的 `orca://` 链接，并说明在哪里粘贴。
+- **门户和中继对外说的少了。** 没登录的人看不到版本、设备数、在线数和流量；`/admin` 页面要管理员登录之后才给。
 
-没有不兼容的变化。要留意两件事：
+电脑上的程序没有不兼容的变化。自己运行门户和中继的，升级前留意这几件事：
 
-- **门户和中继先升级，设备后升级。** 0.4 的电脑连 0.5 的门户照常工作，只是不会直连，也连不了 UDP 服务。
-- **自己运行中继的，要多放行一个 UDP 端口**，端口号和中继的 TCP 端口相同。不放行不算故障：同一个局域网里的电脑照样直连，别的照旧经中继。
+- **门户先升级，再往 `hub.yaml` 里写 `aliases` 和 `billing`。** 0.5 的门户不认识这两个键，见到就不肯启动。
+- **镜像的默认命令不再带 `-container`**，改由 `compose.yaml` 写明。只换镜像、沿用旧 `compose.yaml` 的，要把新 `compose.yaml` 里 `command` 那一行一起带上。用 `deploy/compose.hub.yaml` 部署门户的不受影响。
+- **`/api/v1/public/summary` 不再给出版本、设备数、在线数和流量。** 拿它做监控的换成 `/healthz`。
+- **`hub.yaml` 的 `url` 查得更严**：主机要是合法的域名或 IP，像 `https://portal` 这种只有一段的主机名现在不能启动。
 
 完整的清单在下面的变更记录里。从 0.3 的开发版或 0.2.0 升级，请先读 [docs/migration.md](docs/migration.md)。
 
@@ -32,8 +38,8 @@ whale login
 Linux 服务器，装成整台机器的服务，用下面的安装包，或者[添加 APT、YUM 软件源](docs/guide.md#aptyum-软件源)：
 
 ```sh
-sudo apt-get install ./whalebridge_0.5.0_amd64.deb        # Debian、Ubuntu
-sudo dnf install ./whalebridge-0.5.0-1.x86_64.rpm         # Fedora、RHEL 系
+sudo apt-get install ./whalebridge_0.6.0_amd64.deb        # Debian、Ubuntu
+sudo dnf install ./whalebridge-0.6.0-1.x86_64.rpm         # Fedora、RHEL 系
 sudo whale --system login
 ```
 
@@ -58,13 +64,13 @@ Scoop：`scoop bucket add birditch https://github.com/Birditch/scoop-bucket`，�
 | `whalebridge-darwin-arm64`、`whalebridge-darwin-amd64` | macOS 程序 |
 | `whalebridge-linux-arm64`、`whalebridge-linux-amd64` | Linux 程序 |
 | `whalebridge-windows-arm64.exe`、`whalebridge-windows-amd64.exe` | Windows 程序 |
-| `whalebridge_0.5.0_amd64.deb`、`whalebridge_0.5.0_arm64.deb` | Debian、Ubuntu 安装包。包本身没有签名 |
-| `whalebridge-0.5.0-1.x86_64.rpm`、`whalebridge-0.5.0-1.aarch64.rpm` | Fedora、RHEL 系安装包。包本身没有签名 |
-| `whalebridge-0.5.0-x64.msi`、`whalebridge-0.5.0-arm64.msi` | Windows 安装包，实验性，没有代码签名 |
+| `whalebridge_0.6.0_amd64.deb`、`whalebridge_0.6.0_arm64.deb` | Debian、Ubuntu 安装包。包本身没有签名 |
+| `whalebridge-0.6.0-1.x86_64.rpm`、`whalebridge-0.6.0-1.aarch64.rpm` | Fedora、RHEL 系安装包。包本身没有签名 |
+| `whalebridge-0.6.0-x64.msi`、`whalebridge-0.6.0-arm64.msi` | Windows 安装包，实验性，没有代码签名 |
 | `whalebridge-docker-linux-arm64.tar.gz`、`whalebridge-docker-linux-amd64.tar.gz` | 中继与门户的镜像归档，用 `docker load` 导入。没有推送到任何镜像仓库 |
-| `whalebridge-v0.5.0.tar.gz` | 完整包：六个程序、源码、文档和部署模板 |
+| `whalebridge-v0.6.0.tar.gz` | 完整包：六个程序、源码、文档和部署模板 |
 | `SETUP.md` | 完整包的说明：怎样核对、试运行，以及用它部署一套不带门户的中继 |
-| `whalebridge-0.5.0.cdx.json` | CycloneDX 格式的依赖清单：Go 模块，和构建门户网页用到的 npm 包 |
+| `whalebridge-0.6.0.cdx.json` | CycloneDX 格式的依赖清单：Go 模块，和构建门户网页用到的 npm 包 |
 | `whalebridge.rb` | Homebrew 公式。正式版发布到 `Birditch/homebrew-tap` |
 | `RELEASE.json`、`RELEASE.json.sig` | 自动更新用的清单和它的签名，给已安装的程序和自建的门户用 |
 | `SHA256SUMS`、`SHA256SUMS.sig` | 以上各文件的校验和，和它的签名 |
@@ -105,11 +111,15 @@ ssh-keygen -Y verify -f allowed_signers -I whalebridge-release \
 - **直连上的数据不计流量、不计额度、不受限速。** 暂停服务、吊销设备、停用账号、额度用完仍然会立刻断开它。不想要这样的运营者在中继上写 `direct: off`。
 - **UDP 服务经中继时是装在 TCP 连接里送的。** 线路丢包时后面的数据报会跟着等。对延迟敏感的用法（游戏、语音）要直连才是 UDP 本来的样子。
 - **没有多中继。** TCP 和 UDP 服务只能私有访问。
+- **收款没有接过真实的支付平台。** 套餐、流量包和订单只用测试里扮演的易支付平台验证过。上线前请用一笔最小金额的真实订单走一遍，见[运维手册](docs/operations.md#套餐流量包与收款)。还没付款的订单不能重新支付，要另下一单。
+- **换域名只在测试里走过。** 官方门户随这个版本搬到新域名，那是第一次在两个真实的域名之间做。0.5 和更早的电脑不会自己跟到新地址，要先更新。
+- **合盖休眠的修复没有在真实的 MacBook 上合盖验证过**，只用测试里模拟的电源和盖子状态走过各种组合。
+- **颜色和 `whale pair` 的二维码没有在真实的 Windows 终端里看过。**
 - **真实应用只验证了一小部分。** 自动化测试用的是模拟的服务。OpenSSH（含 scp、sftp、rsync、端口转发）、nginx 和 PostgreSQL 经私有访问在一个容器里走通过，见 [docs/results/v0.4.0/apps/](docs/results/v0.4.0/apps/README.md)；真实的 UDP 应用（游戏服务器、WireGuard、DNS）、NAS、远程桌面、VNC，以及 `login`、`link`、`public` 方式下的真实应用都没有验证，也没有完整走通真实的 Orca 配对。
 - **Windows。** 自动化测试全部通过，包括 UDP 服务和直连的测试；后台服务、安装脚本和 MSI 都真实地跑过，但只在 GitHub 的 Windows Server 机器上。没有在个人的 Windows 电脑上用过，没有试过休眠唤醒，也没有试过 Windows 防火墙开着时的直连；arm64 只交叉编译过。
 - **macOS。** 防火墙开着时第一次直连可能要点一次“允许”，没有在开着防火墙的 Mac 上试过。登录项与 Linux systemd 用户服务在真机上的行为（开机自启、休眠唤醒后的恢复）没有在真机上验证。
 - **用真实 GitHub 账号从登录到批准的完整过程**，以及门户的网页在 Chrome 以外的浏览器里的表现。
-- **从 0.4.0 自动更新到这一版**，包括预检和自动换回：这是第一次有正式版本可以更新过来，没有在真机上验证过。
+- **后台服务从上一个正式版本自动更新到这一版**，包括预检和自动换回，没有在一台登录了的真机上验证过。
 - **24 小时以上的长时间运行。**
 
 性能数据和测量方法见 [docs/performance.md](docs/performance.md)。其中大部分是 0.3.0 的记录，都在模拟的网络上，没有在真实的公网上测过。不要把私钥、口令、`link` 地址或配对链接贴进 Issue。
