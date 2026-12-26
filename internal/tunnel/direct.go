@@ -74,8 +74,10 @@ const (
 	// directGrace is how long a local connection waits for a meeting under
 	// way, when Settings.DirectGrace does not say.
 	directGrace = 1200 * time.Millisecond
-	// directStrikes is how many streams in a row the device may leave
-	// unheard before the access side gives the direct connection up.
+	// directStrikes is how many streams, one after the other, the device may
+	// leave unheard before the access side gives up a direct connection on
+	// which nothing else arrived either. It takes twice as many where the
+	// path still acknowledges what it is sent. See strikes.
 	directStrikes = 2
 )
 
@@ -254,8 +256,50 @@ type directLink struct {
 	peer   string        // device: the access side at the other end
 	out    *atomic.Int64 // what this end sends counts here
 	active atomic.Int32  // streams under way
-	// Access: streams in a row that the device did not say it heard.
-	strikes atomic.Int32
+	// Access: the streams the device has not said it heard.
+	strikes strikes
+}
+
+// strikes counts the streams of a direct connection that the device did not
+// say it heard, and finds the path that is to be given up for them.
+//
+// One stream may be a packet lost twice. Streams that were begun together
+// and are given up together are one finding and not several: a browser opens
+// a handful at once, and a network that stalls for half a second would
+// otherwise cost every stream that is running on a path which is about to
+// carry on. What counts is a stream begun after another was given up, with
+// nothing at all heard from the other end in between: not even the
+// acknowledgements a path that works sends back for what this end writes.
+// A device that acknowledges and stays silent is not on a dead path, and
+// is given up all the same when it has done so several times more.
+type strikes struct {
+	sync.Mutex
+	n     int       // one after the other, since the last stream that was heard
+	at    time.Time // when the latest of them was given up
+	heard uint64    // packets the connection had received when the first was
+}
+
+// unheard notes a stream that was begun at began and given up at now, heard
+// being the packets that have arrived on the connection so far. It reports
+// whether the path is to be given up.
+func (s *strikes) unheard(began, now time.Time, heard uint64) (gone bool) {
+	s.Lock()
+	defer s.Unlock()
+	if s.n > 0 && !began.After(s.at) {
+		return false
+	}
+	if s.n == 0 {
+		s.heard = heard
+	}
+	s.n, s.at = s.n+1, now
+	return s.n >= directStrikes && heard == s.heard || s.n >= 2*directStrikes
+}
+
+// answered notes a stream the device said it heard.
+func (s *strikes) answered() {
+	s.Lock()
+	s.n = 0
+	s.Unlock()
 }
 
 // Send sends one packet of a flow. It is what makes a direct connection one
@@ -832,6 +876,7 @@ func (g *Engine) openDirect(ctx context.Context, t *Tunnel, l *directLink) (c ne
 	// The device says at once that it heard. Six round trips leave a lost
 	// packet the time to be sent again.
 	limit := min(g.Pong, max(6*l.s.RTT(), 500*time.Millisecond))
+	began := time.Now()
 	opening, cancel := context.WithTimeout(ctx, limit)
 	c, e := l.s.Open(opening)
 	cancel()
@@ -850,15 +895,15 @@ func (g *Engine) openDirect(ctx context.Context, t *Tunnel, l *directLink) (c ne
 		}
 		if ctx.Err() == nil {
 			t.note("info", "", "direct_unheard", "直连没有应答，这个连接改走中继，未发送任何业务数据")
-			// Once may be a packet lost twice. Twice in a row is a path that
-			// is gone, and the next connection need not wait to find out.
-			if l.strikes.Add(1) >= directStrikes {
+			// A path that is gone is given up, so that the next connection
+			// need not wait to find out.
+			if l.strikes.unheard(began, time.Now(), l.s.Heard()) {
 				go l.s.Close()
 			}
 		}
 		return nil, 0
 	}
-	l.strikes.Store(0)
+	l.strikes.answered()
 	c.SetDeadline(time.Now().Add(g.Dial + g.Pong))
 	stop := context.AfterFunc(ctx, func() { c.Close() })
 	b, e := One(c)

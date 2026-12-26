@@ -304,8 +304,10 @@ func TestOnlyDirect(t *testing.T) {
 
 // A device that does not say it heard a stream is on a path that may be
 // gone. The connection goes through the relay instead, quickly and without
-// the client seeing more than the delay, and a second one in a row gives the
-// direct connection up.
+// the client seeing more than the delay. Here the path is not gone: the
+// device stays silent and its end of the connection goes on acknowledging.
+// That takes twice as many streams, one after the other, before the direct
+// connection is given up.
 func TestUnheardStreamFallsBackToTheRelay(t *testing.T) {
 	l := setupWith(t, 16, meeting)
 	access := l.route(l.access)
@@ -313,7 +315,10 @@ func TestUnheardStreamFallsBackToTheRelay(t *testing.T) {
 	must(t, call(l.Local, []byte("heard")))
 	directDeaf.Store(true)
 	defer directDeaf.Store(false)
-	for i := 1; i <= directStrikes; i++ {
+	for i := 1; i <= 2*directStrikes; i++ {
+		if i == 2*directStrikes && logged(l.access, "direct_down") {
+			t.Fatalf("还在应答确认的直连不应当在第 %d 个连接之前被放弃", i)
+		}
 		began := time.Now()
 		must(t, call(l.Local, []byte("unheard")))
 		if took := time.Since(began); took > 2*time.Second {
@@ -326,10 +331,91 @@ func TestUnheardStreamFallsBackToTheRelay(t *testing.T) {
 	if !logged(l.access, "direct_unheard") {
 		t.Fatal("接入端应当记下直连没有应答")
 	}
-	within(t, 5*time.Second, "连续没有应答的直连被放弃", func() bool { return logged(l.access, "direct_down") })
+	within(t, 5*time.Second, "一再没有应答的直连被放弃", func() bool { return logged(l.access, "direct_down") })
 	directDeaf.Store(false)
 	directly(t, access)
 	must(t, call(l.Local, []byte("heard again")))
+}
+
+// Connections that are made at the same moment and go unheard together say
+// one thing between them. However many they are, the direct connection stays,
+// and so does what is running on it.
+func TestStreamsUnheardTogetherAreOneFinding(t *testing.T) {
+	l := setupWith(t, 16, meeting)
+	access := l.route(l.access)
+	directly(t, access)
+	link := access.direct.Load()
+	held, e := net.Dial("tcp", l.Local)
+	must(t, e)
+	defer held.Close()
+	say := func(word string) {
+		t.Helper()
+		Timeout(held, 5*time.Second)
+		_, e := held.Write([]byte(word))
+		must(t, e)
+		buf := make([]byte, len(word))
+		if _, e = io.ReadFull(held, buf); e != nil || string(buf) != word {
+			t.Fatalf("%q 没有原样回来：%q（%v）", word, buf, e)
+		}
+	}
+	say("before")
+	directDeaf.Store(true)
+	defer directDeaf.Store(false)
+	const together = 2 * directStrikes
+	failed := make(chan error, together)
+	for range together {
+		go func() { failed <- call(l.Local, []byte("unheard")) }()
+	}
+	for range together {
+		must(t, <-failed)
+	}
+	directDeaf.Store(false)
+	if st := l.status(); st.Streams != together {
+		t.Fatalf("这 %d 个连接都应当改走中继，中继经手了 %d 条", together, st.Streams)
+	}
+	say("after")
+	must(t, call(l.Local, []byte("heard")))
+	if st := l.status(); st.Streams != together {
+		t.Fatalf("之后的连接应当仍然直连，中继却经手了 %d 条", st.Streams)
+	}
+	if logged(l.access, "direct_down") || access.direct.Load() != link {
+		t.Fatal("同时发起、一起没有应答的连接不应当让直连被放弃")
+	}
+}
+
+// What gives a direct connection up is streams that go unheard one after the
+// other with nothing arriving in between.
+func TestStrikes(t *testing.T) {
+	at := time.Now()
+	later := func(d time.Duration) time.Time { return at.Add(d) }
+	var s strikes
+	if s.unheard(at, later(time.Second), 10) {
+		t.Fatal("一条没有应答的流不足以放弃直连")
+	}
+	// Begun before the first was given up: the same finding.
+	if s.unheard(later(500*time.Millisecond), later(1500*time.Millisecond), 10) || s.unheard(later(time.Second), later(2*time.Second), 10) {
+		t.Fatal("在上一条被放弃之前就开始的流不应当另算一次")
+	}
+	// Begun after, and nothing has arrived since: the path is gone.
+	if !s.unheard(later(1100*time.Millisecond), later(2100*time.Millisecond), 10) {
+		t.Fatal("先后两条没有应答、其间什么也没收到，应当放弃直连")
+	}
+	// A path that still acknowledges takes twice as many.
+	s = strikes{}
+	for i := range 2 * directStrikes {
+		began := later(time.Duration(i) * time.Second)
+		gone := s.unheard(began, began.Add(500*time.Millisecond), uint64(10+i))
+		if want := i == 2*directStrikes-1; gone != want {
+			t.Fatalf("对方还在确认时，第 %d 条没有应答：放弃=%v，应当是 %v", i+1, gone, want)
+		}
+	}
+	// One stream that is heard starts the count again.
+	s = strikes{}
+	s.unheard(at, later(time.Second), 10)
+	s.answered()
+	if s.unheard(later(2*time.Second), later(3*time.Second), 10) {
+		t.Fatal("有应答之后应当重新数起")
+	}
 }
 
 // The target being down is the device's own word, on a direct connection as

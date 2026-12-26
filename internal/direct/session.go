@@ -150,6 +150,11 @@ func newSession(ep *Endpoint, conn *quic.Conn, remote netip.AddrPort, restless t
 	return s
 }
 
+// Heard is how many packets have arrived from the other end so far. Anything
+// it sends counts, an acknowledgement included: a path on which this number
+// stands still while this end sends carries nothing back.
+func (s *Session) Heard() uint64 { return s.conn.ConnectionStats().PacketsReceived }
+
 // silence finds a path that has stopped carrying while it is in use: packets
 // go out, and none comes back.
 type silence struct {
