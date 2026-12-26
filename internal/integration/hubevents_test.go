@@ -2,6 +2,7 @@ package integration
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"net/http"
@@ -401,6 +402,68 @@ func TestAddressEvents(t *testing.T) {
 	r.hub.Came(id, "203.0.113.9:4004", false)
 	if list := moves(); len(list) != 2 || list[1] != "127.0.0.1 → 203.0.113.9" {
 		t.Fatalf("重新启动之后应当还记得上次的地址：%q", list)
+	}
+}
+
+// TestKeysAreToldNoAddresses: an API key reads everything about the devices of
+// its account but where they are. Whoever signed in still sees that.
+func TestKeysAreToldNoAddresses(t *testing.T) {
+	// The hub of this test has the first in its own address as well, with a port.
+	const here, old, now = `"127.0.0.1"`, "198.51.100.7", "203.0.113.9"
+	r := hubStage(t, nil)
+	alice, captain := browser(), browser()
+	r.signIn(alice, 2001, "alice", "")
+	r.signIn(captain, 1001, "captain", "")
+	home, e := r.device(r.newKey(alice, "enroll"), "home", false)
+	must(t, e)
+	id := home.State.Device.ID
+	_, e = home.Status(context.Background())
+	must(t, e)
+	r.hub.Came(id, old+":4000", false)
+	r.hub.Came(id, now+":4000", true)
+	read := func(who any, path string) string {
+		t.Helper()
+		var v json.RawMessage
+		if code := r.do(who, "GET", path, nil, &v); code != 200 {
+			t.Fatalf("%s 返回 %d", path, code)
+		}
+		return string(v)
+	}
+	key, manage := r.newKey(alice, "read"), r.newKey(alice, "read", "manage")
+	device := "/api/v1/devices/" + id
+	for path, addresses := range map[string][]string{"/api/v1/me": {here}, "/api/v1/devices": {here, now}, device: {here, now}, "/api/v1/events": {here, old, now}, device + "/events": {here, old, now}} {
+		page, script := read(alice, path), read(key, path)
+		for _, address := range addresses {
+			if !strings.Contains(page, address) {
+				t.Errorf("登录后的网页在 %s 应当看得到 %s：%s", path, address, page)
+			}
+		}
+		for _, word := range []string{here, old, now, `"origin"`} {
+			if strings.Contains(script, word) {
+				t.Errorf("API 密钥在 %s 不应看到 %s：%s", path, word, script)
+			}
+		}
+	}
+	if raw := read(captain, "/api/v1/admin/devices/"+id); !strings.Contains(raw, now) {
+		t.Errorf("管理员应当照旧看得到：%s", raw)
+	}
+	// Everything else is there, that it moved as well.
+	var p profileSeen
+	if code := r.do(key, "GET", device, nil, &p); code != 200 || p.Facts == nil || p.Enrolled == nil || p.Enrolled.At.IsZero() || p.Called == nil || p.Called.At.IsZero() || p.Linked == nil || p.Linked.At.IsZero() {
+		t.Errorf("API 密钥应当看得到其余的：%d %+v", code, p)
+	}
+	list := r.happened(key, device+"/events")
+	if got := kinds(list); got != kinds(r.happened(alice, device+"/events")) {
+		t.Errorf("API 密钥看到的事件应当一条不少：%s", got)
+	}
+	i := slices.IndexFunc(list, func(e eventSeen) bool { return e.Kind == "address" })
+	if i < 0 || list[i].Args == nil || len(list[i].Args) != 0 || list[i].Detail != "" || list[i].Code != "address" {
+		t.Errorf("换了地址这件事应当在，不说从哪到哪：%+v", list)
+	}
+	// The answer to a change is the same view.
+	var raw json.RawMessage
+	if code := r.do(manage, "PATCH", device, map[string]any{"name": "study"}, &raw); code != 200 || strings.Contains(string(raw), now) || strings.Contains(string(raw), `"origin"`) {
+		t.Errorf("用 API 密钥改名的回答里不应有地址：%d %s", code, raw)
 	}
 }
 

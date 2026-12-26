@@ -266,6 +266,16 @@ func (e *event) view() map[string]any {
 	return v
 }
 
+// unplaced takes the addresses out of the view of an event, see
+// hubCall.profile: that a device moved is still told, and not from where to
+// where.
+func (e *event) unplaced(v map[string]any) {
+	delete(v, "origin")
+	if e.kind == eventAddress {
+		v["args"], v["detail"] = map[string]any{}, ""
+	}
+}
+
 const eventColumns = "id, at, uid, device, name, kind, code, detail, args, origin"
 
 func scanEvent(r *sql.Rows) (e event, err error) {
@@ -331,6 +341,9 @@ func (c *hubCall) showEvents(list []event, owned bool) {
 		v := list[i].view()
 		if owned {
 			v["owner"] = h.owner(list[i].uid)
+		}
+		if c.key != nil {
+			list[i].unplaced(v)
 		}
 		views[i] = v
 	}
