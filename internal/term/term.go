@@ -105,9 +105,9 @@ const (
 type Paint struct{ on bool }
 
 // In puts a piece of text in a style. A style ends where the text does, so
-// one is never put inside another.
+// one is never put inside another. Blanks have nothing to show it on.
 func (p Paint) In(s Style, text string) string {
-	if !p.on || s == Plain || text == "" {
+	if !p.on || s == Plain || strings.TrimSpace(text) == "" {
 		return text
 	}
 	return "\x1b[" + string(s) + "m" + text + "\x1b[0m"

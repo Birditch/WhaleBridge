@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"whalebridge/internal/agent"
 	"whalebridge/internal/exit"
 	"whalebridge/internal/term"
 	"whalebridge/internal/version"
@@ -111,5 +112,57 @@ func TestProgramsReadNoColour(t *testing.T) {
 	// What the service says as it ends is in its log.
 	if _, _, said := typed(t, "daemon", "extra"); strings.Contains(said, "\x1b") || said == "" {
 		t.Fatalf("后台服务的话会进日志，不应有颜色：%q", said)
+	}
+}
+
+// The state of this computer, of its background service and of each service
+// it offers stand out by how they are doing. The words are the same without.
+func TestStatusInColour(t *testing.T) {
+	uncoloured(t)
+	const ok, wait, bad = "\x1b[32m", "\x1b[33m", "\x1b[31m"
+	var up agent.Standing
+	up.Agent.Installed, up.Agent.Running, up.Agent.PID = true, true, 7
+	running := up.Agent
+	show := func(o agent.Standing) string {
+		t.Helper()
+		term.Asked = ""
+		plain := statusOf(o)
+		term.Asked = term.Always
+		out := statusOf(o)
+		if strings.Contains(plain, "\x1b") || escapes.ReplaceAllString(out, "") != plain {
+			t.Fatalf("加上颜色之后状态应当一字不差：\n%q\n%q", plain, out)
+		}
+		return out
+	}
+	for name, c := range map[string]struct {
+		o    agent.Standing
+		want string
+	}{
+		"已连上":   {agent.Standing{Online: true, Relay: "relay.example:443"}, ok + "已连上中继 relay.example:443\x1b[0m\n"},
+		"正在重试":  {agent.Standing{Relay: "relay.example:443", Agent: running}, wait + "没有连上中继 relay.example:443，正在重试\x1b[0m。\x1b[36mwhale doctor\x1b[0m 可以看"},
+		"没有在运行": {agent.Standing{}, bad + "没有连接\x1b[0m：后台服务没有在运行。运行 \x1b[36mwhale start\x1b[0m 启动"},
+		"被停掉的":  {agent.Standing{Stopped: true}, wait + "没有连接\x1b[0m："},
+		"被移除的":  {agent.Standing{Reason: "device_removed", Problem: "x"}, bad + "这台设备已经从账号里移除\x1b[0m。"},
+		"后台服务":  {agent.Standing{Online: true, Agent: running}, "\x1b[2m后台服务\x1b[0m  " + ok + "运行中\x1b[0m（进程 7）"},
+		"有新版本":  {agent.Standing{Online: true, Offered: "99.0.0"}, "\x1b[36m有新版本 99.0.0\x1b[0m："},
+	} {
+		if out := show(c.o); !strings.Contains(out, c.want) || !strings.HasPrefix(out, "\x1b[1m鲸桥 ") {
+			t.Fatalf("%s的状态里应当有 %q：%q", name, c.want, out)
+		}
+	}
+	for state, style := range map[string]string{"ready": ok, "paused": wait, "not_served": wait, "device_offline": wait, "no_slots": wait, "target_down": bad, "quota": bad, "": "", "something-new": ""} {
+		v := agent.Offered{Name: "whale db", Proto: "http", Mode: "login", State: state, Local: "reachable", Target: "127.0.0.1:5432", Address: "https://db.example"}
+		out := show(agent.Standing{Online: true, Services: []agent.Offered{v}})
+		if !strings.Contains(out, "\x1b[2m状态\x1b[0m  "+style+string([]rune(agent.StateText(v))[:2])) {
+			t.Fatalf("服务的状态是 %q 时样式应当是 %q：%q", state, style, out)
+		}
+		// A name is a name, whatever it looks like.
+		if !strings.Contains(out, "\x1b[1mwhale db\x1b[0m（http，") || !strings.Contains(out, "\x1b[36mhttps://db.example\x1b[0m") {
+			t.Fatalf("服务的名字应当加粗，地址应当醒目：%q", out)
+		}
+	}
+	// A target that does not answer is broken, also while the hub is silent.
+	if out := show(agent.Standing{Services: []agent.Offered{{Name: "db", Proto: "tcp", Local: "unreachable", Target: "127.0.0.1:1"}}}); !strings.Contains(out, bad+"目标没有在运行\x1b[0m") {
+		t.Fatalf("目标连不上时应当标红：%q", out)
 	}
 }

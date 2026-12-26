@@ -119,8 +119,8 @@ func TestStyles(t *testing.T) {
 		if got, want := c.short(on, "状态  x"), "\x1b["+string(c.style)+"m状态  x\x1b[0m"; got != want || on.In(c.style, "状态  x") != want {
 			t.Errorf("%s 开着时应当是 %q，得到 %q", name, want, got)
 		}
-		if got := c.short(on, ""); got != "" {
-			t.Errorf("%s 不应给空的文字加上转义：%q", name, got)
+		if got := c.short(on, "") + c.short(on, "  "); got != "  " {
+			t.Errorf("%s 不应给空白加上转义：%q", name, got)
 		}
 	}
 	if got := on.In(Plain, "x"); got != "x" {
