@@ -60,6 +60,8 @@ whale login [选项]
 
 把这台电脑登录到门户，安装并启动后台服务。已经登录时再运行没有副作用：它检查后台服务，需要时续期证书，然后显示状态。
 
+登录时会把这台电脑的基本情况（系统、版本、时区等）告诉门户，好在出问题时查原因，发送之前有一行提示。发送的就是 [`whale facts`](#whale-facts) 显示的那些。
+
 同一时间只有一条命令在登录这台电脑。另一条 `whale login` 或 `whale up` 还没有结束时，后来的一条说明它在等，等前一条结束后按那时的状态接着做：已经登录了就不再登记一次。
 
 | 选项 | 作用 |
@@ -508,6 +510,48 @@ JSON 的主要字段：
 ```json
 {"version":"0.5.0","enrolled":false,"online":false,"services":[],"agent":{"installed":false,"running":false,"scope":"user"},"autoUpdate":false}
 ```
+
+### whale facts
+
+```text
+whale facts [--json]
+```
+
+这台电脑会告诉门户哪些关于它自己的情况。登录时发送，以后有变化时由后台服务再发；看得到的人是你自己和门户的管理员。这条命令只是显示，不发送任何东西，没有登录也能用。
+
+```console
+$ whale facts
+这台电脑会告诉门户的全部情况：
+  系统        macOS 27.2.1
+  系统类型    darwin
+  内核        27.2.0
+  处理器      arm64，12 个
+  内存        32 GiB
+  虚拟环境    没有发现虚拟机或容器
+  时区        Asia/Shanghai
+  时差        UTC+08:00
+  语言        zh_CN.UTF-8
+  鲸桥版本    0.5.0
+  安装方式    Homebrew
+  服务归谁    你自己的后台服务
+  服务由谁管  launchd
+  直连        允许
+  自动更新    开着
+```
+
+（后面还有几行说明，省略。）看不出来的项目写“看不出来”。`--json` 输出的和发给门户的一字不差：
+
+| 字段 | 含义 |
+|---|---|
+| `system`、`release`、`kernel` | `darwin`、`linux` 或 `windows`；人叫得出的系统名和版本；内核版本 |
+| `arch`、`cpus`、`memoryGiB` | 处理器的架构和个数；内存取整到 GiB |
+| `version`、`package` | 鲸桥的版本；怎么装的：`homebrew`、`scoop`、`deb`、`rpm`、`msi`、`script`（安装脚本），或 `file`（别的方式） |
+| `scope`、`manager` | 后台服务是 `user` 还是 `system` 的；由谁管：`launchd`、`systemd`、`windows` 或 `none` |
+| `virtual` | `container`、`wsl`、`vm` 或 `none` |
+| `zone`、`offset`、`locale` | 时区、和 UTC 差多少、界面语言 |
+| `direct`、`update` | 直连、自动更新：`on` 或 `off` |
+
+空字符串或 0 表示看不出来。有意不发送的见[安全模型](security.md#这台电脑的情况)。
 
 ### whale doctor
 
