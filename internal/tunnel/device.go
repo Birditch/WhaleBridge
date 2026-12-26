@@ -327,7 +327,10 @@ func (g *Engine) hold(t *Tunnel, c *tls.Conn) (verdict byte, err error) {
 // graceful stop: the relay has already promised this slot to a client. A
 // stream on a direct connection is served the same way, see direct.go: up and
 // down are where its bytes are counted.
-func (g *Engine) openTarget(t *Tunnel, c net.Conn, up, down *atomic.Int64) {
+//
+// It reports whether the target was reached. When it was not, the last thing
+// written to c is the byte that says so.
+func (g *Engine) openTarget(t *Tunnel, c net.Conn, up, down *atomic.Int64) (reached bool) {
 	c.SetDeadline(time.Now().Add(g.Dial + g.Pong))
 	target, e := t.Reach(g.life, g.Dial)
 	now := time.Now().UTC()
@@ -335,7 +338,7 @@ func (g *Engine) openTarget(t *Tunnel, c net.Conn, up, down *atomic.Int64) {
 		_ = send(c, wire.CtlFailed) // a relay that does not hear it gives up on this slot by itself
 		t.update(func(s *Status) { s.Target, s.Checked = "不可达", now })
 		t.fail("target_unreachable", "无法连接本机固定目标服务，已告知中继")
-		return
+		return false
 	}
 	defer target.Close()
 	tune(target, g.KeepAlive)
@@ -343,7 +346,7 @@ func (g *Engine) openTarget(t *Tunnel, c net.Conn, up, down *atomic.Int64) {
 	t.update(func(s *Status) { s.Target, s.Checked = "可达", now })
 	sess := g.newSession(t, c, target)
 	if send(c, wire.CtlReady) != nil {
-		return
+		return true
 	}
 	t.Streams.Add(1)
 	t.update(func(s *Status) { s.Active++ })
@@ -352,6 +355,7 @@ func (g *Engine) openTarget(t *Tunnel, c net.Conn, up, down *atomic.Int64) {
 	err := sess.wait()
 	t.update(func(s *Status) { s.Active-- })
 	t.closed(sess, err)
+	return true
 }
 
 // closed records how a stream ended. A stream that never carried a byte is a

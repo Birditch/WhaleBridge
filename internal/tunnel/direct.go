@@ -514,15 +514,25 @@ func (g *Engine) answerDirect(l *directLink) {
 			if send(c, wire.CtlPing) != nil {
 				return
 			}
+			// A stream that is given up takes with it what it has not
+			// delivered yet. The one byte that says no is followed by an
+			// orderly end, so that it arrives.
+			no := func(b byte) {
+				if send(c, b) == nil {
+					_ = c.(interface{ CloseWrite() error }).CloseWrite()
+				}
+			}
 			switch {
 			case g.ctx.Err() != nil:
-				_ = send(c, wire.WhyClosing) // it takes the stream through the relay, or learns the same there
+				no(wire.WhyClosing) // it takes the stream through the relay, or learns the same there
 			case !acquire(g.limit):
-				_ = send(c, wire.WhyFull)
+				no(wire.WhyFull)
 				t.fail("device_limit", "本机并发连接达到 limit，一个直连上的连接改走中继")
 			default:
 				defer release(g.limit)
-				g.openTarget(t, c, &t.directUp, &t.directDown)
+				if !g.openTarget(t, c, &t.directUp, &t.directDown) {
+					_ = c.(interface{ CloseWrite() error }).CloseWrite()
+				}
 			}
 		})
 	}

@@ -359,6 +359,34 @@ func TestTargetDownIsSaidDirectly(t *testing.T) {
 	}
 }
 
+// A stream that is given up takes with it what it has not delivered. The
+// device's no is followed by an orderly end instead, so it always arrives:
+// none of these connections is tried again through the relay.
+func TestRefusalAlwaysArrivesOnTheDirectConnection(t *testing.T) {
+	l := setupWith(t, 64, meeting)
+	access := l.route(l.access)
+	directly(t, access)
+	l.echo.Close()
+	const rounds, each = 12, 8
+	for range rounds {
+		refused := make(chan bool, each)
+		for range each {
+			go func() { refused <- call(l.Local, []byte("down")) != nil }()
+		}
+		for range each {
+			if !<-refused {
+				t.Fatal("目标不在时不应当连上")
+			}
+		}
+	}
+	if st := l.status(); st.Streams != 0 {
+		t.Fatalf("设备在直连上说了目标不在，%d 个连接里却有 %d 个又经中继试了一次", rounds*each, st.Streams)
+	}
+	if access.direct.Load() == nil || logged(l.access, "direct_unheard") {
+		t.Fatal("目标不在不应当让直连断开，也不算直连没有应答")
+	}
+}
+
 // Only an identity the route admits is given a meeting, and the connection
 // the relay joins the two ends with is good for arranging one and nothing
 // else.
