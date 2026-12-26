@@ -1,5 +1,5 @@
 name: 安装与连接求助 / Installation help
-description: 按 SETUP.md 安装失败，或装好后连接不上 / Stuck while following SETUP.md, or cannot connect
+description: 安装失败，或装好后无法登录 / 接出 / 连接服务 / Stuck installing, signing in, or connecting
 labels: [question]
 body:
   - type: markdown
@@ -7,18 +7,18 @@ body:
       value: |
         **提交前请先脱敏。Issue 是公开的，编辑或删除后仍可能被他人看到。**
 
-        不要粘贴：这台电脑的地址（`wss://…/t/…`，整段都是密钥）、API 密钥（`wbk_` 开头）、Orca 的访问链接或二维码、私钥（`identity.key`）、完整证书、`admin.token`、完整的 `bridge.yaml`。粘贴 `whale status` 的输出前，请删掉“地址”一行；“日志”一行里的路径可能带有你的用户名，介意的话一并遮掉。
+        不要粘贴：服务的 `link` 地址（`wss://…/t/…`，整段都是密钥）、API 密钥（`wbk_` 开头）、Orca 的访问链接或二维码、私钥（`identity.key`）、完整证书、`admin.token`、完整的 `bridge.yaml`。粘贴 `whale status` 的输出前，请删掉“地址”一行；“日志”一行里的路径可能带有你的用户名，介意的话一并遮掉。
 
-        Never paste your computer's address (`wss://…/t/…`), API keys (`wbk_…`), Orca access links or QR codes, private keys or certificates.
+        Never paste a service's `link` address (`wss://…/t/…`), API keys (`wbk_…`), Orca access links or QR codes, private keys or certificates.
 
-        建议先对照[安装与使用手册](https://github.com/Birditch/WhaleBridge/blob/main/SETUP.md)和[故障排查](https://github.com/Birditch/WhaleBridge/blob/main/docs/troubleshooting.md)。
+        建议先对照[使用指南](https://github.com/Birditch/WhaleBridge/blob/main/docs/guide.md)和[故障排查](https://github.com/Birditch/WhaleBridge/blob/main/docs/troubleshooting.md)。
   - type: dropdown
     id: mode
     attributes:
       label: 用法 / Setup
       options:
-        - 默认用法（whale up，连接的设备不装程序）/ Default (whale up, nothing installed on the connecting device)
-        - 高级用法（私有模式，whale join，两端都装程序）/ Advanced (private mode, whale join)
+        - 门户模式（whale login + whale service add + whale connect / 浏览器 / link）/ Portal mode
+        - 手工模式（不带门户，whale run -config …）/ Manual mode
         - 自建门户或中继 / Self-hosted hub or relay
     validations:
       required: true
@@ -27,17 +27,17 @@ body:
     attributes:
       label: 卡在哪一步 / Where it stops
       options:
-        - 安装脚本或下载 / Install script or download
-        - whale up 的浏览器登录或批准 / Sign-in or approval in the browser
-        - whale up 用 API 密钥登记 / Enrolling with an API key
+        - 安装脚本、安装包或下载 / Install script, package, or download
+        - whale login 的浏览器登录或批准 / Sign-in or approval in the browser
+        - whale login 用 API 密钥登记 / Enrolling with an API key
         - 后台服务没有运行 / Background service not running
-        - whale status 显示没有连上服务器 / whale status says not connected
-        - whale status 显示 Orca 没有运行 / whale status says Orca is not running
-        - whale pair 生成链接或二维码 / Creating the link or QR code
-        - 连接的设备添加链接或连接失败 / The connecting device cannot add the link or connect
+        - whale status 显示没有连上中继 / whale status says not connected
+        - 目标服务不可达 / Target service unreachable
+        - whale connect 或浏览器访问失败 / whale connect or browser access fails
+        - whale pair 生成链接或二维码 / Creating the Orca link or QR code
         - 用着用着断开 / Drops while in use
         - 更新或卸载 / Update or uninstall
-        - 私有模式或自建部署 / Private mode or self-hosted deployment
+        - 手工模式或自建部署 / Manual mode or self-hosted deployment
         - 其他 / Other
     validations:
       required: true

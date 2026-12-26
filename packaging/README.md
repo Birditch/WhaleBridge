@@ -47,7 +47,7 @@ version; look at what `whale version` says as well, as both installers do. Relea
 
 ## Using the Linux repositories
 
-The public key is available. Wait for the first stable repository before installing.
+The APT and YUM/DNF repositories are live for stable releases (0.4.0 and later).
 Verify the downloaded key with `gpg --show-keys --fingerprint` before trusting it. The fingerprint is
 `3693 89D3 D580 0B02 A34D 4267 0244 8534 EA84 5C7C`.
 

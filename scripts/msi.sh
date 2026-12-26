@@ -65,7 +65,9 @@ for arch in x64 arm64; do
     msiinfo export $file Property | tr -d '\r' | grep -qx "ProductCode.{${!code}}"
     mkdir check-$arch
     msiextract -C check-$arch $file > /dev/null
-    find check-$arch -name whale.exe -exec cmp {} $from/whale.exe \;
+    extracted=$(find check-$arch -name whale.exe)
+    [ -n "$extracted" ] && [ "$(printf '%s\n' "$extracted" | wc -l)" -eq 1 ]
+    cmp -s "$extracted" "$from/whale.exe"
     [ "$(find check-$arch -type f | wc -l)" = 2 ]
 done
 END

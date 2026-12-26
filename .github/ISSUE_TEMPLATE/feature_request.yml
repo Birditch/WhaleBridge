@@ -33,12 +33,12 @@ body:
       label: 涉及的部分 / Component
       multiple: true
       options:
-        - 被连接的电脑上的 whale（whale up、whale pair、后台服务）/ whale on the computer that runs Orca
-        - 连接的设备，经公开地址连接 / The connecting device, through the public address
-        - 门户（登录、面板、批准页）/ Hub
+        - 提供服务的设备上的 whale（whale login、whale service、后台服务）/ whale on the host device
+        - 访问端设备（whale connect、浏览器访问或 link 地址）/ The connecting device
+        - 门户（登录、控制台、批准页）/ Hub
         - 中继 / Relay
-        - 私有模式（whale join、whale run）/ Private mode
-        - 中继管理页 / Relay admin console
+        - 手工模式（whale run -config …）/ Manual mode
+        - 中继本地控制台 / Relay local console
         - 安装、更新与发布 / Install, update and release
         - 文档 / Documentation
         - 不确定 / Not sure

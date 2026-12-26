@@ -23,7 +23,11 @@ def native():
         BINARY.parent.mkdir(exist_ok=True)
         subprocess.run(["go","build","-trimpath","-o",BINARY,"./cmd/whale"],cwd=ROOT,check=True)
     if checks.exists():
-        expected = {row.split()[1]:row.split()[0] for row in checks.read_text().splitlines()}
+        expected = {}
+        for row in checks.read_text(encoding="utf-8").splitlines():
+            parts = row.split(None, 1)
+            if len(parts) == 2:
+                expected[parts[1].lstrip("*").removeprefix("./")] = parts[0]
         if expected.get(BINARY.name) != hashlib.sha256(BINARY.read_bytes()).hexdigest():
             raise SystemExit("校验和错误，停止安装。")
     subprocess.run([BINARY, "version"],check=True)
@@ -110,8 +114,11 @@ def main():
         if dest.exists() and dest.is_file() and dest.read_bytes()==BINARY.read_bytes():
             print("已安装相同版本。")
             return
-        with dest.open("xb") as output, BINARY.open("rb") as src:
-            shutil.copyfileobj(src,output)
+        try:
+            with dest.open("xb") as output, BINARY.open("rb") as src:
+                shutil.copyfileobj(src,output)
+        except FileExistsError:
+            raise SystemExit(f"{dest} 已存在且内容不同，未覆盖。") from None
         dest.chmod(0o755)
         print("已安装，不改变系统启动项。")
     else:

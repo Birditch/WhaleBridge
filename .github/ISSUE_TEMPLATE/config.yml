@@ -3,9 +3,9 @@ contact_links:
   - name: 安全漏洞私密报告 / Report a vulnerability
     url: https://github.com/Birditch/WhaleBridge/security/advisories/new
     about: 请勿在公开 Issue 中描述漏洞。Please do not disclose vulnerabilities in public issues.
-  - name: 安装与使用手册 / Setup guide
-    url: https://github.com/Birditch/WhaleBridge/blob/main/SETUP.md
-    about: 安装、登录、配对、开机自启、更新与卸载。
+  - name: 使用指南 / User guide
+    url: https://github.com/Birditch/WhaleBridge/blob/main/docs/guide.md
+    about: 安装、登录、接出和访问服务、开机自启、更新与卸载。
   - name: 故障排查 / Troubleshooting
     url: https://github.com/Birditch/WhaleBridge/blob/main/docs/troubleshooting.md
     about: 每一种状态和报错的原因与处理，以及怎样收集诊断信息而不泄漏地址。

@@ -117,7 +117,10 @@ func main() {
 	}
 	// Only the programs: a release directory holds archives named alike.
 	program := regexp.MustCompile(`^whalebridge-(darwin|linux|windows)-(amd64|arm64)(\.exe)?$`)
-	entries, _ := os.ReadDir(*dir)
+	entries, e := os.ReadDir(*dir)
+	if e != nil {
+		fail("cannot read %s: %v", *dir, e)
+	}
 	files := map[string]file{}
 	for _, entry := range entries {
 		if !program.MatchString(entry.Name()) {

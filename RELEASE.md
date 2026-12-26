@@ -45,7 +45,7 @@ Windows（实验性）：
 irm https://raw.githubusercontent.com/Birditch/WhaleBridge/main/install.ps1 | iex
 ```
 
-它为当前用户安装，不带后台服务。要后台服务，用管理员身份装 MSI，再在管理员终端里运行 `whale login`。程序、后台服务、安装脚本和 MSI 都在 GitHub 的 Windows Server 机器上真实地跑过，没有在个人的 Windows 电脑上用过，也没有代码签名。
+它为当前用户安装，不带后台服务。要后台服务，用管理员身份装 MSI，再在管理员终端里运行 `whale --system login`。程序、后台服务、安装脚本和 MSI 都在 GitHub 的 Windows Server 机器上真实地跑过，没有在个人的 Windows 电脑上用过，也没有代码签名。
 
 Scoop：`scoop bucket add birditch https://github.com/Birditch/scoop-bucket`，再 `scoop install birditch/whalebridge`。全部安装方式见 [README](README.md#安装)。
 

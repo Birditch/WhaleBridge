@@ -14,8 +14,11 @@
 .DS_Store
 
 __pycache__/
+.pytest_cache/
+.ruff_cache/
 .env
 *.local.yaml
+*.bak
 
 # Local reference material and runtime data are never distributed.
 /revtcp-*/
