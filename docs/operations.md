@@ -6,7 +6,7 @@
 - 结构与原理见 [architecture.md](architecture.md)，每个配置键见 [configuration.md](configuration.md)，安全模型见 [security.md](security.md)，构建、签名与发布见 [releasing.md](releasing.md)。
 - 命令、端口和数字取自源码与 `deploy/`、`scripts/` 下的文件。示例域名是 `bridge.example.com` 和 `t.example.net`，换成你自己的。
 - 没有在真实环境走通过的步骤会标出来，汇总在[尚未验证](#尚未验证)。
-- 官方门户的地址是 `https://whalebridge.dev`。它原来在 `https://bridge.birditch.net`（0.5），线上的切换按[更换门户的域名](#更换门户的域名)做，要和带新默认地址的版本一起完成；切换之前它还在原来的地址上。自建运营配置中需要由运营者补充的项见[需要运营者提供](#需要运营者提供)。
+- 官方门户的地址是 `https://whalebridge.dev`。它原来在 `https://bridge.birditch.net`，2026-12-26 随 0.6.0 按[更换门户的域名](#更换门户的域名)搬了过来；老地址写在 `aliases` 里，继续可用。中继的地址没有换，仍是 `bridge.birditch.net:30643`。自建运营配置中需要由运营者补充的项见[需要运营者提供](#需要运营者提供)。
 
 只是使用鲸桥的人不需要读这份文档，看 [guide.md](guide.md)。
 
@@ -1352,7 +1352,7 @@ docker compose -p whalebridge-device -f deploy/compose.device.yaml down
 | `tunnel.domain` 的泛域名证书（DNS-01），在真实浏览器里经 nginx 走完 `login` 方式的登录 | 未验证。nginx 模板本身在容器里用自签证书验证过，见[网页域名](#网页域名tunneldomain) |
 | 0.3 到 0.4 的数据库迁移 | 测试用构造的 0.3 数据库，在 SQLite 和 PostgreSQL 18 上都通过。官方门户转换时还没有电脑；**电脑和接入端的转换没有在真实数据上验证过**，升级前先用副本演练 |
 | 从 0.4 退回 0.3 | 在官方门户数据库的副本上演练过一次（PostgreSQL），SQLite 上没有 |
-| 更换门户的域名 | 有测试覆盖：老地址上的电脑照常被认可、自己跟到新地址、假的新地址不跟、老地址撤掉后用 `whale login --hub` 接回。搬家期间的 GitHub 登录也有测试，扮演 GitHub 的一方照“只认登记的那一个回调地址”办。测试里两个地址是同一台机器的两个名字；**没有在真实的两个域名、真实的 nginx 和 GitHub OAuth 上做过** |
+| 更换门户的域名 | 有测试覆盖：老地址上的电脑照常被认可、自己跟到新地址、假的新地址不跟、老地址撤掉后用 `whale login --hub` 接回。搬家期间的 GitHub 登录也有测试，扮演 GitHub 的一方照“只认登记的那一个回调地址”办。测试里两个地址是同一台机器的两个名字。官方门户 2026-12-26 真的搬了一次（`bridge.birditch.net` 到 `whalebridge.dev`，真实的 nginx 和证书）：老地址上的页面 308 到新域名并带着参数，接口、下载原地回答，安装脚本里是新地址，登录请求里不带回调地址，已经登录的两台 0.5 电脑在老地址上照常对账，都核对过。**还没有看到的两样：** 电脑更新到 0.6 之后自己跟到新地址；搬家期间用真实的 GitHub 账号登录（OAuth App 里登记的还是老地址时，经老地址转回来） |
 | 数据库恢复，以及恢复期间屏蔽设备接口 | 按代码推导，未演练 |
 | 登记 CA 丢失后的恢复 | 按代码推导，未演练 |
 | 证书过期后的自动续期 | 有测试覆盖，未用真实过期的登记演练 |
