@@ -110,6 +110,9 @@ type Hub struct {
 	Cfg    atomic.Pointer[hubSettings]
 	Born   time.Time // when this hub was first set up
 	since  time.Time // when this process started
+	// When a program that writes down what happens at which time first ran on
+	// this database.
+	recording time.Time
 
 	// Wmu serialises changes and is never taken by the relay's data path. mu
 	// guards the maps below and is only ever held for a few instructions, so a
@@ -251,6 +254,14 @@ func openHub(cfg *hubSettings, relay *tunnel.Settings, dir string, svc *tunnel.S
 	}
 	sec, _ := strconv.ParseInt(born, 10, 64)
 	h.Born = time.Unix(sec, 0).UTC()
+	// The first start of a program that writes down when things happened. A
+	// hub may be older than that, and knows nothing of the time before.
+	recording, e := store.meta("recording", strconv.FormatInt(time.Now().Unix(), 10))
+	if e != nil {
+		return fail(errHubStore)
+	}
+	sec, _ = strconv.ParseInt(recording, 10, 64)
+	h.recording = time.Unix(sec, 0).UTC()
 	h.Period = time.Now().UTC().Format("2006-01")
 	if e = h.restore(); e != nil {
 		return fail(errHubStore)

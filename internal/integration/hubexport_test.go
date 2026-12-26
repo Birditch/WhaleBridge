@@ -43,7 +43,8 @@ type exportSeen struct {
 			Period string
 			Bytes  int64
 		}
-		Days []struct {
+		Since time.Time
+		Days  []struct {
 			At time.Time
 			movedSeen
 		}
@@ -127,6 +128,9 @@ func TestExportHoldsEverythingButSecrets(t *testing.T) {
 	}
 	if d := v.Traffic.Days; len(d) != 35 || d[34].Up != 700 || d[34].Down != 77 || d[33].Up != 0 || !d[34].At.Equal(time.Now().UTC().Truncate(24*time.Hour)) {
 		t.Fatalf("按天的流量不对：%d %+v", len(d), d[max(0, len(d)-2):])
+	}
+	if since := v.Traffic.Since; time.Since(since) > time.Hour || since.After(time.Now()) {
+		t.Fatalf("应当说明按天的流量从什么时候起才有记录：%v", since)
 	}
 	var did []string
 	for _, a := range v.Audit {

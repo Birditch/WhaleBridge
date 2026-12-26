@@ -274,9 +274,11 @@ func (c *hubCall) showTraffic(a trafficAsk) {
 		}
 	}
 	h.Mu.RUnlock()
+	now := time.Now()
 	out := map[string]any{"span": a.name, "from": tunnel.Stamp(a.from), "to": tunnel.Stamp(a.to),
-		// Before this nothing is kept: a zero there says nothing.
-		"kept":   tunnel.Stamp(a.start(time.Now().Add(-a.keep)).Add(a.long)),
+		// How far back rows are kept, and since when there are any: a zero of
+		// a stretch that was over by then says nothing.
+		"kept": tunnel.Stamp(a.kept(now)), "since": tunnel.Stamp(h.recorded(a.span, now)),
 		"totals": total.view(map[string]any{}), "series": a.points(points), "devices": devices, "services": services}
 	if a.everyone {
 		out["accounts"] = accounts

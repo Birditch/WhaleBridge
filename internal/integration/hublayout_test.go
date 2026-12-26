@@ -2,6 +2,7 @@ package integration
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -108,6 +109,7 @@ func TestStartsOnADatabaseOfBefore(t *testing.T) {
 	if len(old) != 12 {
 		t.Fatalf("原来的布局是 12 张表，得到 %d", len(old))
 	}
+	replaced := time.Now().Truncate(time.Second)
 	r.restart(func(*tunnel.Config) {
 		held := map[string][]row{}
 		d := r.records()
@@ -115,6 +117,8 @@ func TestStartsOnADatabaseOfBefore(t *testing.T) {
 			held[table] = d.rows(table)
 		}
 		must(t, d.db.Close())
+		// A program from before did not say since when it keeps such records.
+		held["wb_meta"] = slices.DeleteFunc(held["wb_meta"], func(l row) bool { return l.cells[0] == "recording" })
 		if len(held["wb_devices"]) != 1 || len(held["wb_services"]) != 1 || len(held["wb_usage"]) != 1 || len(held["wb_sessions"]) != 1 {
 			t.Fatalf("停下之前应当都已经写下：%v", held)
 		}
@@ -159,8 +163,8 @@ func TestStartsOnADatabaseOfBefore(t *testing.T) {
 	if n := r.usage(2001); n != 300 {
 		t.Fatalf("本月用量应当还是 300，得到 %d", n)
 	}
-	if v := r.trafficOf(alice, "/api/v1/traffic"); v.Totals.Up != 0 {
-		t.Fatalf("以前每小时有多少流量无从知道：%+v", v.Totals)
+	if v := r.trafficOf(alice, "/api/v1/traffic"); v.Totals.Up != 0 || v.Since.Before(replaced) {
+		t.Fatalf("以前每小时有多少流量无从知道，回答应当说明从换了程序起才有记录：%+v，从 %v 起", v.Totals, v.Since)
 	}
 	events := "/api/v1/devices/" + home.State.Device.ID + "/events"
 	if got := r.happened(alice, events); len(got) != 0 {

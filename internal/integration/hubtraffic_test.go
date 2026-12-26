@@ -5,9 +5,11 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
@@ -33,10 +35,10 @@ type ownerSeen struct {
 
 // trafficSeen is the answer of /api/v1/traffic and /api/v1/admin/traffic.
 type trafficSeen struct {
-	Span           string
-	From, To, Kept time.Time
-	Totals         movedSeen
-	Series         []struct {
+	Span                  string
+	From, To, Kept, Since time.Time
+	Totals                movedSeen
+	Series                []struct {
 		At time.Time
 		movedSeen
 	}
@@ -284,6 +286,53 @@ func TestTrafficSeries(t *testing.T) {
 			t.Fatalf("%s 应当被拒绝并说明原因：%d %+v", bad, code, out)
 		}
 	}
+}
+
+// TestTrafficSaysSinceWhen: a zero of the time before the hub kept anything
+// says nothing, so an answer tells since when there are records: since this
+// hub began to keep them, and once that is longer ago than they are kept,
+// since the oldest that are left.
+func TestTrafficSaysSinceWhen(t *testing.T) {
+	begun := time.Now().Truncate(time.Second)
+	r := hubStage(t, nil)
+	ready := time.Now()
+	alice, captain := browser(), browser()
+	r.signIn(alice, 2001, "alice", "")
+	r.signIn(captain, 1001, "captain", "")
+	check := func(when string, right func(v trafficSeen) bool) {
+		t.Helper()
+		for _, span := range []string{"hour", "day"} {
+			for who, path := range map[*http.Client]string{alice: "/api/v1/traffic", captain: "/api/v1/admin/traffic"} {
+				if v := r.trafficOf(who, path, "span", span); !right(v) {
+					t.Fatalf("%s，按 %s：从 %v 起有记录，保留到 %v", when, span, v.Since, v.Kept)
+				}
+			}
+		}
+	}
+	fresh := func(v trafficSeen) bool {
+		return !v.Since.Before(begun) && !v.Since.After(ready) && v.Kept.Before(v.Since)
+	}
+	check("刚装好时", fresh)
+	// The moment is that of the first start, not of the latest.
+	time.Sleep(time.Until(ready.Truncate(time.Second).Add(1100 * time.Millisecond)))
+	r.restart(nil)
+	check("重新启动之后", fresh)
+
+	long := time.Now().Add(-hub.TrafficHoursKeep - 48*time.Hour).Truncate(time.Second)
+	r.recordingSince(long)
+	check("早就开始记之后", func(v trafficSeen) bool {
+		if v.Span == "day" { // kept for longer than that
+			return v.Since.Equal(long)
+		}
+		return v.Since.Equal(v.Kept) && v.Since.After(long)
+	})
+}
+
+// recordingSince makes the hub one that has kept records since a moment.
+func (r *hubRig) recordingSince(at time.Time) {
+	r.t.Helper()
+	must(r.t, r.hub.Store.Exec("UPDATE wb_meta SET v = ? WHERE k = 'recording'", strconv.FormatInt(at.Unix(), 10)))
+	r.restart(nil)
 }
 
 // TestTrafficIsShownToWhomItConcerns: an account sees its own and nothing of

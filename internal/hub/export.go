@@ -120,7 +120,7 @@ func (h *Hub) exported(cfg *hubSettings, uid int64) (map[string]any, error) {
 		audit[i] = records[i].view()
 	}
 	return map[string]any{"exported": tunnel.Stamp(now), "hub": cfg.Origin, "version": version.Current, "account": account, "orders": orders, "devices": devices, "events": others,
-		"traffic": map[string]any{"months": months, "days": ask.points(points)}, "audit": audit}, nil
+		"traffic": map[string]any{"months": months, "since": tunnel.Stamp(h.recorded(days, now)), "days": ask.points(points)}, "audit": audit}, nil
 }
 
 // export hands an administrator everything about an account as a file.

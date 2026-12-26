@@ -44,6 +44,18 @@ var spans = []span{
 // as the months of wb_usage are.
 func (s *span) start(t time.Time) time.Time { return t.UTC().Truncate(s.long) }
 
+// kept is when the oldest stretch began that is not deleted yet.
+func (s *span) kept(now time.Time) time.Time { return s.start(now.Add(-s.keep)).Add(s.long) }
+
+// recorded is since when there are records at all: nothing is written down of
+// the time before this hub kept any, however long they would be kept.
+func (h *Hub) recorded(s *span, now time.Time) time.Time {
+	if kept := s.kept(now); kept.After(h.recording) {
+		return kept
+	}
+	return h.recording
+}
+
 // moved is what a service carried: through the relay, which counted it, and
 // on direct connections between two computers, which only the device can count
 // and which is its word alone. The two are never added up.
