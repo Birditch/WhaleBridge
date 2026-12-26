@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -17,6 +18,7 @@ import (
 
 	"whalebridge/internal/agent"
 	"whalebridge/internal/hub"
+	"whalebridge/internal/hubapi"
 	"whalebridge/internal/logs"
 	"whalebridge/internal/version"
 	"whalebridge/internal/webui"
@@ -33,7 +35,8 @@ import (
 // program; every other test serves a small site of its own instead.
 //
 // Everything is on loopback and made through the same API the command line
-// and the console use. GitHub is replaced by a stand-in that signs a browser
+// and the console use, except for the past of one account, mia: weeks of
+// traffic and of events are written into the database, see past. GitHub is replaced by a stand-in that signs a browser
 // in as whoever /as/<login> of the preview's own address chose last.
 func TestPreview(t *testing.T) {
 	if os.Getenv("WHALE_PREVIEW") == "" {
@@ -70,7 +73,12 @@ func TestPreview(t *testing.T) {
 			id, login, _ := strings.Cut(strings.TrimPrefix(q.Header.Get("Authorization"), "Bearer "), ":")
 			n, _ := strconv.ParseInt(id, 10, 64)
 			// No picture: showing one would have the browser ask the real GitHub.
-			_ = json.NewEncoder(w).Encode(map[string]any{"id": n, "login": login, "name": strings.ToUpper(login[:1]) + login[1:]})
+			says := map[string]any{"id": n, "login": login, "name": strings.ToUpper(login[:1]) + login[1:], "created_at": "2014-05-06T07:08:09Z",
+				"html_url": "https://github.com/preview-" + login}
+			if login == "mia" { // the others show no address there
+				says["email"] = "mia@example.com"
+			}
+			_ = json.NewEncoder(w).Encode(says)
 		case strings.HasPrefix(path, "/as/"):
 			login := strings.TrimPrefix(path, "/as/")
 			if accounts[login] == 0 {
@@ -102,7 +110,10 @@ func TestPreview(t *testing.T) {
 		}
 	}))
 	defer stand.Close()
-	r.hub.Endpoint.Authorize, r.hub.Endpoint.Token, r.hub.Endpoint.User = stand.URL+"/authorize", stand.URL+"/token", stand.URL+"/user"
+	point := func() {
+		r.hub.Endpoint.Authorize, r.hub.Endpoint.Token, r.hub.Endpoint.User = stand.URL+"/authorize", stand.URL+"/token", stand.URL+"/user"
+	}
+	point()
 	enter := func(login string) *http.Client {
 		b := browser()
 		b.CheckRedirect = nil
@@ -129,7 +140,7 @@ func TestPreview(t *testing.T) {
 	closed.Close()
 
 	enter("nova") // an account with nothing in it
-	enter("captain")
+	captain := enter("captain")
 	mia, quinn := enter("mia"), enter("quinn")
 	key := r.newKey(mia, "enroll")
 	device := func(key, name string) *agent.Machine {
@@ -206,6 +217,10 @@ func TestPreview(t *testing.T) {
 	change(mia, "POST", "/api/v1/keys", map[string]any{"name": "<img src=x onerror=alert(2)>", "ttl": 3600, "scopes": []string{"read"}})
 	change(mia, "POST", "/api/v1/keys", map[string]any{"name": "监控脚本", "ttl": 0, "scopes": []string{"read", "manage"}})
 
+	// One that is removed further down, after it was used for a while.
+	tablet := device(key, "旧平板")
+	offer(tablet, "", "tcp", "notes", "")
+
 	// An account that has used up its month.
 	other := r.newKey(quinn, "enroll")
 	server, desk := device(other, "build-server"), device(other, "desk")
@@ -219,6 +234,17 @@ func TestPreview(t *testing.T) {
 	}
 	r.hub.Settle(r.relay.Engine(), false)
 
+	// Weeks of use, which nobody can wait for, and what came of them.
+	change(captain, "PATCH", "/api/v1/admin/users/7001", map[string]any{"limits": map[string]any{"quota": 400 << 30}, "note": "预览用的账号，额度单独调大过"})
+	r.past(7001, 20*24*time.Hour, office.State.Device.ID, laptop.State.Device.ID)
+	point()
+	for _, name := range []string{"ssh", "web", "docs", "events", "db"} {
+		r.ready(office, name)
+	}
+	change(mia, "DELETE", "/api/v1/devices/"+tablet.State.Device.ID, nil)
+	change(mia, "PATCH", "/api/v1/services/"+db, map[string]any{"name": "database"})
+	change(captain, "POST", "/api/v1/admin/users/7001/packs", map[string]any{"bytes": 50 << 30, "days": 90})
+
 	code, pending := r.beginFrom("", map[string]any{"name": "new-server", "platform": "linux/amd64", "version": version.Current})
 	if code != 201 {
 		t.Fatalf("发起登录返回 %d", code)
@@ -231,4 +257,150 @@ func TestPreview(t *testing.T) {
 	case <-quit:
 	case <-time.After(55 * time.Minute):
 	}
+}
+
+// past gives an account a history. Everything it has done so far is said to
+// have happened some time ago, when the hub began to keep records; from then
+// on its services moved traffic every hour, and its devices came and went for
+// every reason there is. The rows are written the way the hub writes them,
+// and the hub is started again to read them back.
+func (r *hubRig) past(uid int64, ago time.Duration, device, second string) {
+	r.t.Helper()
+	exec := func(query string, args ...any) {
+		r.t.Helper()
+		must(r.t, r.hub.Store.Exec(query, args...))
+	}
+	now := time.Now()
+	began := now.Add(-ago).Truncate(time.Second)
+	for _, table := range []string{"wb_events", "wb_audit"} {
+		exec("UPDATE "+table+" SET at = at - ? WHERE uid = ?", ago.Milliseconds(), uid)
+	}
+	exec("UPDATE wb_devices SET created = ? WHERE uid = ?", began.Unix(), uid)
+	exec("UPDATE wb_users SET created = ? WHERE id = ?", began.Unix(), uid)
+	exec("UPDATE wb_logins SET first_at = ?, first_from = ?, first_agent = ?, count = 23 WHERE uid = ?", began.Unix(), "203.0.113.7",
+		"Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:150.0) Gecko/20100101 Firefox/150.0", uid)
+
+	// What the computers are: made up, and not the one this runs on.
+	first := hubapi.Facts{System: "darwin", Release: "macOS 26.1", Kernel: "26.1.0", Arch: "arm64", CPUs: 10, MemoryGiB: 32, Version: "0.5.0",
+		Package: "script", Scope: "user", Manager: "launchd", Virtual: "none", Zone: "Asia/Shanghai", Offset: "+08:00", Locale: "zh_CN", Direct: "on", Update: "on"}
+	latest := first
+	latest.Release, latest.Kernel, latest.Version, latest.Package, latest.Direct = "macOS 26.2", "26.2.0", version.Current, "homebrew", "off"
+	fresh, text := first, func(f hubapi.Facts) string {
+		raw, e := json.Marshal(f)
+		must(r.t, e)
+		return string(raw)
+	}
+	fresh.Version = version.Current
+	exec("UPDATE wb_facts SET first = ?, latest = ?, first_at = ?, latest_at = ?, enrolled_at = ?, enrolled_from = ? WHERE uid = ?",
+		text(fresh), text(fresh), began.Unix(), began.Unix(), began.Unix(), "203.0.113.7", uid)
+	exec("UPDATE wb_facts SET first = ?, latest = ?, latest_at = ? WHERE device = ?", text(first), text(latest), now.Add(-12*24*time.Hour).Unix(), device)
+	exec("UPDATE wb_facts SET first = '', latest = '', first_at = 0, latest_at = 0 WHERE device = ?", second) // from before there was anything to say
+
+	// Traffic, up to the hour it is: added to what the hub counted itself.
+	type route struct {
+		id, name, device, deviceName string
+		up, down, streams, direct    int64
+	}
+	var routes []route
+	r.hub.Mu.RLock()
+	for _, s := range r.hub.Services {
+		d := r.hub.Devices[s.Device]
+		if s.User != uid || d == nil {
+			continue
+		}
+		// What an hour at its busiest moves, by what the service is called.
+		if busy, ok := map[string][4]int64{"web": {9 << 20, 260 << 20, 180, 0}, "docs": {2 << 20, 70 << 20, 90, 0}, "ssh": {30 << 20, 6 << 20, 4, 700 << 20},
+			"nas": {80 << 20, 900 << 20, 12, 3 << 30}, "db": {5 << 20, 14 << 20, 25, 0}, "notes": {1 << 20, 3 << 20, 6, 0}}[s.Name]; ok {
+			routes = append(routes, route{s.ID, s.Name, d.ID, d.Name, busy[0], busy[1], busy[2], busy[3]})
+		}
+	}
+	r.hub.Mu.RUnlock()
+	add := func(table string, at time.Time, s route, m [5]int64) {
+		exec("INSERT INTO "+table+` (service, at, uid, device, device_name, service_name, up, down, streams, direct_up, direct_down) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ ON CONFLICT (service, at) DO UPDATE SET up = `+table+".up + excluded.up, down = "+table+".down + excluded.down, streams = "+table+`.streams + excluded.streams,
+ direct_up = `+table+".direct_up + excluded.direct_up, direct_down = "+table+".direct_down + excluded.direct_down",
+			s.id, at.Unix(), uid, s.device, s.deviceName, s.name, m[0], m[1], m[2], m[3], m[4])
+	}
+	slices.SortFunc(routes, func(a, b route) int { return strings.Compare(a.name+a.deviceName, b.name+b.deviceName) })
+	month := now.UTC().Format("2006-01")
+	var used int64
+	for n, s := range routes {
+		var total [5]int64
+		days := map[time.Time]*[5]int64{}
+		for at := began.UTC().Truncate(time.Hour); at.Before(now.Add(-time.Hour)); at = at.Add(time.Hour) {
+			// By day at work, in the evening at home, a little at random, and
+			// some days off. The same every time it is run.
+			clock, turn := at.Add(8*time.Hour).Hour(), at.Unix()/3600*2654435761+int64(n)*40503
+			part := []int64{0, 0, 0, 0, 0, 0, 0, 5, 30, 80, 100, 90, 40, 70, 95, 100, 85, 60, 30, 20, 25, 15, 5, 0}[(clock+map[bool]int{true: 13}[s.name == "nas"])%24]
+			part = part * (40 + turn>>7&63) / 100
+			if at.Unix()/86400%7 == int64(n%3) || s.name == "notes" && now.Sub(at) < 3*24*time.Hour {
+				part = 0
+			}
+			if part == 0 {
+				continue
+			}
+			m := [5]int64{s.up * part / 100, s.down * part / 100, max(1, s.streams*part/100), s.direct * part / 2000, s.direct * part / 100}
+			add("wb_traffic_hours", at, s, m)
+			day := at.Truncate(24 * time.Hour)
+			if days[day] == nil {
+				days[day] = &[5]int64{}
+			}
+			for i := range m {
+				days[day][i] += m[i]
+				total[i] += m[i]
+			}
+			if at.Format("2006-01") == month {
+				used += m[0] + m[1]
+			}
+		}
+		for day, m := range days {
+			add("wb_traffic_days", day, s, *m)
+		}
+		exec(`INSERT INTO wb_totals (route, up, down, streams) VALUES (?, ?, ?, ?)
+ ON CONFLICT (route) DO UPDATE SET up = wb_totals.up + excluded.up, down = wb_totals.down + excluded.down, streams = wb_totals.streams + excluded.streams`, s.id, total[0], total[1], total[2])
+	}
+	exec("INSERT INTO wb_usage (uid, period, bytes) VALUES (?, ?, ?) ON CONFLICT (uid, period) DO UPDATE SET bytes = wb_usage.bytes + excluded.bytes", uid, month, used)
+
+	// What happened to the first device, and twice to the account as a whole.
+	hours, names := func(n float64) time.Time { return now.Add(-time.Duration(n * float64(time.Hour))) }, map[string]string{"": ""}
+	r.hub.Mu.RLock()
+	for _, id := range []string{device, second} {
+		names[id] = r.hub.Devices[id].Name
+	}
+	r.hub.Mu.RUnlock()
+	period, until := hours(190).UTC().Format("2006-01"), hours(9*24).Add(90*24*time.Hour).UTC()
+	const before, after = "203.0.113.7", "2001:db8:52::17"
+	for i, e := range []struct {
+		at                                 time.Time
+		device, code, detail, args, origin string
+	}{
+		{hours(19 * 24), device, "offline.silent", "对端不再应答", "", ""},
+		{hours(18.4 * 24), device, "online", "", "", before},
+		{hours(15 * 24), device, "address", before + " → " + after, `{"from":"` + before + `","to":"` + after + `"}`, after},
+		{hours(12.02 * 24), device, "offline.closed", "对端关闭了连接", "", ""},
+		{hours(12.01 * 24), device, "online", "", "", after},
+		{hours(12 * 24), device, "version", "0.5.0 → " + version.Current, `{"from":"0.5.0","to":"` + version.Current + `"}`, ""},
+		{hours(9 * 24), device, "renewed", "新的证书到 " + until.Format("2006-01-02") + " 为止", `{"until":"` + until.Format(time.RFC3339) + `"}`, after},
+		{hours(190), "", "quota_used", period, `{"period":"` + period + `"}`, ""},
+		{hours(186), "", "quota_restored", period, `{"period":"` + period + `"}`, ""},
+		{hours(6 * 24), device, "online.reconnected", "接替了还没断开的旧连接", "", after},
+		{hours(5 * 24), device, "offline.reset", "连接被重置", "", ""},
+		{hours(4.99 * 24), device, "online", "", "", after},
+		{hours(4 * 24), device, "offline.garbled", "对端发来意外的控制字节", "", ""},
+		{hours(3.99 * 24), device, "online", "", "", after},
+		{hours(3 * 24), device, "dropped", "变化太频繁，这一小时里另有 214 条没有逐条记下", `{"count":214}`, ""},
+		{hours(2 * 24), device, "offline.timeout", "心跳应答超时", "", ""},
+		{hours(1.9 * 24), device, "online", "", "", after},
+		{hours(30), device, "offline.broken", "连接中断", "", ""},
+		{hours(29), device, "online", "", "", after},
+		{hours(17 * 24), second, "offline.cut", "连接已被本端关闭", "", ""},
+		{hours(17 * 24), second, "revoked.device", "这台设备自己退出了登录", "", before},
+		{hours(16 * 24), second, "enrolled.back", "重新登录，回到原来的位置", "", before},
+		{hours(10 * 24), second, "replaced", "新的登录接替了它，原来的密钥失效", "", after},
+	} {
+		kind, _, _ := strings.Cut(e.code, ".")
+		exec("INSERT INTO wb_events (id, at, uid, device, name, kind, code, detail, args, origin) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+			fmt.Sprintf("e-preview%07d", i), e.at.UnixMilli(), uid, e.device, names[e.device], kind, e.code, e.detail, e.args, e.origin)
+	}
+	r.recordingSince(began)
 }
