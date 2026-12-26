@@ -1,0 +1,436 @@
+{
+ "relayDelayMs": 25,
+ "scenarios": {
+  "cone-cone": {
+   "direct": {
+    "lab": "public",
+    "labudp": "public"
+   },
+   "settledAfterS": 0.4,
+   "firstConnectionMs": 346.418,
+   "firstConnectionOk": true,
+   "tcp": {
+    "ok": true,
+    "firstMs": 1.375,
+    "tries": 1,
+    "p50Ms": 0.367,
+    "maxMs": 0.763,
+    "rounds": 30
+   },
+   "udp": {
+    "ok": true,
+    "firstMs": 0.65,
+    "tries": 1,
+    "p50Ms": 0.336,
+    "maxMs": 2.064,
+    "rounds": 30
+   },
+   "relayCarriedBytes": 0,
+   "relayCarriedBefore": 0,
+   "directAtRelay": 2,
+   "title": "两台电脑各在一个普通家用路由器后面"
+  },
+  "lan": {
+   "direct": {
+    "lab": "near",
+    "labudp": "near"
+   },
+   "settledAfterS": 0.4,
+   "firstConnectionMs": 293.901,
+   "firstConnectionOk": true,
+   "tcp": {
+    "ok": true,
+    "firstMs": 1.102,
+    "tries": 1,
+    "p50Ms": 0.38,
+    "maxMs": 0.816,
+    "rounds": 30
+   },
+   "udp": {
+    "ok": true,
+    "firstMs": 0.442,
+    "tries": 1,
+    "p50Ms": 0.524,
+    "maxMs": 5.744,
+    "rounds": 30
+   },
+   "relayCarriedBytes": 0,
+   "relayCarriedBefore": 0,
+   "directAtRelay": 2,
+   "title": "两台电脑在同一个局域网里"
+  },
+  "public-cone": {
+   "direct": {
+    "lab": "public",
+    "labudp": "public"
+   },
+   "settledAfterS": 0.4,
+   "firstConnectionMs": 335.193,
+   "firstConnectionOk": true,
+   "tcp": {
+    "ok": true,
+    "firstMs": 1.322,
+    "tries": 1,
+    "p50Ms": 0.418,
+    "maxMs": 1.348,
+    "rounds": 30
+   },
+   "udp": {
+    "ok": true,
+    "firstMs": 0.389,
+    "tries": 1,
+    "p50Ms": 0.43,
+    "maxMs": 6.107,
+    "rounds": 30
+   },
+   "relayCarriedBytes": 0,
+   "relayCarriedBefore": 0,
+   "directAtRelay": 2,
+   "title": "一台有公网地址，一台在普通路由器后面"
+  },
+  "public-symmetric": {
+   "direct": {
+    "lab": "public",
+    "labudp": "public"
+   },
+   "settledAfterS": 0.5,
+   "firstConnectionMs": 432.332,
+   "firstConnectionOk": true,
+   "tcp": {
+    "ok": true,
+    "firstMs": 0.939,
+    "tries": 1,
+    "p50Ms": 0.793,
+    "maxMs": 1.296,
+    "rounds": 30
+   },
+   "udp": {
+    "ok": true,
+    "firstMs": 0.46,
+    "tries": 1,
+    "p50Ms": 0.354,
+    "maxMs": 0.659,
+    "rounds": 30
+   },
+   "relayCarriedBytes": 0,
+   "relayCarriedBefore": 0,
+   "directAtRelay": 2,
+   "title": "一台有公网地址，一台在对称型 NAT 后面"
+  },
+  "symmetric-cone": {
+   "direct": {
+    "lab": "none",
+    "labudp": "none"
+   },
+   "settledAfterS": 8.4,
+   "firstConnectionMs": 1262.761,
+   "firstConnectionOk": true,
+   "tcp": {
+    "ok": true,
+    "firstMs": 81.629,
+    "tries": 1,
+    "p50Ms": 56.023,
+    "maxMs": 70.322,
+    "rounds": 30
+   },
+   "udp": {
+    "ok": true,
+    "firstMs": 87.803,
+    "tries": 1,
+    "p50Ms": 58.292,
+    "maxMs": 68.87,
+    "rounds": 30
+   },
+   "relayCarriedBytes": 3429,
+   "relayCarriedBefore": 52,
+   "directAtRelay": 0,
+   "title": "被连接的电脑在对称型 NAT 后面，另一台在普通路由器后面"
+  },
+  "cone-symmetric": {
+   "direct": {
+    "lab": "none",
+    "labudp": "none"
+   },
+   "settledAfterS": 8.4,
+   "firstConnectionMs": 1275.059,
+   "firstConnectionOk": true,
+   "tcp": {
+    "ok": true,
+    "firstMs": 79.946,
+    "tries": 1,
+    "p50Ms": 55.054,
+    "maxMs": 69.097,
+    "rounds": 30
+   },
+   "udp": {
+    "ok": true,
+    "firstMs": 90.649,
+    "tries": 1,
+    "p50Ms": 58.125,
+    "maxMs": 67.726,
+    "rounds": 30
+   },
+   "relayCarriedBytes": 3429,
+   "relayCarriedBefore": 52,
+   "directAtRelay": 0,
+   "title": "发起连接的电脑在对称型 NAT 后面，另一台在普通路由器后面"
+  },
+  "symmetric-symmetric": {
+   "direct": {
+    "lab": "none",
+    "labudp": "none"
+   },
+   "settledAfterS": 8.4,
+   "firstConnectionMs": 1268.848,
+   "firstConnectionOk": true,
+   "tcp": {
+    "ok": true,
+    "firstMs": 91.641,
+    "tries": 1,
+    "p50Ms": 59.125,
+    "maxMs": 68.778,
+    "rounds": 30
+   },
+   "udp": {
+    "ok": true,
+    "firstMs": 81.173,
+    "tries": 1,
+    "p50Ms": 58.553,
+    "maxMs": 70.35,
+    "rounds": 30
+   },
+   "relayCarriedBytes": 3429,
+   "relayCarriedBefore": 52,
+   "directAtRelay": 0,
+   "title": "两台电脑都在对称型 NAT 后面"
+  },
+  "no-udp": {
+   "direct": {
+    "lab": "none",
+    "labudp": "none"
+   },
+   "settledAfterS": 8.4,
+   "firstConnectionMs": 1260.37,
+   "firstConnectionOk": true,
+   "tcp": {
+    "ok": true,
+    "firstMs": 91.072,
+    "tries": 1,
+    "p50Ms": 54.344,
+    "maxMs": 63.865,
+    "rounds": 30
+   },
+   "udp": {
+    "ok": true,
+    "firstMs": 91.451,
+    "tries": 1,
+    "p50Ms": 57.823,
+    "maxMs": 68.96,
+    "rounds": 30
+   },
+   "relayCarriedBytes": 3429,
+   "relayCarriedBefore": 52,
+   "directAtRelay": 0,
+   "title": "发起连接的电脑所在的网络不放行 UDP"
+  },
+  "relay-no-udp": {
+   "direct": {
+    "lab": "none",
+    "labudp": "none"
+   },
+   "settledAfterS": 8.4,
+   "firstConnectionMs": 1255.593,
+   "firstConnectionOk": true,
+   "tcp": {
+    "ok": true,
+    "firstMs": 92.085,
+    "tries": 1,
+    "p50Ms": 57.266,
+    "maxMs": 68.186,
+    "rounds": 30
+   },
+   "udp": {
+    "ok": true,
+    "firstMs": 81.012,
+    "tries": 1,
+    "p50Ms": 58.009,
+    "maxMs": 70.44,
+    "rounds": 30
+   },
+   "relayCarriedBytes": 3429,
+   "relayCarriedBefore": 52,
+   "directAtRelay": 0,
+   "title": "中继的 UDP 端口没有开放，两台电脑在不同的网络"
+  },
+  "relay-no-udp-lan": {
+   "direct": {
+    "lab": "near",
+    "labudp": "near"
+   },
+   "settledAfterS": 0.4,
+   "firstConnectionMs": 313.983,
+   "firstConnectionOk": true,
+   "tcp": {
+    "ok": true,
+    "firstMs": 1.052,
+    "tries": 1,
+    "p50Ms": 0.393,
+    "maxMs": 0.697,
+    "rounds": 30
+   },
+   "udp": {
+    "ok": true,
+    "firstMs": 0.552,
+    "tries": 1,
+    "p50Ms": 0.443,
+    "maxMs": 0.972,
+    "rounds": 30
+   },
+   "relayCarriedBytes": 0,
+   "relayCarriedBefore": 0,
+   "directAtRelay": 2,
+   "title": "中继的 UDP 端口没有开放，两台电脑在同一个局域网"
+  },
+  "device-off": {
+   "direct": {
+    "lab": null,
+    "labudp": null
+   },
+   "tcp": {
+    "ok": true,
+    "firstMs": 280.922,
+    "tries": 1,
+    "p50Ms": 57.091,
+    "maxMs": 66.258,
+    "rounds": 30
+   },
+   "udp": {
+    "ok": true,
+    "firstMs": 92.689,
+    "tries": 1,
+    "p50Ms": 57.296,
+    "maxMs": 63.222,
+    "rounds": 30
+   },
+   "relayCarriedBytes": 3429,
+   "directAtRelay": 0,
+   "title": "被连接的电脑设置了 direct: off"
+  },
+  "relay-off": {
+   "direct": {
+    "lab": null,
+    "labudp": null
+   },
+   "tcp": {
+    "ok": true,
+    "firstMs": 176.404,
+    "tries": 1,
+    "p50Ms": 56.161,
+    "maxMs": 70.569,
+    "rounds": 30
+   },
+   "udp": {
+    "ok": true,
+    "firstMs": 76.077,
+    "tries": 1,
+    "p50Ms": 58.65,
+    "maxMs": 64.905,
+    "rounds": 30
+   },
+   "relayCarriedBytes": 3429,
+   "directAtRelay": 0,
+   "title": "中继设置了 direct: off"
+  },
+  "path-dies": {
+   "direct": {
+    "lab": "public",
+    "labudp": "public"
+   },
+   "settledAfterS": 0.4,
+   "firstConnectionMs": 326.082,
+   "firstConnectionOk": true,
+   "tcp": {
+    "ok": true,
+    "firstMs": 1.186,
+    "tries": 1,
+    "p50Ms": 0.354,
+    "maxMs": 1.766,
+    "rounds": 30
+   },
+   "udp": {
+    "ok": true,
+    "firstMs": 0.428,
+    "tries": 1,
+    "p50Ms": 0.521,
+    "maxMs": 0.993,
+    "rounds": 30
+   },
+   "relayCarriedBytes": 0,
+   "relayCarriedBefore": 0,
+   "directAtRelay": 2,
+   "afterCut": {
+    "newConnectionMs": 594.088,
+    "newConnectionOk": true,
+    "tcpP50Ms": 54.572,
+    "udpOk": true,
+    "udpFirstMs": 2064.851,
+    "udpP50Ms": 60.413,
+    "heldConnectionEndedAfterS": 30.1
+   },
+   "afterHeal": {
+    "directAgain": true,
+    "backAfterS": 13.2,
+    "tcpP50Ms": 0.344,
+    "udpP50Ms": 0.315
+   },
+   "title": "直连用到一半，路由器不再放行 UDP，之后又恢复"
+  },
+  "relay-restarts": {
+   "direct": {
+    "lab": "public",
+    "labudp": "public"
+   },
+   "settledAfterS": 0.4,
+   "firstConnectionMs": 334.207,
+   "firstConnectionOk": true,
+   "tcp": {
+    "ok": true,
+    "firstMs": 1.187,
+    "tries": 1,
+    "p50Ms": 0.738,
+    "maxMs": 1.232,
+    "rounds": 30
+   },
+   "udp": {
+    "ok": true,
+    "firstMs": 1.259,
+    "tries": 1,
+    "p50Ms": 0.658,
+    "maxMs": 2.962,
+    "rounds": 30
+   },
+   "relayCarriedBytes": 0,
+   "relayCarriedBefore": 0,
+   "directAtRelay": 2,
+   "relayStopped": {
+    "heldConnectionEndedAfterS": 0.1
+   },
+   "relayBack": {
+    "firstConnectionOk": true,
+    "firstConnectionAfterS": 0.6,
+    "directAgain": true,
+    "directAfterS": 1.2,
+    "tcpP50Ms": 0.328,
+    "udpP50Ms": 0.533
+   },
+   "title": "直连用到一半，中继重启"
+  }
+ },
+ "host": {
+  "docker": "29.5.2",
+  "kernel": "6.8.0-117-generic",
+  "arch": "arm64",
+  "commit": "522c50f96ebe",
+  "uncommittedChanges": false
+ }
+}
