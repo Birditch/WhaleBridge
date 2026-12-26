@@ -205,6 +205,7 @@ WHALE_DEV_HUB=http://127.0.0.1:端口 npm --prefix web run dev
 | `internal/templates` | 服务模板 | `exit` |
 | `internal/orca` | 对 Orca 的适配，只有命令行引用它 | `agent`、`hubapi`、`platform` |
 | `internal/platform` | 系统集成：launchd、systemd、Windows 服务、锁、终端、路径 | `exit`（Windows 上另有 `logs`） |
+| `internal/term` | 终端里的颜色：一个输出流要不要颜色，一段文字算哪一种（正常、等待、出错、标签、可以照着输入的命令） | `platform`、`exit` |
 | `internal/webui` | 把构建好的网页编进程序并提供出去，逐页计算内容安全策略 | 无 |
 | `internal/logs` | 日志与运行事件 | 无 |
 | `internal/exit` | 退出码 | 无 |
