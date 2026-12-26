@@ -1,0 +1,414 @@
+package datagram
+
+import (
+	"errors"
+	"math/rand/v2"
+	"net"
+	"net/netip"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+// A flow has no end that anybody announces. It is over when nothing has
+// passed for a while, and how long that is depends on what it looked like:
+// one question and one answer are forgotten soon, a conversation that went
+// back and forth is kept through a pause. These are the times a router keeps
+// the mapping of a UDP conversation for, and a flow that outlived them would
+// lead to a sender that can no longer be answered. Ages is those two times.
+type Ages struct {
+	Young   time.Duration // nothing, or one packet, has come back yet: 30 s unless set
+	Settled time.Duration // several packets went each way: 2 min unless set
+}
+
+func (a Ages) filled() Ages {
+	if a.Young <= 0 {
+		a.Young = 30 * time.Second
+	}
+	if a.Settled <= 0 {
+		a.Settled = 2 * time.Minute
+	}
+	return a
+}
+
+// FlowLimit is how many flows one side keeps at a time. One more takes the
+// place of the one that has been quiet the longest.
+const FlowLimit = 1024
+
+// pulse is when a flow last carried something, and how much it has carried.
+type pulse struct {
+	last      atomic.Int64 // unix nanoseconds
+	out, back atomic.Uint32
+}
+
+func (p *pulse) touch(back bool) {
+	p.last.Store(time.Now().UnixNano())
+	n := &p.out
+	if back {
+		n = &p.back
+	}
+	if n.Load() < 2 {
+		n.Add(1)
+	}
+}
+
+func (p *pulse) stale(now time.Time, a Ages) bool {
+	limit := a.Young
+	if p.out.Load() > 1 && p.back.Load() > 1 {
+		limit = a.Settled
+	}
+	return now.UnixNano()-p.last.Load() > int64(limit)
+}
+
+// every is how often the flows that have gone quiet are looked for.
+func (a Ages) every() time.Duration { return max(a.Young/6, 20*time.Millisecond) }
+
+// A Carrier takes packets to the far side. Send reports whether the packet
+// was taken: one that is not is lost, and nobody is told.
+type Carrier interface {
+	Send(p []byte) bool
+}
+
+// --- where the service is -------------------------------------------------------
+
+// A Table is the flows of one session on the side the service is on. Each
+// flow has a socket of its own to the service, opened when its first datagram
+// arrives, so that the service sees every sender as a peer of its own and
+// what it answers goes back to that one.
+//
+// The session reaches the table through carriers, any number at a time. What
+// arrives through any of them is sent to the service. What the service
+// answers leaves through the one that ranks highest at that moment.
+type Table struct {
+	dial func() (net.Conn, error)
+	ages Ages
+
+	mu       sync.Mutex
+	flows    map[uint32]*served
+	seats    []*seat
+	vacant   time.Time // since when no carrier has been there
+	closed   bool
+	stop     chan struct{}
+	failures atomic.Int64
+}
+
+type seat struct {
+	c    Carrier
+	rank int
+}
+
+type served struct {
+	pulse
+	id   uint32
+	conn net.Conn
+}
+
+// NewTable makes a table. dial opens one more socket to the service.
+func NewTable(dial func() (net.Conn, error), ages Ages) *Table {
+	t := &Table{dial: dial, ages: ages.filled(), flows: map[uint32]*served{}, vacant: time.Now(), stop: make(chan struct{})}
+	go t.age()
+	return t
+}
+
+// Join adds a carrier. Of several, the one with the highest rank takes what
+// the service answers; among equals the one that came last. The function
+// returned takes the carrier away again.
+func (t *Table) Join(c Carrier, rank int) (leave func()) {
+	s := &seat{c: c, rank: rank}
+	t.mu.Lock()
+	t.seats = append(t.seats, s)
+	t.vacant = time.Time{}
+	t.mu.Unlock()
+	return func() {
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		for i, o := range t.seats {
+			if o == s {
+				t.seats = append(t.seats[:i], t.seats[i+1:]...)
+				break
+			}
+		}
+		if len(t.seats) == 0 && t.vacant.IsZero() {
+			t.vacant = time.Now()
+		}
+	}
+}
+
+// Vacant reports since when the table has been without a carrier, and whether
+// it is.
+func (t *Table) Vacant() (since time.Time, ok bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.vacant, !t.vacant.IsZero()
+}
+
+// Flows is how many flows are under way.
+func (t *Table) Flows() int {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return len(t.flows)
+}
+
+// Failures is how many datagrams could not be handed to the service because
+// no socket to it could be opened.
+func (t *Table) Failures() int64 { return t.failures.Load() }
+
+func (t *Table) best() Carrier {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	var top *seat
+	for _, s := range t.seats {
+		if top == nil || s.rank >= top.rank {
+			top = s
+		}
+	}
+	if top == nil {
+		return nil
+	}
+	return top.c
+}
+
+// Receive takes the packet of a whole datagram that came from the far side
+// and sends the datagram to the service.
+func (t *Table) Receive(p []byte) {
+	id, payload, ok := Open(p)
+	if !ok {
+		return
+	}
+	t.mu.Lock()
+	f := t.flows[id]
+	if f == nil {
+		if t.closed {
+			t.mu.Unlock()
+			return
+		}
+		if len(t.flows) >= FlowLimit {
+			t.evict()
+		}
+		conn, e := t.dial()
+		if e != nil {
+			t.mu.Unlock()
+			t.failures.Add(1)
+			return
+		}
+		f = &served{id: id, conn: conn}
+		t.flows[id] = f
+		go t.answer(f)
+	}
+	t.mu.Unlock()
+	f.touch(false)
+	// A socket that was told nobody listens says so on the next call. The
+	// datagram after that is sent all the same.
+	_, _ = f.conn.Write(payload)
+}
+
+// answer passes on what the service sends back on one flow.
+func (t *Table) answer(f *served) {
+	buf := make([]byte, Most+1)
+	for failed := 0; failed < 32; {
+		n, e := f.conn.Read(buf)
+		if e != nil {
+			if errors.Is(e, net.ErrClosed) {
+				return
+			}
+			// The service was not there a moment ago, or the datagram was
+			// larger than any can be. Neither ends the flow.
+			failed++
+			continue
+		}
+		failed = 0
+		f.touch(true)
+		if c := t.best(); c != nil {
+			c.Send(Data(f.id, buf[:n]))
+		}
+	}
+	t.forget(f)
+}
+
+func (t *Table) forget(f *served) {
+	t.mu.Lock()
+	if t.flows[f.id] == f {
+		delete(t.flows, f.id)
+	}
+	t.mu.Unlock()
+	f.conn.Close()
+}
+
+// evict closes the flow that has been quiet the longest. The caller holds
+// the lock.
+func (t *Table) evict() {
+	var oldest *served
+	for _, f := range t.flows {
+		if oldest == nil || f.last.Load() < oldest.last.Load() {
+			oldest = f
+		}
+	}
+	if oldest != nil {
+		delete(t.flows, oldest.id)
+		oldest.conn.Close()
+	}
+}
+
+func (t *Table) age() {
+	tick := time.NewTicker(t.ages.every())
+	defer tick.Stop()
+	for {
+		select {
+		case <-t.stop:
+			return
+		case now := <-tick.C:
+			t.mu.Lock()
+			for id, f := range t.flows {
+				if f.stale(now, t.ages) {
+					delete(t.flows, id)
+					f.conn.Close()
+				}
+			}
+			t.mu.Unlock()
+		}
+	}
+}
+
+// Close ends every flow.
+func (t *Table) Close() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.closed {
+		return
+	}
+	t.closed = true
+	close(t.stop)
+	for id, f := range t.flows {
+		delete(t.flows, id)
+		f.conn.Close()
+	}
+}
+
+// --- where people send from -----------------------------------------------------
+
+// Senders is the flows of one session on the side people send from: one for
+// every local address a datagram has come from. It gives each a number, which
+// is all the far side learns of the sender, and finds the sender again when
+// an answer names that number.
+type Senders struct {
+	answer func(payload []byte, to netip.AddrPort)
+	ages   Ages
+
+	mu     sync.Mutex
+	byAddr map[netip.AddrPort]*sender
+	byID   map[uint32]*sender
+	next   uint32
+	stop   chan struct{}
+	closed bool
+}
+
+type sender struct {
+	pulse
+	id   uint32
+	addr netip.AddrPort
+}
+
+// NewSenders makes the flows of a session. answer is called with what the
+// service sent and the local address it is for.
+func NewSenders(answer func(payload []byte, to netip.AddrPort), ages Ages) *Senders {
+	s := &Senders{answer: answer, ages: ages.filled(), byAddr: map[netip.AddrPort]*sender{}, byID: map[uint32]*sender{}, next: rand.Uint32(), stop: make(chan struct{})}
+	go s.age()
+	return s
+}
+
+// Outbound takes a datagram a local sender sent and returns the packet to
+// carry to the far side.
+func (s *Senders) Outbound(from netip.AddrPort, payload []byte) []byte {
+	if len(payload) > Most {
+		return nil
+	}
+	s.mu.Lock()
+	f := s.byAddr[from]
+	if f == nil {
+		if s.closed {
+			s.mu.Unlock()
+			return nil
+		}
+		if len(s.byAddr) >= FlowLimit {
+			s.evict()
+		}
+		for s.byID[s.next] != nil {
+			s.next++
+		}
+		f = &sender{id: s.next, addr: from}
+		s.next++
+		s.byAddr[from], s.byID[f.id] = f, f
+	}
+	s.mu.Unlock()
+	f.touch(false)
+	return Data(f.id, payload)
+}
+
+// Inbound takes the packet of a whole datagram that came from the far side
+// and hands the datagram to the sender it answers. One for a flow that is
+// over is dropped: there is nobody to give it to.
+func (s *Senders) Inbound(p []byte) bool {
+	id, payload, ok := Open(p)
+	if !ok {
+		return false
+	}
+	s.mu.Lock()
+	f := s.byID[id]
+	s.mu.Unlock()
+	if f == nil {
+		return false
+	}
+	f.touch(true)
+	s.answer(payload, f.addr)
+	return true
+}
+
+// Flows is how many flows are under way.
+func (s *Senders) Flows() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.byAddr)
+}
+
+func (s *Senders) evict() {
+	var oldest *sender
+	for _, f := range s.byAddr {
+		if oldest == nil || f.last.Load() < oldest.last.Load() {
+			oldest = f
+		}
+	}
+	if oldest != nil {
+		delete(s.byAddr, oldest.addr)
+		delete(s.byID, oldest.id)
+	}
+}
+
+func (s *Senders) age() {
+	tick := time.NewTicker(s.ages.every())
+	defer tick.Stop()
+	for {
+		select {
+		case <-s.stop:
+			return
+		case now := <-tick.C:
+			s.mu.Lock()
+			for addr, f := range s.byAddr {
+				if f.stale(now, s.ages) {
+					delete(s.byAddr, addr)
+					delete(s.byID, f.id)
+				}
+			}
+			s.mu.Unlock()
+		}
+	}
+}
+
+// Close forgets every flow.
+func (s *Senders) Close() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.closed {
+		s.closed = true
+		close(s.stop)
+	}
+}
