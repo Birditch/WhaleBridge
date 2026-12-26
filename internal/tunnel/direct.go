@@ -1075,6 +1075,14 @@ func (g *Engine) openDirect(ctx context.Context, t *Tunnel, l *directLink) (c ne
 		if c != nil {
 			c.Close()
 		}
+		select {
+		case <-l.s.Done():
+			// The connection has ended, which is not the device saying
+			// nothing: whoever keeps it says why, and nothing is held against
+			// a path that carried the word of its own end.
+			return nil, 0
+		default:
+		}
 		if ctx.Err() == nil {
 			t.note("info", "", "direct_unheard", "直连没有应答，这个连接改走中继，未发送任何业务数据")
 			// A path that is gone is given up, so that the next connection

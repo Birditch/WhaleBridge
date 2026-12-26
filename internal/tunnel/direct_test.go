@@ -1255,3 +1255,24 @@ func TestPathFoundLateIsKept(t *testing.T) {
 		t.Fatalf("这个连接应当走直连，中继却经手了 %d 条", st.Streams)
 	}
 }
+
+// A connection made at the moment the direct connection ends goes through
+// the relay like any other, and nothing is held against the path for it: an
+// end that closed was heard, not lost.
+func TestStreamOnAnEndedConnectionIsNoStrike(t *testing.T) {
+	l := setupWith(t, 16, meeting)
+	access := l.route(l.access)
+	directly(t, access)
+	link := access.direct.Load()
+	link.s.Close()
+	g := l.access.Engine()
+	for range 2 * directStrikes {
+		if c, refused := g.openDirect(context.Background(), access, link); c != nil || refused != 0 {
+			t.Fatal("结束了的直连上不应当开得出流")
+		}
+	}
+	if link.s.Lost() || logged(l.access, "direct_unheard") || logged(l.access, "direct_shunned") {
+		t.Fatal("直连已经结束时开不出流，不算对方没有应答，也不算路径不通")
+	}
+	must(t, call(l.Local, []byte("whichever way")))
+}
