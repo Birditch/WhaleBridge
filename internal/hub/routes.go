@@ -90,6 +90,7 @@ func (h *Hub) handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/admin/devices/{id}/events", h.wrap(needSession, (*hubCall).listAnyEvents))
 	mux.HandleFunc("GET /api/v1/admin/audit", h.wrap(needSession, (*hubCall).listAudit))
 	mux.HandleFunc("GET /api/v1/admin/traffic", h.wrap(needSession, (*hubCall).allTraffic))
+	mux.HandleFunc("GET /api/v1/admin/lookup", h.wrap(needSession, (*hubCall).lookup))
 	mux.HandleFunc("GET /api/v1/admin/overview", h.wrap(needSession, (*hubCall).overview))
 	mux.HandleFunc("POST /api/v1/admin/users/{id}/packs", h.wrap(needSession, (*hubCall).grantPack))
 	mux.HandleFunc("DELETE /api/v1/admin/users/{id}/packs/{pack}", h.wrap(needSession, (*hubCall).takePack))

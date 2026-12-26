@@ -42,6 +42,7 @@
 //	admin.go       the API of an administrator
 //	trace.go       one account and what happened around it, for tracing a problem
 //	export.go      all there is about one account, in one file
+//	lookup.go      whose an address, a number or a name is
 //	summary.go     the figures anyone may see
 //	pages.go       the pages and the guide for assistants
 //	downloads.go   the program and the install script, handed out by the hub
