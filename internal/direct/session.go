@@ -198,6 +198,11 @@ func (s *Session) hearLeave() {
 // stands still while this end sends carries nothing back.
 func (s *Session) Heard() uint64 { return s.conn.ConnectionStats().PacketsReceived }
 
+// Nudge has the other end acknowledge something: Heard moves within a round
+// trip on a path that works, and stands still on one that does not. What is
+// sent is an empty datagram, which nobody at the other end is handed.
+func (s *Session) Nudge() { _ = s.conn.SendDatagram(nil) }
+
 // silence finds a path that has stopped carrying while it is in use: packets
 // go out, and none comes back.
 type silence struct {

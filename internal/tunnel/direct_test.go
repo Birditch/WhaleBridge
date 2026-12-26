@@ -342,29 +342,70 @@ func TestUnheardStreamFallsBackToTheRelay(t *testing.T) {
 	must(t, call(l.Local, []byte("heard again")))
 }
 
-// A device that says it heard and then says nothing is waited for only as
-// long as it may take to reach its target: the connection goes through the
-// relay with time to spare, not when its time is all but up.
-func TestStreamThatStopsAfterItWasHeardLeavesTimeForTheRelay(t *testing.T) {
+// Once the device has said that it heard, how long its target takes is the
+// device's to say, and this end waits for it on the direct connection for as
+// long as the path is alive: longer than its own limit for reaching a target,
+// which need not be the device's.
+func TestSlowTargetIsWaitedForOnTheDirectConnection(t *testing.T) {
 	l := setupWith(t, 16, func(role string, c *Config) {
-		c.Direct = ""
-		c.Dial, c.Pong, c.Wait = 300*time.Millisecond, 4*time.Second, 6*time.Second
+		c.Direct, c.Wait = "", 8*time.Second
+		if role == "access" {
+			c.Dial = 300 * time.Millisecond
+		}
 	})
 	access := l.route(l.access)
 	directly(t, access)
 	must(t, call(l.Local, []byte("heard")))
-	directMute.Store(true)
-	defer directMute.Store(false)
+	directSlow.Store(int64(2 * time.Second))
+	defer directSlow.Store(0)
 	began := time.Now()
-	must(t, call(l.Local, []byte("heard and no more")))
-	if took := time.Since(began); took > 2500*time.Millisecond {
-		t.Fatalf("设备应答之后再没有下文，改走中继花了 %s", took)
+	must(t, call(l.Local, []byte("slowly")))
+	if took := time.Since(began); took < 1500*time.Millisecond || took > 6*time.Second {
+		t.Fatalf("目标两秒才接通，这个连接用了 %s", took)
+	}
+	if st := l.status(); st.Streams != 0 {
+		t.Fatalf("路径还通着，应当在直连上等目标接通，中继却经手了 %d 条", st.Streams)
+	}
+	if logged(l.access, "direct_down") || logged(l.access, "direct_unheard") {
+		t.Fatal("目标慢不算直连没有应答，直连也不应当被放弃")
+	}
+}
+
+// A path that dies after the device has said that it heard is found out by
+// what no longer comes back, not by a limit running out: the connection goes
+// through the relay with time to spare.
+func TestPathThatDiesAfterTheDeviceHeardIsFoundOut(t *testing.T) {
+	var lossy atomic.Bool
+	t.Cleanup(direct.Lossy(&lossy)) // in force until the lab below is closed
+	l := setupWith(t, 16, func(role string, c *Config) {
+		c.Direct, c.Wait = "", 8*time.Second
+	})
+	access := l.route(l.access)
+	directly(t, access)
+	must(t, call(l.Local, []byte("heard")))
+	directSlow.Store(int64(30 * time.Second))
+	defer directSlow.Store(0)
+	began := time.Now()
+	done := make(chan error, 1)
+	go func() { done <- call(l.Local, []byte("heard and then nothing")) }()
+	time.Sleep(300 * time.Millisecond) // the device has said that it heard
+	lossy.Store(true)
+	select {
+	case e := <-done:
+		must(t, e)
+	case <-time.After(7 * time.Second):
+		t.Fatal("路径断了之后，这个连接迟迟没有改走中继")
+	}
+	lossy.Store(false)
+	directSlow.Store(0)
+	if took := time.Since(began); took > 4*time.Second {
+		t.Fatalf("路径在设备应答之后断了，改走中继花了 %s", took)
 	}
 	if st := l.status(); st.Streams != 1 {
 		t.Fatalf("这个连接应当改走中继，中继经手了 %d 条", st.Streams)
 	}
-	if logged(l.access, "direct_down") || logged(l.access, "direct_unheard") {
-		t.Fatal("设备应答过，这不算直连没有应答，直连也不应当被放弃")
+	if !logged(l.access, "direct_unheard") {
+		t.Fatal("接入端应当记下直连没有应答")
 	}
 }
 

@@ -3,6 +3,7 @@ package tunnel
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"net"
 	"net/netip"
@@ -764,9 +765,14 @@ func (g *Engine) answerDirect(l *directLink) {
 			if send(c, wire.CtlPing) != nil {
 				return
 			}
-			if directMute.Load() {
-				_, _ = One(c)
-				return
+			if slow := time.Duration(directSlow.Load()); slow > 0 {
+				select {
+				case <-time.After(slow):
+				case <-l.s.Done():
+					return
+				case <-g.life.Done():
+					return
+				}
 			}
 			// A stream that is given up takes with it what it has not
 			// delivered yet. The one byte that says no is followed by an
@@ -796,9 +802,10 @@ func (g *Engine) answerDirect(l *directLink) {
 // direct connection, the way a path that has died says nothing. Tests set it.
 var directDeaf atomic.Bool
 
-// directMute makes a device say that it heard and nothing after, the way a
-// path does that dies between the two. Tests set it.
-var directMute atomic.Bool
+// directSlow is how long a device takes, after it has said that it heard,
+// before it goes on to reach its target: a target that is slow to answer.
+// Tests set it.
+var directSlow atomic.Int64
 
 // --- access ------------------------------------------------------------------
 
@@ -1139,6 +1146,14 @@ func (g *Engine) openDirect(ctx context.Context, t *Tunnel, l *directLink) (c ne
 	// packet the time to be sent again.
 	limit := min(g.Pong, max(6*l.s.RTT(), 500*time.Millisecond))
 	began := time.Now()
+	unheard := func() {
+		t.note("info", "", "direct_unheard", "直连没有应答，这个连接改走中继，未发送任何业务数据")
+		// A path that is gone is given up, so that the next connection need
+		// not wait to find out.
+		if l.strikes.unheard(began, time.Now(), l.s.Heard()) {
+			go l.s.GiveUp()
+		}
+	}
 	opening, cancel := context.WithTimeout(ctx, limit)
 	c, e := l.s.Open(opening)
 	cancel()
@@ -1164,23 +1179,37 @@ func (g *Engine) openDirect(ctx context.Context, t *Tunnel, l *directLink) (c ne
 		default:
 		}
 		if ctx.Err() == nil {
-			t.note("info", "", "direct_unheard", "直连没有应答，这个连接改走中继，未发送任何业务数据")
-			// A path that is gone is given up, so that the next connection
-			// need not wait to find out.
-			if l.strikes.unheard(began, time.Now(), l.s.Heard()) {
-				go l.s.GiveUp()
-			}
+			unheard()
 		}
 		return nil, 0
 	}
 	l.strikes.answered()
-	// The device takes no longer than this to reach its target or to give it
-	// up, and its word takes no longer to arrive than its first did. A path
-	// that dies right now is found out by then, with time left of what a
-	// local connection is given to go through the relay instead.
-	c.SetDeadline(time.Now().Add(g.Dial + limit))
+	// The device has heard and is reaching its target. How long that may take
+	// is the device's to say: it has a limit of its own, which this end does
+	// not know, and says how it went when that is up at the latest. What this
+	// end has to find out is whether that word can still arrive. So it does
+	// not time the device. It has the other end acknowledge something every
+	// so often and waits for as long as that comes back. A path that dies now
+	// is found out when it has not come back twice, with most of what a local
+	// connection is given left to go through the relay instead.
 	stop := context.AfterFunc(ctx, func() { c.Close() })
-	b, e := One(c)
+	var b byte
+	dead := false
+	for heard, silent := l.s.Heard(), 0; ; {
+		l.s.Nudge()
+		c.SetReadDeadline(time.Now().Add(limit))
+		b, e = One(c)
+		var late net.Error
+		if e == nil || !errors.As(e, &late) || !late.Timeout() || ctx.Err() != nil {
+			break
+		}
+		if now := l.s.Heard(); now != heard {
+			heard, silent = now, 0
+		} else if silent++; silent >= 2 {
+			dead = true
+			break
+		}
+	}
 	if stop() && e == nil && b == wire.CtlReady {
 		clearDeadline(c)
 		return c, 0
@@ -1188,6 +1217,9 @@ func (g *Engine) openDirect(ctx context.Context, t *Tunnel, l *directLink) (c ne
 	c.Close()
 	if e == nil && b == wire.CtlFailed {
 		return nil, wire.CtlFailed
+	}
+	if dead && ctx.Err() == nil {
+		unheard()
 	}
 	return nil, 0
 }
