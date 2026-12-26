@@ -186,7 +186,7 @@ small code {
 button,
 .btn,
 select,
-input:not([type='checkbox']) {
+input:not([type='checkbox'], [type='radio']) {
   font: inherit;
   color: inherit;
   background: var(--card);
@@ -232,12 +232,12 @@ button:disabled {
   box-shadow: none;
 }
 
-input:not([type='checkbox']),
+input:not([type='checkbox'], [type='radio']),
 select {
   box-shadow: inset 0 1px 2px var(--sh-1);
 }
 
-input:not([type='checkbox']):focus-visible,
+input:not([type='checkbox'], [type='radio']):focus-visible,
 select:focus-visible {
   border-color: var(--acc);
   box-shadow: 0 0 0 3px var(--accw);
@@ -571,6 +571,11 @@ body > footer select,
   border-color: var(--warn-border);
 }
 
+.note.ok {
+  background: var(--okw);
+  border-color: var(--ok-border);
+}
+
 .note.err {
   background: var(--errw);
   border-color: var(--err-border);
@@ -584,6 +589,10 @@ body > footer select,
 
 .note.warn b {
   color: var(--warn);
+}
+
+.note.ok b {
+  color: var(--ok);
 }
 
 .note.err b {
@@ -739,7 +748,7 @@ body > footer select,
   button,
   .btn,
   select,
-  input:not([type='checkbox']) {
+  input:not([type='checkbox'], [type='radio']) {
     min-height: 42px;
   }
   .lang-switch button {

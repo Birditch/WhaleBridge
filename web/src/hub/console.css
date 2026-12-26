@@ -477,6 +477,11 @@ meter:-moz-meter-sub-sub-optimum::-moz-meter-bar {
   border-top: 1px solid var(--line);
 }
 
+/* The head of a table has a colour of its own, which must not stick out of the round corners. */
+.card:has(> table) {
+  overflow: hidden;
+}
+
 table {
   width: 100%;
   border-collapse: collapse;
@@ -867,7 +872,7 @@ dialog .cmd {
   font-weight: 450;
 }
 
-.f input:not([type='checkbox']),
+.f input:not([type='checkbox'], [type='radio']),
 .f select {
   display: block;
   width: 100%;

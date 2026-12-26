@@ -19,7 +19,7 @@ function Dialog({ id, sheet }: { id: number; sheet: SheetSpec }) {
   useLayoutEffect(() => {
     const d = box.current!
     d.showModal()
-    ;(d.querySelector<HTMLElement>('input:not([type=checkbox])') ?? d.querySelector<HTMLElement>('.foot button'))?.focus()
+    ;(d.querySelector<HTMLElement>('input:not([type=checkbox]), select') ?? d.querySelector<HTMLElement>('.foot button'))?.focus()
     return () => d.close() // gives the focus back to where it came from
   }, [])
 

@@ -188,8 +188,8 @@ export const dismiss = (id?: number): void => {
   if (state.sheet && (id === undefined || id === state.sheet.id)) set({ sheet: null })
 }
 
-/** After a mutation: refreshes the changed view and identity once, then resets the poll interval. */
-export async function done(text: string, path = DEVICES): Promise<void> {
+/** Reads a view and who is signed in again, at once, then resets the poll interval. */
+export async function refresh(path: string): Promise<void> {
   const mine = ++turn
   clearTimeout(timer)
   await Promise.all([
@@ -204,9 +204,13 @@ export async function done(text: string, path = DEVICES): Promise<void> {
       () => {},
     ),
   ])
-  if (state.out) return
-  toast(text)
-  if (mine === turn) schedule()
+  if (!state.out && mine === turn) schedule()
+}
+
+/** After a mutation: shows what it changed, and says that it is done. */
+export async function done(text: string, path = DEVICES): Promise<void> {
+  await refresh(path)
+  if (!state.out) toast(text)
 }
 
 export async function copy(text: string, said: string, from?: { reveal?: () => void; pre: () => HTMLElement | null }) {
