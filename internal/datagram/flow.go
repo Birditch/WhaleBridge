@@ -36,9 +36,14 @@ func (a Ages) filled() Ages {
 // place of the one that has been quiet the longest.
 const FlowLimit = 1024
 
-// heldMost is how many bytes of datagrams one table keeps for flows whose
-// socket is not open yet. What comes beyond that is lost.
-const heldMost = 1 << 20
+const (
+	// heldMost is how many bytes of datagrams one table keeps for flows whose
+	// socket is not open yet. What comes beyond that is lost.
+	heldMost = 1 << 20
+	// unplacedMost is how many flows of a table may be waiting for their
+	// socket without a place among the flows yet, see begin.
+	unplacedMost = 64
+)
 
 // Room is how many flows several tables may have between them: those of one
 // service, which all its sessions share. A flow is a socket and a goroutine
@@ -143,8 +148,9 @@ type Table struct {
 	mu       sync.Mutex
 	flows    map[uint32]*served
 	opening  map[uint32]*opening // flows whose socket is being opened
+	unplaced int                 // how many of those have no place among the flows yet
 	held     int                 // bytes of datagrams that wait for those
-	own      int                 // how many of both are the table's own, see Room
+	own      int                 // how many places are the table's own, see Room
 	seats    []*seat
 	vacant   time.Time // since when no carrier has been there
 	closed   bool
@@ -167,7 +173,8 @@ type served struct {
 // opening is a flow whose socket is being opened, and the datagrams that
 // have arrived for it since, in their order.
 type opening struct {
-	shared bool
+	placed bool // has its place among the flows
+	shared bool // and that is of the room the tables share
 	wait   [][]byte
 }
 
@@ -216,7 +223,7 @@ func (t *Table) Vacant() (since time.Time, ok bool) {
 func (t *Table) Flows() int {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return len(t.flows) + len(t.opening)
+	return len(t.flows) + len(t.opening) - t.unplaced
 }
 
 // Failures is how many datagrams could not be handed to the service: no
@@ -267,18 +274,26 @@ func (t *Table) Receive(p []byte) {
 // waits for the socket, and those that follow it wait behind it. One that
 // finds no room, for its flow or to wait in, is lost. The caller holds the
 // lock.
+//
+// A place that is free is the new flow's at once. Where there is none, a
+// flow that is under way has to go for it, and goes when the new one has its
+// socket and not before: a socket that cannot be opened would have ended it
+// for nothing.
 func (t *Table) begin(id uint32, payload []byte) {
 	if t.closed {
 		return
 	}
 	o := t.opening[id]
 	if o == nil {
-		shared, ok := t.admit()
-		if !ok {
+		shared, placed := t.admit(false)
+		if !placed && t.unplaced >= unplacedMost {
 			t.failures.Add(1)
 			return
 		}
-		o = &opening{shared: shared}
+		if !placed {
+			t.unplaced++
+		}
+		o = &opening{placed: placed, shared: shared}
 		t.opening[id] = o
 		go t.open(id, o)
 	}
@@ -296,12 +311,19 @@ func (t *Table) begin(id uint32, payload []byte) {
 func (t *Table) open(id uint32, o *opening) {
 	conn, e := t.dial()
 	t.mu.Lock()
-	if e != nil && t.opening[id] == o {
+	// The table may have been closed meanwhile. It has then given back what
+	// the flow took, and the flow is no longer among those that are opening.
+	if e == nil && t.opening[id] == o && !o.placed {
+		if o.shared, o.placed = t.admit(true); o.placed {
+			t.unplaced--
+		}
+	}
+	if t.opening[id] == o && (e != nil || !o.placed) {
 		t.failures.Add(int64(len(o.wait)))
 		t.quit(id, o)
 	}
 	var f *served
-	if e == nil {
+	if e == nil && t.opening[id] == o {
 		// A flow is as old as its latest datagram, and this one has had none
 		// yet: it begins now, not at the beginning of time.
 		f = &served{id: id, conn: conn, shared: o.shared}
@@ -331,29 +353,33 @@ func (t *Table) open(id uint32, o *opening) {
 	switch {
 	case begun:
 		t.answer(f)
-	case f != nil:
-		_ = conn.Close() // the table was closed meanwhile, and has given back what the flow took
+	case e == nil:
+		_ = conn.Close()
 	}
 }
 
-// quit gives back what a flow took that never got its socket. The caller
-// holds the lock.
+// quit gives back what a flow took that never got its socket, or never got
+// to use it. The caller holds the lock.
 func (t *Table) quit(id uint32, o *opening) {
 	delete(t.opening, id)
 	for _, payload := range o.wait {
 		t.held -= len(payload)
 	}
 	o.wait = nil
-	t.release(o.shared)
+	if o.placed {
+		t.release(o.shared)
+	} else {
+		t.unplaced--
+	}
 }
 
 // admit finds the place of one flow more and reports whether it is of the
-// room the tables share. Where there is none, the new flow takes the place of
-// the one that has been quiet the longest, in this table: what the others
-// hold is theirs. The caller holds the lock.
-func (t *Table) admit() (shared, ok bool) {
+// room the tables share. Where there is none and it is to make one, the new
+// flow takes the place of the one that has been quiet the longest, in this
+// table: what the others hold is theirs. The caller holds the lock.
+func (t *Table) admit(make bool) (shared, ok bool) {
 	for {
-		if len(t.flows)+len(t.opening) < FlowLimit {
+		if len(t.flows)+len(t.opening)-t.unplaced < FlowLimit {
 			if t.own < t.room.own() {
 				t.own++
 				return false, true
@@ -362,7 +388,7 @@ func (t *Table) admit() (shared, ok bool) {
 				return true, true
 			}
 		}
-		if !t.evict() {
+		if !make || !t.evict() {
 			return false, false
 		}
 	}

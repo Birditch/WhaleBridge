@@ -475,7 +475,7 @@ func TestQuietSendersAreForgotten(t *testing.T) {
 func TestTablesOfOneServiceShareTheirRoom(t *testing.T) {
 	svc := service(t)
 	room := NewRoom(3, 1)
-	ages := Ages{Young: 300 * time.Millisecond, Settled: 300 * time.Millisecond}
+	ages := Ages{Young: 1500 * time.Millisecond, Settled: 1500 * time.Millisecond}
 	table := func(ages Ages) *Table {
 		tb := NewTable(func() (net.Conn, error) { return net.Dial("udp", svc.LocalAddr().String()) }, ages, room)
 		t.Cleanup(tb.Close)
@@ -490,8 +490,9 @@ func TestTablesOfOneServiceShareTheirRoom(t *testing.T) {
 		t.Fatalf("一条自己的加三条共用的，应当正好用完余量：%d 条，还剩 %d", a.Flows(), room.Left())
 	}
 	settle(t, a)
-	// One more for a takes the place of one of a's.
+	// One more for a takes the place of one of a's, once it has its socket.
 	a.Receive(Data(4, []byte("a")))
+	settle(t, a)
 	if a.Flows() != 4 || a.Failures() != 0 || room.Left() != 0 {
 		t.Fatalf("再来一条应当顶掉自己最久没动的那条：%d 条，失败 %d 次，还剩 %d", a.Flows(), a.Failures(), room.Left())
 	}
@@ -501,6 +502,7 @@ func TestTablesOfOneServiceShareTheirRoom(t *testing.T) {
 	c.Receive(Data(1, []byte("c1")))
 	settle(t, c)
 	c.Receive(Data(2, []byte("c2")))
+	settle(t, b, c)
 	if a.Flows() != 4 || b.Flows() != 1 || c.Flows() != 1 || b.Failures()+c.Failures() != 0 {
 		t.Fatalf("余量被别人占满时，每个会话仍应当有自己的一条：%d、%d、%d 条，失败 %d 次", a.Flows(), b.Flows(), c.Flows(), b.Failures()+c.Failures())
 	}
@@ -625,6 +627,99 @@ func TestDatagramsWaitForASocketOnlySoLong(t *testing.T) {
 	eventually(t, func() bool { return tb.Flows() == 0 })
 	if tb.Failures() != int64(fit+3) || room.Left() != 4 {
 		t.Fatalf("套接字开不了时，等着的数据报都应当记为丢失，余量还回：丢了 %d 个，余量还剩 %d", tb.Failures(), room.Left())
+	}
+}
+
+// A flow for which there is no free place takes the place of another once
+// its socket is open. One whose socket cannot be opened ends no other.
+func TestFlowThatCannotBeginEndsNoOther(t *testing.T) {
+	svc := service(t)
+	var down atomic.Bool
+	tb := NewTable(func() (net.Conn, error) {
+		if down.Load() {
+			return nil, errors.New("nobody there")
+		}
+		return net.Dial("udp", svc.LocalAddr().String())
+	}, Ages{}, NewRoom(0, 2))
+	defer tb.Close()
+	out := &collector{}
+	tb.Join(out, 0)
+	answered := func(id uint32) bool {
+		tb.Receive(Data(id, []byte("ping")))
+		ok := false
+		eventually(t, func() bool {
+			for _, p := range out.take() {
+				if flow, _, _ := Open(p); flow == id {
+					ok = true
+				}
+			}
+			return ok
+		})
+		return ok
+	}
+	if !answered(1) || !answered(2) {
+		t.Fatal("两条流都应当通")
+	}
+	down.Store(true)
+	for id := range uint32(8) {
+		tb.Receive(Data(10+id, []byte("no way")))
+	}
+	eventually(t, func() bool { return tb.Failures() == 8 })
+	settle(t, tb)
+	if tb.Flows() != 2 || !answered(1) || !answered(2) {
+		t.Fatalf("开不了套接字的新流不应当顶掉已有的流：还有 %d 条", tb.Flows())
+	}
+	// With a socket to be had, the new flow takes the place of the one that
+	// has been quiet the longest.
+	down.Store(false)
+	time.Sleep(20 * time.Millisecond)
+	if !answered(2) || !answered(3) {
+		t.Fatal("能开套接字时新流应当开得成")
+	}
+	settle(t, tb)
+	tb.mu.Lock()
+	_, first := tb.flows[1]
+	_, second := tb.flows[2]
+	_, third := tb.flows[3]
+	tb.mu.Unlock()
+	if first || !second || !third || tb.Flows() != 2 {
+		t.Fatalf("新流应当顶掉最久没动的那条：%v %v %v，共 %d 条", first, second, third, tb.Flows())
+	}
+}
+
+// A table that is closed while a flow is beginning gives back what the flow
+// took and closes the socket that arrives too late.
+func TestTableClosedWhileAFlowBegins(t *testing.T) {
+	svc := service(t)
+	room := NewRoom(4, 0)
+	var open atomic.Int32
+	hold := make(chan struct{})
+	tb := NewTable(func() (net.Conn, error) {
+		<-hold
+		c, e := net.Dial("udp", svc.LocalAddr().String())
+		if e == nil {
+			open.Add(1)
+			c = closing{c, &open}
+		}
+		return c, e
+	}, Ages{}, room)
+	tb.Receive(Data(1, []byte("one")))
+	tb.Receive(Data(1, []byte("more")))
+	if tb.Flows() != 1 || room.Left() != 3 {
+		t.Fatalf("正在开的流应当已经占了一个名额：%d 条，余量还剩 %d", tb.Flows(), room.Left())
+	}
+	tb.Close()
+	if tb.Flows() != 0 || room.Left() != 4 {
+		t.Fatalf("表关闭之后应当都还回去：%d 条，余量还剩 %d", tb.Flows(), room.Left())
+	}
+	close(hold)
+	time.Sleep(100 * time.Millisecond)
+	eventually(t, func() bool { return open.Load() == 0 })
+	tb.mu.Lock()
+	held, own, unplaced := tb.held, tb.own, tb.unplaced
+	tb.mu.Unlock()
+	if tb.Flows() != 0 || room.Left() != 4 || held != 0 || own != 0 || unplaced != 0 {
+		t.Fatalf("来晚了的套接字应当关掉，账上什么都不留：%d 条，余量 %d，排队 %d，自己的 %d，未入座 %d", tb.Flows(), room.Left(), held, own, unplaced)
 	}
 }
 
