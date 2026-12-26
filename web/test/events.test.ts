@@ -55,6 +55,15 @@ test('versions, addresses, days, months and counts come through', () => {
   assert.match(text('dropped'), /\b12\b/)
 })
 
+test('an event whose addresses are kept back says that it happened, and nothing of undefined ones', () => {
+  for (const locale of ['zh', 'en'] as const) {
+    const told = eventOf({ kind: 'address', code: 'address', args: {}, detail: '' }, locale)
+    assert.equal(told.label, { zh: '换了来源 IP', en: 'New source IP' }[locale])
+    assert.equal(told.text, '')
+    assert.ok(!('raw' in told))
+  }
+})
+
 test('what a newer hub may say is shown in its own words', () => {
   assert.deepEqual(eventOf({ kind: 'moved', code: 'moved', args: {}, detail: '搬家了' }, 'en'), { tone: 'off', label: 'moved', text: '搬家了' })
   assert.deepEqual(eventOf({ kind: 'offline', code: 'offline.unheard', args: {}, detail: '没听说过' }), { tone: 'off', label: '离线', text: '没听说过' })

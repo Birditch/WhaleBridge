@@ -262,7 +262,8 @@ export interface Happening {
   code: string
   args: Record<string, unknown>
   detail: string
-  origin: string
+  /** Not told to whoever asks with an API key; args and detail of an address event are empty for them as well. */
+  origin?: string
   device: { id: string; name: string } | null
   /** Whose it is, also of a device that is gone. Only an administrator is told. */
   owner?: { id: number; login: string }
