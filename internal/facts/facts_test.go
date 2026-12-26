@@ -26,6 +26,15 @@ func TestThisComputer(t *testing.T) {
 	if !regexp.MustCompile(`^[+-]\d\d:\d\d$`).MatchString(f.Offset) {
 		t.Fatalf("时区偏移的写法不对：%q", f.Offset)
 	}
+	// Go looks for the zone once, when the program starts. What is told is of
+	// now, whatever Go believes.
+	was := time.Local
+	time.Local = time.FixedZone("elsewhere", (13*60+37)*60)
+	now := Of()
+	time.Local = was
+	if want := time.Now().Format("-07:00"); f.Offset != want || now.Offset != want || now.Zone != f.Zone {
+		t.Fatalf("时区偏移应当是 %s，得到 %s；程序里的时区过时之后得到 %s（%s、%s）", want, f.Offset, now.Offset, f.Zone, now.Zone)
+	}
 	if f.Clean() != f {
 		t.Fatalf("收集到的不应当还要清理：%+v 清理后 %+v", f, f.Clean())
 	}
@@ -47,7 +56,7 @@ func TestNoAnswerInTime(t *testing.T) {
 	defer close(stuck)
 	from := time.Now()
 	f := within(20*time.Millisecond, func() hubapi.Facts { <-stuck; return hubapi.Facts{Release: "太晚了"} })
-	if time.Since(from) > 5*time.Second || f.Release != "" || f.System != runtime.GOOS || f.Arch != runtime.GOARCH || f.CPUs < 1 {
+	if time.Since(from) > 5*time.Second || f.Release != "" || f.System != runtime.GOOS || f.Arch != runtime.GOARCH || f.CPUs < 1 || f.Zone != "" || f.Offset != "" {
 		t.Fatalf("等不到回答时应当只说不用问就知道的：%+v", f)
 	}
 }

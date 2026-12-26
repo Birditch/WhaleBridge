@@ -29,7 +29,7 @@ func within(patience time.Duration, ask func() hubapi.Facts) hubapi.Facts {
 	if f.Arch == "" {
 		f.Arch = runtime.GOARCH
 	}
-	f.System, f.CPUs, f.Offset = runtime.GOOS, runtime.NumCPU(), time.Now().Format("-07:00")
+	f.System, f.CPUs = runtime.GOOS, runtime.NumCPU()
 	return f
 }
 
@@ -77,14 +77,22 @@ func zoneName(tz string, set bool, link string) string {
 	} else if _, rest, ok := strings.Cut(link, "zoneinfo/"); ok {
 		tz = strings.TrimPrefix(strings.TrimPrefix(rest, "posix/"), "right/")
 	}
-	if len(tz) > 64 || !validZone.MatchString(tz) {
-		return ""
-	}
-	if _, e := time.LoadLocation(tz); e != nil {
-		return ""
-	}
-	return tz
+	return knownZone(tz)
 }
+
+// knownZone is the name itself when it is that of a time zone, and else "".
+func knownZone(name string) string {
+	if len(name) > 64 || !validZone.MatchString(name) {
+		return ""
+	}
+	if _, e := time.LoadLocation(name); e != nil {
+		return ""
+	}
+	return name
+}
+
+// offsetIn is how far a place is from UTC at a time: +08:00.
+func offsetIn(place *time.Location, at time.Time) string { return at.In(place).Format("-07:00") }
 
 var validLocale = regexp.MustCompile(`^[a-z]{2,3}(?:[_-][A-Za-z0-9]{2,8}){0,3}(?:\.[A-Za-z0-9-]{1,16})?(?:@[a-z]{1,16})?$`)
 

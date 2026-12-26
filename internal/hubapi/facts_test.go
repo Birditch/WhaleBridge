@@ -36,6 +36,18 @@ func TestFactsAreCleaned(t *testing.T) {
 	}
 	// Unknown is no news, and a change is.
 	old := Facts{Locale: "zh_CN.UTF-8", Version: "0.5.0", CPUs: 8, MemoryGiB: 16}
+	// A zone and its offset are told together, or neither is.
+	there := Facts{Zone: "Asia/Shanghai", Offset: "+08:00"}
+	for _, c := range []struct{ now, want Facts }{
+		{Facts{Zone: "Asia/Tokyo", Offset: "+09:00"}, Facts{Zone: "Asia/Tokyo", Offset: "+09:00"}},
+		{Facts{Offset: "+02:00"}, Facts{Offset: "+02:00"}},
+		{Facts{Zone: "Asia/Tokyo"}, Facts{Zone: "Asia/Tokyo"}},
+		{Facts{}, there},
+	} {
+		if got := c.now.Over(there); got != c.want {
+			t.Fatalf("时区和偏移应当成对：%+v 盖在 %+v 上应当是 %+v，得到 %+v", c.now, there, c.want, got)
+		}
+	}
 	if got := (Facts{Version: "0.6.0", CPUs: 4}).Over(old); got != (Facts{Locale: "zh_CN.UTF-8", Version: "0.6.0", CPUs: 4, MemoryGiB: 16}) {
 		t.Fatalf("合并的结果不对：%+v", got)
 	}

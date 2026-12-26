@@ -67,8 +67,12 @@ func (f Facts) Clean() Facts {
 
 // Over is the facts laid over older ones. What could not be told this time
 // is no news: a service started with the computer does not know the language
-// a person had in their terminal when they signed in.
+// a person had in their terminal when they signed in. The zone and its offset
+// are told together: that of one place never stands beside that of another.
 func (f Facts) Over(old Facts) Facts {
+	if f.Zone != "" || f.Offset != "" {
+		old.Zone, old.Offset = f.Zone, f.Offset
+	}
 	was := old.texts()
 	for i, p := range f.texts() {
 		if *p == "" {
