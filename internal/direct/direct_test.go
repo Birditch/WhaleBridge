@@ -780,27 +780,6 @@ func TestAddressToAvoidIsNotConnectedTo(t *testing.T) {
 	}
 }
 
-// muted is a socket that can be told to lose everything it is given to send,
-// without a word to whoever sends: a path that has stopped carrying one way.
-type muted struct {
-	*net.UDPConn
-	on *atomic.Bool
-}
-
-func (m muted) WriteTo(p []byte, to net.Addr) (int, error) {
-	if m.on.Load() {
-		return len(p), nil
-	}
-	return m.UDPConn.WriteTo(p, to)
-}
-
-func (m muted) WriteMsgUDP(p, oob []byte, to *net.UDPAddr) (int, int, error) {
-	if m.on.Load() {
-		return len(p), len(oob), nil
-	}
-	return m.UDPConn.WriteMsgUDP(p, oob, to)
-}
-
 // A session whose datagrams matter does not go on sending them into a path
 // that carries nothing back: it ends within moments, long before the
 // connection itself would give the path up, and whoever sent them can send
@@ -808,10 +787,9 @@ func (m muted) WriteMsgUDP(p, oob []byte, to *net.UDPAddr) (int, int, error) {
 // being sent, it stays.
 func TestRestlessSessionGivesUpASilentPath(t *testing.T) {
 	var lost atomic.Bool
-	plain := socket
-	socket = func(pc *net.UDPConn) net.PacketConn { return muted{pc, &lost} }
+	undo := Lossy(&lost)
 	p := newPair(t)
-	socket = plain
+	undo()
 	// Both ends send through such a socket. Once it is muted nothing arrives
 	// either way, and it is the device, which has something to send, that
 	// has to find out.

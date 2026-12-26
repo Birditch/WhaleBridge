@@ -53,10 +53,6 @@ type Endpoint struct {
 	once sync.Once
 }
 
-// socket is what the connection is given to send and receive on: the socket
-// itself. Tests put something in between that loses packets.
-var socket = func(pc *net.UDPConn) net.PacketConn { return pc }
-
 // Open binds a socket to a port the system picks. bind is empty outside of
 // tests: the socket then takes datagrams on every address of the machine.
 func Open(bind string) (*Endpoint, error) {
@@ -70,10 +66,16 @@ func Open(bind string) (*Endpoint, error) {
 	if e != nil {
 		return nil, e
 	}
+	// What the connection sends and receives on is the socket itself, unless
+	// a test has put something in between that loses packets, see Lossy.
+	var conn net.PacketConn = pc
+	if lost := lossy.Load(); lost != nil {
+		conn = muted{pc, lost}
+	}
 	local := pc.LocalAddr().(*net.UDPAddr).AddrPort()
 	ctx, stop := context.WithCancel(context.Background())
 	ep := &Endpoint{
-		pc: pc, tr: &quic.Transport{Conn: socket(pc)}, stop: stop, fixed: bind != "",
+		pc: pc, tr: &quic.Transport{Conn: conn}, stop: stop, fixed: bind != "",
 		local:  netip.AddrPortFrom(local.Addr().Unmap(), local.Port()),
 		asking: map[[12]byte]chan netip.AddrPort{},
 	}
