@@ -508,7 +508,7 @@ func (h *Hub) dialService(ctx context.Context, _, address string) (net.Conn, err
 	outcome := make(chan byte, 1)
 	go func() {
 		defer far.Close()
-		if why := g.CarryContext(ctx, t, far, h.Cfg.Load().Limits.Streams, still, func() { outcome <- 0 }); why != 0 {
+		if why := g.CarryContext(ctx, t, far, h.Streams(t.Name), still, func() { outcome <- 0 }); why != 0 {
 			outcome <- why // nothing was carried: ready was never called
 		}
 	}()

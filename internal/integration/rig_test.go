@@ -57,7 +57,7 @@ const hubTestSecret = "0123456789abcdef0123456789abcdef01234567"
 
 // hubTables are the tables a hub ever made: those of this layout and those
 // of the one before.
-var hubTables = []string{"wb_meta", "wb_users", "wb_sessions", "wb_keys", "wb_devices", "wb_services", "wb_totals", "wb_usage", "wb_audit", "wb_bridges", "wb_identities"}
+var hubTables = []string{"wb_meta", "wb_users", "wb_sessions", "wb_keys", "wb_devices", "wb_services", "wb_totals", "wb_usage", "wb_audit", "wb_bridges", "wb_identities", "wb_accounts", "wb_packs", "wb_orders"}
 
 // hubStage starts the rig. With WHALEBRIDGE_TEST_POSTGRES set to a database
 // address the hub keeps its records there instead of in SQLite; the hub's

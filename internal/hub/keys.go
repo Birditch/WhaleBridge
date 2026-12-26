@@ -195,7 +195,7 @@ func (c *hubCall) createKey() {
 		c.fail(errUnavailable)
 		return
 	}
-	if n >= c.cfg.Limits.Keys {
+	if n >= c.cfg.allowance(c.user, time.Now()).Keys {
 		c.fail(refusal(409, "quota", "API 密钥数量已到上限，请先吊销不用的。"))
 		return
 	}

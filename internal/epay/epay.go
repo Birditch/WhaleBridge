@@ -107,7 +107,11 @@ type Order struct {
 
 // Yuan writes an amount the way the gateway does: 990 is 9.90.
 func Yuan(fen int64) string {
-	return strconv.FormatInt(fen/100, 10) + "." + string([]byte{'0' + byte(fen%100/10), '0' + byte(fen%10)})
+	part := strconv.FormatInt(fen%100, 10)
+	if len(part) < 2 {
+		part = "0" + part
+	}
+	return strconv.FormatInt(fen/100, 10) + "." + part
 }
 
 // Fen reads an amount: 9.9, 9.90 and 9 are all understood, anything finer

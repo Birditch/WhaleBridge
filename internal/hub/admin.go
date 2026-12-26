@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"whalebridge/internal/tunnel"
@@ -41,9 +42,23 @@ func (h *Hub) tallies() map[int64]tally {
 	return out
 }
 
-func userView(u hubUser, t tally, keys int) map[string]any {
-	return map[string]any{"id": u.ID, "login": u.Login, "name": u.Name, "avatar": u.Avatar, "created": tunnel.Stamp(u.Created), "seen": tunnel.Stamp(u.Seen),
-		"disabled": u.Disabled, "devices": t.devices, "services": t.services, "keys": keys, "bytes": t.bytes}
+// userView is an account as whoever runs the hub sees it: what it holds and
+// has used, what it may, and why it may: the plan it has and what was set
+// for it alone.
+func userView(cfg *hubSettings, u hubUser, t tally, keys int, spare int64, now time.Time) map[string]any {
+	v := map[string]any{"id": u.ID, "login": u.Login, "name": u.Name, "avatar": u.Avatar, "created": tunnel.Stamp(u.Created), "seen": tunnel.Stamp(u.Seen),
+		"disabled": u.Disabled, "admin": cfg.admin(&u), "devices": t.devices, "services": t.services, "keys": keys, "bytes": t.bytes, "spare": spare,
+		"limits": limitsView(cfg.allowance(&u, now)), "plan": planView(cfg, &u, now), "note": u.Note}
+	if !u.Own.empty() {
+		v["own"] = u.Own
+	}
+	// A plan that has run out, or that hub.yaml no longer lists, is still
+	// written on the account. It gives nothing, and is shown so that it can
+	// be seen why.
+	if u.Plan != "" && cfg.planOf(&u, now) == nil {
+		v["lapsed"] = u.Plan
+	}
+	return v
 }
 
 func (c *hubCall) listUsers() {
@@ -67,15 +82,23 @@ func (c *hubCall) listUsers() {
 		users = append(users, *u)
 	}
 	owns, period := h.tallies(), h.Period
+	now, spare := time.Now(), map[int64]int64{}
+	for uid := range h.packs {
+		spare[uid] = h.spare(uid, now)
+	}
 	h.Mu.RUnlock()
 	// By when they came, and by number among those of the same second, so
 	// that the list keeps its order from one look to the next.
 	slices.SortFunc(users, func(a, b hubUser) int { return cmp.Or(a.Created.Compare(b.Created), cmp.Compare(a.ID, b.ID)) })
 	views := []any{}
 	for _, u := range users {
-		views = append(views, userView(u, owns[u.ID], keys[u.ID]))
+		views = append(views, userView(c.cfg, u, owns[u.ID], keys[u.ID], spare[u.ID], now))
 	}
-	c.json(200, map[string]any{"users": views, "period": period, "quota": c.cfg.Limits.Quota})
+	plans := []any{}
+	for _, p := range c.cfg.Billing.Plans {
+		plans = append(plans, map[string]any{"id": p.ID, "name": p.Name})
+	}
+	c.json(200, map[string]any{"users": views, "period": period, "quota": c.cfg.Limits.Quota, "base": limitsView(c.cfg.Limits), "plans": plans})
 }
 
 func (c *hubCall) editUser() {
@@ -84,30 +107,205 @@ func (c *hubCall) editUser() {
 	}
 	var in struct {
 		Disabled *bool `json:"disabled"`
+		accountEdit
 	}
 	if !c.body(&in) {
 		return
 	}
 	uid, e := strconv.ParseInt(c.r.PathValue("id"), 10, 64)
-	if e != nil || in.Disabled == nil {
-		c.fail(refusal(422, "invalid", "请给出用户 ID 和 disabled。"))
+	if e != nil || in.Disabled == nil && in.nothing() {
+		c.fail(refusal(422, "invalid", "请给出用户 ID，以及要改的 disabled、limits、plan 或 note。"))
 		return
 	}
-	u, fail := c.h.disable(c.user, uid, *in.Disabled, c.from)
-	if fail != nil {
-		c.fail(fail)
-		return
+	// What an account may use is changed first: switching it off is the
+	// change that closes its connections, and comes last.
+	if !in.nothing() {
+		if fail := c.h.adjust(c.user, uid, in.accountEdit, c.from); fail != nil {
+			c.fail(fail)
+			return
+		}
 	}
+	if in.Disabled != nil {
+		if _, fail := c.h.disable(c.user, uid, *in.Disabled, c.from); fail != nil {
+			c.fail(fail)
+			return
+		}
+	}
+	c.showUser(uid)
+}
+
+// showUser answers with one account as the list of them shows it.
+func (c *hubCall) showUser(uid int64) {
 	h := c.h
 	var keys int
 	if h.Store.Row([]any{&keys}, "SELECT COUNT(*) FROM wb_keys WHERE uid = ?", uid) != nil {
 		c.fail(errUnavailable)
 		return
 	}
+	now := time.Now()
 	h.Mu.RLock()
-	view := userView(*u, h.tallies()[uid], keys)
+	u := h.Users[uid]
+	var view map[string]any
+	if u != nil {
+		view = userView(c.cfg, *u, h.tallies()[uid], keys, h.spare(uid, now), now)
+	}
 	h.Mu.RUnlock()
+	if view == nil {
+		c.fail(refusal(404, "not_found", "找不到这个用户。"))
+		return
+	}
 	c.json(200, view)
+}
+
+// accountEdit is what an administrator changes about one account. A field
+// that is left out stays as it is.
+type accountEdit struct {
+	// Limits takes the place of everything set for this account alone. An
+	// empty one sets nothing: the account is back to what its plan and
+	// hub.yaml give it.
+	Limits *Grant `json:"limits"`
+	// Plan gives the account a plan from hub.yaml until a day, or with no
+	// end when none is named. An empty id takes its plan away.
+	Plan *struct {
+		ID    string `json:"id"`
+		Until string `json:"until"`
+	} `json:"plan"`
+	Note *string `json:"note"`
+}
+
+func (e accountEdit) nothing() bool { return e.Limits == nil && e.Plan == nil && e.Note == nil }
+
+// adjust changes what one account may hold and use.
+func (h *Hub) adjust(admin *hubUser, uid int64, in accountEdit, origin string) *hubError {
+	h.Wmu.Lock()
+	defer h.Wmu.Unlock()
+	cfg, now := h.Cfg.Load(), time.Now()
+	h.Mu.RLock()
+	u := h.Users[uid]
+	var was hubUser
+	if u != nil {
+		was = *u
+	}
+	h.Mu.RUnlock()
+	if u == nil {
+		return refusal(404, "not_found", "找不到这个用户。")
+	}
+	plan, until, own, note := was.Plan, was.PlanUntil, was.Own, was.Note
+	var did []string
+	if in.Limits != nil {
+		if !in.Limits.valid() {
+			return refusal(422, "invalid", "额度不在允许的范围里：设备 1 到 1000，每台设备的服务 1 到 64，API 密钥 1 到 100，同时连接 1 到 4096；流量填字节数，0 表示不限；限速至少 4096 字节每秒，0 表示不单独限速。")
+		}
+		if own = in.Limits; own.empty() {
+			own = nil
+		}
+		did = append(did, "user.limits")
+	}
+	if in.Plan != nil {
+		plan, until = in.Plan.ID, time.Time{}
+		if plan != "" {
+			if cfg.plan(plan) == nil {
+				return refusal(404, "not_found", "hub.yaml 里没有这个套餐。")
+			}
+			if in.Plan.Until != "" {
+				t, e := time.Parse(time.RFC3339, in.Plan.Until)
+				if e != nil || !t.After(now) {
+					return refusal(422, "invalid", "套餐的到期时间要在今天之后；不填表示长期有效。")
+				}
+				until = t.UTC().Truncate(time.Second)
+			}
+		}
+		did = append(did, "user.plan")
+	}
+	if in.Note != nil {
+		if note = strings.TrimSpace(*in.Note); !label(note, 200) {
+			return refusal(422, "invalid", "备注最多 200 个字。")
+		}
+		did = append(did, "user.note")
+	}
+	if h.Store.tx(func(run func(string, ...any) error) error { return h.saveAccount(run, uid, plan, until, own, note) }) != nil {
+		return errUnavailable
+	}
+	h.Mu.Lock()
+	u.Plan, u.PlanUntil, u.Own, u.Note = plan, until, own, note
+	// An account that was held back for the month is looked at again with
+	// what it may use now.
+	delete(h.capped, uid)
+	h.Mu.Unlock()
+	for _, action := range did {
+		h.Audit(admin.ID, action, strconv.FormatInt(uid, 10), origin)
+	}
+	return nil
+}
+
+// grantPack gives an account traffic beyond its month's allowance, without
+// an order: to make up for something, or for an account that pays elsewhere.
+func (c *hubCall) grantPack() {
+	if !c.admin() {
+		return
+	}
+	var in struct {
+		Bytes int64 `json:"bytes"`
+		Days  int   `json:"days"`
+	}
+	if !c.body(&in) {
+		return
+	}
+	uid, e := strconv.ParseInt(c.r.PathValue("id"), 10, 64)
+	if e != nil || in.Bytes < 1<<20 || in.Bytes > 1<<50 || in.Days < 1 || in.Days > 3650 {
+		c.fail(refusal(422, "invalid", "请给出流量（字节数，至少 1 MiB）和有效天数（1 到 3650）。"))
+		return
+	}
+	h := c.h
+	h.Wmu.Lock()
+	h.Mu.RLock()
+	known := h.Users[uid] != nil
+	h.Mu.RUnlock()
+	if !known {
+		h.Wmu.Unlock()
+		c.fail(refusal(404, "not_found", "找不到这个用户。"))
+		return
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	p := &trafficPack{ID: "pk" + serial(8), User: uid, Bytes: in.Bytes, Created: now, Expires: now.AddDate(0, 0, in.Days), Source: "admin"}
+	if h.Store.Exec("INSERT INTO wb_packs (id, uid, bytes, used, created, expires, source) VALUES (?, ?, ?, 0, ?, ?, ?)",
+		p.ID, p.User, p.Bytes, p.Created.Unix(), p.Expires.Unix(), p.Source) != nil {
+		h.Wmu.Unlock()
+		c.fail(errUnavailable)
+		return
+	}
+	h.Mu.Lock()
+	h.keep(p)
+	delete(h.capped, uid)
+	h.Mu.Unlock()
+	h.Wmu.Unlock()
+	h.Audit(c.user.ID, "user.pack", strconv.FormatInt(uid, 10)+" "+strconv.FormatInt(in.Bytes, 10), c.from)
+	c.showUser(uid)
+}
+
+// listOrders shows whoever runs the hub what was ordered and what was paid.
+func (c *hubCall) listOrders() {
+	if !c.admin() {
+		return
+	}
+	limit, _ := strconv.Atoi(c.r.URL.Query().Get("limit"))
+	if limit < 1 || limit > 500 {
+		limit = 100
+	}
+	list := []any{}
+	if c.h.Store.rows(func(r *sql.Rows) error {
+		o, e := scanOrder(r.Scan)
+		if e == nil {
+			v := o.view()
+			v["user"], v["trade"] = o.User, o.Trade
+			list = append(list, v)
+		}
+		return e
+	}, "SELECT "+orderColumns+" FROM wb_orders ORDER BY created DESC, id DESC LIMIT "+strconv.Itoa(limit)) != nil {
+		c.fail(errUnavailable)
+		return
+	}
+	c.json(200, map[string]any{"orders": list})
 }
 
 func (c *hubCall) listAudit() {

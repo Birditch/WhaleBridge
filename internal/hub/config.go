@@ -18,6 +18,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"whalebridge/internal/epay"
 	"whalebridge/internal/tunnel"
 )
 
@@ -40,6 +41,9 @@ type Config struct {
 	Region string       `yaml:",omitempty"`
 	Repo   string       `yaml:",omitempty"`
 	Tunnel TunnelConfig `yaml:",omitempty"`
+	// Billing lists what accounts can have beyond the limits above, and how
+	// they pay for it.
+	Billing BillingConfig `yaml:",omitempty"`
 }
 
 // Limits bounds what one account may hold and use.
@@ -66,11 +70,12 @@ type TunnelConfig struct {
 
 type hubSettings struct {
 	Config
-	Origin  string `json:"-" yaml:"-"` // scheme and host of URL
-	host    string // host of URL without a port, in lower case
-	Secure  bool   `json:"-" yaml:"-"`
-	Secret  string `json:"-" yaml:"-"` // GitHub OAuth client secret, empty while sign-in is not set up
-	DSN     string `json:"-" yaml:"-"` // complete database address, empty for SQLite
+	Origin  string        `json:"-" yaml:"-"` // scheme and host of URL
+	host    string        // host of URL without a port, in lower case
+	Secure  bool          `json:"-" yaml:"-"`
+	Secret  string        `json:"-" yaml:"-"` // GitHub OAuth client secret, empty while sign-in is not set up
+	DSN     string        `json:"-" yaml:"-"` // complete database address, empty for SQLite
+	pay     *epay.Gateway // the payment gateway, nil while nothing can be bought
 	proxies []*net.IPNet
 	digest  [32]byte
 }
@@ -208,6 +213,29 @@ func Load(dir string) (*hubSettings, error) {
 		s.Secret = strings.TrimSpace(string(secret))
 		if len(s.Secret) < 16 || len(s.Secret) > 256 || strings.ContainsAny(s.Secret, "\r\n \t") {
 			return nil, errors.New("github.secret 请只写入 GitHub OAuth App 的 Client secret")
+		}
+	}
+	if e := s.Billing.check(); e != nil {
+		return nil, e
+	}
+	if at := s.Billing.Epay; at.URL != "" || at.PID != "" {
+		// The gateway is spoken to over https, as it reports back to this hub.
+		// Only a stand-in on this machine, for trying things out, may be http.
+		g, e := url.Parse(at.URL)
+		standIn := e == nil && g.Scheme == "http" && (net.ParseIP(g.Hostname()).IsLoopback() || g.Hostname() == "localhost")
+		if e != nil || g.Scheme != "https" && !standIn {
+			return nil, errors.New("hub.yaml billing.epay.url 请填写支付平台的 https 地址，例如 https://pay.example.com/")
+		}
+		merchant, e := read("epay.key", false)
+		if e != nil {
+			return nil, e
+		}
+		platform, e := read("epay.pub", false)
+		if e != nil {
+			return nil, e
+		}
+		if s.pay, e = epay.New(at.URL, at.PID, platform, merchant); e != nil {
+			return nil, fmt.Errorf("hub.yaml billing.epay：%w（商户私钥放在同目录的 epay.key，平台公钥放在 epay.pub）", e)
 		}
 	}
 	if s.Database != "" {

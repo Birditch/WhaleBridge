@@ -40,13 +40,12 @@ func (h *Hub) Apply(read any) error {
 		}
 	}
 	h.Mu.RUnlock()
-	// A quota that was changed is applied anew by the next round of settle:
-	// accounts it no longer holds back are let in at once, see over.
-	if next.Limits.Quota != old.Limits.Quota {
-		h.Mu.Lock()
-		h.capped = map[int64]bool{}
-		h.Mu.Unlock()
-	}
+	// A quota that was changed, in the limits or in a plan, is applied anew
+	// by the next round of settle: accounts it no longer holds back are let
+	// in at once, see over.
+	h.Mu.Lock()
+	h.capped = map[int64]bool{}
+	h.Mu.Unlock()
 	if len(routes) > 0 && h.svc != nil {
 		h.cut(func(route, _ string) bool { return routes[route] })
 		h.svc.Journal.Add("warn", "", "", "accounts_barred", fmt.Sprintf("hub.yaml 的名单变化后，有账号不再被允许使用：已断开它们的 %d 条线路，登记保留", len(routes)))
@@ -74,11 +73,16 @@ func (h *Hub) barred(u *hubUser) bool {
 	return u == nil || u.Disabled || !h.Cfg.Load().Welcome(u.Login, u.ID)
 }
 
-// over reports whether an account has used up what it may move this month.
-// The caller holds mu.
+// over reports whether an account has used up what it may move this month,
+// and holds no pack of traffic to go on with. The caller holds mu.
 func (h *Hub) over(uid int64) bool {
-	q := h.Cfg.Load().Limits.Quota
-	return q > 0 && h.Usage[uid] >= q
+	u := h.Users[uid]
+	if u == nil {
+		return false
+	}
+	now := time.Now()
+	q := h.Cfg.Load().allowance(u, now).Quota
+	return q > 0 && h.Usage[uid] >= q && h.spare(uid, now) == 0
 }
 
 // Admits answers the relay, which has checked the certificate itself: issued
@@ -139,9 +143,10 @@ func (h *Hub) Refusal(route string) byte {
 	return 0
 }
 
-func (h *Hub) Streams(string) int { return h.Cfg.Load().Limits.Streams }
+// Streams and Rate answer the relay for the account a route belongs to.
+func (h *Hub) Streams(route string) int { return h.allowed(route).Streams }
 
-func (h *Hub) Rate(string) int64 { return h.Cfg.Load().Limits.Rate }
+func (h *Hub) Rate(route string) int64 { return h.allowed(route).Rate }
 
 // cut closes the relay connections of the selected routes or identities.
 // Uses svc.Kick directly without acquiring svc.mu so it cannot deadlock when
@@ -161,7 +166,7 @@ func (h *Hub) Settle(g *tunnel.Engine, final bool) {
 	}
 	now := time.Now().UTC()
 	period := now.Format("2006-01")
-	quota := h.Cfg.Load().Limits.Quota
+	cfg, at := h.Cfg.Load(), now
 	var closing []int64 // accounts that have just used up their month
 	type glimpse struct {
 		id, platform, version string
@@ -178,11 +183,25 @@ func (h *Hub) Settle(g *tunnel.Engine, final bool) {
 			h.totals[t.Name] = h.totals[t.Name].plus(gain)
 			h.dirty[t.Name] = true
 			if s := h.Services[t.Name]; s != nil && gain.up+gain.down > 0 {
-				h.Usage[s.User] += gain.up + gain.down
+				before := h.Usage[s.User]
+				h.Usage[s.User] = before + gain.up + gain.down
 				h.Owed[s.User] = true
-				if quota > 0 && h.Usage[s.User] >= quota && !h.capped[s.User] {
-					h.capped[s.User] = true
-					closing = append(closing, s.User)
+				quota := int64(0)
+				if u := h.Users[s.User]; u != nil {
+					quota = cfg.allowance(u, at).Quota
+				}
+				if quota > 0 {
+					// What went beyond the month's allowance in this round
+					// comes out of the account's packs.
+					if beyond := max(0, h.Usage[s.User]-quota) - max(0, before-quota); beyond > 0 {
+						for _, p := range h.draw(s.User, beyond, at) {
+							h.spent[p.ID] = true
+						}
+					}
+					if h.Usage[s.User] >= quota && h.spare(s.User, at) == 0 && !h.capped[s.User] {
+						h.capped[s.User] = true
+						closing = append(closing, s.User)
+					}
 				}
 			}
 		}
@@ -208,6 +227,14 @@ func (h *Hub) Settle(g *tunnel.Engine, final bool) {
 	used := map[int64]int64{}
 	for uid := range h.Owed {
 		used[uid] = h.Usage[uid]
+	}
+	drawn := map[string]int64{}
+	for _, list := range h.packs {
+		for _, p := range list {
+			if h.spent[p.ID] {
+				drawn[p.ID] = p.Used
+			}
+		}
 	}
 	shut := map[string]bool{}
 	for _, uid := range closing {
@@ -238,6 +265,14 @@ func (h *Hub) Settle(g *tunnel.Engine, final bool) {
 		if h.Period == period && h.Usage[uid] == n {
 			delete(h.Owed, uid)
 		}
+		h.Mu.Unlock()
+	}
+	for id, n := range drawn {
+		if h.Store.Exec("UPDATE wb_packs SET used = ? WHERE id = ?", n, id) != nil {
+			continue // stays marked and is written with the next round
+		}
+		h.Mu.Lock()
+		delete(h.spent, id)
 		h.Mu.Unlock()
 	}
 	for _, d := range online {
