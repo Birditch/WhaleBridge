@@ -6,7 +6,7 @@
 
 谁能连由你决定。默认只有你自己账号里的其他设备。也可以放宽：网页让你自己在任何浏览器里登录后打开，WebSocket 应用让拿到地址的人连。要让所有人都能访问，必须由你明确打开。
 
-> **当前版本 0.5.0。** 装好就能用官方门户 [whalebridge.dev](https://whalebridge.dev)，用 GitHub 账号登录；也可以[自己搭一个](docs/self-hosting.md)。哪些还没有在真实环境里验证过，写在[发布说明](RELEASE.md#已知限制与尚未验证)里。0.2.0 的用法完全不同，从旧版本过来请先看[迁移说明](docs/migration.md)。
+> **当前版本 0.6.0。** 装好就能用官方门户 [whalebridge.dev](https://whalebridge.dev)，用 GitHub 账号登录；也可以[自己搭一个](docs/self-hosting.md)。哪些还没有在真实环境里验证过，写在[发布说明](RELEASE.md#已知限制与尚未验证)里。0.2.0 的用法完全不同，从旧版本过来请先看[迁移说明](docs/migration.md)。
 
 ## 60 秒示例：从别处 SSH 到家里的电脑
 
@@ -105,11 +105,11 @@ flowchart LR
 | 安装脚本，macOS、Linux | `curl -fsSL https://raw.githubusercontent.com/Birditch/WhaleBridge/main/install.sh \| sh` | 可用，核对发布签名 |
 | 从门户安装，macOS、Linux | `curl -fsSL https://whalebridge.dev/install.sh \| sh` | 可用。自建的门户换成它的地址 |
 | Homebrew | `brew install birditch/tap/whalebridge` | 可用 |
-| Debian、Ubuntu 安装包 | 从 [Releases](https://github.com/Birditch/WhaleBridge/releases) 下载，`sudo apt-get install ./whalebridge_0.5.0_amd64.deb` | 可用 |
-| Fedora、RHEL 系安装包 | 从 Releases 下载，`sudo dnf install ./whalebridge-0.5.0-1.x86_64.rpm` | 可用 |
+| Debian、Ubuntu 安装包 | 从 [Releases](https://github.com/Birditch/WhaleBridge/releases) 下载，`sudo apt-get install ./whalebridge_0.6.0_amd64.deb` | 可用 |
+| Fedora、RHEL 系安装包 | 从 Releases 下载，`sudo dnf install ./whalebridge-0.6.0-1.x86_64.rpm` | 可用 |
 | APT、YUM 软件源 | [添加软件源并安装](docs/guide.md#aptyum-软件源) | 可用 |
 | Windows 安装脚本（PowerShell） | `irm https://raw.githubusercontent.com/Birditch/WhaleBridge/main/install.ps1 \| iex` | 实验性 |
-| Windows MSI | 从 Releases 下载 `whalebridge-0.5.0-x64.msi`、`-arm64.msi` | 实验性：未签名；只在 GitHub 的 Windows 机器上装过 |
+| Windows MSI | 从 Releases 下载 `whalebridge-0.6.0-x64.msi`、`-arm64.msi` | 实验性：未签名；只在 GitHub 的 Windows 机器上装过 |
 | Scoop | [添加 bucket 并安装](docs/guide.md#homebrewscoop) | 实验性 |
 | 从源码构建 | `go build -o whale ./cmd/whale` | 可用 |
 

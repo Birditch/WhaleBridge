@@ -2,7 +2,7 @@
 
 > This is a translation of [the Chinese original](../configuration.md). Where the two differ, the Chinese text is the reference.
 
-This document lists every configuration key, file and environment variable that WhaleBridge 0.5.0 reads. Defaults and ranges are taken from `internal/tunnel/config.go`, `internal/hub/config.go` and `internal/agent/state.go`; the source code is authoritative.
+This document lists every configuration key, file and environment variable that WhaleBridge 0.6.0 reads. Defaults and ranges are taken from `internal/tunnel/config.go`, `internal/hub/config.go` and `internal/agent/state.go`; the source code is authoritative.
 
 You do not need to read it for everyday use: `whale login` and `whale service …` write everything for you; see [guide.md](guide.md) and [cli.md](cli.md).
 For the structure see [architecture.md (in Chinese)](../architecture.md), for running a public relay see [operations.md (in Chinese)](../operations.md), and for self-hosting see [self-hosting.md](self-hosting.md).
@@ -225,7 +225,7 @@ tunnel:
 | Key | Default | Values | Description |
 |---|---|---|---|
 | `url` | Required | `https://domain`, without a path | The hub's address, also the prefix for access by link. Only loopback addresses may use `http` |
-| `aliases` | Empty | A list of addresses, at most 8, written the way `url` is | Addresses this hub had before, for when it moves to another domain. At these addresses computers that logged in earlier are still recognized and are told the address the hub has now; pages people open are sent on to `url`; the API, access by link, downloads and the install script answer where they are. The steps are in [operations.md (in Chinese)](../operations.md#更换门户的域名) |
+| `aliases` | Empty | A list of addresses, at most 8, written the way `url` is | Since 0.6.0. Addresses this hub had before, for when it moves to another domain. At these addresses computers that logged in earlier are still recognized and are told the address the hub has now; pages people open are sent on to `url`; the API, access by link, downloads and the install script answer where they are. The steps are in [operations.md (in Chinese)](../operations.md#更换门户的域名) |
 | `listen` | Required | Loopback IP and port | The hub's HTTP listener; public HTTPS is left to the reverse proxy |
 | `relay` | Required | `host:port` | The relay address devices dial. The host part must be in the relay certificate |
 | `database` | Empty | `postgres://user@host:port/database` | Empty means the built-in SQLite (`data/hub.db`). **Writing a password here is refused**; the password goes in `database.secret`. Query parameters are allowed; `connect_timeout=5` and `application_name=whalebridge` are added automatically when absent |
@@ -253,7 +253,7 @@ How the lists are matched: an entry of digits only is treated only as a numeric 
 
 ### Plans, traffic packs and payment: billing
 
-The whole section can be left out. The hub then sells nothing and every account is counted by `limits`. How to decide on plans, how to connect a payment platform, and how money and goods are matched are in [operations.md (in Chinese)](../operations.md#套餐流量包与收款).
+Available since 0.6.0; an earlier hub refuses to start when it sees this key. The whole section can be left out. The hub then sells nothing and every account is counted by `limits`. How to decide on plans, how to connect a payment platform, and how money and goods are matched are in [operations.md (in Chinese)](../operations.md#套餐流量包与收款).
 
 ```yaml
 billing:

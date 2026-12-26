@@ -1,6 +1,6 @@
 # 高级配置
 
-本文列出鲸桥 0.5.0 读取的每一个配置键、文件和环境变量。默认值与范围取自 `internal/tunnel/config.go`、`internal/hub/config.go`、`internal/agent/state.go`，以源码为准。
+本文列出鲸桥 0.6.0 读取的每一个配置键、文件和环境变量。默认值与范围取自 `internal/tunnel/config.go`、`internal/hub/config.go`、`internal/agent/state.go`，以源码为准。
 
 日常使用不需要读它：`whale login` 和 `whale service …` 会写好一切，见 [guide.md](guide.md) 与 [cli.md](cli.md)。
 结构见 [architecture.md](architecture.md)，运行公共中继见 [operations.md](operations.md)，自建见 [self-hosting.md](self-hosting.md)。
@@ -223,7 +223,7 @@ tunnel:
 | 键 | 默认 | 取值 | 说明 |
 |---|---|---|---|
 | `url` | 必填 | `https://域名`，不带路径 | 门户的访问地址，也是凭地址访问的前缀。只有回环地址可以用 `http` |
-| `aliases` | 空 | 地址的列表，最多 8 个，写法和 `url` 一样 | 门户以前用过的地址，换域名时用。在这些地址上：以前登录的电脑照常被认可，并被告知现在的地址；人打开的页面转到 `url`；接口、凭地址访问的链接、下载和安装脚本原地回答。步骤见 [operations.md](operations.md#更换门户的域名) |
+| `aliases` | 空 | 地址的列表，最多 8 个，写法和 `url` 一样 | 0.6.0 起。门户以前用过的地址，换域名时用。在这些地址上：以前登录的电脑照常被认可，并被告知现在的地址；人打开的页面转到 `url`；接口、凭地址访问的链接、下载和安装脚本原地回答。步骤见 [operations.md](operations.md#更换门户的域名) |
 | `listen` | 必填 | 回环 IP 加端口 | 门户的 HTTP 监听，公网的 HTTPS 交给反向代理 |
 | `relay` | 必填 | `host:port` | 设备要拨的中继地址。主机部分必须在中继证书里 |
 | `database` | 空 | `postgres://用户@主机:端口/库名` | 空表示自带的 SQLite（`data/hub.db`）。**写口令会被拒绝**，口令放 `database.secret`。可带查询参数；没写时自动补 `connect_timeout=5` 和 `application_name=whalebridge` |
@@ -251,7 +251,7 @@ tunnel:
 
 ### 套餐、流量包与收款：billing
 
-可以整节不写，门户就不卖任何东西，所有账号都按 `limits` 算。怎样定套餐、怎样接入支付平台、钱和东西怎样对上，见 [operations.md](operations.md#套餐流量包与收款)。
+0.6.0 起才有，更早的门户见到这个键不肯启动。可以整节不写，门户就不卖任何东西，所有账号都按 `limits` 算。怎样定套餐、怎样接入支付平台、钱和东西怎样对上，见 [operations.md](operations.md#套餐流量包与收款)。
 
 ```yaml
 billing:

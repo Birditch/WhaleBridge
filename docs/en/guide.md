@@ -37,7 +37,7 @@ You need Go; the minimum version is in `go.mod`. After checking out the source:
 
 ```sh
 go build -o whale ./cmd/whale
-./whale version          # should show WhaleBridge 0.5.0
+./whale version          # should show WhaleBridge 0.6.0
 mkdir -p ~/.local/bin && mv whale ~/.local/bin/whale
 ```
 
@@ -64,7 +64,7 @@ The SHA-256 file and the program come from the same hub. It can only show that t
 curl -fsSL https://raw.githubusercontent.com/Birditch/WhaleBridge/main/install.sh | sh
 ```
 
-Add `-s -- --version v0.5.0` to choose a version. From 0.4.0 on, the script also checks the release signature with `ssh-keygen`. If the signature is wrong it does not install. If the machine has no suitable `ssh-keygen`, it says explicitly that only the SHA-256 was checked.
+Add `-s -- --version v0.6.0` to choose a version. From 0.4.0 on, the script also checks the release signature with `ssh-keygen`. If the signature is wrong it does not install. If the machine has no suitable `ssh-keygen`, it says explicitly that only the SHA-256 was checked.
 
 Environment variables the install script reads:
 
@@ -79,8 +79,8 @@ Environment variables the install script reads:
 Download the package for your architecture from [Releases](https://github.com/Birditch/WhaleBridge/releases). Suited to servers: the background service belongs to the whole machine, runs from boot, and runs as the unprivileged `whalebridge` account.
 
 ```sh
-sudo apt-get install ./whalebridge_0.5.0_amd64.deb        # Debian, Ubuntu
-sudo dnf install ./whalebridge-0.5.0-1.x86_64.rpm         # Fedora, RHEL family
+sudo apt-get install ./whalebridge_0.6.0_amd64.deb        # Debian, Ubuntu
+sudo dnf install ./whalebridge-0.6.0-1.x86_64.rpm         # Fedora, RHEL family
 sudo whale --system login
 ```
 

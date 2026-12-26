@@ -200,10 +200,10 @@ whale service list [--all] [--json]
 
 ```console
 $ whale service list --all
-mini（这一台）  在线  whale 0.5.0 darwin/arm64
+mini（这一台）  在线  whale 0.6.0 darwin/arm64
     ssh            tcp   私有，可以访问
     db             tcp   私有，目标没有在运行
-studio  在线  whale 0.5.0 linux/amd64
+studio  在线  whale 0.6.0 linux/amd64
     web            http  登录后访问，可以访问
 ```
 
@@ -400,7 +400,7 @@ whale device info [设备] [--json]
 
 ```console
 $ whale device info
-mini（这一台）  在线  whale 0.5.0 darwin/arm64
+mini（这一台）  在线  whale 0.6.0 darwin/arm64
   ID    d-k4q3p8zexfd5
   登记  2026-12-24
   证书  2027-12-24 到期，到期前自动续期
@@ -476,7 +476,7 @@ whale status [--json]
 
 ```console
 $ whale status
-鲸桥 0.5.0
+鲸桥 0.6.0
   这台设备  mini（账号 alice）
   状态      已连上中继 relay.example.com:24443
   后台服务  运行中（进程 4242），登录后自动启动
@@ -531,7 +531,7 @@ JSON 的主要字段：
 没有登录时：
 
 ```json
-{"version":"0.5.0","enrolled":false,"online":false,"services":[],"agent":{"installed":false,"running":false,"scope":"user"},"autoUpdate":false}
+{"version":"0.6.0","enrolled":false,"online":false,"services":[],"agent":{"installed":false,"running":false,"scope":"user"},"autoUpdate":false}
 ```
 
 ### whale doctor
@@ -545,7 +545,7 @@ whale doctor -config <文件>
 
 ```console
 $ whale doctor
-✓ 程序：WhaleBridge 0.5.0 darwin arm64 go1.27.5
+✓ 程序：WhaleBridge 0.6.0 darwin arm64 go1.27.5
 ✓ 登录：已登录为 mini，门户 https://bridge.example.com
 ✓ 中继：relay.example.com:24443 可达，接受这台电脑的证书（TCP 18 ms，TLS 41 ms）
 ✓ 服务 ssh：端到端探测通过（中继 → 这台设备 → 127.0.0.1:22，19 ms），私有
@@ -643,7 +643,7 @@ whale version [--json]
 `-v` 和 `--version` 作用相同。
 
 ```json
-{"arch":"arm64","go":"go1.27.5","os":"darwin","revision":"","version":"0.5.0"}
+{"arch":"arm64","go":"go1.27.5","os":"darwin","revision":"","version":"0.6.0"}
 ```
 
 ## 环境变量

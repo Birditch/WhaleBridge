@@ -212,10 +212,10 @@ Lists the services this device provides. `--all` lists those of the whole accoun
 
 ```console
 $ whale service list --all
-mini（这一台）  在线  whale 0.5.0 darwin/arm64
+mini（这一台）  在线  whale 0.6.0 darwin/arm64
     ssh            tcp   私有，可以访问
     db             tcp   私有，目标没有在运行
-studio  在线  whale 0.5.0 linux/amd64
+studio  在线  whale 0.6.0 linux/amd64
     web            http  登录后访问，可以访问
 ```
 
@@ -438,7 +438,7 @@ Details of one device, by default this one.
 
 ```console
 $ whale device info
-mini（这一台）  在线  whale 0.5.0 darwin/arm64
+mini（这一台）  在线  whale 0.6.0 darwin/arm64
   ID    d-k4q3p8zexfd5
   登记  2026-12-24
   证书  2027-12-24 到期，到期前自动续期
@@ -522,7 +522,7 @@ How this device and its services are doing now. Whether they are online comes fr
 
 ```console
 $ whale status
-鲸桥 0.5.0
+鲸桥 0.6.0
   这台设备  mini（账号 alice）
   状态      已连上中继 relay.example.com:24443
   后台服务  运行中（进程 4242），登录后自动启动
@@ -534,7 +534,7 @@ $ whale status
   证书      2027-12-24 到期，到期前自动续期
 ```
 
-(In English, line by line: "WhaleBridge 0.5.0"; "This device: mini (account alice)"; "State: connected to relay relay.example.com:24443"; "Background service: running (process 4242), starts automatically after login"; "Log"; "Services: ssh (tcp, private (devices of the same account use whale connect))"; "State: reachable"; "Target: 127.0.0.1:22"; "Sleep: no idle sleep while on mains power; on battery kept awake only while the lid is open and someone is connected. On battery with the lid closed, or with the battery below 20%, this program does not keep the computer from sleeping. To allow sleep on mains power too: whale login --allow-sleep"; "Certificate: expires 2027-12-24, renewed automatically before that".)
+(In English, line by line: "WhaleBridge 0.6.0"; "This device: mini (account alice)"; "State: connected to relay relay.example.com:24443"; "Background service: running (process 4242), starts automatically after login"; "Log"; "Services: ssh (tcp, private (devices of the same account use whale connect))"; "State: reachable"; "Target: 127.0.0.1:22"; "Sleep: no idle sleep while on mains power; on battery kept awake only while the lid is open and someone is connected. On battery with the lid closed, or with the battery below 20%, this program does not keep the computer from sleeping. To allow sleep on mains power too: whale login --allow-sleep"; "Certificate: expires 2027-12-24, renewed automatically before that".)
 
 The main JSON fields:
 
@@ -581,7 +581,7 @@ Since 0.5.0 a service has one more field, `direct`: how many computers are [conn
 When not logged in:
 
 ```json
-{"version":"0.5.0","enrolled":false,"online":false,"services":[],"agent":{"installed":false,"running":false,"scope":"user"},"autoUpdate":false}
+{"version":"0.6.0","enrolled":false,"online":false,"services":[],"agent":{"installed":false,"running":false,"scope":"user"},"autoUpdate":false}
 ```
 
 ### whale doctor
@@ -597,7 +597,7 @@ Checks layer by layer: the program, login, state file, certificate, background s
 
 ```console
 $ whale doctor
-✓ 程序：WhaleBridge 0.5.0 darwin arm64 go1.27.5
+✓ 程序：WhaleBridge 0.6.0 darwin arm64 go1.27.5
 ✓ 登录：已登录为 mini，门户 https://bridge.example.com
 ✓ 中继：relay.example.com:24443 可达，接受这台电脑的证书（TCP 18 ms，TLS 41 ms）
 ✓ 服务 ssh：端到端探测通过（中继 → 这台设备 → 127.0.0.1:22，19 ms），私有
@@ -701,7 +701,7 @@ whale version [--json]
 `-v` and `--version` do the same.
 
 ```json
-{"arch":"arm64","go":"go1.27.5","os":"darwin","revision":"","version":"0.5.0"}
+{"arch":"arm64","go":"go1.27.5","os":"darwin","revision":"","version":"0.6.0"}
 ```
 
 ## Environment variables

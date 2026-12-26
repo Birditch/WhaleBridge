@@ -37,8 +37,8 @@ What the statuses mean:
 | Migration from the 0.3 database, compatibility API for 0.3 clients | Done | Verified with a hand-built 0.3 database, on SQLite and on PostgreSQL; the official hub has been converted, but it had no computers yet, so converting computers and access ends has not been verified on real data |
 | User console and operator interface | Done | See the pages themselves; they only show real data returned by the API |
 | Control plane as a separate process | Planned | `directory` is the only interface between the engine and the control plane, see [architecture.md](../architecture.md) (in Chinese) |
-| Adjusting limits per account | Done, not released | An administrator sets the number of devices, the traffic and four more limits for one account, gives it a plan, and gives or takes back traffic packs; see the [operations manual (in Chinese)](../operations.md#给一个账号单独调) |
-| Plans and traffic packs, paid for through an epay (易支付) platform | Done, not released | What is sold and at what price is decided by the operator in `hub.yaml`; without a payment platform, administrators hand them out. **It has not been connected to a real platform**; see the [operations manual (in Chinese)](../operations.md#套餐流量包与收款) |
+| Adjusting limits per account | Done in 0.6.0 | An administrator sets the number of devices, the traffic and four more limits for one account, gives it a plan, and gives or takes back traffic packs; see the [operations manual (in Chinese)](../operations.md#给一个账号单独调) |
+| Plans and traffic packs, paid for through an epay (易支付) platform | Done in 0.6.0 | What is sold and at what price is decided by the operator in `hub.yaml`; without a payment platform, administrators hand them out. **It has not been connected to a real platform**; see the [operations manual (in Chinese)](../operations.md#套餐流量包与收款) |
 | Relay node registration and health-based scheduling | Planned | |
 | Paging and filtering the audit log | Planned | The API only has `limit` and gives at most the latest 500 entries; older ones have to be read from the database, see [operations.md](../operations.md) (in Chinese) |
 | An API that lists the templates | Planned | The templates are compiled into the command line program, and the hub has no API for them |
@@ -59,7 +59,7 @@ What the statuses mean:
 
 ### Distribution
 
-The status of the distribution channels is recorded separately in [releasing.md](../releasing.md) (in Chinese). In one sentence: 0.5.0 has been released, and all channels are available, with those for Windows being experimental; the programs carry no platform code signature.
+The status of the distribution channels is recorded separately in [releasing.md](../releasing.md) (in Chinese). In one sentence: 0.6.0 has been released, and all channels are available, with those for Windows being experimental; the programs carry no platform code signature.
 
 ## 2. Directions not yet implemented: assessment
 

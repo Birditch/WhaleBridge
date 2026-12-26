@@ -1,6 +1,6 @@
 # 自建中继
 
-本文是把中继搭在自己服务器上的最短步骤，对应 0.5.0。长期给别人用的门户，请看完整的 [operations.md](operations.md)。
+本文是把中继搭在自己服务器上的最短步骤，对应 0.6.0。长期给别人用的门户，请看完整的 [operations.md](operations.md)。
 
 命令按代码和模板整理，**没有在一台全新的服务器上逐条走过**。示例里的 `bridge.example.com`、`relay.example.com` 换成你自己的。
 
