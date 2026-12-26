@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"os/user"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -103,8 +104,20 @@ func StepDown(uid, gid int) error {
 	Elevate = func(cmd *exec.Cmd) {
 		cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: 0, Gid: 0, NoSetGroups: true}}
 	}
-	DropPrivilege = func(cmd *exec.Cmd) {
-		cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: uint32(uid), Gid: uint32(gid), Groups: []uint32{}}} //nolint:gosec // G115: uid and gid were validated non-zero positive Linux IDs
+	// A child cannot shed the real and saved identity this command kept:
+	// giving those up takes the rights it no longer acts with, and the kernel
+	// refuses. So a program that is to have none of them is started by
+	// setpriv, which gets those rights back the way a tool of the system does
+	// and gives up every one of them, the extra groups too, before it starts
+	// the program. Where there is no setpriv, the program runs as this command
+	// does, as it did up to 0.5.
+	DropPrivilege = nil
+	if tool := SystemBin("setpriv"); filepath.IsAbs(tool) {
+		DropPrivilege = func(cmd *exec.Cmd) {
+			cmd.Args = append([]string{tool, "--reuid", strconv.Itoa(uid), "--regid", strconv.Itoa(gid), "--clear-groups", "--", cmd.Path}, cmd.Args[1:]...)
+			cmd.Path = tool
+			Elevate(cmd)
+		}
 	}
 	return nil
 }

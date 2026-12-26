@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -36,7 +37,7 @@ func TestUnsaidScopeOutlastsTheStepDown(t *testing.T) {
 	t.Setenv("WHALE_SCOPE", "")
 	t.Setenv("WHALE_HOME", filepath.Join(root, "state"))
 	t.Cleanup(func() {
-		platform.UnitPlaces, platform.Elevate = places, nil
+		platform.UnitPlaces, platform.Elevate, platform.DropPrivilege = places, nil, nil
 		_ = syscall.Seteuid(0)
 		_ = syscall.Setegid(0)
 	})
@@ -79,7 +80,7 @@ func TestAdministratorActsAsTheService(t *testing.T) {
 	dir := filepath.Join(root, "state")
 	t.Setenv("WHALE_HOME", dir)
 	t.Cleanup(func() {
-		platform.Elevate = nil
+		platform.Elevate, platform.DropPrivilege = nil, nil
 		_ = syscall.Seteuid(0)
 		_ = syscall.Setegid(0)
 	})
@@ -120,6 +121,21 @@ func TestAdministratorActsAsTheService(t *testing.T) {
 	out, e := exec.Command("id", "-u").Output()
 	if e != nil || strings.TrimSpace(string(out)) != account.Uid {
 		t.Fatalf("其余的命令应当以服务账户运行：%q %v", out, e)
+	}
+	// A program that is only being tried out, a new version before it is put
+	// in place, gets nothing of the administrator: not the real identity this
+	// command kept, which it could take back, and none of its groups.
+	if platform.DropPrivilege == nil {
+		t.Skip("这台机器上没有 setpriv，试运行的程序和命令本身一个身份")
+	}
+	tried := exec.Command("/bin/cat", "/proc/self/status")
+	platform.DropPrivilege(tried)
+	out, e = tried.Output()
+	must(t, e)
+	four := func(id string) string { return id + "\t" + id + "\t" + id + "\t" + id + "\n" }
+	if status := string(out); !strings.Contains(status, "Uid:\t"+four(account.Uid)) || !strings.Contains(status, "Gid:\t"+four(account.Gid)) ||
+		!regexp.MustCompile(`(?m)^Groups:\s*$`).MatchString(status) {
+		t.Fatalf("试运行的程序应当只有服务账户的身份，没有附加组：\n%s", status)
 	}
 
 	// Uninstalling empties the directory. The account cannot take the
