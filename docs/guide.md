@@ -35,7 +35,7 @@
 
 ```sh
 go build -o whale ./cmd/whale
-./whale version          # 应当显示 WhaleBridge 0.5.0
+./whale version          # 应当显示 WhaleBridge 0.6.0
 mkdir -p ~/.local/bin && mv whale ~/.local/bin/whale
 ```
 
@@ -62,7 +62,7 @@ SHA-256 文件和程序来自同一个门户，它只能说明下载完整，不
 curl -fsSL https://raw.githubusercontent.com/Birditch/WhaleBridge/main/install.sh | sh
 ```
 
-加 `-s -- --version v0.5.0` 指定版本。从 0.4.0 起，脚本还会用 `ssh-keygen` 核对发布签名；签名不对就不安装，本机没有合适的 `ssh-keygen` 时会明确说明只核对了 SHA-256。
+加 `-s -- --version v0.6.0` 指定版本。从 0.4.0 起，脚本还会用 `ssh-keygen` 核对发布签名；签名不对就不安装，本机没有合适的 `ssh-keygen` 时会明确说明只核对了 SHA-256。
 
 安装脚本读取的环境变量：
 
@@ -77,8 +77,8 @@ curl -fsSL https://raw.githubusercontent.com/Birditch/WhaleBridge/main/install.s
 从 [Releases](https://github.com/Birditch/WhaleBridge/releases) 下载对应架构的包。适合服务器：后台服务属于整台机器，开机就运行，以没有特权的 `whalebridge` 账户运行。
 
 ```sh
-sudo apt-get install ./whalebridge_0.5.0_amd64.deb        # Debian、Ubuntu
-sudo dnf install ./whalebridge-0.5.0-1.x86_64.rpm         # Fedora、RHEL 系
+sudo apt-get install ./whalebridge_0.6.0_amd64.deb        # Debian、Ubuntu
+sudo dnf install ./whalebridge-0.6.0-1.x86_64.rpm         # Fedora、RHEL 系
 sudo whale --system login
 ```
 

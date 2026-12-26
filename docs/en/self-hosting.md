@@ -2,7 +2,7 @@
 
 > This is a translation of [the Chinese original](../self-hosting.md). Where the two differ, the Chinese text is the reference.
 
-This document gives the shortest steps for setting up the relay on your own server, for version 0.5.0. For a hub that serves other people over the long term, read the complete [operations.md (in Chinese)](../operations.md).
+This document gives the shortest steps for setting up the relay on your own server, for version 0.6.0. For a hub that serves other people over the long term, read the complete [operations.md (in Chinese)](../operations.md).
 
 The commands were compiled from the code and the templates. **They have not been walked through one by one on a fresh server.** Replace `bridge.example.com` and `relay.example.com` in the examples with your own.
 

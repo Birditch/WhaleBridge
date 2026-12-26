@@ -8,12 +8,12 @@
 
 ## 下载与校验
 
-以稳定版本 v0.5.0 为例。指定其他版本时，使用对应的完整标签和那个版本自带的说明。示例需要已经登录的 `gh`，也可以从 Release 页面下载同样的两个文件。
+以稳定版本 v0.6.0 为例。指定其他版本时，使用对应的完整标签和那个版本自带的说明。示例需要已经登录的 `gh`，也可以从 Release 页面下载同样的两个文件。
 
 ```sh
 set -eu
 umask 077
-tag=v0.5.0
+tag=v0.6.0
 pkg="whalebridge-$tag.tar.gz"
 mkdir "whalebridge-install-$tag"
 cd "whalebridge-install-$tag"
