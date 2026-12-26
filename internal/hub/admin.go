@@ -365,18 +365,30 @@ func (c *hubCall) listAudit() {
 	c.json(200, map[string]any{"entries": entries})
 }
 
-// listAllDevices returns every enrolled device with its owner for the
-// administrator console, omitting service addresses (which belong only to owners).
+// listAllDevices returns every enrolled device, or those of one account, with
+// its owner for the administrator console, omitting service addresses (which
+// belong only to owners).
 func (c *hubCall) listAllDevices() {
 	if !c.admin() {
 		return
+	}
+	owner, every := int64(0), true
+	if s := c.r.URL.Query().Get("account"); s != "" {
+		n, e := strconv.ParseInt(s, 10, 64)
+		if e != nil {
+			c.fail(refusal(422, "invalid", "account 请填账号的数字 ID。"))
+			return
+		}
+		owner, every = n, false
 	}
 	h := c.h
 	g := h.svc.Engine()
 	h.Mu.RLock()
 	list := make([]deviceCopy, 0, len(h.Devices))
 	for _, d := range h.Devices {
-		list = append(list, h.copyDevice(g, d))
+		if every || d.User == owner {
+			list = append(list, h.copyDevice(g, d))
+		}
 	}
 	h.Mu.RUnlock()
 	sortDevices(list)

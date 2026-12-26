@@ -176,7 +176,7 @@ func TestServiceTellsWhatChanged(t *testing.T) {
 
 // profileSeen is what the API shows of a device beyond what others see.
 type profileSeen struct {
-	ID           string
+	ID, Name     string
 	Owner        *ownerSeen
 	Facts, First *struct {
 		hubapi.Facts
@@ -257,6 +257,27 @@ func TestFirstFactsStay(t *testing.T) {
 	}
 	if code := r.do(bob, "GET", "/api/v1/devices/"+id, nil, nil); code != 404 {
 		t.Fatalf("别人的设备应当返回 404，得到 %d", code)
+	}
+	// Of one account alone when asked, and of one without devices none.
+	_, e = r.device(r.newKey(bob, "enroll"), "bobs", false)
+	must(t, e)
+	for account, want := range map[string]string{"": "bobs home laptop", "2001": "home laptop", "3002": "bobs", "1001": "", "4004": ""} {
+		if code := r.do(captain, "GET", "/api/v1/admin/devices?account="+account, nil, &all); code != 200 || all.Devices == nil {
+			t.Fatalf("只看账号 %q 的设备：%d %+v", account, code, all)
+		}
+		names := []string{}
+		for _, d := range all.Devices {
+			names = append(names, d.Name)
+		}
+		if slices.Sort(names); strings.Join(names, " ") != want {
+			t.Fatalf("账号 %q 应当有 %q，得到 %q", account, want, names)
+		}
+	}
+	if code := r.do(captain, "GET", "/api/v1/admin/devices?account=bob", nil, nil); code != 422 {
+		t.Fatalf("account 不是数字应当返回 422，得到 %d", code)
+	}
+	if code := r.do(alice, "GET", "/api/v1/admin/devices?account=2001", nil, nil); code != 403 {
+		t.Fatalf("普通账号问自己的也应当返回 403，得到 %d", code)
 	}
 	var one profileSeen
 	if code := r.do(captain, "GET", "/api/v1/admin/devices/"+id, nil, &one); code != 200 || one.ID != id || one.Facts == nil || one.Owner == nil || one.Called == nil {
