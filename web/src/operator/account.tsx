@@ -22,6 +22,8 @@ import { Acts, DeviceTable, PlanOf, TrafficCell } from './views'
 /** What people did and what became of the machines, in one list. */
 interface Entry extends Happening {
   source: 'audit' | 'event'
+  /** What the subject of an operation was called then. */
+  name: string
   by: { id: number; login: string } | null
 }
 
@@ -38,7 +40,6 @@ function Timeline({ u, users, devices, depth, deepen }: {
   const [source, setSource] = useState('all')
   const path = timelineOf(String(u.id))
   const entries = useSlot<{ entries: Entry[] }>(path + depth).data?.entries
-  const who = (id: number) => users.find((x) => x.id === id)?.login ?? 'ID ' + id
 
   const cells = (e: Entry): ReactNode[] => {
     const origin = e.origin ? <code key="from">{e.origin}</code> : '–'
@@ -57,10 +58,10 @@ function Timeline({ u, users, devices, depth, deepen }: {
       ]
     // Nobody has to be told that the page of an account is about that account.
     const about = aboutOf(e.kind, e.detail)
-    const own = about.what === 'account' ? about.id === u.id : e.kind === 'login' && e.detail === u.login
+    const own = about.what === 'account' ? about.id === u.id : e.by?.id === u.id && e.detail === u.login
     return [
       auditActionOf(e.kind, locale) ?? <code>{e.kind}</code>,
-      own ? (about.what === 'account' && about.bytes ? size(about.bytes) : '–') : <Subject key="on" e={{ action: e.kind, subject: e.detail }} who={who} devices={devices} />,
+      own ? (about.what === 'account' && about.bytes ? size(about.bytes) : '–') : <Subject key="on" e={{ action: e.kind, subject: e.detail, name: e.name }} who={(id) => users.find((x) => x.id === id)?.login} devices={devices} />,
       !e.by ? '–' : e.by.id === u.id ? t.timelineSelf : <a key="who" href={toAccount(e.by.id)}>{e.by.login || 'ID ' + e.by.id}</a>,
       origin,
       time(e.at),

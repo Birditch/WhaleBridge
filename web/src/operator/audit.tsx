@@ -11,43 +11,48 @@ export function auditActionOf(action: string, locale: Locale = DEFAULT_LOCALE): 
   return Object.hasOwn(table, action) ? (table[action] ?? null) : null
 }
 
-/** What an entry is about, as text. An account goes by its name. */
-export function auditSubject(e: { action: string; subject: string }, who: (id: number) => string): string {
-  const a = aboutOf(e.action, e.subject)
-  return a.what === 'account' ? who(a.id) + (a.bytes ? ' · ' + size(a.bytes) : '') : a.what === 'text' ? a.text : a.id
+/** A name, and under it the number it goes by in the records, which stays the same when the name changes. */
+const Named = ({ name, id, href }: { name: string | undefined; id: string; href?: string }) => {
+  const shown = name || <code>{id}</code>
+  return (
+    <>
+      {href ? <a href={href}>{shown}</a> : shown}
+      {name && (
+        <small>
+          <code>{id}</code>
+        </small>
+      )}
+    </>
+  )
 }
 
-/** The same, leading to the page of the account or the device. Of what is gone only the number is left. */
+/**
+ * What an entry is about, leading to the page of the account or the device. It
+ * goes by the name it had then. A record from before names were kept has none:
+ * then the name it has now has to do, or the number.
+ */
 export function Subject({ e, who, devices = [] }: {
-  e: { action: string; subject: string }
-  who: (id: number) => string
+  e: { action: string; subject: string; name: string }
+  who: (id: number) => string | undefined
   devices?: Device[]
 }) {
   const a = aboutOf(e.action, e.subject)
-  if (a.what === 'account')
-    return (
-      <>
-        <a href={toAccount(a.id)}>{who(a.id)}</a>
-        {a.bytes && ' · ' + size(a.bytes)}
-      </>
-    )
-  if (a.what === 'device') {
-    const d = devices.find((d) => d.id === a.id)
-    return <a href={toDevice(a.id)}>{d ? d.name : <code>{a.id}</code>}</a>
+  switch (a.what) {
+    case 'account':
+      return (
+        <>
+          <Named name={e.name || who(a.id)} id={'ID ' + a.id} href={toAccount(a.id)} />
+          {a.bytes && size(a.bytes)}
+        </>
+      )
+    case 'device':
+      return <Named name={e.name || devices.find((d) => d.id === a.id)?.name} id={a.id} href={toDevice(a.id)} />
+    case 'service': {
+      const d = devices.find((d) => d.services.some((s) => s.id === a.id))
+      const s = d?.services.find((s) => s.id === a.id)
+      return <Named name={e.name || (d && s && `${d.name}/${s.name}`)} id={a.id} href={d && toDevice(d.id)} />
+    }
+    case 'text':
+      return a.text ? <Named name={e.name} id={a.text} /> : '–'
   }
-  if (a.what === 'service') {
-    const d = devices.find((d) => d.services.some((s) => s.id === a.id))
-    const s = d?.services.find((s) => s.id === a.id)
-    return d && s ? (
-      <>
-        {s.name}
-        <small>
-          <a href={toDevice(d.id)}>{d.name}</a>
-        </small>
-      </>
-    ) : (
-      <code>{a.id}</code>
-    )
-  }
-  return a.text ? <code>{a.text}</code> : '–'
 }

@@ -5,6 +5,7 @@ import { useMemo, useState, type ReactNode } from 'react'
 import { OPERATOR_MESSAGES } from '@/i18n/operator'
 import { useMessages, useSharedI18n } from '@/i18n/use-i18n'
 import { now } from '@/lib/api'
+import { aboutOf } from '@/lib/audit'
 import { currentLocale } from '@/lib/browser'
 import { ago, day, ms, num, size, time } from '@/lib/format'
 import { limitName, limitValue, LIMITS } from '@/lib/billing'
@@ -13,7 +14,7 @@ import { toAccount, toDevice } from '@/lib/routes'
 import { Blank, Fact, LoadMore, On, Pending, Points, Stale, Table, Title } from '@/hub/pieces'
 import { ask, call, done, useMe, useSlot } from '@/hub/store'
 import { adjust, givePack } from './adjust'
-import { auditActionOf, auditSubject, Subject } from './audit'
+import { auditActionOf, Subject } from './audit'
 import { ALL, AUDIT, OVERVIEW, toUser, USERS, type Owned, type User, type Users } from './data'
 import { Lookup } from './lookup'
 
@@ -489,9 +490,12 @@ interface Entry {
   action: string
   user: number
   subject: string
+  /** What the subject was called then. Empty in older records, and where the subject is a name itself. */
+  name: string
   origin: string
   at: string
 }
+
 function auditCategory(action: string): string {
   if (action === 'login' || action === 'logout' || action.startsWith('login.') || action.startsWith('cli.')) return 'auth'
   if (action.startsWith('device.')) return 'device'
@@ -523,22 +527,21 @@ export function AuditView({ depth, deepen }: { depth: number; deepen: (depth: nu
     return entries.filter((e) => {
       if (cat !== 'all' && auditCategory(e.action) !== cat) return false
       if (!q) return true
-      const actor = userMap.get(e.user) ?? `ID ${e.user}`
-      const actionLabel = auditActionOf(e.action, locale) ?? e.action
-      return (
-        actor.toLowerCase().includes(q) ||
-        e.subject.toLowerCase().includes(q) ||
-        auditSubject(e, (id) => userMap.get(id) ?? '').toLowerCase().includes(q) ||
-        e.origin.toLowerCase().includes(q) ||
-        e.action.toLowerCase().includes(q) ||
-        actionLabel.toLowerCase().includes(q)
-      )
+      const about = aboutOf(e.action, e.subject)
+      return [
+        userMap.get(e.user) ?? `ID ${e.user}`,
+        e.name,
+        e.subject,
+        about.what === 'account' ? (userMap.get(about.id) ?? '') : '',
+        e.origin,
+        e.action,
+        auditActionOf(e.action, locale) ?? '',
+      ].some((x) => x.toLowerCase().includes(q))
     })
   }, [entries, query, cat, userMap, locale])
 
   // Wait for both AUDIT and USERS on first paint so actor logins never flicker as raw "ID 1001".
   if (!entries || (!users && !usersSlot.error)) return <Waiting title={t.tabs.audit} path={entries ? USERS : path} />
-  const who = (id: number) => userMap.get(id) || 'ID ' + id
 
   return (
     <>
@@ -573,9 +576,9 @@ export function AuditView({ depth, deepen }: { depth: number; deepen: (depth: nu
                   cells: [
                     auditActionOf(e.action, locale) ?? <code>{e.action}</code>,
                     <a key="who" href={toAccount(e.user)}>
-                      {who(e.user)}
+                      {userMap.get(e.user) || 'ID ' + e.user}
                     </a>,
-                    <Subject key="on" e={e} who={who} />,
+                    <Subject key="on" e={e} who={(id) => userMap.get(id)} />,
                     <code key="from">{e.origin}</code>,
                     time(e.at),
                   ],
