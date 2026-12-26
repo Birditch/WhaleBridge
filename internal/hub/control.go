@@ -328,6 +328,7 @@ func (h *Hub) retire(who holder, route string, t *tunnel.Tunnel) {
 	}
 	delete(h.totals, route)
 	delete(h.dirty, route)
+	delete(h.reports, route)
 	if t != nil {
 		delete(h.marks, t)
 	}

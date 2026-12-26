@@ -126,33 +126,49 @@ func (h *Hub) restoreTraffic(now time.Time) error {
 			return e
 		}
 	}
-	return nil
+	return h.restoreReports()
 }
 
 // trafficBatch is how many services are written down in one transaction.
 const trafficBatch = 100
 
+// owing is what is to be written down of one service.
+type owing struct {
+	entries map[stretchKey]entry
+	marks   []directMark // nil when they have not changed
+}
+
 // keepTraffic writes down every stretch that has gained something, and lets go
-// of those that are over and written.
+// of those that are over and written. What a device's report was counted up to
+// goes with the bytes it brought, in one change: with only one of the two
+// written, the next report would be counted twice or not at all.
 func (h *Hub) keepTraffic(now time.Time) {
 	// One round at a time: an older value must not overwrite a newer one.
 	h.booking.Lock()
 	defer h.booking.Unlock()
-	due := map[string]map[stretchKey]entry{}
+	due := map[string]*owing{}
+	of := func(service string) *owing {
+		if due[service] == nil {
+			due[service] = &owing{entries: map[stretchKey]entry{}}
+		}
+		return due[service]
+	}
 	h.Mu.RLock()
 	for k, b := range h.buckets {
 		if b.entry != b.kept {
-			if due[k.service] == nil {
-				due[k.service] = map[stretchKey]entry{}
-			}
-			due[k.service][k] = b.entry
+			of(k.service).entries[k] = b.entry
+		}
+	}
+	for service, r := range h.reports {
+		if !slices.Equal(r.marks, r.kept) {
+			of(service).marks = slices.Clone(r.marks)
 		}
 	}
 	h.Mu.RUnlock()
 	for batch := range slices.Chunk(slices.Sorted(maps.Keys(due)), trafficBatch) {
 		if h.Store.tx(func(run func(string, ...any) error) error {
 			for _, service := range batch {
-				for k, b := range due[service] {
+				for k, b := range due[service].entries {
 					if e := run("INSERT INTO "+spans[k.span].table+` (service, at, uid, device, device_name, service_name, up, down, streams, direct_up, direct_down)
  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
  ON CONFLICT (service, at) DO UPDATE SET device_name = excluded.device_name, service_name = excluded.service_name, up = excluded.up, down = excluded.down,
@@ -161,6 +177,9 @@ func (h *Hub) keepTraffic(now time.Time) {
 						return e
 					}
 				}
+				if e := keepMarks(run, service, due[service].marks); e != nil {
+					return e
+				}
 			}
 			return nil
 		}) != nil {
@@ -168,10 +187,13 @@ func (h *Hub) keepTraffic(now time.Time) {
 		}
 		h.Mu.Lock()
 		for _, service := range batch {
-			for k, b := range due[service] {
+			for k, b := range due[service].entries {
 				if cur := h.buckets[k]; cur != nil {
 					cur.kept = b
 				}
+			}
+			if cur := h.reports[service]; cur != nil && due[service].marks != nil {
+				cur.kept = due[service].marks
 			}
 		}
 		h.Mu.Unlock()
@@ -226,6 +248,7 @@ func (h *Hub) pruneTraffic(now time.Time) {
 	for i := range spans {
 		_ = h.Store.Exec("DELETE FROM "+spans[i].table+" WHERE at < ?", now.Add(-spans[i].keep).Unix())
 	}
+	_ = h.Store.Exec("DELETE FROM wb_direct WHERE service NOT IN (SELECT id FROM wb_services)")
 }
 
 // booked is the holder of a route that carries streams, and whether it is to

@@ -197,6 +197,12 @@ func (m *deviceCall) snapshot() (deviceCopy, bool) {
 // status tells a device what the hub knows about it and about what it offers.
 func (m *deviceCall) status() {
 	h := m.h
+	// What it says of itself on the way is taken in when it can be read. The
+	// question is answered either way: it is what a device lives by.
+	var in hubapi.StatusReport
+	if json.Unmarshal(m.body, &in) == nil {
+		h.heard(m.device, in, time.Now())
+	}
 	cp, ok := m.snapshot()
 	if !ok {
 		m.fail(errDeviceGone)

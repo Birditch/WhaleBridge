@@ -27,6 +27,7 @@
 //	machine.go     a signed-in computer: its key, its certificate, its requests to the hub
 //	files.go       the files this program owns, and clearing them away
 //	fleet.go       the connections to the relay, one engine for each service
+//	carried.go     what went over direct connections, counted for the hub
 //	daemon.go      the background process
 //	status.go      what this computer is doing, as whale status shows it
 //	update.go      taking a new version, and going back when it does not work

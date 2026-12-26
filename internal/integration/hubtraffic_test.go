@@ -2,14 +2,19 @@ package integration
 
 import (
 	"bytes"
+	"context"
 	"fmt"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
+	"whalebridge/internal/agent"
 	"whalebridge/internal/hub"
+	"whalebridge/internal/hubapi"
 )
 
 // movedSeen is what one line of an answer about traffic says.
@@ -361,5 +366,151 @@ func TestTrafficIsPruned(t *testing.T) {
 		if n != 1 || left != "s-kept" {
 			t.Fatalf("%s 应当只清掉超过保留期的：剩 %d 行（%s）", table, n, left)
 		}
+	}
+}
+
+// TestDirectReportsAreCountedOnce: what a device says it moved directly is a
+// count since its process started. The hub adds what is new of it, whatever is
+// said twice, late, or by the next process, and keeps it apart from the
+// traffic it counted itself and from the quota.
+func TestDirectReportsAreCountedOnce(t *testing.T) {
+	r := hubStage(t, func(c *hub.Config) { c.Limits.Quota = 1000 })
+	alice, bob := browser(), browser()
+	r.signIn(alice, 2001, "alice", "")
+	r.signIn(bob, 3002, "bob", "")
+	home, e := r.device(r.newKey(alice, "enroll"), "home", false)
+	must(t, e)
+	a, e := r.offer(home, "tcp", "echo", "")
+	must(t, e)
+	theirs, e := r.device(r.newKey(bob, "enroll"), "theirs", false)
+	must(t, e)
+	b, e := r.offer(theirs, "tcp", "echo", "")
+	must(t, e)
+	echo := a.Seen.ID
+	first, second := "boot-0123456789ab", "boot-ba9876543210"
+	tell := func(boot, service string, up, down int64) {
+		t.Helper()
+		_, e := home.Report(context.Background(), hubapi.StatusReport{Direct: &hubapi.DirectReport{Boot: boot, Services: []hubapi.DirectBytes{{ID: service, Up: up, Down: down}}}})
+		must(t, e)
+	}
+	expect := func(when string, up, down int64) {
+		t.Helper()
+		r.hub.Settle(r.relay.Engine(), false)
+		for _, span := range []string{"hour", "day"} {
+			if v := r.trafficOf(alice, "/api/v1/traffic", "span", span); v.Totals != (movedSeen{DirectUp: up, DirectDown: down}) {
+				t.Fatalf("%s：按 %s 查应当只有直连 %d/%d，得到 %+v", when, span, up, down, v.Totals)
+			}
+		}
+	}
+	tell(first, echo, 5000, 700)
+	expect("第一次报告", 5000, 700)
+	tell(first, echo, 5000, 700)
+	expect("同样的数再报一次", 5000, 700)
+	tell(first, echo, 6000, 700)
+	expect("接着数", 6000, 700)
+	tell(first, echo, 5500, 600)
+	expect("晚到的旧报告", 6000, 700)
+	// The hub starts again and still knows how far it had counted.
+	r.restart(nil)
+	tell(first, echo, 6100, 700)
+	expect("门户重新启动之后", 6100, 700)
+	// The next process begins at nothing, and the last word of the one before
+	// may come after its first.
+	tell(second, echo, 10, 20)
+	expect("设备重新启动之后", 6110, 720)
+	tell(first, echo, 6105, 700)
+	expect("上一个进程的最后一次报告", 6115, 720)
+	tell(second, echo, 11, 20)
+	expect("新的进程接着数", 6116, 720)
+	// What makes no sense, and what is not this device's to say, is left out.
+	tell(second, echo, -5, math.MinInt64)
+	tell("short", echo, 900, 900)
+	tell(second, b.Seen.ID, 900, 900)
+	tell(second, "s-unknown", 900, 900)
+	expect("不对的报告", 6116, 720)
+	if v := r.trafficOf(bob, "/api/v1/traffic"); v.Totals != (movedSeen{}) {
+		t.Fatalf("一台设备不应能替别人的服务报告：%+v", v.Totals)
+	}
+	// Six times the quota, and none of it counts.
+	if n := r.usage(2001); n != 0 || r.hub.Refusal(echo) != 0 {
+		t.Fatalf("直连的流量不应计入额度：用量 %d", n)
+	}
+	if s, _ := r.serviceOf(alice, echo); s.Traffic.Up != 0 || s.Traffic.Down != 0 {
+		t.Fatalf("服务的流量累计里不应有直连的：%+v", s.Traffic)
+	}
+	// A number nobody can have moved is not believed whole.
+	tell(second, echo, math.MaxInt64, math.MaxInt64)
+	r.hub.Settle(r.relay.Engine(), false)
+	if v := r.trafficOf(alice, "/api/v1/traffic"); v.Totals.DirectUp != 4<<40 || v.Totals.DirectDown != 4<<40 {
+		t.Fatalf("一个小时里报告的流量应当有上限：%+v", v.Totals)
+	}
+}
+
+// TestDirectBytesAreReported: the service of a computer tells the hub what
+// went over direct connections, across engines that come and go, and once
+// more as it ends.
+func TestDirectBytesAreReported(t *testing.T) {
+	r := hubStage(t, nil)
+	meets(t)
+	ada := browser()
+	r.signIn(ada, 7, "ada", "")
+	key := r.newKey(ada, "enroll")
+	home, e := r.device(key, "home", false)
+	must(t, e)
+	office, e := r.device(key, "office", false)
+	must(t, e)
+	_, e = r.offer(home, "tcp", "echo", "")
+	must(t, e)
+	// serve is one process of the service: a keeper with a count of its own.
+	serve := func() *agent.Keeper {
+		k := agent.NewKeeper(home, true, filepath.Join(r.root, "whale"), false)
+		k.Fleet = r.run(home)
+		k.Fleet.Carried = k.Carried
+		return k
+	}
+	k := serve()
+	id := r.ready(home, "echo").ID
+	r.run(office)
+	local, e := r.reach(office, "home/echo")
+	must(t, e)
+	way := r.way()
+	eventually(t, directNow(way))
+	payload := bytes.Repeat([]byte("straight-across "), 20000)
+	size := int64(len(payload))
+	moved := func(when string, least int64) movedSeen {
+		t.Helper()
+		if _, stop := k.Consult(context.Background(), time.Now(), true); stop {
+			t.Fatal("报告流量不应让服务停下")
+		}
+		r.hub.Settle(r.relay.Engine(), false)
+		v := r.trafficOf(ada, "/api/v1/traffic", "service", id)
+		if v.Totals.DirectUp < least || v.Totals.DirectUp > least+least/10 || v.Totals.DirectDown < least || v.Totals.Up != 0 || v.Totals.Down != 0 {
+			t.Fatalf("%s：直连的流量应当在 %d 字节上下，经中继的应当是 0：%+v", when, least, v.Totals)
+		}
+		return v.Totals
+	}
+	must(t, call(local, payload))
+	was := moved("第一次", size)
+	if again := moved("没有新流量", size); again != was {
+		t.Fatalf("没有新流量时再报告一次，数字不应变：%+v 之后 %+v", was, again)
+	}
+	// Paused and resumed: another engine, and the same count.
+	k.Fleet.Apply(home.State.Services, map[string]bool{id: true})
+	was = moved("暂停之后", size)
+	k.Fleet.Apply(home.State.Services, nil)
+	eventually(t, func() bool { return directNow(way)() && call(local, payload) == nil })
+	moved("恢复之后", 2*size)
+
+	// The service ends with something left to say, and the next one begins.
+	must(t, call(local, payload))
+	k.Fleet.Close()
+	k.Farewell(context.Background())
+	k = serve()
+	r.ready(home, "echo")
+	moved("服务重新启动之后", 3*size)
+	eventually(t, func() bool { return directNow(way)() && call(local, payload) == nil })
+	moved("新的进程接着数", 4*size)
+	if n := r.usage(7); n != 0 {
+		t.Fatalf("直连的流量不计入额度，却记了 %d 字节", n)
 	}
 }

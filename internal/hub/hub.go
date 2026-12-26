@@ -128,7 +128,8 @@ type Hub struct {
 	packs    map[int64][]*trafficPack // traffic beyond the month's allowance, per account, soonest to end first
 	spent    map[string]bool          // packs whose use has changed since it was written down
 	buckets  map[stretchKey]*stretch  // traffic of the hour and the day it is now, see traffic.go
-	booking  sync.Mutex               // held while buckets are written down
+	reports  map[string]*reported     // what devices said went over direct connections, per service, see direct.go
+	booking  sync.Mutex               // held while the two are written down
 
 	web      *http.Server
 	site     *webui.Site            // the pages
@@ -217,8 +218,8 @@ func openHub(cfg *hubSettings, relay *tunnel.Settings, dir string, svc *tunnel.S
 		links: map[string]string{}, hosts: map[string]string{},
 		totals: map[string]hubCount{}, marks: map[*tunnel.Tunnel]hubCount{}, dirty: map[string]bool{},
 		Usage: map[int64]int64{}, Owed: map[int64]bool{}, capped: map[int64]bool{}, packs: map[int64][]*trafficPack{}, spent: map[string]bool{},
-		buckets: map[stretchKey]*stretch{},
-		Flows:   map[string]hubFlow{}, Grants: map[string]*hubGrant{}, Polls: map[string]*hubGrant{}, Tickets: map[string]*Ticket{},
+		buckets: map[stretchKey]*stretch{}, reports: map[string]*reported{},
+		Flows: map[string]hubFlow{}, Grants: map[string]*hubGrant{}, Polls: map[string]*hubGrant{}, Tickets: map[string]*Ticket{},
 		Replays: map[string]time.Time{}, passes: map[string]*hubPass{}, probing: map[string]bool{},
 		keyHits: map[string]keyHit{}, dlByIP: map[string]int{}, stop: make(chan struct{}),
 		since: time.Now().UTC()}

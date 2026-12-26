@@ -180,9 +180,15 @@ type StatusSeen struct {
 	} `json:"plan"`
 }
 
+// Status asks the hub what it has of this computer.
 func (m *Machine) Status(ctx context.Context) (*StatusSeen, error) {
+	return m.Report(ctx, hubapi.StatusReport{})
+}
+
+// Report is Status with what the service has to tell the hub on the way.
+func (m *Machine) Report(ctx context.Context, r hubapi.StatusReport) (*StatusSeen, error) {
 	v := &StatusSeen{}
-	if e := m.Call(ctx, "/api/v1/device/status", nil, v); e != nil {
+	if e := m.Call(ctx, "/api/v1/device/status", r, v); e != nil {
 		return nil, e
 	}
 	return v, nil
