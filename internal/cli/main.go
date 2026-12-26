@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/signal"
 	"slices"
+	"strings"
 	"syscall"
 
 	"whalebridge/internal/agent"
@@ -129,7 +130,7 @@ func Execute(args []string) error {
 	}
 	switch cmd := args[0]; {
 	case cmd == "--version" || cmd == "-v":
-		fmt.Println(version.Banner())
+		showVersion()
 		return nil
 	case cmd == "version":
 		f := flag.NewFlagSet("version", flag.ContinueOnError)
@@ -140,7 +141,7 @@ func Execute(args []string) error {
 		if *asJSON {
 			return emit(versionInfo())
 		}
-		fmt.Println(version.Banner())
+		showVersion()
 		return nil
 	case cmd == "help" || cmd == "--help" || cmd == "-h":
 		if len(args) > 1 {
@@ -265,6 +266,21 @@ func byHand(args []string) error {
 		return tunnel.Run(ctx, s, *path, *container)
 	}
 	return &misread{"", usageText}
+}
+
+// showVersion prints which version this is. Installers, the scripts that
+// release and deploy, and an earlier version about to be replaced by this one
+// run "whale version" in whatever environment the person is in, and take the
+// line apart. So what the environment asks of every program does not count
+// here: the line has a style where a terminal shows it, or where this very
+// command was told so.
+func showVersion() {
+	line := version.Banner()
+	if term.Asked == term.Always || platform.Terminal(os.Stdout) {
+		p, name := term.For(os.Stdout), "WhaleBridge "+version.Current
+		line = p.Bold(name) + p.Dim(strings.TrimPrefix(line, name))
+	}
+	fmt.Println(line)
 }
 
 // ExitStatus turns the outcome of a command into the exit status of the

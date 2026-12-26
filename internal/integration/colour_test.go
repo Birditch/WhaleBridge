@@ -110,14 +110,22 @@ func TestProgramsReadNoColour(t *testing.T) {
 			t.Fatalf("whale %s 是给程序读的，不应有颜色：%q", strings.Join(args, " "), out)
 		}
 	}
-	// The installers and an update of an earlier version ask a program which
-	// one it is, in the environment of whoever runs them, and read the first
-	// two words of the answer.
+	// The installers, the deploy script and an update of an earlier version ask
+	// a program which one it is, in the environment of whoever runs them, and
+	// take the answer apart. An address is taken as it is printed.
 	term.Asked = ""
-	t.Setenv("FORCE_COLOR", "1")
-	if _, out, _ := typed(t, "version"); !strings.HasPrefix(out, "WhaleBridge "+version.Current+" ") {
-		t.Fatalf("版本那一行的头两个词应当原样可读：%q", out)
+	for name, value := range map[string]string{"FORCE_COLOR": "1", "CLICOLOR_FORCE": "1", "WHALE_COLOR": "always"} {
+		t.Setenv(name, value)
+		for _, args := range [][]string{{"version"}, {"--version"}} {
+			if _, out, _ := typed(t, args...); out != version.Banner()+"\n" {
+				t.Fatalf("环境里有 %s 时，别的程序读到的版本也应当是原样的：%q", name, out)
+			}
+		}
 	}
+	if out, _ := inColour(t, "version"); !strings.HasPrefix(out, "\x1b[1mWhaleBridge "+version.Current+"\x1b[0m\x1b[2m ") {
+		t.Fatalf("写明 --color=always 时版本应当有样式：%q", out)
+	}
+	t.Setenv("FORCE_COLOR", "1")
 	// What the service says as it ends is in its log.
 	if _, _, said := typed(t, "daemon", "extra"); strings.Contains(said, "\x1b") || said == "" {
 		t.Fatalf("后台服务的话会进日志，不应有颜色：%q", said)
