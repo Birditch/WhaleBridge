@@ -642,8 +642,11 @@ td.n {
   .events th:nth-child(1) {
     width: 17%;
   }
-  .events th:nth-last-child(2) {
+  .events:not(.short) th:nth-last-child(2) {
     width: 156px;
+  }
+  .short th:last-child {
+    width: 180px;
   }
   .around th:nth-child(3) {
     width: 20%;
