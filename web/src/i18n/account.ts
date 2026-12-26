@@ -4,8 +4,9 @@ import type { Locale } from '@/lib/locale'
 export interface AccountMessages {
   tabDevices: string
   tabKeys: string
+  tabBilling: string
   adminPortalLink: string
-  titles: { list: string; device: string; service: string; keys: string }
+  titles: { list: string; device: string; service: string; keys: string; billing: string }
   backToDevices: string
   missingTitle: (what: string) => string
   missingBody: string
@@ -19,8 +20,12 @@ export interface AccountMessages {
   usageQuotaAria: string
   usageQuotaHint: string
   usageUnlimitedHint: string
+  usageSpare: (left: string) => string
+  usageMore: string
   quotaExhaustedTitle: string
   quotaExhaustedBody: string
+  quotaOnPacksTitle: string
+  quotaOnPacksBody: (left: string) => string
   svcColName: string
   svcColState: string
   svcColWho: string
@@ -209,14 +214,80 @@ export interface AccountMessages {
   dlgDropKeyTitle: (name: string) => string
   dlgDropKeyPoints: [string, string, string]
   toastKeyRevoked: string
+  haveHeading: string
+  haveNoPlan: string
+  haveNoPlanBody: string
+  haveUntil: (date: string, left: string) => string
+  haveForGood: string
+  haveAlone: (names: string) => string
+  havePack: (left: string) => string
+  havePackBody: (all: string, date: string) => string
+  limitUsed: (used: string, max: string) => string
+  buyHeading: string
+  buyIntro: string
+  buyNothing: string
+  offerHeading: string
+  offerClosed: string
+  offerClosedEmpty: string
+  planPerMonth: string
+  planInstead: (value: string) => string
+  planRest: string
+  planYours: string
+  planYoursForGood: string
+  planBuyBtn: string
+  planRenewBtn: string
+  planSwitchBtn: string
+  buyAria: (what: string, name: string) => string
+  packsHeading: string
+  packsIntro: string
+  packBody: (size: string, days: number) => string
+  packUseless: string
+  dlgBuyTitle: (name: string) => string
+  dlgRenewTitle: (name: string) => string
+  dlgSwitchTitle: (name: string) => string
+  dlgBuyMonths: string
+  months: (n: number) => string
+  dlgBuyChannel: string
+  dlgBuyTotal: string
+  dlgBuyYes: string
+  dlgBuyGateway: string
+  ruleNew: string
+  ruleRenew: (name: string, date: string) => string
+  ruleSwitch: (from: string, to: string) => string
+  ruleGone: (from: string, to: string) => string
+  ruleAlone: (names: string) => string
+  rulePack: (days: number) => [string, string]
+  payOpeningTitle: string
+  payOpeningBody: string
+  payOpeningBtn: string
+  payBadAddress: string
+  backWaitingTitle: string
+  backWaitingBody: string
+  backPaidTitle: string
+  backPaidPlan: (title: string) => string
+  backPaidPack: (title: string) => string
+  backLateTitle: string
+  backLateBody: string
+  backLateBtn: string
+  backLostTitle: string
+  backLostBody: string
+  ordersHeading: string
+  ordersNone: string
+  ordersColWhat: string
+  ordersColAmount: string
+  ordersColState: string
+  ordersColTime: string
+  ordersPaidAt: (at: string) => string
+  ordersPendingNote: string
 }
 
 export const ACCOUNT_MESSAGES: Record<Locale, AccountMessages> = {
   zh: {
     tabDevices: '设备与服务',
     tabKeys: 'API 密钥',
+    tabBilling: '套餐与用量',
     adminPortalLink: '管理后台',
-    titles: { list: '设备与服务', device: '设备', service: '服务', keys: 'API 密钥' },
+    titles: { list: '设备与服务', device: '设备', service: '服务', keys: 'API 密钥', billing: '套餐与用量' },
     backToDevices: '设备与服务',
     missingTitle: (what) => '找不到' + what,
     missingBody: '它可能已被移除，或者不属于你的账号。',
@@ -230,8 +301,12 @@ export const ACCOUNT_MESSAGES: Record<Locale, AccountMessages> = {
     usageQuotaAria: '本月流量用量',
     usageQuotaHint: '收发合计，每月按 UTC 重新计算',
     usageUnlimitedHint: '收发合计，没有额度限制',
+    usageSpare: (left) => `另有流量包，还剩 ${left}`,
+    usageMore: '查看套餐与用量',
     quotaExhaustedTitle: '本月的流量额度已经用完',
     quotaExhaustedBody: '全部服务停止转发，下个月（按 UTC 计算）自动恢复。设备的登录不受影响。',
+    quotaOnPacksTitle: '本月的流量额度已经用完，正在用流量包',
+    quotaOnPacksBody: (left) => `流量包还剩 ${left}，服务照常能用。流量包也用完之后，全部服务停止转发，下个月（按 UTC 计算）自动恢复。`,
     svcColName: '服务',
     svcColState: '状态',
     svcColWho: '谁能访问',
@@ -451,12 +526,78 @@ export const ACCOUNT_MESSAGES: Record<Locale, AccountMessages> = {
     dlgDropKeyTitle: (name) => `吊销密钥“${name}”？`,
     dlgDropKeyPoints: ['使用它的脚本和程序立即失去权限。', '用它登录过的设备不受影响。', '无法撤销。'],
     toastKeyRevoked: '密钥已吊销',
+    haveHeading: '你现在有的',
+    haveNoPlan: '没有套餐',
+    haveNoPlanBody: '你用的是这里每个账号都有的额度。',
+    haveUntil: (date, left) => `到 ${date} 为止，还有 ${left}。`,
+    haveForGood: '长期有效，由管理员开通。',
+    haveAlone: (names) => `管理员给你单独设了：${names}。`,
+    havePack: (left) => `流量包，还剩 ${left}`,
+    havePackBody: (all, date) => `一共 ${all}，${date} 到期。`,
+    limitUsed: (used, max) => `${used} / ${max}`,
+    buyHeading: '可以买的套餐',
+    buyIntro: '按月买，付款确认后马上生效，到期不会自动扣款。到期后回到每个账号都有的额度，已经登录的设备都留着。',
+    buyNothing: '现在没有可以买的套餐和流量包。',
+    offerHeading: '这里有的套餐',
+    offerClosed: '这里不能在网上买套餐和流量包。想要的话，请联系管理这个门户的人，由管理员给你开通。',
+    offerClosedEmpty: '这里不能在网上买套餐和流量包。需要更多额度的话，请联系管理这个门户的人。',
+    planPerMonth: ' / 月',
+    planInstead: (value) => `没有套餐时：${value}`,
+    planRest: '其他的和没有套餐时一样。',
+    planYours: '你现在的套餐',
+    planYoursForGood: '你长期拥有这个套餐，不用再买。',
+    planBuyBtn: '购买',
+    planRenewBtn: '续费',
+    planSwitchBtn: '换成这个套餐',
+    buyAria: (what, name) => `${what}：${name}`,
+    packsHeading: '流量包',
+    packsIntro: '每月的额度用完之后，接着用流量包。这个月没用完的，下个月还能用，到期为止。',
+    packBody: (size, days) => `${size}，买后 ${days} 天内有效。`,
+    packUseless: '你现在的流量没有上限，用不到流量包。',
+    dlgBuyTitle: (name) => `购买“${name}”`,
+    dlgRenewTitle: (name) => `续费“${name}”`,
+    dlgSwitchTitle: (name) => `换成“${name}”`,
+    dlgBuyMonths: '买几个月',
+    months: (n) => `${n} 个月`,
+    dlgBuyChannel: '用什么付款',
+    dlgBuyTotal: '一共',
+    dlgBuyYes: '去付款',
+    dlgBuyGateway: '接下来会打开支付平台的页面，付完款会回到这里。',
+    ruleNew: '付款确认后马上生效，从那时算起。',
+    ruleRenew: (name, date) => `你的“${name}”到 ${date} 为止，这次买的月数接在后面。`,
+    ruleSwitch: (from, to) => `付款确认后马上换成“${to}”。“${from}”剩下的时间不会作废，按两个套餐的价钱折算成“${to}”的时间，加在后面。`,
+    ruleGone: (from, to) => `你的“${from}”是长期有效的。换成“${to}”之后它就没有了，“${to}”到期也不会换回来。`,
+    ruleAlone: (names) => `管理员给你单独设了：${names}。买套餐不会改变这些。`,
+    rulePack: (days) => ['每月的额度用完之后才会用到它。', `买后 ${days} 天到期，到期时没用完的作废。`],
+    payOpeningTitle: '正在打开付款页面',
+    payOpeningBody: '如果没有自动打开，请点下面的按钮。',
+    payOpeningBtn: '打开付款页面',
+    payBadAddress: '付款页面的地址不对，没有打开。请联系管理这个门户的人。',
+    backWaitingTitle: '正在等支付平台确认',
+    backWaitingBody: '付完款之后一般几秒就好。确认了这里会自己更新，不要重复付款。',
+    backPaidTitle: '付款已经确认',
+    backPaidPlan: (title) => `你买的“${title}”已经生效。`,
+    backPaidPack: (title) => `你买的“${title}”已经可以用了。`,
+    backLateTitle: '还没有等到支付平台的确认',
+    backLateBody: '如果你已经付了款，不要再付一次：支付平台确认之后会自动生效，过一会儿再来看。如果你没有付款，不用管这个订单。',
+    backLateBtn: '再查一次',
+    backLostTitle: '你的账号里没有这个订单',
+    backLostBody: '它可能是用另一个账号下的。请换成那个账号登录再看。',
+    ordersHeading: '最近的订单',
+    ordersNone: '还没有订单。',
+    ordersColWhat: '买了什么',
+    ordersColAmount: '金额',
+    ordersColState: '状态',
+    ordersColTime: '下单时间',
+    ordersPaidAt: (at) => `${at} 付款`,
+    ordersPendingNote: '没有付款的订单不用管，想买的话重新买一次。已经付了款的，支付平台确认后会变成“已付款”。',
   },
   en: {
     tabDevices: 'Devices & Services',
     tabKeys: 'API Keys',
+    tabBilling: 'Plan & Usage',
     adminPortalLink: 'Admin',
-    titles: { list: 'Devices & Services', device: 'Device', service: 'Service', keys: 'API Keys' },
+    titles: { list: 'Devices & Services', device: 'Device', service: 'Service', keys: 'API Keys', billing: 'Plan & Usage' },
     backToDevices: 'Devices & Services',
     missingTitle: (what) => `${what} not found`,
     missingBody: 'It may have been removed or does not belong to your account.',
@@ -470,8 +611,13 @@ export const ACCOUNT_MESSAGES: Record<Locale, AccountMessages> = {
     usageQuotaAria: 'Monthly traffic usage',
     usageQuotaHint: 'Up + down combined; resets monthly (UTC)',
     usageUnlimitedHint: 'Up + down combined; no quota limit',
+    usageSpare: (left) => `Plus ${left} left in traffic packs`,
+    usageMore: 'See plan & usage',
     quotaExhaustedTitle: 'Monthly traffic quota reached',
     quotaExhaustedBody: 'All forwarding is paused until next month (UTC). Device sign-ins remain intact.',
+    quotaOnPacksTitle: 'Monthly quota used up; now using your traffic packs',
+    quotaOnPacksBody: (left) =>
+      `${left} left in your packs, and services keep working. Once the packs are used up too, all forwarding is paused until next month (UTC).`,
     svcColName: 'Service',
     svcColState: 'Status',
     svcColWho: 'Access',
@@ -692,5 +838,76 @@ export const ACCOUNT_MESSAGES: Record<Locale, AccountMessages> = {
     dlgDropKeyTitle: (name) => `Revoke key "${name}"?`,
     dlgDropKeyPoints: ['Scripts and tools using this key lose access immediately.', 'Devices enrolled with it are unaffected.', 'This cannot be undone.'],
     toastKeyRevoked: 'API key revoked',
+    haveHeading: 'What you have now',
+    haveNoPlan: 'No plan',
+    haveNoPlanBody: 'You have what every account here gets.',
+    haveUntil: (date, left) => `Until ${date}, ${left} left.`,
+    haveForGood: 'No end date. Given to you by an administrator.',
+    haveAlone: (names) => `An administrator set these for you alone: ${names}.`,
+    havePack: (left) => `Traffic pack, ${left} left`,
+    havePackBody: (all, date) => `${all} in total, expires ${date}.`,
+    limitUsed: (used, max) => `${used} / ${max}`,
+    buyHeading: 'Plans you can buy',
+    buyIntro:
+      'Paid by the month, and yours as soon as the payment is confirmed. You are never charged automatically. When a plan ends you are back to what every account gets, and devices already signed in stay.',
+    buyNothing: 'There are no plans or traffic packs to buy right now.',
+    offerHeading: 'Plans on this hub',
+    offerClosed: 'Plans and traffic packs cannot be bought online here. To get one, ask whoever runs this hub.',
+    offerClosedEmpty: 'Plans and traffic packs cannot be bought online here. If you need more, ask whoever runs this hub.',
+    planPerMonth: ' / month',
+    planInstead: (value) => `Without a plan: ${value}`,
+    planRest: 'Everything else is the same as without a plan.',
+    planYours: 'Your plan',
+    planYoursForGood: 'You have this plan with no end date, so there is nothing to buy.',
+    planBuyBtn: 'Buy',
+    planRenewBtn: 'Renew',
+    planSwitchBtn: 'Switch to this plan',
+    buyAria: (what, name) => `${what}: ${name}`,
+    packsHeading: 'Traffic packs',
+    packsIntro: 'A pack is used once your traffic for the month runs out. What is left carries over to the next month, until the pack expires.',
+    packBody: (size, days) => `${size}, valid for ${days} ${days === 1 ? 'day' : 'days'} after you buy it.`,
+    packUseless: 'Your traffic has no limit at the moment, so you do not need a pack.',
+    dlgBuyTitle: (name) => `Buy ${name}`,
+    dlgRenewTitle: (name) => `Renew ${name}`,
+    dlgSwitchTitle: (name) => `Switch to ${name}`,
+    dlgBuyMonths: 'How many months',
+    months: (n) => (n === 1 ? '1 month' : `${n} months`),
+    dlgBuyChannel: 'How to pay',
+    dlgBuyTotal: 'Total',
+    dlgBuyYes: 'Go to payment',
+    dlgBuyGateway: 'The payment page opens next. You come back here once you have paid.',
+    ruleNew: 'It starts as soon as the payment is confirmed.',
+    ruleRenew: (name, date) => `Your ${name} runs until ${date}. The months you buy now are added after that.`,
+    ruleSwitch: (from, to) =>
+      `You move to ${to} as soon as the payment is confirmed. The time left on ${from} is not lost: it is converted into time on ${to}, in proportion to the two prices.`,
+    ruleGone: (from, to) => `Your ${from} has no end date. If you switch to ${to} you lose it, and it does not come back when ${to} ends.`,
+    ruleAlone: (names) => `An administrator set these for you alone: ${names}. Buying a plan does not change them.`,
+    rulePack: (days) => [
+      'It is only used once your traffic for the month runs out.',
+      `It expires ${days} ${days === 1 ? 'day' : 'days'} after you buy it, and whatever is left then is gone.`,
+    ],
+    payOpeningTitle: 'Opening the payment page',
+    payOpeningBody: 'If it does not open by itself, use the button below.',
+    payOpeningBtn: 'Open the payment page',
+    payBadAddress: 'The address of the payment page is not valid, so it was not opened. Please tell whoever runs this hub.',
+    backWaitingTitle: 'Waiting for the payment to be confirmed',
+    backWaitingBody: 'This usually takes a few seconds after you pay. The page updates by itself, so please do not pay twice.',
+    backPaidTitle: 'Payment confirmed',
+    backPaidPlan: (title) => `What you bought is active: ${title}.`,
+    backPaidPack: (title) => `What you bought is ready to use: ${title}.`,
+    backLateTitle: 'The payment has not been confirmed yet',
+    backLateBody:
+      'If you have paid, do not pay again: what you bought becomes active once the payment is confirmed, so check back in a while. If you did not pay, you can ignore this order.',
+    backLateBtn: 'Check again',
+    backLostTitle: 'This order is not in your account',
+    backLostBody: 'It may have been placed with another account. Sign in with that account to see it.',
+    ordersHeading: 'Recent orders',
+    ordersNone: 'No orders yet.',
+    ordersColWhat: 'Item',
+    ordersColAmount: 'Amount',
+    ordersColState: 'Status',
+    ordersColTime: 'Ordered',
+    ordersPaidAt: (at) => `Paid ${at}`,
+    ordersPendingNote: 'You can ignore orders you did not pay for, and simply buy again. Orders you did pay for change to “Paid” once the payment is confirmed.',
   },
 }

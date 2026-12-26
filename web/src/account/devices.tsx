@@ -29,10 +29,34 @@ export function Missing({ what }: { what: string }) {
   )
 }
 
+/** The traffic of the month against its limit, and what is left in packs. */
+export function Traffic() {
+  const { t } = useMessages(ACCOUNT_MESSAGES)
+  const { usage: u, limits } = useMe()
+  const q = limits.quota
+  return (
+    <>
+      {q ? `${size(u.bytes)} / ${size(q)}` : size(u.bytes)}
+      {q > 0 && (
+        <meter
+          min={0}
+          max={q}
+          low={q * 0.8}
+          high={q * 0.95}
+          optimum={0}
+          value={Math.min(u.bytes, q)}
+          aria-label={t.usageQuotaAria}
+        />
+      )}
+      <small>{q ? t.usageQuotaHint : t.usageUnlimitedHint}</small>
+      {u.spare > 0 && <small>{t.usageSpare(size(u.spare))}</small>}
+    </>
+  )
+}
+
 function Usage() {
   const { locale, t } = useMessages(ACCOUNT_MESSAGES)
   const { usage: u, limits: l } = useMe()
-  const q = l.quota
   return (
     <dl className="card use">
       <div>
@@ -49,36 +73,33 @@ function Usage() {
       <div>
         <dt>{t.usageTraffic(u.period)}</dt>
         <dd>
-          {q ? `${size(u.bytes)} / ${size(q)}` : size(u.bytes)}
-          {q > 0 && (
-            <meter
-              min={0}
-              max={q}
-              low={q * 0.8}
-              high={q * 0.95}
-              optimum={0}
-              value={Math.min(u.bytes, q)}
-              aria-label={t.usageQuotaAria}
-            />
-          )}
-          <small>{q ? t.usageQuotaHint : t.usageUnlimitedHint}</small>
+          <Traffic />
+          <small>
+            <a href="#/billing">{t.usageMore}</a>
+          </small>
         </dd>
       </div>
     </dl>
   )
 }
 
-function Spent() {
+/** Says that the month's traffic is used up, and whether packs carry the account on. */
+export function Spent({ more = true }: { more?: boolean }) {
   const { t } = useMessages(ACCOUNT_MESSAGES)
   const { limits, usage } = useMe()
+  if (!limits.quota || usage.bytes < limits.quota) return null
+  const on = usage.spare > 0
   return (
-    limits.quota > 0 &&
-    usage.bytes >= limits.quota && (
-      <div className="note err">
-        <b>{t.quotaExhaustedTitle}</b>
-        {t.quotaExhaustedBody}
-      </div>
-    )
+    <div className={on ? 'note' : 'note err'}>
+      <b>{on ? t.quotaOnPacksTitle : t.quotaExhaustedTitle}</b>
+      {on ? t.quotaOnPacksBody(size(usage.spare)) : t.quotaExhaustedBody}
+      {more && (
+        <>
+          {' '}
+          <a href="#/billing">{t.usageMore}</a>
+        </>
+      )}
+    </div>
   )
 }
 

@@ -4,6 +4,7 @@ export type AccountRoute =
   | { view: 'device'; id: string }
   | { view: 'service'; id: string }
   | { view: 'keys' }
+  | { view: 'billing'; order?: string }
 
 const parts = (hash: string): [string, string] => {
   const [, a = '', b = ''] = hash.split('/')
@@ -19,6 +20,12 @@ const parts = (hash: string): [string, string] => {
 export function accountRoute(hash: string): AccountRoute {
   const [a, id] = parts(hash)
   if (a === 'keys') return { view: 'keys' }
+  // Somebody coming back from paying brings the number of the order: #/billing?order=…
+  const [page, query] = a.split('?')
+  if (page === 'billing') {
+    const order = new URLSearchParams(query).get('order')
+    return order ? { view: 'billing', order } : { view: 'billing' }
+  }
   if (a === 'd' && id) return { view: 'device', id }
   if (a === 's' && id) return { view: 'service', id }
   return { view: 'list' }

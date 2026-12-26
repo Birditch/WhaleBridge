@@ -10,6 +10,7 @@ import type { Device, Me } from '@/lib/types'
 export const ME = '/api/v1/me'
 export const DEVICES = '/api/v1/devices'
 export const SERVICES = '/api/v1/services/'
+export const BILLING = '/api/v1/billing'
 
 export interface Slot<T> {
   data: T | null
