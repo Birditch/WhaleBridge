@@ -47,6 +47,7 @@ const EN_ERROR_BY_CODE: Record<string, string> = {
   account_disabled: 'This account is currently disabled.',
   not_found: 'The requested item was not found.',
   conflict: 'This action conflicts with the current state.',
+  closed: 'Nothing can be bought on this hub. Ask whoever runs it.',
   quota: 'Account or server quota limit reached.',
   invalid: 'Invalid input. Check the submitted fields.',
   unsupported: 'This option is not supported for this service or hub.',

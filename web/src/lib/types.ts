@@ -35,6 +35,28 @@ export interface Device {
   services: Service[]
 }
 
+/** What an account may hold and use. Sizes are in bytes; quota 0 is no monthly limit, rate 0 none of its own. */
+export interface Limits {
+  /** Devices of the account. */
+  devices: number
+  /** Services of one device. */
+  services: number
+  keys: number
+  /** Connections of one service at the same time. */
+  streams: number
+  /** Traffic of a calendar month. */
+  quota: number
+  /** What one connection may move in a second. */
+  rate: number
+}
+
+/** The plan an account holds. Without an end it was given by an administrator, for good. */
+export interface Held {
+  id: string
+  name: string
+  until?: string
+}
+
 export interface Me {
   id: number
   login: string
@@ -44,8 +66,58 @@ export interface Me {
   hub: string
   relay: string
   tunnel: string
-  limits: { devices: number; services: number; keys: number; streams: number; quota: number; rate: number }
-  usage: { devices: number; services: number; keys: number; bytes: number; period: string }
+  /** What this account may hold and use, its plan and what was set for it alone included. */
+  limits: Limits
+  plan: Held | null
+  /** spare is what is left in the account's traffic packs. */
+  usage: { devices: number; services: number; keys: number; bytes: number; period: string; spare: number }
+}
+
+/** A plan on offer. The price is in yuan for one month, the limits are what an account has while it holds the plan. */
+export interface Plan {
+  id: string
+  name: string
+  note: string
+  price: string
+  limits: Limits
+}
+
+/** A traffic pack on offer. */
+export interface Offer {
+  id: string
+  name: string
+  note: string
+  price: string
+  bytes: number
+  days: number
+}
+
+export interface Order {
+  id: string
+  kind: string
+  product: string
+  title: string
+  months: number
+  amount: string
+  channel: string
+  status: string
+  created: string
+  paid?: string
+}
+
+export interface Billing {
+  /** Whether anything can be bought here. Without it, an administrator gives plans and packs out by hand. */
+  open: boolean
+  channels: string[]
+  plans: Plan[]
+  offers: Offer[]
+  plan: Held | null
+  limits: Limits
+  /** What every account has without a plan. */
+  base: Limits
+  packs: { bytes: number; used: number; expires: string }[]
+  orders: Order[]
+  mostMonths: number
 }
 
 export interface Key {
