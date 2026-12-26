@@ -1,5 +1,6 @@
 // Operator / Hub Admin (/admin) i18n strings. Loaded EXCLUSIVELY by /admin.
 // Never imported by /, /app, /link, or /404.
+import type { Limit } from '@/lib/billing'
 import type { Locale } from '@/lib/locale'
 
 export interface OperatorMessages {
@@ -9,7 +10,7 @@ export interface OperatorMessages {
   notAllowedDocTitle: string
   bannerNote: string
   navAria: string
-  tabs: { overview: string; users: string; devices: string; audit: string }
+  tabs: { overview: string; users: string; orders: string; devices: string; audit: string }
   gateTitle: string
   gateBody: string
   overviewSub: (since: string) => string
@@ -38,6 +39,7 @@ export interface OperatorMessages {
   factTlsHandshakes: string
   factTlsResumed: (n: string) => string
   searchUsersPlaceholder: string
+  searchOrdersPlaceholder: string
   searchDevicesPlaceholder: string
   searchAuditPlaceholder: string
   filterAll: string
@@ -52,9 +54,11 @@ export interface OperatorMessages {
   filterCatService: string
   filterCatKey: string
   filterCatUser: string
+  filterCatOrder: string
   noMatchingRows: string
   usersSub: (shown: string, total: string) => string
   usersColUser: string
+  usersColPlan: string
   usersColResources: string
   usersColTraffic: (period: string) => string
   usersColActivity: string
@@ -64,6 +68,19 @@ export interface OperatorMessages {
   usersKeysCount: (keys: string) => string
   usersQuotaExhausted: string
   usersQuotaLimit: (q: string) => string
+  usersQuotaNone: string
+  usersOnPacks: (q: string) => string
+  usersSpare: (left: string) => string
+  usersNoPlan: string
+  usersPlanUntil: (date: string) => string
+  usersPlanForGood: string
+  usersLapsed: (id: string, name?: string) => string
+  usersOwn: string
+  usersNote: (note: string) => string
+  usersAdjustBtn: string
+  usersAdjustAria: (login: string) => string
+  usersPacksBtn: string
+  usersPacksAria: (login: string) => string
   usersFirstLogin: (d: string) => string
   usersSelf: string
   usersEnableBtn: string
@@ -78,6 +95,59 @@ export interface OperatorMessages {
   dlgDisableUserYes: string
   toastUserDisabled: (login: string) => string
   toastUserEnabled: (login: string) => string
+  adjustTitle: (login: string) => string
+  adjustPlan: string
+  adjustPlanAsIs: (why: string) => string
+  adjustEnding: string
+  adjustEndingDay: string
+  adjustEndingNever: string
+  adjustUntil: string
+  adjustUntilMissing: string
+  adjustUntilPast: string
+  adjustLimits: string
+  adjustLimitsNote: string
+  adjustByPlan: string
+  adjustInGib: (name: string) => string
+  adjustInMibs: (name: string) => string
+  adjustWrong: Record<Limit, string>
+  adjustNote: string
+  adjustNoteNote: string
+  toastAdjusted: (login: string) => string
+  packsTitle: (login: string) => string
+  packsNone: string
+  packLeft: (left: string, all: string) => string
+  packUsedUp: (all: string) => string
+  packUntil: (date: string) => string
+  packFromAdmin: string
+  packFromOrder: (id: string) => string
+  givePackHeading: string
+  givePackMore: string
+  givePackNote: string
+  givePackSize: string
+  givePackDays: string
+  givePackBtn: string
+  givePackSizeWrong: string
+  givePackDaysWrong: string
+  toastPackGiven: (login: string, size: string) => string
+  takePackBtn: string
+  takePackAria: (size: string, date: string) => string
+  takePackTitle: (login: string, size: string) => string
+  takePackLeft: (left: string) => string
+  takePackPaid: (order: string) => string
+  takePackPoints: [string, string]
+  toastPackTaken: (login: string) => string
+  ordersSub: (shown: string, total: string) => string
+  ordersColWhat: string
+  ordersColUser: string
+  ordersColAmount: string
+  ordersColState: string
+  ordersColTime: string
+  ordersColTrade: string
+  ordersPack: (size: string, days: number) => string
+  ordersPaidAt: (at: string) => string
+  ordersLoadMore: string
+  ordersEmptyTitle: string
+  ordersEmptyBody: string
   devicesSub: (shown: string, total: string) => string
   devicesColDevice: string
   devicesColUser: string
@@ -109,7 +179,7 @@ export const OPERATOR_MESSAGES: Record<Locale, OperatorMessages> = {
     notAllowedDocTitle: '无权访问',
     bannerNote: '当前处于管理员视图，操作会影响全站用户。管理员不可查看用户服务的对外访问地址。',
     navAria: '管理后台导航',
-    tabs: { overview: '运行概览', users: '用户管理', devices: '全部设备', audit: '审计日志' },
+    tabs: { overview: '运行概览', users: '用户管理', orders: '订单', devices: '全部设备', audit: '审计日志' },
     gateTitle: '无权访问管理后台',
     gateBody: '当前账号没有管理员权限。请返回个人控制台管理你自己的设备与服务。',
     overviewSub: (since) => `统计周期自 ${since} 起，仅展示服务运行与转发指标。`,
@@ -137,7 +207,8 @@ export const OPERATOR_MESSAGES: Record<Locale, OperatorMessages> = {
     factFailovers: '通道故障切换',
     factTlsHandshakes: 'TLS 握手',
     factTlsResumed: (n) => `其中会话恢复 ${n}`,
-    searchUsersPlaceholder: '搜索用户名、昵称或 ID…',
+    searchUsersPlaceholder: '搜索用户名、昵称、备注或 ID…',
+    searchOrdersPlaceholder: '搜索用户名、买了什么、订单号或交易号…',
     searchDevicesPlaceholder: '搜索设备名、ID、所属用户或系统…',
     searchAuditPlaceholder: '搜索操作人、对象、来源 IP 或事件…',
     filterAll: '全部',
@@ -152,9 +223,11 @@ export const OPERATOR_MESSAGES: Record<Locale, OperatorMessages> = {
     filterCatService: '服务',
     filterCatKey: '密钥',
     filterCatUser: '账号管理',
+    filterCatOrder: '订单',
     noMatchingRows: '没有符合筛选条件的记录。',
     usersSub: (shown, total) => (shown === total ? `共 ${total} 个账号。` : `显示 ${shown} / 共 ${total} 个账号。`),
     usersColUser: '用户',
+    usersColPlan: '套餐与额度',
     usersColResources: '设备与服务',
     usersColTraffic: (period) => `${period} 流量`,
     usersColActivity: '最近活动',
@@ -164,6 +237,19 @@ export const OPERATOR_MESSAGES: Record<Locale, OperatorMessages> = {
     usersKeysCount: (keys) => `${keys} 把密钥`,
     usersQuotaExhausted: '额度已用完',
     usersQuotaLimit: (q) => `额度 ${q}`,
+    usersQuotaNone: '额度不限',
+    usersOnPacks: (q) => `额度 ${q} 已用完，在用流量包`,
+    usersSpare: (left) => `流量包还剩 ${left}`,
+    usersNoPlan: '没有套餐',
+    usersPlanUntil: (date) => `到 ${date} 为止`,
+    usersPlanForGood: '长期',
+    usersLapsed: (id, name) => (name ? `“${name}”已经到期` : `hub.yaml 里没有“${id}”这个套餐`),
+    usersOwn: '单独设了额度',
+    usersNote: (note) => `备注：${note}`,
+    usersAdjustBtn: '调整',
+    usersAdjustAria: (login) => `调整 ${login} 的套餐、额度和备注`,
+    usersPacksBtn: '流量包',
+    usersPacksAria: (login) => `${login} 的流量包`,
     usersFirstLogin: (d) => `首次登录 ${d}`,
     usersSelf: '当前账号',
     usersEnableBtn: '恢复',
@@ -182,6 +268,66 @@ export const OPERATOR_MESSAGES: Record<Locale, OperatorMessages> = {
     dlgDisableUserYes: '停用用户',
     toastUserDisabled: (login) => `已停用 ${login}`,
     toastUserEnabled: (login) => `已恢复 ${login}`,
+    adjustTitle: (login) => `调整 ${login}`,
+    adjustPlan: '套餐',
+    adjustPlanAsIs: (why) => `不改（${why}）`,
+    adjustEnding: '用到什么时候',
+    adjustEndingDay: '到某一天为止',
+    adjustEndingNever: '长期，直到你拿掉',
+    adjustUntil: '最后一天',
+    adjustUntilMissing: '请选套餐的最后一天，或者改成长期。',
+    adjustUntilPast: '套餐的最后一天不能在今天之前。',
+    adjustLimits: '只给这个账号设的额度',
+    adjustLimitsNote: '留空就是不单独设，按灰字的来（套餐或 hub.yaml 给的）。填了的，用户买了套餐也不会变。',
+    adjustByPlan: '按套餐来',
+    adjustInGib: (name) => `${name}（GiB）`,
+    adjustInMibs: (name) => `${name}（MiB/秒）`,
+    adjustWrong: {
+      devices: '设备请填 1 到 1000 的整数，或者留空。',
+      services: '每台设备的服务请填 1 到 64 的整数，或者留空。',
+      keys: 'API 密钥请填 1 到 100 的整数，或者留空。',
+      streams: '每个服务的同时连接请填 1 到 4096 的整数，或者留空。',
+      quota: '每月流量请填大于 0 的数字，或者留空。不想限制，请勾选“不限”。',
+      rate: '每条连接的速度最低 4 KiB/秒，也就是 0.004 MiB/秒。不想限制，请勾选“不单独限速”。',
+    },
+    adjustNote: '备注',
+    adjustNoteNote: '只有管理员看得到，最多 200 个字。',
+    toastAdjusted: (login) => `${login} 的改动已保存`,
+    packsTitle: (login) => `${login} 的流量包`,
+    packsNone: '现在没有流量包。',
+    packLeft: (left, all) => `还剩 ${left}，一共 ${all}`,
+    packUsedUp: (all) => `已经用完，一共 ${all}`,
+    packUntil: (date) => `${date} 到期`,
+    packFromAdmin: '管理员发的',
+    packFromOrder: (id) => `订单 ${id}`,
+    givePackHeading: '发一个流量包',
+    givePackMore: '再发一个',
+    givePackNote: '每月的额度用完之后才会用到。到期时没用完的作废。',
+    givePackSize: '流量（GiB）',
+    givePackDays: '有效天数',
+    givePackBtn: '发放',
+    givePackSizeWrong: '流量请填数字，最少 0.001 GiB，最多 1048576 GiB。',
+    givePackDaysWrong: '有效天数请填 1 到 3650 的整数。',
+    toastPackGiven: (login, size) => `已给 ${login} 发放 ${size} 流量包`,
+    takePackBtn: '收回',
+    takePackAria: (size, date) => `收回 ${size}、${date} 到期的流量包`,
+    takePackTitle: (login, size) => `收回 ${login} 的 ${size} 流量包？`,
+    takePackLeft: (left) => `还没用的 ${left} 马上不能再用。`,
+    takePackPaid: (order) => `这是用户花钱买的（订单 ${order}）。这里只收回流量包，不会退钱，退款要到支付平台去办。`,
+    takePackPoints: ['已经用掉的流量不会退回来。', '收回之后不能恢复，只能重新发一个。'],
+    toastPackTaken: (login) => `已收回 ${login} 的流量包`,
+    ordersSub: (shown, total) => (shown === total ? `最近 ${total} 个订单。` : `筛选出 ${shown} / 最近 ${total} 个订单。`),
+    ordersColWhat: '买了什么',
+    ordersColUser: '用户',
+    ordersColAmount: '金额',
+    ordersColState: '状态',
+    ordersColTime: '下单时间',
+    ordersColTrade: '支付平台的交易号',
+    ordersPack: (size, days) => `${size} · ${days} 天`,
+    ordersPaidAt: (at) => `${at} 付款`,
+    ordersLoadMore: '加载最近 500 个',
+    ordersEmptyTitle: '还没有订单',
+    ordersEmptyBody: '有人买套餐或流量包之后，订单会显示在这里。',
     devicesSub: (shown, total) =>
       (shown === total ? `共 ${total} 台设备` : `显示 ${shown} / 共 ${total} 台设备`) + '（只读视图，不展示服务访问地址）。',
     devicesColDevice: '设备',
@@ -230,6 +376,13 @@ export const OPERATOR_MESSAGES: Record<Locale, OperatorMessages> = {
       'key.delete': '吊销 API 密钥',
       'user.disable': '停用用户',
       'user.enable': '恢复用户',
+      'user.limits': '单独设额度',
+      'user.plan': '改用户的套餐',
+      'user.note': '改用户的备注',
+      'user.pack': '发放流量包',
+      'user.pack.delete': '收回流量包',
+      'order.create': '下单',
+      'order.paid': '订单付款',
       'login.denied': '网页登录被拒绝',
       login: '登录网页',
       logout: '退出网页',
@@ -242,7 +395,7 @@ export const OPERATOR_MESSAGES: Record<Locale, OperatorMessages> = {
     notAllowedDocTitle: 'Access denied',
     bannerNote: 'Privileged administrator view affecting all accounts. Service access URLs remain hidden from operators.',
     navAria: 'Admin navigation',
-    tabs: { overview: 'Overview', users: 'Users', devices: 'All Devices', audit: 'Audit Log' },
+    tabs: { overview: 'Overview', users: 'Users', orders: 'Orders', devices: 'All Devices', audit: 'Audit Log' },
     gateTitle: 'Administrator access required',
     gateBody: 'Your account does not have administrator privileges. Return to your personal console to manage your devices and services.',
     overviewSub: (since) => `Counters since ${since}. Operational relay telemetry only.`,
@@ -270,7 +423,8 @@ export const OPERATOR_MESSAGES: Record<Locale, OperatorMessages> = {
     factFailovers: 'Slot failovers',
     factTlsHandshakes: 'TLS handshakes',
     factTlsResumed: (n) => `${n} resumed`,
-    searchUsersPlaceholder: 'Filter by login, name, or ID…',
+    searchUsersPlaceholder: 'Filter by login, name, note, or ID…',
+    searchOrdersPlaceholder: 'Filter by login, item, order number, or trade number…',
     searchDevicesPlaceholder: 'Filter by device name, ID, owner, or platform…',
     searchAuditPlaceholder: 'Filter by actor, subject, IP, or action…',
     filterAll: 'All',
@@ -285,9 +439,11 @@ export const OPERATOR_MESSAGES: Record<Locale, OperatorMessages> = {
     filterCatService: 'Services',
     filterCatKey: 'Keys',
     filterCatUser: 'Users',
+    filterCatOrder: 'Orders',
     noMatchingRows: 'No entries match the current filter.',
     usersSub: (shown, total) => (shown === total ? `${total} account(s).` : `Showing ${shown} of ${total} account(s).`),
     usersColUser: 'User',
+    usersColPlan: 'Plan & Limits',
     usersColResources: 'Devices & Services',
     usersColTraffic: (period) => `${period} traffic`,
     usersColActivity: 'Last active',
@@ -297,6 +453,19 @@ export const OPERATOR_MESSAGES: Record<Locale, OperatorMessages> = {
     usersKeysCount: (keys) => `${keys} keys`,
     usersQuotaExhausted: 'Quota reached',
     usersQuotaLimit: (q) => `Quota ${q}`,
+    usersQuotaNone: 'No quota',
+    usersOnPacks: (q) => `Quota ${q} used up, now on packs`,
+    usersSpare: (left) => `${left} left in packs`,
+    usersNoPlan: 'No plan',
+    usersPlanUntil: (date) => `Until ${date}`,
+    usersPlanForGood: 'No end date',
+    usersLapsed: (id, name) => (name ? `${name} has ended` : `No plan “${id}” in hub.yaml`),
+    usersOwn: 'Own limits',
+    usersNote: (note) => `Note: ${note}`,
+    usersAdjustBtn: 'Adjust',
+    usersAdjustAria: (login) => `Adjust the plan, limits and note of ${login}`,
+    usersPacksBtn: 'Packs',
+    usersPacksAria: (login) => `Traffic packs of ${login}`,
     usersFirstLogin: (d) => `Joined ${d}`,
     usersSelf: 'Current account',
     usersEnableBtn: 'Enable',
@@ -315,6 +484,67 @@ export const OPERATOR_MESSAGES: Record<Locale, OperatorMessages> = {
     dlgDisableUserYes: 'Disable user',
     toastUserDisabled: (login) => `Disabled ${login}`,
     toastUserEnabled: (login) => `Enabled ${login}`,
+    adjustTitle: (login) => `Adjust ${login}`,
+    adjustPlan: 'Plan',
+    adjustPlanAsIs: (why) => `Leave as it is (${why})`,
+    adjustEnding: 'How long',
+    adjustEndingDay: 'Until a day',
+    adjustEndingNever: 'Until you take it away',
+    adjustUntil: 'Last day',
+    adjustUntilMissing: 'Choose the last day of the plan, or let it run until you take it away.',
+    adjustUntilPast: 'The last day of the plan cannot be before today.',
+    adjustLimits: 'Limits for this account alone',
+    adjustLimitsNote:
+      'Leave a field empty to set nothing: the account then has the value in grey, which its plan or hub.yaml gives. Buying a plan does not change what you fill in here.',
+    adjustByPlan: 'As the plan says',
+    adjustInGib: (name) => `${name} (GiB)`,
+    adjustInMibs: (name) => `${name} (MiB/s)`,
+    adjustWrong: {
+      devices: 'Devices takes a whole number from 1 to 1000, or nothing.',
+      services: 'Services per device takes a whole number from 1 to 64, or nothing.',
+      keys: 'API keys takes a whole number from 1 to 100, or nothing.',
+      streams: 'Connections per service takes a whole number from 1 to 4096, or nothing.',
+      quota: 'Traffic per month takes a number above 0, or nothing. For no limit, tick “Unlimited”.',
+      rate: 'The lowest speed is 4 KiB/s, which is 0.004 MiB/s. For no limit, tick “No separate limit”.',
+    },
+    adjustNote: 'Note',
+    adjustNoteNote: 'Only administrators see it. 200 characters at most.',
+    toastAdjusted: (login) => `Saved the changes to ${login}`,
+    packsTitle: (login) => `Traffic packs of ${login}`,
+    packsNone: 'No traffic packs at the moment.',
+    packLeft: (left, all) => `${left} left of ${all}`,
+    packUsedUp: (all) => `Used up, ${all} in total`,
+    packUntil: (date) => `Expires ${date}`,
+    packFromAdmin: 'Given by an administrator',
+    packFromOrder: (id) => `Order ${id}`,
+    givePackHeading: 'Give a traffic pack',
+    givePackMore: 'Give another',
+    givePackNote: 'It is used once the traffic for the month runs out. What is left when it expires is gone.',
+    givePackSize: 'Traffic (GiB)',
+    givePackDays: 'Valid for how many days',
+    givePackBtn: 'Give',
+    givePackSizeWrong: 'Traffic takes a number from 0.001 to 1048576 GiB.',
+    givePackDaysWrong: 'Days takes a whole number from 1 to 3650.',
+    toastPackGiven: (login, size) => `Gave ${login} a traffic pack of ${size}`,
+    takePackBtn: 'Take back',
+    takePackAria: (size, date) => `Take back the traffic pack of ${size} that expires ${date}`,
+    takePackTitle: (login, size) => `Take back the ${size} traffic pack of ${login}?`,
+    takePackLeft: (left) => `The ${left} not used yet can no longer be used.`,
+    takePackPaid: (order) => `The user paid for it (order ${order}). This only takes the pack back. It refunds no money: that is done with the payment gateway.`,
+    takePackPoints: ['Traffic already used is not given back.', 'This cannot be undone. You can only give a new pack.'],
+    toastPackTaken: (login) => `Took back a traffic pack of ${login}`,
+    ordersSub: (shown, total) => (shown === total ? `Latest ${total} order(s).` : `Showing ${shown} of ${total} order(s).`),
+    ordersColWhat: 'Item',
+    ordersColUser: 'User',
+    ordersColAmount: 'Amount',
+    ordersColState: 'Status',
+    ordersColTime: 'Ordered',
+    ordersColTrade: 'Gateway trade number',
+    ordersPack: (size, days) => `${size} · ${days} ${days === 1 ? 'day' : 'days'}`,
+    ordersPaidAt: (at) => `Paid ${at}`,
+    ordersLoadMore: 'Load latest 500 orders',
+    ordersEmptyTitle: 'No orders yet',
+    ordersEmptyBody: 'Orders appear here once somebody buys a plan or a traffic pack.',
     devicesSub: (shown, total) =>
       (shown === total ? `${total} device(s)` : `Showing ${shown} of ${total} device(s)`) +
       ' (read-only; service URLs are hidden from admins).',
@@ -364,6 +594,13 @@ export const OPERATOR_MESSAGES: Record<Locale, OperatorMessages> = {
       'key.delete': 'API key revoked',
       'user.disable': 'User disabled',
       'user.enable': 'User enabled',
+      'user.limits': 'User limits set',
+      'user.plan': 'User plan changed',
+      'user.note': 'User note changed',
+      'user.pack': 'Traffic pack given',
+      'user.pack.delete': 'Traffic pack taken back',
+      'order.create': 'Order placed',
+      'order.paid': 'Order paid',
       'login.denied': 'Web login denied',
       login: 'Web sign-in',
       logout: 'Web sign-out',

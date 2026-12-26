@@ -477,6 +477,11 @@ meter:-moz-meter-sub-sub-optimum::-moz-meter-bar {
   border-top: 1px solid var(--line);
 }
 
+/* The head of a table has a colour of its own, which must not stick out of the round corners. */
+.card:has(> table) {
+  overflow: hidden;
+}
+
 table {
   width: 100%;
   border-collapse: collapse;
@@ -532,6 +537,14 @@ th small {
   margin-top: 2px;
 }
 
+.users .on,
+.users .pill {
+  display: flex;
+  width: max-content;
+  max-width: 100%;
+  margin-top: 4px;
+}
+
 td.n {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -552,6 +565,20 @@ td.n {
   }
   .svc th:nth-child(5) {
     width: 14%;
+  }
+}
+
+@media (min-width: 1100px) {
+  .users .acts {
+    flex-wrap: nowrap;
+    gap: 6px;
+    white-space: nowrap;
+  }
+  .users .acts button {
+    padding-inline: 11px;
+  }
+  .users td:nth-child(5) {
+    white-space: nowrap;
   }
 }
 
@@ -650,6 +677,119 @@ td.n {
   color: var(--ink2);
   font-size: 14px;
   margin-top: 2px;
+}
+
+/* What an account has, in one card */
+.rows > .use {
+  margin-bottom: 0;
+  border-top: 1px solid var(--line);
+}
+
+.rows > .pad,
+.rows > .pad + .line {
+  border-top: 1px solid var(--line);
+}
+
+.kv.three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  column-gap: 0;
+  margin-inline: -22px;
+}
+
+.kv.three > div {
+  padding-inline: 22px;
+}
+
+/* Plans & Traffic Packs */
+.sect > .lead {
+  max-width: 62em;
+  margin-bottom: 12px;
+}
+
+.sect > .note {
+  margin-bottom: 12px;
+}
+
+.sect + .note {
+  margin-top: 18px;
+}
+
+.plans {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr));
+  gap: 16px;
+}
+
+.plan {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px 22px;
+}
+
+.plan[aria-current] {
+  border-color: var(--acc-border);
+  background: linear-gradient(180deg, var(--accw), var(--card) 45%);
+}
+
+.plan h3 {
+  font-size: 17.5px;
+}
+
+.plan .line > :first-child {
+  flex: 1 1 auto;
+}
+
+.price {
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.price small {
+  font-weight: 450;
+  letter-spacing: 0;
+}
+
+.rows .price {
+  margin-top: 0;
+  color: var(--ink);
+  font-size: 17px;
+}
+
+.plan dl {
+  display: grid;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.plan dl > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 14px;
+}
+
+.plan dt {
+  flex: 1 0 40%;
+}
+
+.plan dd {
+  text-align: right;
+  font-weight: 650;
+  font-size: 15.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.plan dd small {
+  display: block;
+  font-weight: 450;
+}
+
+.plan > button {
+  margin-top: auto;
 }
 
 /* Mode Selector List */
@@ -852,7 +992,7 @@ dialog .cmd {
 .f {
   display: block;
   font-weight: 600;
-  margin-top: 16px;
+  margin: 16px 0 0;
   border: 0;
   padding: 0;
 }
@@ -867,7 +1007,7 @@ dialog .cmd {
   font-weight: 450;
 }
 
-.f input:not([type='checkbox']),
+.f input:not([type='checkbox'], [type='radio']),
 .f select {
   display: block;
   width: 100%;
@@ -909,6 +1049,66 @@ dialog .cmd {
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
   padding: 4px;
+}
+
+.f input:disabled {
+  background: var(--sunk);
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
+/* Two fields side by side */
+.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 16px;
+}
+
+.pair .check {
+  margin-top: 2px;
+  font-size: 13.5px;
+}
+
+.f .f {
+  font-size: 14px;
+  margin-top: 12px;
+}
+
+.packs li {
+  padding: 10px 0;
+}
+
+dialog .packs {
+  list-style: none;
+  padding: 0;
+  color: inherit;
+}
+
+dialog .packs li + li {
+  margin-top: 0;
+  border-top: 1px solid var(--line);
+}
+
+.packs small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.packs .line > :first-child {
+  flex-basis: 200px;
+}
+
+dialog .total {
+  margin: 16px 0 12px;
+  font-weight: 600;
+}
+
+dialog .total output {
+  margin-left: 8px;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
 }
 
 dialog .wrong {
@@ -962,7 +1162,7 @@ dialog .foot {
   .bar {
     min-height: 54px;
     gap: 8px 10px;
-    padding: 8px 0;
+    padding-block: 8px;
   }
   .brand small {
     display: none;
@@ -979,6 +1179,11 @@ dialog .foot {
     padding-top: 4px;
     overflow-x: auto;
     scrollbar-width: none;
+    gap: 4px;
+  }
+  #nav a {
+    padding: 7px 9px;
+    font-size: 13px;
   }
   main.wrap {
     padding-top: 20px;
@@ -995,6 +1200,16 @@ dialog .foot {
   .use > div + div {
     border-left: 0;
     border-top: 1px solid var(--line);
+  }
+  .kv.three {
+    grid-template-columns: minmax(0, 1fr);
+    margin-inline: 0;
+  }
+  .kv.three > div {
+    padding-inline: 0;
+  }
+  .plan {
+    padding: 16px;
   }
   .search-input {
     max-width: none;
@@ -1069,7 +1284,8 @@ dialog .foot {
 }
 
 @media (max-width: 520px) {
-  .kpi-grid {
+  .kpi-grid,
+  .pair {
     grid-template-columns: minmax(0, 1fr);
   }
 }

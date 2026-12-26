@@ -87,6 +87,12 @@ export function Frame({
   }, [docName, t.brand.pageSuffix])
 
   const items = me ? tabs(me) : []
+  const current = items.find((tab) => tab.current)?.href
+  // On a narrow screen the tabs may be wider than it: the one that is open has to be in sight.
+  const nav = useRef<HTMLElement>(null)
+  useEffect(() => {
+    nav.current?.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [current])
   const switcher = me && switchLink ? switchLink(me) : null
 
   return (
@@ -105,7 +111,7 @@ export function Frame({
         <div className="wrap bar">
           <Brand badge={badge} href={surface === 'admin' ? '/admin' : '/'} />
           {items.length > 0 && (
-            <nav aria-label={navLabel ?? t.frame.navAria} id="nav">
+            <nav aria-label={navLabel ?? t.frame.navAria} id="nav" ref={nav}>
               {items.map((tab) => (
                 <a key={tab.href} href={tab.href} aria-current={tab.current ? 'page' : undefined}>
                   {tab.text}
