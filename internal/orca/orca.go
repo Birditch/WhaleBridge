@@ -13,6 +13,7 @@
 package orca
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -21,6 +22,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"whalebridge/internal/agent"
 	"whalebridge/internal/hubapi"
@@ -80,7 +82,13 @@ func Pair(ctx context.Context, mobile bool, extra []string) error {
 	if platform.SystemScope() {
 		return errors.New("whale pair 仅用于当前用户的桌面环境，不能在 --system 系统级模式下运行")
 	}
-	say := func(format string, args ...any) { fmt.Printf(format+"\n", args...) }
+	// Whoever asks for Orca's JSON gets that on standard output and nothing
+	// else. What this program has to say goes to the other one.
+	machine, words := asksForJSON(extra), os.Stdout
+	if machine {
+		words = os.Stderr
+	}
+	say := func(format string, args ...any) { _, _ = fmt.Fprintf(words, format+"\n", args...) }
 	dir, e := platform.StateDir()
 	if e != nil {
 		return e
@@ -127,20 +135,31 @@ func Pair(ctx context.Context, mobile bool, extra []string) error {
 	address := platform.Plain(svc.Address)
 	bin := Command()
 	if bin == "" {
-		say("没有找到 Orca 的命令行。请在这台电脑的 Orca 里手动生成链接：\n\n  Settings → Remote Orca Servers → This computer → Share\n  “Who will open the link” 选 Custom address，填入下面的地址，再点 Create link\n\n  %s\n\n把生成的 Access link 交给另一台设备的 Orca 即可。", address)
+		say("没有找到 Orca 的命令行。请在这台电脑的 Orca 里手动生成链接：\n\n  Settings → Remote Orca Servers → This computer → Share\n  “Who will open the link” 选 Custom address，填入下面的地址，再点 Create link\n\n  %s\n\n生成之后，复制 Access link（访问链接），粘贴到另一台电脑的 Orca 里。\n不要用 Browser link（浏览器链接），它经过鲸桥打不开。\n\n给手机用的话，在“配对手机 → 添加自定义地址…”里填这个地址，填过一次 Orca 就会记住；\n上面的 Share 窗口不会，Orca 重启之后要重新填。", address)
 		return nil
 	}
 	args := []string{"pair"}
 	if mobile {
 		args = append(args, "--mobile")
 	}
-	args = append(append(args, "--address", address), extra...)
-	say("正在让 Orca 生成访问链接（通告地址是这台电脑的鲸桥地址）。\n链接等同于密码，请只交给你自己的设备。\n")
-	cmd := exec.CommandContext(ctx, bin, args...) //nolint:gosec // G204: Orca's own command line, found on this computer, with the options the person wrote; no shell reads them
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-	if e = cmd.Run(); e != nil {
-		return errors.New("Orca 没有生成链接。请确认 Orca 已经打开，并且是较新的版本") //nolint:staticcheck // ST1005: the sentence begins with the name of a product
+	args = append(args, "--address", address)
+	if !machine {
+		args = append(args, "--json")
 	}
-	say("\n在另一台设备的 Orca 里粘贴这条链接，手机直接扫码。对方不需要安装鲸桥。")
-	return nil
+	say("正在让 Orca 生成访问链接（通告地址是这台电脑的鲸桥地址）。\n链接等同于密码，请只交给你自己的设备。\n")
+	cmd := exec.CommandContext(ctx, bin, append(args, extra...)...) //nolint:gosec // G204: Orca's own command line, found on this computer, with the options the person wrote; no shell reads them
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	if machine {
+		if cmd.Run() != nil {
+			return errNoLink
+		}
+		return nil
+	}
+	// The answer is a credential, and is kept in memory only.
+	var answer bytes.Buffer
+	cmd.Stdout = &answer
+	// Something Orca started may hold on to its output after it has ended.
+	cmd.WaitDelay = time.Second
+	e = cmd.Run()
+	return tell(answer.Bytes(), address, mobile, e != nil && !errors.Is(e, exec.ErrWaitDelay))
 }
