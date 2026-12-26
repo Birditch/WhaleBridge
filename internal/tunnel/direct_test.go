@@ -175,14 +175,14 @@ func TestPauseReachesTheDirectConnection(t *testing.T) {
 	}
 	within(t, 5*time.Second, "接入端说明直连为什么没有了", func() bool { return access.Snapshot().DirectState == "waiting" })
 	// Resumed, the route works at once through the relay, and directly again
-	// as soon as the access side asks, here without waiting out its pause.
+	// without anybody asking: the access side is back at the relay, which is
+	// when it asks for a meeting anew.
 	rule.Paused, rule.Revision = false, 1
 	if code := l.relay.management.edit(l.relay.current.Config, rule); code != 204 {
 		t.Fatalf("恢复隧道：%d", code)
 	}
 	eventually(t, l.ready)
 	eventually(t, func() bool { return call(l.Local, []byte("resumed")) == nil })
-	access.remeet()
 	directly(t, access)
 }
 
