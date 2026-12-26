@@ -161,5 +161,5 @@ func Pair(ctx context.Context, mobile bool, extra []string) error {
 	// Something Orca started may hold on to its output after it has ended.
 	cmd.WaitDelay = time.Second
 	e = cmd.Run()
-	return tell(answer.Bytes(), mobile, e != nil && !errors.Is(e, exec.ErrWaitDelay))
+	return tell(answer.Bytes(), address, mobile, e != nil && !errors.Is(e, exec.ErrWaitDelay))
 }

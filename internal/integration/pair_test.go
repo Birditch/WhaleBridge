@@ -356,6 +356,25 @@ func TestPairShowsTheLinkThatWorks(t *testing.T) {
 	}
 }
 
+// A link that leads past WhaleBridge is not passed off as one that goes
+// through it. The same address written another way is no reason to warn.
+func TestPairWarnsWhenTheLinkLeadsElsewhere(t *testing.T) {
+	d, address := pairDesk(t)
+	offer := map[string]any{"available": true, "scope": "runtime", "pairingUrl": pairLink, "endpoint": "ws://192.168.1.20:6768\x1b[2J"}
+	d.orcaSays(envelope(offer), 0)
+	code, out, said := typed(t, "pair", "--", "--address", "192.168.1.20")
+	if code != 0 || said != "" || !strings.Contains(out, pairLink) || !strings.Contains(out, "注意：这条链接指向别的地址") || !strings.Contains(out, "ws://192.168.1.20:6768[2J\n") || !strings.Contains(out, address+"\n") || strings.Contains(out, "\x1b") {
+		t.Fatalf("链接指向别处时应当提醒，并写出两个地址：%d %q %q", code, out, said)
+	}
+	for _, same := range []any{address, strings.Replace(address, "ws://", "WS://", 1), nil} {
+		offer["endpoint"] = same
+		d.orcaSays(envelope(offer), 0)
+		if code, out, said = typed(t, "pair"); code != 0 || said != "" || strings.Contains(out, "指向") {
+			t.Fatalf("指向 %v 时不应提醒：%d %q %q", same, code, out, said)
+		}
+	}
+}
+
 // A phone scans. The QR code is drawn with colours, which have to arrive as
 // they are; whatever else a terminal would act on does not.
 func TestPairShowsTheQRCode(t *testing.T) {

@@ -5,9 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"regexp"
 	"strings"
 	"unicode"
+
+	"whalebridge/internal/platform"
 )
 
 // errNoLink is said when Orca made no link and did not say why.
@@ -21,6 +24,7 @@ type offer struct {
 	Available *bool  `json:"available"`
 	Scope     string `json:"scope"`
 	Link      string `json:"pairingUrl"`
+	Endpoint  string `json:"endpoint"` // where the link leads
 	QR        string `json:"qr"`
 }
 
@@ -53,8 +57,9 @@ func read(printed []byte) (o offer, ok bool) {
 }
 
 // tell puts what Orca printed into this program's own words. The link in it
-// is a credential: it goes to the terminal and nowhere else.
-func tell(printed []byte, mobile, failed bool) error {
+// is a credential: it goes to the terminal and nowhere else. A link that does
+// not lead to the address Orca was given is shown with a warning.
+func tell(printed []byte, address string, mobile, failed bool) error {
 	o, ok := read(printed)
 	if !ok {
 		return repeat(string(printed), failed)
@@ -73,10 +78,32 @@ func tell(printed []byte, mobile, failed bool) error {
 	} else {
 		fmt.Printf("到另一台电脑的 Orca 里粘贴下面这条链接：Settings → Remote Orca Servers → Add Server。\n要粘贴，不要点开：在电脑上点它不会有反应。\n\n%s\n\n另一台电脑不需要安装鲸桥。\n", link)
 	}
+	if o.Endpoint != "" && !sameAddress(o.Endpoint, address) {
+		fmt.Printf("\n注意：这条链接指向别的地址，不是这台电脑的鲸桥地址，用它连接不会经过鲸桥。\n  链接指向  %s\n  鲸桥地址  %s\n", platform.Plain(o.Endpoint), platform.Plain(address))
+	}
 	if failed {
 		return errors.New("Orca 给出了上面的链接，但结束时报告了错误。链接用不了的话，请再运行一次 whale pair") //nolint:staticcheck // ST1005: the sentence begins with the name of a product
 	}
 	return nil
+}
+
+// sameAddress compares two WebSocket addresses the way Orca writes them down:
+// scheme and host in small letters, and no port where it is the usual one.
+func sameAddress(a, b string) bool { return written(a) == written(b) }
+
+func written(address string) string {
+	u, e := url.Parse(address)
+	if e != nil {
+		return address
+	}
+	u.Host = strings.ToLower(u.Host)
+	switch u.Scheme { // in small letters already
+	case "wss":
+		u.Host = strings.TrimSuffix(u.Host, ":443")
+	case "ws":
+		u.Host = strings.TrimSuffix(u.Host, ":80")
+	}
+	return u.String()
 }
 
 // repeat passes on what an Orca without --json printed, except for the
