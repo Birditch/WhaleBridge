@@ -8,7 +8,7 @@
 
 - **设备**：登录了 `whale` 的电脑。
 - **服务**：设备上的一个程序入口，例如 22 端口的 SSH。你点名接出哪个，别人才能连哪个。
-- **门户**：管理账号、设备和服务的网站，也提供控制台。官方门户的地址是 `https://bridge.birditch.net`，也可以[自建](self-hosting.md)。
+- **门户**：管理账号、设备和服务的网站，也提供控制台。官方门户的地址是 `https://whalebridge.dev`，也可以[自建](self-hosting.md)。
 - **中继**：转发流量的服务器。现在它和门户在同一台机器上。
 
 目录：[安装](#安装) · [登录](#登录) · [接出服务](#接出服务) · [选择访问方式](#选择访问方式) · [访问服务](#访问服务) · [管理设备和服务](#管理设备和服务) · [后台服务](#后台服务) · [检查状态](#检查状态) · [更新](#更新) · [退出登录与卸载](#退出登录与卸载) · [文件位置](#文件位置) · [隐私](#隐私)
@@ -46,8 +46,8 @@ mkdir -p ~/.local/bin && mv whale ~/.local/bin/whale
 ### 从门户安装
 
 ```sh
-curl -fsSL https://bridge.birditch.net/install.sh | sh                 # 只安装
-curl -fsSL https://bridge.birditch.net/install.sh | sh -s -- login     # 安装后接着登录
+curl -fsSL https://whalebridge.dev/install.sh | sh                 # 只安装
+curl -fsSL https://whalebridge.dev/install.sh | sh -s -- login     # 安装后接着登录
 ```
 
 自建的门户换成它的地址。脚本下载对应系统的程序，核对 SHA-256，装到 `~/.local/bin/whale`，不需要管理员权限。这个目录不在 `PATH` 里时，它在你的 shell 配置文件里加一小段带标记的设置，新开的终端里生效，卸载时会去掉。
@@ -91,13 +91,13 @@ sudo whale --system login
 ```sh
 # Debian、Ubuntu
 sudo install -d -m 0755 /etc/apt/keyrings
-sudo curl -fsSL -o /etc/apt/keyrings/whalebridge.asc https://bridge.birditch.net/packages/whalebridge/whalebridge.asc
-sudo curl -fsSL -o /etc/apt/sources.list.d/whalebridge.list https://bridge.birditch.net/packages/whalebridge/whalebridge.list
+sudo curl -fsSL -o /etc/apt/keyrings/whalebridge.asc https://whalebridge.dev/packages/whalebridge/whalebridge.asc
+sudo curl -fsSL -o /etc/apt/sources.list.d/whalebridge.list https://whalebridge.dev/packages/whalebridge/whalebridge.list
 sudo apt-get update && sudo apt-get install whalebridge
 
 # Fedora、RHEL 系
-sudo curl -fsSL -o /etc/pki/rpm-gpg/RPM-GPG-KEY-whalebridge https://bridge.birditch.net/packages/whalebridge/whalebridge.asc
-sudo curl -fsSL -o /etc/yum.repos.d/whalebridge.repo https://bridge.birditch.net/packages/whalebridge/whalebridge.repo
+sudo curl -fsSL -o /etc/pki/rpm-gpg/RPM-GPG-KEY-whalebridge https://whalebridge.dev/packages/whalebridge/whalebridge.asc
+sudo curl -fsSL -o /etc/yum.repos.d/whalebridge.repo https://whalebridge.dev/packages/whalebridge/whalebridge.repo
 sudo dnf install whalebridge
 ```
 

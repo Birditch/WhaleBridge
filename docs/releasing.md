@@ -133,7 +133,7 @@ go run scripts/sign-release.go -new release.key
 
 正式版由 GitHub Actions 自动分发。Homebrew 和 Scoop 各用一把独立的部署密钥更新各自仓库的 `main` 分支。如果某个渠道同时配置了令牌和部署密钥，工作流优先使用令牌。APT 和 YUM/DNF 共用一套签名和上传流程。
 
-软件源地址为 `https://bridge.birditch.net/packages/whalebridge`。[仓库公钥](https://bridge.birditch.net/packages/whalebridge/whalebridge.asc)指纹为 `3693 89D3 D580 0B02 A34D 4267 0244 8534 EA84 5C7C`。上传账号受最小权限限制，仅允许向软件源目录只写上传、不可删除或访问其他路径。门户同域下的这个目录只提供静态下载，强制附件、禁用类型嗅探和符号链接。
+软件源地址为 `https://whalebridge.dev/packages/whalebridge`。[仓库公钥](https://whalebridge.dev/packages/whalebridge/whalebridge.asc)指纹为 `3693 89D3 D580 0B02 A34D 4267 0244 8534 EA84 5C7C`。上传账号受最小权限限制，仅允许向软件源目录只写上传、不可删除或访问其他路径。门户同域下的这个目录只提供静态下载，强制附件、禁用类型嗅探和符号链接。
 
 | 名称 | 类型 | 渠道 | 内容与最小权限 |
 |---|---|---|---|
@@ -145,7 +145,7 @@ go run scripts/sign-release.go -new release.key
 | `LINUX_REPO_GPG_KEY` | 机密 | APT、YUM/DNF | 仓库签名用的 GPG 私钥，ASCII 格式，恰好一把。**不要与发布密钥共用** |
 | `LINUX_REPO_GPG_PASSPHRASE` | 机密，可选 | 同上 | 它的口令 |
 | `LINUX_REPO_SSH_KEY` | 机密 | 同上 | 上传用的 SSH 私钥。对应的账号只应能写仓库目录 |
-| `LINUX_REPO_BASE_URL` | 变量 | 同上 | 用户访问的网址，末尾不带斜杠，例如 `https://bridge.birditch.net/packages/whalebridge` |
+| `LINUX_REPO_BASE_URL` | 变量 | 同上 | 用户访问的网址，末尾不带斜杠，例如 `https://whalebridge.dev/packages/whalebridge` |
 | `LINUX_REPO_TARGET` | 变量 | 同上 | rsync 目标，形如 `用户@主机:/目录` |
 | `LINUX_REPO_KNOWN_HOSTS` | 变量 | 同上 | 那台主机的 `known_hosts` 行。严格核对，不会自动接受 |
 | `SCOOP_BUCKET_TOKEN` | 机密 | Scoop | 细粒度令牌，只选 bucket 仓库，权限 Contents: write |

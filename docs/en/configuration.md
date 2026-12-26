@@ -159,7 +159,7 @@ When a log written to a file exceeds 4 MiB, its last 512 KiB are saved as `whale
 | Variable | Effect |
 |---|---|
 | `WHALE_KEY` | API key `wbk_…`. `login` and `up` use it to skip the browser (needs `enroll`); `device revoke` uses it when revoking another device (needs `manage`). Do not write it in command-line arguments |
-| `WHALE_HUB` | Hub address. Lower priority than `--hub`, higher than the built-in `https://bridge.birditch.net` |
+| `WHALE_HUB` | Hub address. Lower priority than `--hub`, higher than the built-in `https://whalebridge.dev` |
 | `WHALE_HOME` | State directory |
 | `WHALE_SCOPE` | `system` or `user`, see the previous section |
 | `WHALE_LOG_LEVEL` | `debug`, `info` (default), `warn`, `error`. Also applies to `whale run` |

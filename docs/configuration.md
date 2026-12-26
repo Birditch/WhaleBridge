@@ -157,7 +157,7 @@ services:
 | 变量 | 作用 |
 |---|---|
 | `WHALE_KEY` | API 密钥 `wbk_…`。`login`、`up` 用它跳过浏览器（需要 `enroll`）；`device revoke` 吊销另一台设备时用它（需要 `manage`）。不要写在命令行参数里 |
-| `WHALE_HUB` | 门户地址。低于 `--hub`，高于内置的 `https://bridge.birditch.net` |
+| `WHALE_HUB` | 门户地址。低于 `--hub`，高于内置的 `https://whalebridge.dev` |
 | `WHALE_HOME` | 状态目录 |
 | `WHALE_SCOPE` | `system` 或 `user`，见上一节 |
 | `WHALE_LOG_LEVEL` | `debug`、`info`（默认）、`warn`、`error`。对 `whale run` 同样有效 |

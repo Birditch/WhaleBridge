@@ -94,7 +94,7 @@ Only one command logs this computer in at a time. While another `whale login` or
 | Option | Effect |
 |---|---|
 | `--name 名字` (name) | What this device is called in the account; the default is the computer's name. 1–48 characters, no `/` |
-| `--hub 地址` (address) | The hub's address, by default `https://bridge.birditch.net`. It must be `https://`; only loopback addresses can use `http://` |
+| `--hub 地址` (address) | The hub's address, by default `https://whalebridge.dev`. It must be `https://`; only loopback addresses can use `http://` |
 | `--replace` | Take over from the device of the same name in the account: its old key stops working immediately, its services and addresses do not change |
 | `--no-service` | Only log in, do not install the background service; run `whale daemon` yourself afterwards |
 | `--allow-sleep` | macOS: allow idle sleep even while on mains power. To change it back use `--allow-sleep=false`; it can be changed at any time after login. On battery with the lid closed the program does not keep the computer from sleeping, whatever this option says |
