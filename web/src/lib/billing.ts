@@ -23,7 +23,7 @@ const NAME_EN: Record<Limit, string> = {
   keys: 'API keys',
   streams: 'Connections per service at once',
   quota: 'Traffic per month',
-  rate: 'Speed of each connection',
+  rate: 'Speed per connection',
 }
 
 export const limitName = (k: Limit, locale: Locale = DEFAULT_LOCALE): string => (locale === 'en' ? NAME_EN : NAME)[k]

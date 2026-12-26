@@ -217,7 +217,7 @@ const over = (u: User) => u.limits.quota > 0 && u.bytes >= u.limits.quota && !u.
 function PlanCell({ u, plans }: { u: User; plans: Users['plans'] }) {
   const { locale, t } = useMessages(OPERATOR_MESSAGES)
   const own = LIMITS.filter((k) => u.own?.[k] !== undefined)
-  const sep = locale === 'en' ? ', ' : '、'
+  const [is, sep] = locale === 'en' ? [': ', ', '] : [' ', '、']
   return (
     <>
       {u.plan ? u.plan.name : <span className="dim">{t.usersNoPlan}</span>}
@@ -226,7 +226,7 @@ function PlanCell({ u, plans }: { u: User; plans: Users['plans'] }) {
       {own.length > 0 && (
         <>
           <span className="pill acc">{t.usersOwn}</span>
-          <small>{own.map((k) => `${limitName(k, locale)} ${limitValue(k, u.own?.[k] ?? 0, locale)}`).join(sep)}</small>
+          <small>{own.map((k) => `${limitName(k, locale)}${is}${limitValue(k, u.own?.[k] ?? 0, locale)}`).join(sep)}</small>
         </>
       )}
     </>
