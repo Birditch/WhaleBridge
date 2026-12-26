@@ -338,7 +338,7 @@ Passwords and keys do not go into the YAML. Each goes in its own file, with perm
 | `epay.key` | `billing.epay` is written | The **merchant private key** (RSA) of the epay platform. A PEM file, or the long base64 string from the platform's back office page; either works. It may span several lines |
 | `epay.pub` | `billing.epay` is written | The **platform public key** of the epay platform. As above |
 
-The callback URL of the OAuth App is `<url>/auth/github/callback`. The database driver is `lib/pq`. This project has only connected to a database on the same machine with `sslmode=disable`; connections across hosts and other values have not been verified, so follow the driver's documentation.
+The callback URL of the OAuth App is `<url>/auth/github/callback`. While the hub is moving to another domain (an old address is listed in `aliases`), signing in works whether the App names the old address or the new one; see [operations.md (in Chinese)](../operations.md#更换门户的域名). The database driver is `lib/pq`. This project has only connected to a database on the same machine with `sslmode=disable`; connections across hosts and other values have not been verified, so follow the driver's documentation.
 
 ### Downloads directory
 
