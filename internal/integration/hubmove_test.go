@@ -1,10 +1,14 @@
 package integration
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -120,6 +124,21 @@ func TestFormerAddressSendsPagesOnAndAnswersPrograms(t *testing.T) {
 	// Nothing but a page that is read is sent on: what is posted stays.
 	if code, to := ask("POST", before+"/app"); code == 308 || to != "" {
 		t.Fatalf("POST 不应被转走：%d %s", code, to)
+	}
+	// A request line that is not a path, which a browser never sends, is not
+	// sent anywhere: put after the hub's address it could name another host.
+	for _, line := range []string{"s:@elsewhere.example/", "http:elsewhere.example", "//elsewhere.example/x"} {
+		c, e := net.Dial("tcp", strings.TrimPrefix(before, "http://"))
+		must(t, e)
+		_, e = io.WriteString(c, "GET "+line+" HTTP/1.1\r\nHost: "+strings.TrimPrefix(before, "http://")+"\r\nConnection: close\r\n\r\n")
+		must(t, e)
+		res, e := http.ReadResponse(bufio.NewReader(c), nil)
+		must(t, e)
+		res.Body.Close()
+		c.Close()
+		if to, e := url.Parse(res.Header.Get("Location")); res.StatusCode == 308 && (e != nil || to.Host != strings.TrimPrefix(after, "http://") || to.User != nil) {
+			t.Fatalf("请求行 %q 不应被转到门户之外：%d %q", line, res.StatusCode, res.Header.Get("Location"))
+		}
 	}
 	// The hub's own address is not one it had before.
 	if code, to := ask("GET", after+"/app"); code == 308 || to != "" {
@@ -262,6 +281,14 @@ func TestComputerStaysWhenTheNewAddressIsNotItsHub(t *testing.T) {
 		if now, e := agent.ReadState(m.Dir); e != nil || now.Hub != before || k.Machine.Hub.Base != before || said.count("门户换了地址") != 0 {
 			t.Fatalf("%s：不应跟过去：%v %+v", name, e, now)
 		}
+	}
+	// A hub on the internet does not move to plain http on this computer,
+	// whatever answers there.
+	answer.Store(say(map[string]any{"device": device, "account": "alice", "hub": other.URL}))
+	remote := *m
+	remote.Hub = &agent.Portal{Base: "https://hub.example", Client: m.Hub.Client}
+	if n := asked.Load(); remote.Reaches(context.Background(), other.URL) || asked.Load() != n {
+		t.Fatal("https 的门户不应把电脑引到本机的明文地址，也不应到那里去问")
 	}
 	// The place answering for this computer, under that address, is the hub.
 	answer.Store(say(map[string]any{"device": device, "account": "alice", "hub": other.URL}))

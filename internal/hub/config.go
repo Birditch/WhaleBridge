@@ -106,6 +106,11 @@ func (s *hubSettings) moved(r *http.Request) bool {
 	if _, ok := s.former[strings.ToLower(r.Host)]; !ok || r.Method != http.MethodGet && r.Method != http.MethodHead {
 		return false
 	}
+	// Only a path is carried over. A request line that is not one, which no
+	// browser sends, could spell a host of its own after the hub's address.
+	if r.URL.Opaque != "" || !strings.HasPrefix(r.URL.Path, "/") {
+		return false
+	}
 	for _, kept := range []string{"/api/", "/t/", "/dl/", "/install.sh", "/healthz", "/setup.md"} {
 		if strings.HasPrefix(r.URL.Path, kept) {
 			return false

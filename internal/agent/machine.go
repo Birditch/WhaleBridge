@@ -14,6 +14,7 @@ import (
 	"net"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"whalebridge/internal/hubapi"
@@ -188,6 +189,11 @@ func (m *Machine) Status(ctx context.Context) (*StatusSeen, error) {
 func (m *Machine) Reaches(ctx context.Context, address string) bool {
 	at, e := NewPortal(address)
 	if e != nil || at.Base != address {
+		return false
+	}
+	// A hub on the internet has not moved to an address on this computer:
+	// nothing it says makes this computer talk to a program beside it.
+	if strings.HasPrefix(m.Hub.Base, "https://") && !strings.HasPrefix(address, "https://") {
 		return false
 	}
 	there := *m
