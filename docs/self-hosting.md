@@ -1,6 +1,6 @@
 # 自建中继
 
-本文是把中继搭在自己服务器上的最短步骤，对应 0.4.0。长期给别人用的门户，请看完整的 [operations.md](operations.md)。
+本文是把中继搭在自己服务器上的最短步骤，对应 0.5.0。长期给别人用的门户，请看完整的 [operations.md](operations.md)。
 
 命令按代码和模板整理，**没有在一台全新的服务器上逐条走过**。示例里的 `bridge.example.com`、`relay.example.com` 换成你自己的。
 
@@ -99,7 +99,7 @@ sudo journalctl -u whalebridge@relay -n 20
 curl -fsS http://127.0.0.1:19480/healthz      # ok
 ```
 
-`downloads/` 让其他设备能从你的门户安装程序。不放这些文件时，下载会被转到 GitHub 的最新 Release，而那里目前是 0.2.0，不能用于登录。
+`downloads/` 让其他设备能从你的门户安装程序。不放这些文件时，下载会被转到 GitHub 的最新 Release。
 
 ### 4. HTTPS
 
@@ -162,7 +162,7 @@ whale run -config kit/device/bridge.yaml    # 设备端
 whale run -config kit/access/bridge.yaml    # 接入端
 ```
 
-中继放行 24443 端口，另外两端不需要入站端口。未发布的版本里，再放行同一个端口号的 UDP，不在同一个网络的两端才会[直连](guide.md#直连)；不放行时数据都经中继。然后在接入端那台机器上打开 `http://127.0.0.1:17681`，看到的就是设备端 3000 端口上的服务。
+中继放行 24443 端口，另外两端不需要入站端口。再放行同一个端口号的 UDP，不在同一个网络的两端才会[直连](guide.md#直连)；不放行时数据都经中继。然后在接入端那台机器上打开 `http://127.0.0.1:17681`，看到的就是设备端 3000 端口上的服务。
 
 不通时，按顺序查：
 

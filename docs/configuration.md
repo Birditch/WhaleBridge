@@ -1,6 +1,6 @@
 # 高级配置
 
-本文列出鲸桥 0.4.0 读取的每一个配置键、文件和环境变量。默认值与范围取自 `internal/tunnel/config.go`、`internal/hub/config.go`、`internal/agent/state.go`，以源码为准。
+本文列出鲸桥 0.5.0 读取的每一个配置键、文件和环境变量。默认值与范围取自 `internal/tunnel/config.go`、`internal/hub/config.go`、`internal/agent/state.go`，以源码为准。
 
 日常使用不需要读它：`whale login` 和 `whale service …` 会写好一切，见 [guide.md](guide.md) 与 [cli.md](cli.md)。
 结构见 [architecture.md](architecture.md)，运行公共中继见 [operations.md](operations.md)，自建见 [self-hosting.md](self-hosting.md)。
@@ -77,9 +77,9 @@ services:
 | `at` | 程序 | 登记时间 |
 | `update` | 本机 | `off` 关闭自动更新（`whale update --auto off`）。没有这个键就是打开。Windows 上不是由系统服务运行时，不论怎样设都不自动更新 |
 | `allow_sleep` | 本机 | macOS：接着电源时也允许闲置睡眠 |
-| `direct` | 本机 | 未发布。写 `off`：这台电脑和别的电脑之间的数据都经中继，不[直连](guide.md#直连)，不管它是提供服务的一方还是来访问的一方。没有这个键就是能直连就直连。改完 `whale restart` |
+| `direct` | 本机 | 0.5.0 起。写 `off`：这台电脑和别的电脑之间的数据都经中继，不[直连](guide.md#直连)，不管它是提供服务的一方还是来访问的一方。没有这个键就是能直连就直连。改完 `whale restart` |
 | `services[].id` | 门户 | 服务编号，也是路由名 |
-| `services[].name`、`proto` | 门户 | 对账时更新。`proto` 是 `tcp`、`http`、`ws`，以及未发布的 `udp` |
+| `services[].name`、`proto` | 门户 | 对账时更新。`proto` 是 `tcp`、`http`、`ws`，以及 0.5.0 起的 `udp` |
 | `services[].target` | **只在本机** | 接到哪里，`主机:端口`。从不发给门户 |
 | `services[].template` | 本机 | 来自哪个模板，决定默认的连接数和提示 |
 | `services[].pool` | 本机 | 在中继上预先保持的连接数，0 到 64；0 或不写时用模板的值 |
@@ -297,7 +297,7 @@ OAuth App 的回调地址填 `<url>/auth/github/callback`。数据库驱动是 `
 - 门户每 5 秒看一次 `RELEASE.json`，把其中的版本当作自己提供的版本。
 - 请求带 `?v=版本` 且与提供的版本不同时，应答 302 到 `<repo>/releases/download/v<版本>/<文件>`。
 - 目录里缺某个文件时，应答 302 到发布页上**门户正在提供的那个版本**的同名文件，不是最新版本：最新的可能是另一个版本，它的文件和这里给出的 `SHA256SUMS`、清单对不上。
-- 目录是空的（没有 `RELEASE.json`）时，不带版本的请求转到 `<repo>/releases/latest/download/<文件>`。发布页上带签名清单的版本会因此直接到达这个门户的设备，节奏不由门户决定。目前最新的 Release 是 v0.2.0，没有这份清单，这条路径没有验证过。
+- 目录是空的（没有 `RELEASE.json`）时，不带版本的请求转到 `<repo>/releases/latest/download/<文件>`。发布页上带签名清单的版本会因此直接到达这个门户的设备，节奏不由门户决定。这条路径没有验证过。
 - 文件须对容器用户（UID 65532）可读。[scripts/deploy-hub.sh](../scripts/deploy-hub.sh) 会整套替换这个目录并保留上一套。
 
 ### 数据目录
@@ -368,7 +368,7 @@ OAuth App 的回调地址填 `<url>/auth/github/callback`。数据库驱动是 `
 | `routes[].access` | 中继 | 1 到 128 个可以使用这条路由的接入身份，都须在 `pins` 里，不能包含 `device` 自己 |
 | `routes[].target` | 设备端 | **唯一的固定目标**，`host:port`。优先写回环 IP；写域名时以这台设备的解析结果为准。**这里不限制范围**，写什么就连什么 |
 | `routes[].local` | 接入端 | 本机监听地址，回环 IP 加端口，进程内唯一 |
-| `routes[].proto` | 设备端、接入端 | 未发布。`tcp`（默认）或 `udp`。写 `udp` 时，设备端的 `target` 是一个 UDP 端口，接入端的 `local` 监听的也是 UDP。两端要写得一样。中继不认这个键，它不分辨路由里走的是什么 |
+| `routes[].proto` | 设备端、接入端 | 0.5.0 起。`tcp`（默认）或 `udp`。写 `udp` 时，设备端的 `target` 是一个 UDP 端口，接入端的 `local` 监听的也是 UDP。两端要写得一样。中继不认这个键，它不分辨路由里走的是什么 |
 
 每个角色只能写属于自己的键。例如设备端的路由里出现 `local` 或 `device` 会被拒绝。
 
@@ -421,9 +421,9 @@ OAuth App 的回调地址填 `<url>/auth/github/callback`。数据库驱动是 `
 | `selftest` | 1m | 0，或 5s 到 24h | 中继 | 让设备空拨一次固定目标的间隔，不发业务数据。近期有成功的流就跳过。0 表示关闭 |
 | `allow_sleep` | false | 布尔 | 设备端 | macOS：允许电脑照常闲置睡眠。登录的设备在 `whale.yaml` 里有同名的键。写在其他角色里会被拒绝 |
 
-### 未发布的键
+### 0.5.0 新增的键
 
-在 `main` 分支上，0.4.0 里没有。0.4.0 和更早的程序拒绝未知键，读不了写着它们的文件。
+0.5.0 起才有。0.4.0 和更早的程序拒绝未知键，读不了写着它们的文件。
 
 | 键 | 默认 | 可填 | 用于 | 说明 |
 |---|---|---|---|---|

@@ -1,6 +1,6 @@
 # 命令行参考
 
-本文列出 `whale` 0.4 的全部命令。选项、输出和退出码取自程序本身；示例里的设备名、地址和编号都是虚构的。
+本文列出 `whale` 0.5 的全部命令。选项、输出和退出码取自程序本身；示例里的设备名、地址和编号都是虚构的。
 
 - 第一次使用请看[使用指南](guide.md)，出了问题看[故障排查](troubleshooting.md)。
 - 从 0.3 过来、发现命令不见了，看[从 0.3 升级到 0.4](migration.md#从-03-升级到-04)。
@@ -143,7 +143,7 @@ whale service add <模板> [端口|主机:端口] [选项]
 | 协议 | `private` | `login` | `link` | `public` |
 |---|---|---|---|---|
 | tcp | 可以 | — | — | — |
-| udp（未发布） | 可以 | — | — | — |
+| udp（0.5.0 起） | 可以 | — | — | — |
 | http | 可以 | 需要门户配置域名 | — | 需要门户配置域名 |
 | ws | 可以 | — | 可以 | — |
 
@@ -175,10 +175,10 @@ whale service list [--all] [--json]
 
 ```console
 $ whale service list --all
-mini（这一台）  在线  whale 0.4.0 darwin/arm64
+mini（这一台）  在线  whale 0.5.0 darwin/arm64
     ssh            tcp   私有，可以访问
     db             tcp   私有，目标没有在运行
-studio  在线  whale 0.4.0 linux/amd64
+studio  在线  whale 0.5.0 linux/amd64
     web            http  登录后访问，可以访问
 ```
 
@@ -270,7 +270,7 @@ whale service templates [--json]
 | `udp` | 任何 UDP 服务：游戏服务器、DNS、WireGuard、自己写的程序 | udp | `private` | 必须写 | 2 |
 | `orca` | Orca 的远程访问 | ws | `link` | 6768 | 8 |
 
-`udp` 模板在 `main` 分支上，还没有发布：0.4.0 里 `whale service add udp` 以 2 退出。UDP 服务只有 `private` 一种方式，用法见[使用指南](guide.md#udp-服务)。
+`udp` 模板 0.5.0 起才有。0.4.0 及更早的版本没有，`whale service add udp` 以 2 退出，请先 `whale update`。UDP 服务只有 `private` 一种方式，用法见[使用指南](guide.md#udp-服务)。
 
 ## 访问
 
@@ -287,7 +287,7 @@ whale connect <服务> [--listen 地址 [--pool 数量] | --stdio] [--direct aut
 | `--listen 127.0.0.1:端口` | 本机监听地址，只能是回环地址。不写时由系统挑一个空闲端口。UDP 服务监听的是 UDP 端口 |
 | `--pool 数量` | 预先连到中继、随时可用的连接数，1–16，默认 4。不能和 `--stdio` 一起用，对 UDP 服务没有用 |
 | `--stdio` | 不监听端口，把一条连接接到标准输入输出，给 `ssh` 的 `ProxyCommand` 用。UDP 服务用不了 |
-| `--direct 方式` | 未发布。这一次命令和对方电脑之间的数据走哪条路：`auto` 打得通就[直连](guide.md#直连)，打不通经中继（默认）；`off` 只经中继；`only` 只走直连，直连建立之前连到本机端口的连接直接被关闭 |
+| `--direct 方式` | 0.5.0 起。这一次命令和对方电脑之间的数据走哪条路：`auto` 打得通就[直连](guide.md#直连)，打不通经中继（默认）；`off` 只经中继；`only` 只走直连，直连建立之前连到本机端口的连接直接被关闭 |
 
 ```console
 $ whale connect mini/db --listen 127.0.0.1:15432
@@ -297,7 +297,7 @@ $ whale connect mini/db --listen 127.0.0.1:15432
 
 探测不通时端口照样开着，对方恢复后就能用。
 
-未发布的版本里，命令还会说数据走的是哪条路，每次变化说一句：
+0.5.0 起，命令还会说数据走的是哪条路，每次变化说一句：
 
 ```console
 $ whale connect mini/game --listen 127.0.0.1:27015
@@ -375,7 +375,7 @@ whale device info [设备] [--json]
 
 ```console
 $ whale device info
-mini（这一台）  在线  whale 0.4.0 darwin/arm64
+mini（这一台）  在线  whale 0.5.0 darwin/arm64
   ID    d-k4q3p8zexfd5
   登记  2026-12-24
   证书  2027-12-24 到期，到期前自动续期
@@ -451,7 +451,7 @@ whale status [--json]
 
 ```console
 $ whale status
-鲸桥 0.4.0
+鲸桥 0.5.0
   这台设备  mini（账号 alice）
   状态      已连上中继 relay.example.com:24443
   后台服务  运行中（进程 4242），登录后自动启动
@@ -484,7 +484,7 @@ JSON 的主要字段：
 
 服务的字段：`id`、`name`、`proto`、`mode`、`state`、`paused`、`address`、`allow`（允许的设备 ID）、`target`、`allowLan`、`template`、`local`（本机能否连上目标：`reachable` 或 `unreachable`）、`up`、`down`、`streams`、`trouble`。
 
-未发布的版本里，服务多一个字段 `direct`：有几台电脑正和它[直连](guide.md#直连)。不为 0 时文字输出在这个服务下面多一行：
+0.5.0 起，服务多一个字段 `direct`：有几台电脑正和它[直连](guide.md#直连)。不为 0 时文字输出在这个服务下面多一行：
 
 ```text
             直连  有 1 台电脑正和它直连，它们之间的数据不经过中继，也不计入上面的流量和额度
@@ -506,7 +506,7 @@ JSON 的主要字段：
 没有登录时：
 
 ```json
-{"version":"0.4.0","enrolled":false,"online":false,"services":[],"agent":{"installed":false,"running":false,"scope":"user"},"autoUpdate":false}
+{"version":"0.5.0","enrolled":false,"online":false,"services":[],"agent":{"installed":false,"running":false,"scope":"user"},"autoUpdate":false}
 ```
 
 ### whale doctor
@@ -520,7 +520,7 @@ whale doctor -config <文件>
 
 ```console
 $ whale doctor
-✓ 程序：WhaleBridge 0.4.0 darwin arm64 go1.27.5
+✓ 程序：WhaleBridge 0.5.0 darwin arm64 go1.27.5
 ✓ 登录：已登录为 mini，门户 https://bridge.example.com
 ✓ 中继：relay.example.com:24443 可达，接受这台电脑的证书（TCP 18 ms，TLS 41 ms）
 ✓ 服务 ssh：端到端探测通过（中继 → 这台设备 → 127.0.0.1:22，19 ms），私有
@@ -559,7 +559,7 @@ $ whale netcheck
 
 设置了 HTTP 代理时会提示：访问门户走代理，到中继的隧道不走代理。JSON 有 `hub`、`relay`、`ipv4`、`ipv6`、`proxy` 五个字段。
 
-未发布的版本多一项“直连”，JSON 里是 `direct`：
+0.5.0 起多一项“直连”，JSON 里是 `direct`：
 
 ```console
 直连（两台电脑之间的数据不经过中继）
@@ -618,7 +618,7 @@ whale version [--json]
 `-v` 和 `--version` 作用相同。
 
 ```json
-{"arch":"arm64","go":"go1.27.5","os":"darwin","revision":"","version":"0.4.0"}
+{"arch":"arm64","go":"go1.27.5","os":"darwin","revision":"","version":"0.5.0"}
 ```
 
 ## 环境变量

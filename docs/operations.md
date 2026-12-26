@@ -1,6 +1,6 @@
 # 运维手册
 
-本文面向自己运行门户和中继的人，对应 0.4.0：怎样部署、要开哪些端口、网页域名还需要什么、证书怎样续、怎样备份和恢复、容量和限额在哪里、怎样升级和回滚、有人滥用怎么办。
+本文面向自己运行门户和中继的人，对应 0.5.0：怎样部署、要开哪些端口、网页域名还需要什么、证书怎样续、怎样备份和恢复、容量和限额在哪里、怎样升级和回滚、有人滥用怎么办。
 
 - 只想用最短的步骤搭起来，看 [self-hosting.md](self-hosting.md)。本文是长期运行一台公共中继的完整版。
 - 结构与原理见 [architecture.md](architecture.md)，每个配置键见 [configuration.md](configuration.md)，安全模型见 [security.md](security.md)，构建、签名与发布见 [releasing.md](releasing.md)。
@@ -292,7 +292,7 @@ curl -sSI https://nothing-here.t.example.net/                # 门户的 404，�
 | 443/tcp | 入 | 浏览器、经地址访问的客户端、`whale`（登录、对账、续期、下载） | 对公网放行 |
 | 80/tcp | 入 | ACME 验证，其余跳转到 443 | 对公网放行 |
 | 中继端口，示例 30643/tcp | 入 | 设备的后台服务、`whale connect`、手工模式的两端。TLS 1.3 双向认证 | 对公网放行 |
-| 同一个端口号的 UDP，示例 30643/udp | 入 | 未发布的版本才有。两台电脑直连之前，各自在这里问到自己在公网上的地址。不转发数据 | 要让不同网络的电脑直连就放行，见[直连](#直连) |
+| 同一个端口号的 UDP，示例 30643/udp | 入 | 0.5.0 起才有。两台电脑直连之前，各自在这里问到自己在公网上的地址。不转发数据 | 要让不同网络的电脑直连就放行，见[直连](#直连) |
 | 19480/tcp | 回环 | 门户 HTTP，只给 nginx | **不要放行** |
 | 19441/tcp | 回环 | 管理端 | **不要放行** |
 | 5432/tcp | 回环 | PostgreSQL | **不要放行** |
@@ -304,7 +304,7 @@ curl -sSI https://nothing-here.t.example.net/                # 门户的 404，�
 
 提供服务的设备和用 `whale connect` 访问的设备都不需要入站端口、公网地址或改路由器，只需要出站访问门户的 443 和中继端口。凭地址或用浏览器访问的一方只需要出站 443。
 
-未发布的版本里，两台电脑直连时各自从一个随机的 UDP 端口向外发包，同样不需要入站端口或改路由器。它们的网络不放行出站 UDP 时就不直连，数据照常经中继。
+两台电脑直连时各自从一个随机的 UDP 端口向外发包，同样不需要入站端口或改路由器。它们的网络不放行出站 UDP 时就不直连，数据照常经中继。
 
 ## 证书
 
@@ -443,7 +443,7 @@ scrape_configs:
 | `whalebridge_routes{state}` | gauge | `known`、`online`、`ready` |
 | `whalebridge_streams_active`、`whalebridge_streams_total` | gauge、counter | 进行中的流、累计流数 |
 | `whalebridge_bytes_total{direction}` | counter | `up` 发往设备，`down` 返回。只算经中继的，直连上的不在里面 |
-| `whalebridge_direct_connections` | gauge | 未发布的版本才有。中继此刻安排着的直连有几对。它们之间的数据不经过中继，量不到 |
+| `whalebridge_direct_connections` | gauge | 0.5.0 起才有。中继此刻安排着的直连有几对。它们之间的数据不经过中继，量不到 |
 | `whalebridge_handshakes_total`、`whalebridge_handshakes_resumed_total` | counter | 接受的认证连接、其中复用会话的 |
 | `whalebridge_reconnects_total`、`whalebridge_anomalies_total`、`whalebridge_failovers_total`、`whalebridge_queue_timeouts_total` | counter | 设备重新报到、值得注意的事件、确认前换通道、排队超时 |
 | `whalebridge_stream_setup_seconds_sum`、`_count` | counter | 从请求到设备确认的耗时 |
@@ -620,7 +620,7 @@ pg_dump -h 127.0.0.1 -U whalebridge -Fc whalebridge > whalebridge-$(date +%F).du
 
 ### 直连
 
-在 `main` 分支上，还没有发布。同一个账号的两台电脑之间打得通时，`whale connect` 的数据不经过中继。运营者要知道的：
+0.5.0 起才有。同一个账号的两台电脑之间打得通时，`whale connect` 的数据不经过中继。运营者要知道的：
 
 | 事情 | 情况 |
 |---|---|
@@ -1007,7 +1007,7 @@ docker compose logs --tail 40 relay
 ```
 
 - 容器里中继要监听 `0.0.0.0:24443`，`bridge.yaml` 的 `listen` 相应填写。
-- 对外开放中继端口时设 `WB_BIND` 为要绑定的地址。未发布的版本里，同一个端口号的 UDP 也一起发布，用途见[直连](#直连)。
+- 对外开放中继端口时设 `WB_BIND` 为要绑定的地址。0.5.0 起，同一个端口号的 UDP 也一起发布，用途见[直连](#直连)。
 - Docker 默认网段用尽时，选一个不与现有网络重叠的私有小网段设为 `WB_SUBNET`，并在每条命令里加上 `-f compose.yaml -f deploy/compose.subnet.yaml`。不要清理其他项目的网络。
 - 这个模板的数据目录是命名卷 `relay-data`（容器内 `/data`）。备份时先 `docker compose stop relay`，再 `docker compose cp relay:/data/. <备份目录>/`。
 

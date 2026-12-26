@@ -1,6 +1,6 @@
 # 使用指南
 
-本文从安装写到卸载，对应 `whale` 0.4。每条命令的全部选项见[命令行参考](cli.md)，出了问题见[故障排查](troubleshooting.md)。
+本文从安装写到卸载，对应 `whale` 0.5。每条命令的全部选项见[命令行参考](cli.md)，出了问题见[故障排查](troubleshooting.md)。
 
 > 0.2.0 的用法完全不同，不适用本文。从旧版本过来，先看[迁移说明](migration.md)。
 
@@ -35,7 +35,7 @@
 
 ```sh
 go build -o whale ./cmd/whale
-./whale version          # 应当显示 WhaleBridge 0.4.0
+./whale version          # 应当显示 WhaleBridge 0.5.0
 mkdir -p ~/.local/bin && mv whale ~/.local/bin/whale
 ```
 
@@ -62,7 +62,7 @@ SHA-256 文件和程序来自同一个门户，它只能说明下载完整，不
 curl -fsSL https://raw.githubusercontent.com/Birditch/WhaleBridge/main/install.sh | sh
 ```
 
-加 `-s -- --version v0.4.0` 指定版本。从 0.4.0 起，脚本还会用 `ssh-keygen` 核对发布签名；签名不对就不安装，本机没有合适的 `ssh-keygen` 时会明确说明只核对了 SHA-256。
+加 `-s -- --version v0.5.0` 指定版本。从 0.4.0 起，脚本还会用 `ssh-keygen` 核对发布签名；签名不对就不安装，本机没有合适的 `ssh-keygen` 时会明确说明只核对了 SHA-256。
 
 安装脚本读取的环境变量：
 
@@ -77,8 +77,8 @@ curl -fsSL https://raw.githubusercontent.com/Birditch/WhaleBridge/main/install.s
 从 [Releases](https://github.com/Birditch/WhaleBridge/releases) 下载对应架构的包。适合服务器：后台服务属于整台机器，开机就运行，以没有特权的 `whalebridge` 账户运行。
 
 ```sh
-sudo apt-get install ./whalebridge_0.4.0_amd64.deb        # Debian、Ubuntu
-sudo dnf install ./whalebridge-0.4.0-1.x86_64.rpm         # Fedora、RHEL 系
+sudo apt-get install ./whalebridge_0.5.0_amd64.deb        # Debian、Ubuntu
+sudo dnf install ./whalebridge-0.5.0-1.x86_64.rpm         # Fedora、RHEL 系
 sudo whale --system login
 ```
 
@@ -185,7 +185,7 @@ whale service add nas 192.168.1.20:5000 --allow-lan   # 局域网里 NAS 的管�
 whale service add rdp                       # Windows 远程桌面，3389
 whale service add vnc                       # VNC、macOS 屏幕共享，5900
 whale service add tcp 5432 --name db        # 其他任何 TCP，例如数据库
-whale service add udp 27015 --name game     # 任何 UDP：游戏服务器、DNS、WireGuard（未发布）
+whale service add udp 27015 --name game     # 任何 UDP：游戏服务器、DNS、WireGuard
 whale service add orca                      # Orca，见 Orca 模板
 ```
 
@@ -196,7 +196,7 @@ whale service add orca                      # Orca，见 Orca 模板
 - 目标默认只能是这台电脑自己。接局域网里的另一台机器要加 `--allow-lan`，并写 IP 地址。公网地址永远不行。
 - 数据库、Redis 一类的服务用 `tcp`，并且保留它们自己的密码。
 - gRPC 可以用 `tcp` 接出，没有单独测试过。
-- 只走 UDP 的程序用 `udp`，它只有 `private` 一种方式，见 [UDP 服务](#udp-服务)。这个模板在 `main` 分支上，0.4.0 里没有。
+- 只走 UDP 的程序用 `udp`，它只有 `private` 一种方式，见 [UDP 服务](#udp-服务)。这个模板 0.5.0 起才有。
 - 自动化测试用的是模拟的 TCP、HTTP 和 WebSocket 服务。真实的应用里，OpenSSH、nginx 和 PostgreSQL 的私有访问验证过（[记录](results/v0.4.0/apps/README.md)），其余的没有逐个验证。
 
 [Orca 模板](orca-integration.md)有单独的说明。
@@ -259,7 +259,7 @@ whale connect mini/db --listen 127.0.0.1:15432
 
 ### UDP 服务
 
-> 这一节和下一节说的功能在 `main` 分支上，还没有发布：0.4.0 里没有。
+> 这一节和下一节说的功能 0.5.0 起才有。0.4.0 及更早的版本没有，请先 `whale update`。
 
 **谁能用**：你账号里的其他设备，和 TCP 的私有服务一样。
 

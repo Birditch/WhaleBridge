@@ -6,7 +6,7 @@
 
 谁能连由你决定。默认只有你自己账号里的其他设备。也可以放宽：网页让你自己在任何浏览器里登录后打开，WebSocket 应用让拿到地址的人连。要让所有人都能访问，必须由你明确打开。
 
-> **当前版本 0.4.0。** UDP 服务和直连在 `main` 上，还没有发布，要用得[从源码构建](#安装)；下面凡是讲到它们的地方都会注明。装好就能用官方门户 [bridge.birditch.net](https://bridge.birditch.net)，用 GitHub 账号登录；也可以[自己搭一个](docs/self-hosting.md)。哪些还没有在真实环境里验证过，写在[发布说明](RELEASE.md#已知限制与尚未验证)里。0.2.0 的用法完全不同，从旧版本过来请先看[迁移说明](docs/migration.md)。
+> **当前版本 0.5.0。** 装好就能用官方门户 [bridge.birditch.net](https://bridge.birditch.net)，用 GitHub 账号登录；也可以[自己搭一个](docs/self-hosting.md)。哪些还没有在真实环境里验证过，写在[发布说明](RELEASE.md#已知限制与尚未验证)里。0.2.0 的用法完全不同，从旧版本过来请先看[迁移说明](docs/migration.md)。
 
 ## 60 秒示例：从别处 SSH 到家里的电脑
 
@@ -48,7 +48,7 @@ $ whale connect mini/db --listen 127.0.0.1:15432
 ```sh
 whale service add web 3000                 # 网页应用
 whale service add tcp 5432 --name db       # 任意 TCP
-whale service add udp 27015 --name game    # 任意 UDP（未发布）
+whale service add udp 27015 --name game    # 任意 UDP
 whale service add nas 192.168.1.20:5000 --allow-lan
 whale service templates                    # 全部模板
 whale status                               # 现在怎么样
@@ -75,24 +75,24 @@ flowchart LR
 
 账号下有设备，设备下有服务。每个服务有固定的本机目标、协议和访问方式。目标只保存在设备上，访问者和服务器都不能让设备去连别的地方。
 
-**直连**（未发布）。`whale connect` 的两头是你自己的两台电脑。中继先核对双方的身份，再把各自的地址告诉对方，两边同时向对方发包，在各自的路由器上打出一条通路。打通了，这个服务的数据就不再经过中继：延迟只剩两台电脑之间的距离，也不占中继的流量。打不通，或者中继把这条通路收回（服务被暂停、设备被吊销），就照旧经中继，不用你做任何事。什么情况下打得通，见[使用指南](docs/guide.md#直连)。
+**直连。** `whale connect` 的两头是你自己的两台电脑。中继先核对双方的身份，再把各自的地址告诉对方，两边同时向对方发包，在各自的路由器上打出一条通路。打通了，这个服务的数据就不再经过中继：延迟只剩两台电脑之间的距离，也不占中继的流量。打不通，或者中继把这条通路收回（服务被暂停、设备被吊销），就照旧经中继，不用你做任何事。什么情况下打得通，见[使用指南](docs/guide.md#直连)。
 
 ## 访问方式
 
 | 方式 | 谁能连 | 适用协议 | 中继能看到什么 |
 |---|---|---|---|
-| `private` | 你账号里的其他设备，可以再限定到某几台 | tcp、http、ws，以及未发布的 udp | 转发的字节。应用自己加密的（SSH、HTTPS）看不懂，明文的看得到。直连（未发布）时什么都不经过它 |
+| `private` | 你账号里的其他设备，可以再限定到某几台 | tcp、http、ws、udp | 转发的字节。应用自己加密的（SSH、HTTPS）看不懂，明文的看得到。直连时什么都不经过它 |
 | `login` | 只有你自己：在任何浏览器里打开地址，用你的 GitHub 账号登录 | http | 网页请求和应答的明文，HTTPS 在这里终止 |
 | `link` | 拿到地址的人，地址等同于密码 | ws | WebSocket 的内容，应用自己加密的除外 |
 | `public` | 任何人，需要明确确认 | http | 同 `login` |
 
-`login` 和 `public` 要求门户的运营者配置了网页域名，否则会被拒绝。官方门户是否提供还没有决定，不要假定它可用。UDP 服务（未发布）只有 `private` 一种方式。
+`login` 和 `public` 要求门户的运营者配置了网页域名，否则会被拒绝。官方门户是否提供还没有决定，不要假定它可用。UDP 服务只有 `private` 一种方式。
 
 ## 安全模型
 
 - **默认拒绝。** 只接出你点名的服务，目标默认只能是本机；公开访问默认关闭，要在设备上明确确认。
 - **每一段都是 TLS 1.3，设备与中继互相验证证书。** 设备只向外连接，私钥在本机生成，不离开设备。
-- **不是端到端加密。** 中继转发字节，技术上能读到它们。需要中继也看不到时，用 SSH、HTTPS 这类自己加密的协议。直连（未发布）时数据不经过中继，但两台电脑是凭门户签发的证书互相确认的，所以它同样不是防备门户运营者的办法。
+- **不是端到端加密。** 中继转发字节，技术上能读到它们。需要中继也看不到时，用 SSH、HTTPS 这类自己加密的协议。直连时数据不经过中继，但两台电脑是凭门户签发的证书互相确认的，所以它同样不是防备门户运营者的办法。
 - **放宽只能在设备上做。** 控制台和 API 密钥只能查看、改名、暂停、收紧、换地址和删除。
 - **你需要信任中继的运营者。** 不想信任别人，就[自己搭一个](docs/self-hosting.md)。
 
@@ -105,11 +105,11 @@ flowchart LR
 | 安装脚本，macOS、Linux | `curl -fsSL https://raw.githubusercontent.com/Birditch/WhaleBridge/main/install.sh \| sh` | 可用，核对发布签名 |
 | 从门户安装，macOS、Linux | `curl -fsSL https://bridge.birditch.net/install.sh \| sh` | 可用。自建的门户换成它的地址 |
 | Homebrew | `brew install birditch/tap/whalebridge` | 可用 |
-| Debian、Ubuntu 安装包 | 从 [Releases](https://github.com/Birditch/WhaleBridge/releases) 下载，`sudo apt-get install ./whalebridge_0.4.0_amd64.deb` | 可用 |
-| Fedora、RHEL 系安装包 | 从 Releases 下载，`sudo dnf install ./whalebridge-0.4.0-1.x86_64.rpm` | 可用 |
+| Debian、Ubuntu 安装包 | 从 [Releases](https://github.com/Birditch/WhaleBridge/releases) 下载，`sudo apt-get install ./whalebridge_0.5.0_amd64.deb` | 可用 |
+| Fedora、RHEL 系安装包 | 从 Releases 下载，`sudo dnf install ./whalebridge-0.5.0-1.x86_64.rpm` | 可用 |
 | APT、YUM 软件源 | [添加软件源并安装](docs/guide.md#aptyum-软件源) | 可用 |
 | Windows 安装脚本（PowerShell） | `irm https://raw.githubusercontent.com/Birditch/WhaleBridge/main/install.ps1 \| iex` | 实验性 |
-| Windows MSI | 从 Releases 下载 `whalebridge-0.4.0-x64.msi`、`-arm64.msi` | 实验性：未签名；只在 GitHub 的 Windows 机器上装过 |
+| Windows MSI | 从 Releases 下载 `whalebridge-0.5.0-x64.msi`、`-arm64.msi` | 实验性：未签名；只在 GitHub 的 Windows 机器上装过 |
 | Scoop | [添加 bucket 并安装](docs/guide.md#homebrewscoop) | 实验性 |
 | 从源码构建 | `go build -o whale ./cmd/whale` | 可用 |
 
@@ -152,8 +152,8 @@ go build -o whale ./cmd/whale && ./whale version
 | 从 0.3 的数据库和本机状态迁移 | 已完成，用构造的数据验证 |
 | Windows 后台服务和 MSI | 实验性 |
 | Orca 的真实配对 | 实验性，未验证 |
-| UDP 服务，`private` 访问 | 已完成，未发布 |
-| 两台电脑之间直连（NAT 穿透），打不通时经中继 | 实验性，未发布：只在容器搭的实验环境里验证过，没有在真实的家用网络上测过 |
+| UDP 服务，`private` 访问 | 已完成（0.5.0） |
+| 两台电脑之间直连（NAT 穿透），打不通时经中继 | 实验性（0.5.0）：只在容器搭的实验环境里验证过，没有在真实的家用网络上测过 |
 | 一个门户多个中继 | 计划中 |
 | 到中继的连接改用 QUIC | 计划中（直连已经用 QUIC） |
 | 虚拟网卡 | 计划中 |

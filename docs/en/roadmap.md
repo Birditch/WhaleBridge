@@ -23,8 +23,8 @@ What the statuses mean:
 | Ways of access: private / login / link / public | Done | login and public need the operator to configure `tunnel.domain` |
 | Target range protection (loopback / explicitly allowed private networks) | Done | |
 | Service templates: ssh, web, api, ws, nas, rdp, vnc, tcp, orca | Done | A template is only a set of defaults. Against real applications only the private access of the `ssh`, `web` and `tcp` templates has been verified (OpenSSH, nginx, PostgreSQL; [record, in Chinese](../results/v0.4.0/apps/README.md)); **the others have not been verified one by one against real applications** |
-| UDP services | Done, not released yet | On `main`; 0.4.0 does not have it. Only one way of access, `private`. Through the relay, the datagrams are carried inside TCP, see below |
-| Direct connections between two computers (not through the relay) | Experimental, not released yet | On `main`; 0.4.0 does not have it. There are automated tests, and the combinations have been run one by one in a NAT lab environment built from containers ([record, in Chinese](../results/direct/README.md)); **it has not been verified on real home routers and carrier networks**, and the official hub's relay still runs 0.4.0, which cannot arrange direct connections and has not opened its UDP port. See below |
+| UDP services | Done in 0.5.0 | Only one way of access, `private`. Through the relay, the datagrams are carried inside TCP, see below |
+| Direct connections between two computers (not through the relay) | Experimental (0.5.0) | There are automated tests, and the combinations have been run one by one in a NAT lab environment built from containers ([record, in Chinese](../results/direct/README.md)); **it has not been verified on real home routers and carrier networks**, and the official hub's relay still runs 0.4.0, which cannot arrange direct connections and has not opened its UDP port. See below |
 | Several relays under one hub | Planned | The API already has a place for “which relay the device should use”; it only ever returns one |
 
 ### Control plane
@@ -57,7 +57,7 @@ What the statuses mean:
 
 ### Distribution
 
-The status of the distribution channels is recorded separately in [releasing.md](../releasing.md) (in Chinese). In one sentence: 0.4.0 has been released, and all channels are available, with those for Windows being experimental; the programs carry no platform code signature.
+The status of the distribution channels is recorded separately in [releasing.md](../releasing.md) (in Chinese). In one sentence: 0.5.0 has been released, and all channels are available, with those for Windows being experimental; the programs carry no platform code signature.
 
 ## 2. Directions not yet implemented: assessment
 
@@ -79,7 +79,7 @@ the reachability of UDP on real routes and how far it is rate-limited.
 
 ### 2. UDP services
 
-**Current state.** Done, on `main`, not released yet. `whale service add udp <port>` exposes one, and `whale connect` on another computer opens a local UDP port.
+**Current state.** Done, released in 0.5.0. `whale service add udp <port>` exposes one, and `whale connect` on another computer opens a local UDP port.
 There is only one way of access, `private`. For how to use it see the [user guide](guide.md#udp-services).
 
 **How it is carried.** There are two paths:
@@ -93,7 +93,7 @@ how long a datagram can be, is in the user guide.
 
 ### 3. Direct connections between two computers and NAT traversal
 
-**Current state.** Done, on `main`, not released yet, with the status experimental. When two computers in the same account can reach each other directly, the data of `whale connect` does not go through the relay,
+**Current state.** Done, released in 0.5.0, with the status experimental. When two computers in the same account can reach each other directly, the data of `whale connect` does not go through the relay,
 for TCP and for UDP services. For how to use it see the [user guide](guide.md#direct-connections), for the security considerations see [security.md](security.md#513-direct-connections).
 
 **The three things the original assessment said were missing, and what each of them is now:**

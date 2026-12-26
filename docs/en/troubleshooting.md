@@ -2,7 +2,7 @@
 
 > This is a translation of [the Chinese original](../troubleshooting.md). Where the two differ, the Chinese text is the reference.
 
-This document is arranged by symptom and corresponds to `whale` 0.4. The messages and errors in the tables are taken from the program itself; an ellipsis stands for a part that varies.
+This document is arranged by symptom and corresponds to `whale` 0.5. The messages and errors in the tables are taken from the program itself; an ellipsis stands for a part that varies.
 
 For everyday use see the [guide](guide.md), for the options of each command see the [command-line reference](cli.md), and for operating a self-hosted hub see the [operations manual](../operations.md) (in Chinese).
 
@@ -97,7 +97,7 @@ What `whale connect` says while it runs:
 
 ### No direct connection
 
-Direct connections are on the `main` branch and not released yet. They are only a faster path: when there is no direct connection, the data goes through the relay, and both the way you use it and the result are the same. It is not a fault. If you want to know why there is none:
+Direct connections are available since 0.5.0. They are only a faster path: when there is no direct connection, the data goes through the relay, and both the way you use it and the result are the same. It is not a fault. If you want to know why there is none:
 
 | What `whale connect` says | Cause and remedy |
 |---|---|
@@ -124,7 +124,7 @@ Direct connections are on the `main` branch and not released yet. They are only 
 
 - The device has gone to sleep, see [Not online after a restart or sleep](#not-online-after-a-restart-or-sleep).
 - The network changed. The background service reconnects within a few seconds, but TCP connections that were already established cannot be picked up again; the application has to reconnect itself.
-- In the unreleased version: the path of the direct connection broke, see [No direct connection](#no-direct-connection).
+- The path of the direct connection broke, see [No direct connection](#no-direct-connection).
 - Somebody paused the service, changed its address, tightened the allow list or revoked the device, or the quota was used up: each of these drops connections in progress immediately.
 - The target or the number of connections of this service was changed: dropped once.
 - Updates: the background service waits until nobody is connected before it restarts, but for at most 24 hours.
@@ -207,7 +207,7 @@ When a device has been offline for more than 30 seconds, new connections get 503
 | 网页服务没有 link 方式：… (Web services have no link way: …) | Use `login` or `public` |
 | 公开访问：…确认要公开，请加 --yes (Public access: …to confirm making it public, add --yes) | Think it through before adding it |
 | 每台设备最多 … 个服务，请先移除不用的。 (At most … services per device; please remove unused ones first.) | The limit is set by the hub's operator |
-| UDP 服务还没有实现：… (UDP services are not implemented yet: …) | 0.4.0 has no UDP services. They are on the `main` branch and not released yet |
+| UDP 服务还没有实现：… (UDP services are not implemented yet: …) | 0.4.0 and earlier have no UDP services; run `whale update` first |
 | 服务 … 是另一台设备提供的，只有那台设备自己能改动它。… (Service … is provided by another device, and only that device itself can change it. …) | Run it on that device, or pause, rename or remove it in the console |
 | 注意：后台服务没有在运行，这个服务现在还接不上。运行 whale start (Note: the background service is not running, so this service cannot be connected yet. Run whale start) | Do as it says |
 

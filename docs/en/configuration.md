@@ -2,7 +2,7 @@
 
 > This is a translation of [the Chinese original](../configuration.md). Where the two differ, the Chinese text is the reference.
 
-This document lists every configuration key, file and environment variable that WhaleBridge 0.4.0 reads. Defaults and ranges are taken from `internal/tunnel/config.go`, `internal/hub/config.go` and `internal/agent/state.go`; the source code is authoritative.
+This document lists every configuration key, file and environment variable that WhaleBridge 0.5.0 reads. Defaults and ranges are taken from `internal/tunnel/config.go`, `internal/hub/config.go` and `internal/agent/state.go`; the source code is authoritative.
 
 You do not need to read it for everyday use: `whale login` and `whale service …` write everything for you; see [guide.md](guide.md) and [cli.md](cli.md).
 For the structure see [architecture.md (in Chinese)](../architecture.md), for running a public relay see [operations.md (in Chinese)](../operations.md), and for self-hosting see [self-hosting.md](self-hosting.md).
@@ -79,9 +79,9 @@ services:
 | `at` | The program | Time of enrolment |
 | `update` | This machine | `off` turns automatic updates off (`whale update --auto off`). Without this key they are on. On Windows, where the program is not run by the system service, there are no automatic updates whatever this says |
 | `allow_sleep` | This machine | macOS: allow idle sleep even when connected to power |
-| `direct` | This machine | Not released yet. With `off`, all data between this computer and other computers goes through the relay and there are no [direct connections](guide.md#direct-connections), whether this computer is the side that provides a service or the side that accesses one. Without this key, it connects directly whenever that is possible. After changing it, run `whale restart` |
+| `direct` | This machine | Since 0.5.0. With `off`, all data between this computer and other computers goes through the relay and there are no [direct connections](guide.md#direct-connections), whether this computer is the side that provides a service or the side that accesses one. Without this key, it connects directly whenever that is possible. After changing it, run `whale restart` |
 | `services[].id` | The hub | The service id, which is also the route name |
-| `services[].name`, `proto` | The hub | Updated at reconciliation. `proto` is `tcp`, `http`, `ws`, or the unreleased `udp` |
+| `services[].name`, `proto` | The hub | Updated at reconciliation. `proto` is `tcp`, `http`, `ws`, or, since 0.5.0, `udp` |
 | `services[].target` | **Only on this machine** | Where it connects to, `host:port`. Never sent to the hub |
 | `services[].template` | This machine | Which template it came from; decides the default number of connections and the hints |
 | `services[].pool` | This machine | The number of connections kept ready at the relay, 0 to 64; with 0 or when absent, the template's value is used |
@@ -299,7 +299,7 @@ The callback URL of the OAuth App is `<url>/auth/github/callback`. The database 
 - The hub looks at `RELEASE.json` every 5 seconds and treats the version in it as the version it offers.
 - When a request carries `?v=version` and that differs from the version offered, the answer is a 302 to `<repo>/releases/download/v<version>/<file>`.
 - When a file is missing from the directory, the answer is a 302 to the file of the same name on the releases page in **the version the hub is currently offering**, not the latest version: the latest may be a different version whose files do not match the `SHA256SUMS` and the manifest given here.
-- When the directory is empty (no `RELEASE.json`), requests without a version go to `<repo>/releases/latest/download/<file>`. A version on the releases page that has a signed manifest therefore reaches this hub's devices directly, at a pace the hub does not control. The latest Release is currently v0.2.0, which does not have this manifest, and this path has not been verified.
+- When the directory is empty (no `RELEASE.json`), requests without a version go to `<repo>/releases/latest/download/<file>`. A version on the releases page that has a signed manifest therefore reaches this hub's devices directly, at a pace the hub does not control. This path has not been verified.
 - The files must be readable by the container user (UID 65532). [scripts/deploy-hub.sh](../../scripts/deploy-hub.sh) replaces this directory as a whole and keeps the previous set.
 
 ### Data directory
@@ -370,7 +370,7 @@ The relay always needs it. The device side and the access side in manual mode us
 | `routes[].access` | Relay | 1 to 128 access identities that may use this route; all must be in `pins`, and `device` itself cannot be included |
 | `routes[].target` | Device side | **The only, fixed target**, `host:port`. Prefer a loopback IP; with a domain name, this device's own resolution applies. **The range is not restricted here**: it connects to whatever you write |
 | `routes[].local` | Access side | Local listening address, loopback IP plus port, unique within the process |
-| `routes[].proto` | Device side, access side | Not released yet. `tcp` (default) or `udp`. With `udp`, the `target` on the device side is a UDP port, and the `local` on the access side listens on UDP as well. Both ends must have the same value. The relay does not accept this key; it does not distinguish what is carried in a route |
+| `routes[].proto` | Device side, access side | Since 0.5.0. `tcp` (default) or `udp`. With `udp`, the `target` on the device side is a UDP port, and the `local` on the access side listens on UDP as well. Both ends must have the same value. The relay does not accept this key; it does not distinguish what is carried in a route |
 
 Each role may only write its own keys. For example, `local` or `device` in a route on the device side is refused.
 
@@ -423,9 +423,9 @@ Keys that a role does not use must also pass the range check.
 | `selftest` | 1m | 0, or 5s to 24h | Relay | Interval at which the device is made to dial the fixed target without using it; no application data is sent. Skipped when there was a successful stream recently. 0 turns it off |
 | `allow_sleep` | false | Boolean | Device side | macOS: allow the computer to go to idle sleep as usual. Logged-in devices have a key of the same name in `whale.yaml`. Refused when written for another role |
 
-### Keys not released yet
+### Keys added in 0.5.0
 
-They are on the `main` branch; 0.4.0 does not have them. 0.4.0 and earlier programs refuse unknown keys and cannot read a file that contains them.
+They are available since 0.5.0. 0.4.0 and earlier programs refuse unknown keys and cannot read a file that contains them.
 
 | Key | Default | Values | Used by | Description |
 |---|---|---|---|---|

@@ -3,7 +3,7 @@
 > This is a translation of [the Chinese original](../security.md). Where the two differ, the Chinese text is the reference.
 
 This document says what WhaleBridge protects, what it relies on to do so, what it cannot protect, and which data it collects and does not collect.
-It describes the 0.4 implementation. Where something is not implemented, it says "there is none"; it is not written as a promise for the future.
+It describes the 0.5 implementation. Where something is not implemented, it says "there is none"; it is not written as a promise for the future.
 
 For how to report a vulnerability, see [SECURITY.md (in Chinese)](../../SECURITY.md) in the repository root.
 
@@ -15,7 +15,7 @@ For how to report a vulnerability, see [SECURITY.md (in Chinese)](../../SECURITY
 - Deny by default: a newly added service can by default be reached only by other devices of the same account. Opening it to everyone must be stated explicitly on the device and confirmed.
 - Only the device itself can add services or widen access. The web console and API keys can only view, rename, pause, narrow, delete and change the address.
 - Where a service points (the target address) is stored only on the device. Neither the hub nor the relay knows it, and neither can make the device connect somewhere else.
-- In the version that is not released yet, when two computers of the same account can reach each other directly, the data does not go through the relay (a direct connection). The relay cannot read that data and does not meter it either;
+- When two computers of the same account can reach each other directly, the data does not go through the relay (a direct connection). The relay cannot read that data and does not meter it either;
   whether the two may connect, and when they are cut off, is still up to the relay. See [5.13](#513-direct-connections).
 
 ## 2. Components and trust
@@ -42,19 +42,19 @@ Today the hub and the relay run in the same process, operated by the same operat
 | **End-to-end encryption** | **There is none.** WhaleBridge does not wrap the traffic between the device and the access side in another layer that the relay cannot decrypt. The encryption of protocols such as SSH, the target's own HTTPS, or a database's built-in TLS is end-to-end; that is a capability of the application, not of WhaleBridge. |
 
 Therefore: when plaintext protocols (HTTP, unencrypted database protocols, VNC and so on) are forwarded through WhaleBridge, the relay operator is able to see the content.
-The documentation and the interface do not use "end-to-end encryption" to describe WhaleBridge. The data of a direct connection (not released yet, see 5.13) does not go through the relay, and the encryption of that segment is between the two computers,
+The documentation and the interface do not use "end-to-end encryption" to describe WhaleBridge. The data of a direct connection (see 5.13) does not go through the relay, and the encryption of that segment is between the two computers,
 but it is still not called end-to-end encryption: the two computers recognise each other by certificates that the hub issued, and whoever issues the certificates is able to impersonate one of them.
 
 ## 4. Ways of access and the boundary of each
 
 | Way | Who can reach it | On what basis | Protocol | Main risk |
 |---|---|---|---|---|
-| `private` | Other devices of the same account; an allow list can narrow this further to specific devices | The access side's own device certificate | tcp, http, ws, and the unreleased udp | Any device in the account being compromised |
+| `private` | Other devices of the same account; an allow list can narrow this further to specific devices | The access side's own device certificate | tcp, http, ws, udp | Any device in the account being compromised |
 | `login` | Only the owner of the service, after logging in to the hub in a browser with their own account | A pass obtained with the hub session, valid only for that one domain name | http | TLS ends at the relay; sibling domains on the same site (see 5.6) |
 | `link` | Anyone who knows the address | The 26-character random string in the address | ws | Once the address leaks, the protection is gone; the address appears in the URL path |
 | `public` | Anyone | Nothing; the service does its own authentication | http | The service is directly exposed to the public internet |
 
-- `tcp` and the unreleased `udp` can only be `private`: services such as terminals, databases, remote desktops and game servers have no "public" option.
+- `tcp` and `udp` can only be `private`: services such as terminals, databases, remote desktops and game servers have no "public" option.
 - `login` and `public` require the operator to have configured `tunnel.domain` for the hub; otherwise they are refused.
 - When `public` is chosen, the command line prints a description of the risk and requires interactive confirmation or `--yes`; the hub records this in the audit log (`service.public`).
 
@@ -165,7 +165,7 @@ and code signing **are both not configured yet**, and the programs for Windows a
 
 ### 5.13 Direct connections
 
-On the `main` branch, not released yet. When two computers of the same account can reach each other directly, the data of `whale connect` goes straight between them.
+When two computers of the same account can reach each other directly, the data of `whale connect` goes straight between them.
 
 **Who can connect directly to whom.** Only a pair for which the relay is willing to forward: the side that accesses has to be on the service's allow list, the service must not be paused, the account must not be disabled, and the quota must not be used up.
 Each side makes its request through the relay. Only after checking all of this does the relay join them together and tell each side the name and the public key of the other. A device does not accept a direct connection that was not arranged by the relay.
@@ -262,5 +262,5 @@ The meaning of each item and the advice for it are in the table in [SECURITY.md 
 - There is no second factor independent of GitHub, no device compliance check, and no access control by IP.
 - The background service on Windows has only been run by the automated tests on GitHub's Windows Server machines, which also read back and check the access control of the state directory and the private key; **it has not been verified on a personal Windows computer**.
 - The Windows and macOS programs have no code signature.
-- Data on direct connections (not released yet) is not metered and not rate-limited; they are not a way to keep anything secret from the operator; when one is set up, the two computers learn each other's local network and public addresses (5.13).
+- Data on direct connections is not metered and not rate-limited; they are not a way to keep anything secret from the operator; when one is set up, the two computers learn each other's local network and public addresses (5.13).
 - Multiple relays are not implemented, so there is no security design for them either.

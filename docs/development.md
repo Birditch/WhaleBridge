@@ -1,6 +1,6 @@
 # 开发
 
-本文面向要读、改、测鲸桥代码的人，对应 0.4.0。安全红线、提交与 PR 的规矩在 [CONTRIBUTING.md](../CONTRIBUTING.md)，这里不重复；结构与线协议见 [architecture.md](architecture.md)，发布见 [releasing.md](releasing.md)。
+本文面向要读、改、测鲸桥代码的人，对应 0.5.0。安全红线、提交与 PR 的规矩在 [CONTRIBUTING.md](../CONTRIBUTING.md)，这里不重复；结构与线协议见 [architecture.md](architecture.md)，发布见 [releasing.md](releasing.md)。
 
 ## 环境
 

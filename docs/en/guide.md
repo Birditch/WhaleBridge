@@ -2,7 +2,7 @@
 
 > This is a translation of [the Chinese original](../guide.md). Where the two differ, the Chinese text is the reference.
 
-This document goes from installing to uninstalling and applies to `whale` 0.4. All options of every command are in the [command line reference](cli.md). If something goes wrong, see [Troubleshooting](troubleshooting.md).
+This document goes from installing to uninstalling and applies to `whale` 0.5. All options of every command are in the [command line reference](cli.md). If something goes wrong, see [Troubleshooting](troubleshooting.md).
 
 > 0.2.0 is used in a completely different way, and this document does not apply to it. If you come from an old version, read [Migration](migration.md) first.
 
@@ -37,7 +37,7 @@ You need Go; the minimum version is in `go.mod`. After checking out the source:
 
 ```sh
 go build -o whale ./cmd/whale
-./whale version          # should show WhaleBridge 0.4.0
+./whale version          # should show WhaleBridge 0.5.0
 mkdir -p ~/.local/bin && mv whale ~/.local/bin/whale
 ```
 
@@ -64,7 +64,7 @@ The SHA-256 file and the program come from the same hub. It can only show that t
 curl -fsSL https://raw.githubusercontent.com/Birditch/WhaleBridge/main/install.sh | sh
 ```
 
-Add `-s -- --version v0.4.0` to choose a version. From 0.4.0 on, the script also checks the release signature with `ssh-keygen`. If the signature is wrong it does not install. If the machine has no suitable `ssh-keygen`, it says explicitly that only the SHA-256 was checked.
+Add `-s -- --version v0.5.0` to choose a version. From 0.4.0 on, the script also checks the release signature with `ssh-keygen`. If the signature is wrong it does not install. If the machine has no suitable `ssh-keygen`, it says explicitly that only the SHA-256 was checked.
 
 Environment variables the install script reads:
 
@@ -79,8 +79,8 @@ Environment variables the install script reads:
 Download the package for your architecture from [Releases](https://github.com/Birditch/WhaleBridge/releases). Suited to servers: the background service belongs to the whole machine, runs from boot, and runs as the unprivileged `whalebridge` account.
 
 ```sh
-sudo apt-get install ./whalebridge_0.4.0_amd64.deb        # Debian, Ubuntu
-sudo dnf install ./whalebridge-0.4.0-1.x86_64.rpm         # Fedora, RHEL family
+sudo apt-get install ./whalebridge_0.5.0_amd64.deb        # Debian, Ubuntu
+sudo dnf install ./whalebridge-0.5.0-1.x86_64.rpm         # Fedora, RHEL family
 sudo whale --system login
 ```
 
@@ -187,7 +187,7 @@ whale service add nas 192.168.1.20:5000 --allow-lan   # the administration page 
 whale service add rdp                       # Windows Remote Desktop, 3389
 whale service add vnc                       # VNC, macOS Screen Sharing, 5900
 whale service add tcp 5432 --name db        # any other TCP, for example a database
-whale service add udp 27015 --name game     # any UDP: game servers, DNS, WireGuard (not released yet)
+whale service add udp 27015 --name game     # any UDP: game servers, DNS, WireGuard
 whale service add orca                      # Orca, see the Orca template
 ```
 
@@ -198,7 +198,7 @@ Notes:
 - By default the target can only be this computer itself. To expose another machine on the local network, add `--allow-lan` and write its IP address. Public addresses are never allowed.
 - Use `tcp` for services such as databases and Redis, and keep their own passwords.
 - gRPC can be exposed with `tcp`; it has not been tested separately.
-- For programs that only use UDP, use `udp`. It has only one way of access, `private`; see [UDP services](#udp-services). This template is on the `main` branch; 0.4.0 does not have it.
+- For programs that only use UDP, use `udp`. It has only one way of access, `private`; see [UDP services](#udp-services). This template is available since 0.5.0.
 - The automated tests use simulated TCP, HTTP and WebSocket services. Of real applications, OpenSSH, nginx and PostgreSQL have been verified over private access ([record, in Chinese](../results/v0.4.0/apps/README.md)); the others have not been verified one by one.
 
 The [Orca template](../orca-integration.md) (in Chinese) has its own document.
@@ -261,7 +261,7 @@ When the two computers can reach each other directly, these connections do not g
 
 ### UDP services
 
-> What this section and the next one describe is on the `main` branch and not released yet: 0.4.0 does not have it.
+> What this section and the next one describe is available since 0.5.0. 0.4.0 and earlier do not have it; run `whale update` first.
 
 **Who can use it**: the other devices in your account, the same as for private TCP services.
 

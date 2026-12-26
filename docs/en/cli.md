@@ -2,7 +2,7 @@
 
 > This is a translation of [the Chinese original](../cli.md). Where the two differ, the Chinese text is the reference.
 
-This document lists every command of `whale` 0.4. The options, output and exit codes are taken from the program itself; the device names, addresses and IDs in the examples are made up.
+This document lists every command of `whale` 0.5. The options, output and exit codes are taken from the program itself; the device names, addresses and IDs in the examples are made up.
 
 - If this is your first time, read the [guide](guide.md). If something went wrong, read [troubleshooting](troubleshooting.md).
 - If you come from 0.3 and find that a command is gone, read [upgrading from 0.3 to 0.4](migration.md#upgrading-from-03-to-04).
@@ -153,7 +153,7 @@ How protocols and ways of access can be combined:
 | Protocol | `private` | `login` | `link` | `public` |
 |---|---|---|---|---|
 | tcp | Yes | — | — | — |
-| udp (not released yet) | Yes | — | — | — |
+| udp (since 0.5.0) | Yes | — | — | — |
 | http | Yes | Needs a domain configured at the hub | — | Needs a domain configured at the hub |
 | ws | Yes | — | Yes | — |
 
@@ -187,10 +187,10 @@ Lists the services this device provides. `--all` lists those of the whole accoun
 
 ```console
 $ whale service list --all
-mini（这一台）  在线  whale 0.4.0 darwin/arm64
+mini（这一台）  在线  whale 0.5.0 darwin/arm64
     ssh            tcp   私有，可以访问
     db             tcp   私有，目标没有在运行
-studio  在线  whale 0.4.0 linux/amd64
+studio  在线  whale 0.5.0 linux/amd64
     web            http  登录后访问，可以访问
 ```
 
@@ -294,7 +294,7 @@ A template is only a set of defaults: protocol, port and way of access.
 | `udp` | Any UDP service: game servers, DNS, WireGuard, programs you wrote yourself | udp | `private` | Must be given | 2 |
 | `orca` | Remote access for Orca | ws | `link` | 6768 | 8 |
 
-The `udp` template is on the `main` branch and not released yet: in 0.4.0, `whale service add udp` exits with 2. UDP services have only one way of access, `private`; for how to use them see the [guide](guide.md#udp-services).
+The `udp` template is available since 0.5.0. 0.4.0 and earlier do not have it: `whale service add udp` exits with 2, so run `whale update` first. UDP services have only one way of access, `private`; for how to use them see the [guide](guide.md#udp-services).
 
 ## Access
 
@@ -313,7 +313,7 @@ Connects to a service of another device in the account. The command keeps runnin
 | `--listen 127.0.0.1:端口` (port) | Listening address on this machine; it can only be a loopback address. When omitted, the system picks a free port. For a UDP service it listens on a UDP port |
 | `--pool 数量` (number) | Number of connections kept ready at the relay, 1–16, 4 by default. Cannot be combined with `--stdio`, and is of no use for a UDP service |
 | `--stdio` | Do not listen on a port, but connect one connection to standard input and output, for the `ProxyCommand` of `ssh`. Cannot be used with a UDP service |
-| `--direct 方式` (way) | Not released yet. Which path the data between this command and the other computer takes, this time: `auto` [connects directly](guide.md#direct-connections) when the two can reach each other and goes through the relay when they cannot (the default); `off` only goes through the relay; `only` only goes directly, and connections to the local port are simply closed until the direct connection has been established |
+| `--direct 方式` (way) | Since 0.5.0. Which path the data between this command and the other computer takes, this time: `auto` [connects directly](guide.md#direct-connections) when the two can reach each other and goes through the relay when they cannot (the default); `off` only goes through the relay; `only` only goes directly, and connections to the local port are simply closed until the direct connection has been established |
 
 ```console
 $ whale connect mini/db --listen 127.0.0.1:15432
@@ -325,7 +325,7 @@ $ whale connect mini/db --listen 127.0.0.1:15432
 
 When the probe fails the port is open all the same, and works as soon as the other side has recovered.
 
-In the unreleased version the command also says which path the data takes, one line for every change:
+Since 0.5.0 the command also says which path the data takes, one line for every change:
 
 ```console
 $ whale connect mini/game --listen 127.0.0.1:27015
@@ -413,7 +413,7 @@ Details of one device, by default this one.
 
 ```console
 $ whale device info
-mini（这一台）  在线  whale 0.4.0 darwin/arm64
+mini（这一台）  在线  whale 0.5.0 darwin/arm64
   ID    d-k4q3p8zexfd5
   登记  2026-12-24
   证书  2027-12-24 到期，到期前自动续期
@@ -497,7 +497,7 @@ How this device and its services are doing now. Whether they are online comes fr
 
 ```console
 $ whale status
-鲸桥 0.4.0
+鲸桥 0.5.0
   这台设备  mini（账号 alice）
   状态      已连上中继 relay.example.com:24443
   后台服务  运行中（进程 4242），登录后自动启动
@@ -509,7 +509,7 @@ $ whale status
   证书      2027-12-24 到期，到期前自动续期
 ```
 
-(In English, line by line: "WhaleBridge 0.4.0"; "This device: mini (account alice)"; "State: connected to relay relay.example.com:24443"; "Background service: running (process 4242), starts automatically after login"; "Log"; "Services: ssh (tcp, private (devices of the same account use whale connect))"; "State: reachable"; "Target: 127.0.0.1:22"; "Sleep: no idle sleep while on mains power, and kept awake on battery too while someone is connected. To allow sleep: whale login --allow-sleep"; "Certificate: expires 2027-12-24, renewed automatically before that".)
+(In English, line by line: "WhaleBridge 0.5.0"; "This device: mini (account alice)"; "State: connected to relay relay.example.com:24443"; "Background service: running (process 4242), starts automatically after login"; "Log"; "Services: ssh (tcp, private (devices of the same account use whale connect))"; "State: reachable"; "Target: 127.0.0.1:22"; "Sleep: no idle sleep while on mains power, and kept awake on battery too while someone is connected. To allow sleep: whale login --allow-sleep"; "Certificate: expires 2027-12-24, renewed automatically before that".)
 
 The main JSON fields:
 
@@ -532,7 +532,7 @@ Values of `reason`: `unreachable`, `device_removed`, `device_revoked`, `account_
 
 Fields of a service: `id`, `name`, `proto`, `mode`, `state`, `paused`, `address`, `allow` (IDs of the allowed devices), `target`, `allowLan`, `template`, `local` (whether this machine can connect to the target: `reachable` or `unreachable`), `up`, `down`, `streams`, `trouble`.
 
-In the unreleased version a service has one more field, `direct`: how many computers are [connected directly](guide.md#direct-connections) to it at the moment. When it is not 0, the text output has one more line below this service:
+Since 0.5.0 a service has one more field, `direct`: how many computers are [connected directly](guide.md#direct-connections) to it at the moment. When it is not 0, the text output has one more line below this service:
 
 ```text
             直连  有 1 台电脑正和它直连，它们之间的数据不经过中继，也不计入上面的流量和额度
@@ -556,7 +556,7 @@ In the unreleased version a service has one more field, `direct`: how many compu
 When not logged in:
 
 ```json
-{"version":"0.4.0","enrolled":false,"online":false,"services":[],"agent":{"installed":false,"running":false,"scope":"user"},"autoUpdate":false}
+{"version":"0.5.0","enrolled":false,"online":false,"services":[],"agent":{"installed":false,"running":false,"scope":"user"},"autoUpdate":false}
 ```
 
 ### whale doctor
@@ -572,7 +572,7 @@ Checks layer by layer: the program, login, state file, certificate, background s
 
 ```console
 $ whale doctor
-✓ 程序：WhaleBridge 0.4.0 darwin arm64 go1.27.5
+✓ 程序：WhaleBridge 0.5.0 darwin arm64 go1.27.5
 ✓ 登录：已登录为 mini，门户 https://bridge.example.com
 ✓ 中继：relay.example.com:24443 可达，接受这台电脑的证书（TCP 18 ms，TLS 41 ms）
 ✓ 服务 ssh：端到端探测通过（中继 → 这台设备 → 127.0.0.1:22，19 ms），私有
@@ -615,7 +615,7 @@ $ whale netcheck
 
 When an HTTP proxy is set, it points out that access to the hub goes through the proxy and the tunnel to the relay does not. The JSON has five fields: `hub`, `relay`, `ipv4`, `ipv6`, `proxy`.
 
-The unreleased version has one more item, `“直连”` ("Direct connection"); in the JSON it is `direct`:
+Since 0.5.0 there is one more item, `“直连”` ("Direct connection"); in the JSON it is `direct`:
 
 ```console
 直连（两台电脑之间的数据不经过中继）
@@ -676,7 +676,7 @@ whale version [--json]
 `-v` and `--version` do the same.
 
 ```json
-{"arch":"arm64","go":"go1.27.5","os":"darwin","revision":"","version":"0.4.0"}
+{"arch":"arm64","go":"go1.27.5","os":"darwin","revision":"","version":"0.5.0"}
 ```
 
 ## Environment variables

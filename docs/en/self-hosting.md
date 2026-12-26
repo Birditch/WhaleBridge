@@ -2,7 +2,7 @@
 
 > This is a translation of [the Chinese original](../self-hosting.md). Where the two differ, the Chinese text is the reference.
 
-This document gives the shortest steps for setting up the relay on your own server, for version 0.4.0. For a hub that serves other people over the long term, read the complete [operations.md (in Chinese)](../operations.md).
+This document gives the shortest steps for setting up the relay on your own server, for version 0.5.0. For a hub that serves other people over the long term, read the complete [operations.md (in Chinese)](../operations.md).
 
 The commands were compiled from the code and the templates. **They have not been walked through one by one on a fresh server.** Replace `bridge.example.com` and `relay.example.com` in the examples with your own.
 
@@ -101,7 +101,7 @@ sudo journalctl -u whalebridge@relay -n 20
 curl -fsS http://127.0.0.1:19480/healthz      # ok
 ```
 
-`downloads/` lets other devices install the program from your hub. Without these files, downloads are redirected to the latest Release on GitHub, which is currently 0.2.0 and cannot be used to log in.
+`downloads/` lets other devices install the program from your hub. Without these files, downloads are redirected to the latest Release on GitHub.
 
 ### 4. HTTPS
 
@@ -164,7 +164,7 @@ whale run -config kit/device/bridge.yaml    # device side
 whale run -config kit/access/bridge.yaml    # access side
 ```
 
-Allow port 24443 on the relay; the other two ends need no inbound port. In the unreleased version, two ends that are not on the same network only [connect directly](guide.md#direct-connections) if you also allow UDP on the same port number; if you do not, all data goes through the relay. Then open `http://127.0.0.1:17681` on the access-side machine, and what you see is the service on port 3000 of the device side.
+Allow port 24443 on the relay; the other two ends need no inbound port. Two ends that are not on the same network only [connect directly](guide.md#direct-connections) if you also allow UDP on the same port number; if you do not, all data goes through the relay. Then open `http://127.0.0.1:17681` on the access-side machine, and what you see is the service on port 3000 of the device side.
 
 If it does not work, check in this order:
 
