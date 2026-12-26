@@ -29,7 +29,27 @@ test('what a computer could not tell is said to be so, never left empty or zero'
   const { system, ...rest } = said(nothing)
   assert.equal(system, 'Linux', 'without a release the kind of system has to do')
   for (const [k, v] of Object.entries(rest)) assert.equal(v, '看不出来', k)
-  assert.equal(said({ ...nothing, offset: '-03:30' }).zone, 'UTC-03:30')
+})
+
+test('a time zone and its offset are told as far as they are known', () => {
+  const zone = (zone: string, offset: string, locale: 'zh' | 'en' = 'zh') => said({ ...MAC, zone, offset }, null, locale).zone
+  assert.equal(zone('Asia/Tokyo', ''), 'Asia/Tokyo')
+  assert.equal(zone('', '-03:30'), '看不出名字（UTC-03:30）')
+  assert.equal(zone('', '+00:00'), '看不出名字（UTC+00:00）', 'which is not the zone called UTC')
+  assert.equal(zone('', '+00:00', 'en'), 'Name unknown (UTC+00:00)')
+  assert.equal(zone('', ''), '看不出来')
+  assert.equal(zone('', '', 'en'), 'Could not tell')
+})
+
+test('a computer has moved when its zone is another, not when the clock changed', () => {
+  const was = (first: [string, string], now: [string, string]) =>
+    factLines({ ...MAC, zone: now[0], offset: now[1] }, { ...MAC, zone: first[0], offset: first[1] }).find((l) => l.key === 'zone')!.was
+  assert.equal(was(['Europe/Berlin', '+02:00'], ['Asia/Shanghai', '+08:00']), 'Europe/Berlin（UTC+02:00）')
+  assert.equal(was(['Europe/Berlin', '+02:00'], ['Europe/Berlin', '+01:00']), undefined)
+  assert.equal(was(['', ''], ['Asia/Shanghai', '+08:00']), undefined)
+  assert.equal(was(['', '+08:00'], ['Asia/Shanghai', '+08:00']), undefined, 'only the name is new')
+  assert.equal(was(['', '+02:00'], ['Asia/Shanghai', '+08:00']), '看不出名字（UTC+02:00）')
+  assert.equal(was(['Asia/Shanghai', '+08:00'], ['', '']), 'Asia/Shanghai（UTC+08:00）')
 })
 
 test('a value nobody foresaw is shown as it came', () => {

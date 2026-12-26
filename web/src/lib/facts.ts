@@ -21,7 +21,8 @@ const WORDS = {
     update: '自动更新',
     unknown: '看不出来',
     cpus: (n: number) => `，${n} 个`,
-    offset: (v: string) => `（${v}）`,
+    offset: (v: string) => `（UTC${v}）`,
+    nameless: '看不出名字',
     values: {
       virtual: { none: '没有发现虚拟机或容器', container: '在容器里', vm: '在虚拟机里', wsl: '在 WSL 里' },
       package: { homebrew: 'Homebrew', scoop: 'Scoop', deb: 'deb 包', rpm: 'rpm 包', msi: 'MSI 安装包', script: '安装脚本', file: '直接放在那里的程序文件' },
@@ -47,7 +48,8 @@ const WORDS = {
     update: 'Automatic updates',
     unknown: 'Could not tell',
     cpus: (n: number) => `, ${n} ${n === 1 ? 'core' : 'cores'}`,
-    offset: (v: string) => ` (${v})`,
+    offset: (v: string) => ` (UTC${v})`,
+    nameless: 'Name unknown',
     values: {
       virtual: { none: 'No virtual machine or container found', container: 'In a container', vm: 'In a virtual machine', wsl: 'In WSL' },
       package: { homebrew: 'Homebrew', scoop: 'Scoop', deb: 'deb package', rpm: 'rpm package', msi: 'MSI installer', script: 'Install script', file: 'A program file placed by hand' },
@@ -82,7 +84,8 @@ function lines(f: Facts, locale: Locale) {
     cpu: f.arch && f.arch + (f.cpus > 0 ? w.cpus(f.cpus) : ''),
     memory: f.memoryGiB > 0 ? f.memoryGiB + ' GiB' : '',
     virtual: word(w.values.virtual, f.virtual),
-    zone: f.zone && f.offset ? f.zone + w.offset('UTC' + f.offset) : f.zone || (f.offset && 'UTC' + f.offset),
+    // Either may be missing. An offset alone must not pass for the name of a zone, least of all +00:00 for UTC.
+    zone: f.offset ? (f.zone || w.nameless) + w.offset(f.offset) : f.zone,
     locale: language(f.locale, locale),
     package: word(w.values.package, f.package),
     scope: word(w.values.scope, f.scope),
@@ -100,6 +103,9 @@ export interface FactLine {
   was?: string
 }
 
+/** A zone is another one by its name. Its offset also changes with the season, and only counts where there was no name. */
+const moved = (now: Facts, first: Facts) => (first.zone ? first.zone !== now.zone : first.offset !== now.offset)
+
 export function factLines(now: Facts, first: Facts | null, locale: Locale = DEFAULT_LOCALE): FactLine[] {
   const w = WORDS[locale]
   const is = lines(now, locale)
@@ -109,6 +115,6 @@ export function factLines(now: Facts, first: Facts | null, locale: Locale = DEFA
     label: w[key],
     value: is[key] || w.unknown,
     // What could not be told then and can be now is no change of the computer.
-    ...(was && was[key] && was[key] !== is[key] ? { was: was[key] } : {}),
+    ...(was && was[key] && (key === 'zone' ? moved(now, first) : was[key] !== is[key]) ? { was: was[key] } : {}),
   }))
 }
