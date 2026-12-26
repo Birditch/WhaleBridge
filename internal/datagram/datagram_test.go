@@ -690,7 +690,7 @@ func TestFlowThatCannotBeginEndsNoOther(t *testing.T) {
 	// With a socket to be had, the new flow takes the place of the one that
 	// has been quiet the longest.
 	down.Store(false)
-	time.Sleep(20 * time.Millisecond)
+	time.Sleep(50 * time.Millisecond) // more than a clock steps, on any system
 	if !answered(2) || !answered(3) {
 		t.Fatal("能开套接字时新流应当开得成")
 	}
