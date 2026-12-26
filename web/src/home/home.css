@@ -45,7 +45,7 @@ tbody th code{display:block;font-weight:450;color:var(--ink2)}
 .nums dt{font-size:13px;color:var(--ink2)}
 .nums dd{font-size:20px;font-weight:600;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 main{padding-bottom:56px}
-#noweb,#planned{margin-top:14px}
+#noweb{margin-top:14px}
 @media(max-width:860px){.steps{grid-template-columns:minmax(0,1fr)}.kinds dl{grid-template-columns:minmax(0,1fr)}.nums{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:720px){
 .bar nav{display:none}

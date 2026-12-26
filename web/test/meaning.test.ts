@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { expiry, modeOf, offers, presence, protoOf, reach, verdict } from '../src/lib/meaning.ts'
+import { direct, expiry, modeOf, offers, presence, protoOf, reach, verdict } from '../src/lib/meaning.ts'
 
 const NOW = Date.parse('2026-12-24T12:00:00Z')
 const device = { id: 'd-1', name: 'office-mac' }
@@ -40,6 +40,16 @@ test('modes and protocols, known and not', () => {
   assert.equal(protoOf('quic'), 'quic')
   assert.deepEqual(offers({ proto: 'http', mode: 'login' }), ['private', 'login', 'public'])
   assert.deepEqual(offers({ proto: 'quic', mode: 'private' }), ['private'])
+  assert.equal(protoOf('udp'), 'UDP')
+  assert.deepEqual(offers({ proto: 'udp', mode: 'private' }), ['private'])
+})
+
+test('direct connections are counted in computers, and a hub that does not say has none', () => {
+  assert.equal(direct(2)[0], '2 台电脑')
+  assert.match(direct(2)[1], /不经过中继/)
+  assert.equal(direct(1234)[0], '1,234 台电脑')
+  for (const none of [0, undefined, Number.NaN, -1]) assert.equal(direct(none)[0], '没有')
+  assert.notEqual(direct(0)[1], direct(1)[1])
 })
 
 test('reach', () => {

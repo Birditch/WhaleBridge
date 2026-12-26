@@ -14,6 +14,8 @@ export interface Service {
   created: string
   pool: { idle: number; active: number; waiting: number; unverified: number }
   traffic: { up: number; down: number; streams: number }
+  /** Computers connected to the service without the relay in between. A hub before 0.5 does not say. */
+  direct?: number
   probe: { state: string; at: string | null; ms: number; error: string }
   lastError: { code: string; text: string; at: string } | null
 }

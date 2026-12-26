@@ -1,5 +1,5 @@
 // What the hub's answers mean to a person: states, access modes, who may connect.
-import { ago, day, elapsed, span, stamp } from './format.ts'
+import { ago, day, elapsed, num, span, stamp } from './format.ts'
 import type { Device, Mode, Service } from './types.ts'
 
 export type Tone = 'ok' | 'warn' | 'err' | 'off' | 'pause'
@@ -17,13 +17,24 @@ export const WIDTH: readonly string[] = ['private', 'login', 'link', 'public']
 
 const OFFERS: Record<string, string[]> = {
   tcp: ['private'],
+  udp: ['private'],
   http: ['private', 'login', 'public'],
   ws: ['private', 'link'],
 }
 export const offers = (s: Pick<Service, 'proto' | 'mode'>): string[] => OFFERS[s.proto] ?? [s.mode]
 
-const PROTO: Record<string, string> = { tcp: 'TCP', http: 'HTTP', ws: 'WebSocket' }
+const PROTO: Record<string, string> = { tcp: 'TCP', udp: 'UDP', http: 'HTTP', ws: 'WebSocket' }
 export const protoOf = (proto: string): string => PROTO[proto] ?? proto
+
+/**
+ * How many computers are connected to a service directly, and what that
+ * means: what they carry does not pass through the relay, so it is in none
+ * of the traffic figures.
+ */
+export const direct = (n: number | undefined): [count: string, note: string] =>
+  Number(n) > 0
+    ? [`${num(Number(n))} 台电脑`, '它们和设备直接相连，数据不经过中继，不计入流量']
+    : ['没有', '同一账号的两台电脑打得通时会直接相连']
 
 export interface Verdict {
   tone: Tone

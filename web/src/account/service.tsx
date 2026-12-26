@@ -5,7 +5,7 @@ import { now } from '@/lib/api'
 import { useOrigin } from '@/lib/browser'
 import { loginCommand } from '@/lib/commands'
 import { ago, ms, num, size, stamp, time } from '@/lib/format'
-import { MODE, modeOf, offers, protoOf, reach, verdict, WIDTH } from '@/lib/meaning'
+import { direct, MODE, modeOf, offers, protoOf, reach, verdict, WIDTH } from '@/lib/meaning'
 import { toDevice } from '@/lib/routes'
 import { masked, ref, web } from '@/lib/safe'
 import type { Mode, Service } from '@/lib/types'
@@ -163,6 +163,7 @@ function Range({ s }: { s: Service }) {
 function Running({ s }: { s: Service }) {
   const me = useMe()
   const { pool: p, probe: b, lastError: e, traffic } = s
+  const [directly, directNote] = direct(s.direct)
   const [going, setGoing] = useState(false)
   const checked =
     b.state && stamp(b.at)
@@ -177,6 +178,9 @@ function Running({ s }: { s: Service }) {
         </Fact>
         <Fact k="空闲连接" more={p.unverified ? `另有 ${num(p.unverified)} 条待确认` : '预先建立，等待访问者'}>
           {num(p.idle)}
+        </Fact>
+        <Fact k="正在直连" more={directNote}>
+          {directly}
         </Fact>
         <Fact k="累计连接">{num(traffic.streams)}</Fact>
         <Fact k="发往设备">{size(traffic.up)}</Fact>

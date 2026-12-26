@@ -8,7 +8,7 @@ import { Footer } from '@/parts/footer'
 export const metadata: Metadata = {
   title: '鲸桥 WhaleBridge · 访问自己设备上的服务',
   description:
-    '鲸桥是一条安全隧道：把你自己设备上的 SSH、网页、API、WebSocket、NAS 或任意 TCP 服务，接给你允许的人。设备只向外连接，不开端口，不需要公网 IP。',
+    '鲸桥是一条安全隧道：把你自己设备上的 SSH、网页、API、WebSocket、NAS 或任意 TCP、UDP 服务，接给你允许的人。设备只向外连接，不开端口，不需要公网 IP。',
 }
 
 export default function Home() {
@@ -38,7 +38,7 @@ export default function Home() {
             </h1>
             <p className="lead">
               鲸桥是一条安全隧道。在电脑或服务器上运行 <code>whale</code>
-              ，写明要接出哪个服务：SSH、网页、API、WebSocket、NAS，或任意 TCP
+              ，写明要接出哪个服务：SSH、网页、API、WebSocket、NAS，或任意 TCP、UDP
               端口，再决定谁能访问它。设备只向外连接中继，不需要公网 IP，也不用改路由器。
             </p>
             <div className="acts">
@@ -124,7 +124,9 @@ export default function Home() {
           </section>
           <section id="trust">
             <h2>安全边界</h2>
-            <p className="lead">数据要经过中继。中继是路径上的一站，鲸桥本身不提供端到端加密。</p>
+            <p className="lead">
+              数据一般要经过中继，中继是路径上的一站。你自己的两台电脑打得通时会直接相连，那时数据不经过中继。鲸桥本身不提供端到端加密。
+            </p>
             <div className="two">
               <div className="card">
                 <h3>由鲸桥保证</h3>
@@ -155,6 +157,10 @@ export default function Home() {
                   <li>
                     <b>凭地址访问：</b>同样在中继处解开 TLS，应用需要自己验证连接者。
                   </li>
+                  <li>
+                    <b>直连：</b>用 <code>whale connect</code>{' '}
+                    连接时，两台电脑打得通就直接相连，数据不经过中继，中继只知道它们连上了；打不通照旧经中继。两台电脑凭门户签发的证书互相确认，所以这不是防备门户运营者的办法。
+                  </li>
                   <li>不能让中继读到的内容，请使用私有方式，并让服务自己加密。</li>
                 </ul>
               </div>
@@ -183,9 +189,6 @@ export default function Home() {
                 </tbody>
               </table>
             </div>
-            <p className="dim" id="planned">
-              <b>计划中，现在还不能用：</b>UDP 服务。
-            </p>
           </section>
           <section aria-labelledby="sumT">
             <h2 id="sumT">这个中继现在的情况</h2>

@@ -76,6 +76,7 @@ export const KINDS: [what: string, command: string][] = [
   ['HTTP 接口', 'whale service add api 8080'],
   ['WebSocket', 'whale service add ws 9000'],
   ['数据库等任意 TCP', 'whale service add tcp 5432 --name db'],
+  ['游戏服务器等任意 UDP', 'whale service add udp 27015 --name game'],
   ['Windows 远程桌面', 'whale service add rdp'],
   ['局域网里的 NAS', 'whale service add nas 192.168.1.20:80 --allow-lan'],
 ]
@@ -85,7 +86,7 @@ export const MODES: { name: string; mode: string; who: string; services: string;
     name: '私有',
     mode: 'private',
     who: '你账号里的设备，可以再限定到其中几台',
-    services: '全部：TCP、HTTP、WebSocket',
+    services: '全部：TCP、UDP、HTTP、WebSocket',
     needs: (
       <>
         装有 whale 并登录同一账号，运行 <code>whale connect</code>

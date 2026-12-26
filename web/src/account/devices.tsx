@@ -123,7 +123,7 @@ function Services({ of }: { of: Service[] }) {
             <Where key="where" s={s} />,
             <>
               {size(s.traffic.up + s.traffic.down)}
-              <small>{`${num(s.traffic.streams)} 次连接`}</small>
+              <small>{`${num(s.traffic.streams)} 次连接` + (Number(s.direct) > 0 ? `，${num(Number(s.direct))} 台直连` : '')}</small>
             </>,
           ],
         }
