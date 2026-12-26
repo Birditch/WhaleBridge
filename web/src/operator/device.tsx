@@ -8,8 +8,8 @@ import { now } from '@/lib/api'
 import { ms, num, size, time } from '@/lib/format'
 import { expiry, modeOf, presence, protoOf, verdict } from '@/lib/meaning'
 import { toAccount, toTraffic } from '@/lib/routes'
-import { lately, trafficPath } from '@/lib/traffic'
-import type { Happening, Service, Traffic } from '@/lib/types'
+import { lately } from '@/lib/traffic'
+import type { Happening, Service } from '@/lib/types'
 import { Events, Machine, Seen } from '@/hub/machine'
 import { Back, Blank, Fact, On, Pending, Stale, Table, Title } from '@/hub/pieces'
 import { useSlot } from '@/hub/store'
@@ -31,25 +31,24 @@ const Owner = ({ of: o }: { of: { id: number; login: string } }) => {
   )
 }
 
-/** A device that is no longer there leaves its events and its traffic behind, which still says whose it was. */
+/** A device that is no longer there leaves its events behind, which say what it was called and whose it was. */
 function Gone({ id, depth, deepen }: Props) {
   const { t } = useMessages(OPERATOR_MESSAGES)
   const { t: insight } = useMessages(INSIGHT_MESSAGES)
   const path = eventsOf(id)
   const events = useSlot<{ events: Happening[] }>(path + depth)
-  const traffic = useSlot<Traffic>(trafficPath(TRAFFIC, lately(id, true)))
-  const moved = traffic.data?.devices.find((d) => d.id === id)
-  if (events.missing && !moved) return <Blank title={t.deviceMissing} text={t.deviceMissingBody} />
-  if (!events.data && !events.missing) return <Pending path={path + depth} />
-  const name = events.data?.events.find((e) => e.device)?.device?.name ?? moved?.name
+  if (events.missing) return <Blank title={t.deviceMissing} text={t.deviceMissingBody} />
+  if (!events.data) return <Pending path={path + depth} />
+  const owner = events.data.events[0]?.owner
+  const name = events.data.events.find((e) => e.device)?.device?.name
   return (
     <>
       <Title
         sub={
           <>
-            {moved?.owner && (
+            {owner && (
               <>
-                <Owner of={moved.owner} />
+                <Owner of={owner} />
                 {' · '}
               </>
             )}
