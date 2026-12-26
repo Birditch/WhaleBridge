@@ -211,13 +211,13 @@ sudo /opt/whalebridge/deploy-hub.sh /path/to/dist
 
 脚本依次做这些事，任何一步失败都会停下：
 
-1. 确认九个文件都在，并用 `SHA256SUMS` 核对在场的文件。
-2. 运行本机架构的 Linux 程序，读出版本和修订；确认清单写的是这个版本。它**不核对清单的签名**。再确认程序里带着这一版的网页：没有网页的程序也能启动并通过健康检查，但首页、控制台和批准登录的页面都打不开，所以这里直接拒绝。
-3. 用 `build/` 构建镜像 `whalebridge:<版本>-<修订>`。
-4. 把新的程序文件放进 `relay/downloads.new`，再整体换成 `relay/downloads`；原来的一套留作 `relay/downloads.previous`。
-5. 把 `.env` 的 `WB_IMAGE` 改成新镜像，`docker compose up -d`。
-6. 每 3 秒看一次容器的健康状态，最多 40 次。
-7. 健康：把上一个镜像记进 `.previous-image`，结束。不健康：打印最近 40 行日志，换回上一套程序文件和上一个镜像，以非零状态退出。
+1. 确认九个文件都在。服务器上放了 `/opt/whalebridge/allowed_signers`（发布公钥，取自[你信任的来源](releasing.md)）时，先用它验证 `SHA256SUMS.sig`：缺这个签名、没有 `ssh-keygen` 或者验证不过都会停下。**没有放这个文件时不核对签名。**
+2. 用 `SHA256SUMS` 核对在场的文件；`RELEASE.json` 里列着各个文件的校验和时，再按它把程序核对一遍。
+3. 运行本机架构的 Linux 程序，读出版本和修订；确认清单写的是这个版本。再确认程序里带着这一版的网页：没有网页的程序也能启动并通过健康检查，但首页、控制台和批准登录的页面都打不开，所以这里直接拒绝。
+4. 用 `build/` 构建镜像 `whalebridge:<版本>-<修订>`。
+5. 把新的程序文件备在 `relay/downloads.new`，先不换上：新容器没有通过健康检查之前，别人下载到的仍然是上一版。
+6. 把 `.env` 的 `WB_IMAGE` 改成新镜像，`docker compose up -d`，每 3 秒看一次容器的健康状态，最多 40 次。
+7. 健康：`relay/downloads.new` 换成 `relay/downloads`，原来的一套留作 `relay/downloads.previous`，把上一个镜像记进 `.previous-image`，结束。不健康：打印最近 40 行日志，丢掉 `relay/downloads.new`，换回上一个镜像，以非零状态退出。
 
 - 第一次部署没有上一版可换，失败时看打印出来的日志。
 - **自动换回只换镜像和下载文件，不动数据库。** 跨越表结构版本的升级（0.3 到 0.4）换回之后旧程序会拒绝启动，见[从 0.3 升级](#从-03-升级)。
@@ -411,11 +411,11 @@ DELETE FROM wb_audit WHERE at < (extract(epoch from now() - interval '90 days') 
 | 地址 | 在哪里 | 说明 |
 |---|---|---|
 | `/healthz` | 门户，公网可见 | 进程在就回答 `ok`。**不检查数据库** |
-| `/api/v1/public/summary` | 门户，公网可见 | 版本、是否开放注册、设备数、在线数、服务数、进行中的流、累计流量 |
+| `/api/v1/public/summary` | 门户，公网可见 | 是否开放注册、怎么登录、来的人是否已登录、仓库地址。不含版本、设备数和流量：这些只有管理员在 `/admin` 里看得到 |
 | `/health` | 管理端 | 管理端应答，并且磁盘上的配置能通过校验。`whale health` 用的就是它 |
 | `/diagnose` | 管理端 | JSON，见 [configuration.md](configuration.md#手工模式的命令) |
 | `/metrics` | 管理端 | Prometheus 文本格式，见下 |
-| `/vitals` | 管理端 | 同一组数字的 JSON |
+| `/vitals` | 管理端 | 中继在做什么的 JSON：连接、路由、流和流量的计数。不含版本、内存和处理器用量，这些在 `/metrics` 里 |
 
 ### 指标
 
@@ -433,7 +433,7 @@ scrape_configs:
 
 | 指标 | 类型 | 含义 |
 |---|---|---|
-| `whalebridge_build_info{version,platform,go}` | gauge | 正在运行的版本 |
+| `whalebridge_build_info{version}` | gauge | 正在运行的版本 |
 | `whalebridge_uptime_seconds`、`whalebridge_cpu_seconds_total` | gauge、counter | 运行时间、占用的处理器时间 |
 | `whalebridge_memory_bytes`、`whalebridge_heap_bytes`、`whalebridge_goroutines` | gauge | 内存、堆、协程 |
 | `whalebridge_open_files`、`whalebridge_file_limit` | gauge | 打开的描述符与上限 |
@@ -510,7 +510,7 @@ pg_dump -h 127.0.0.1 -U whalebridge -Fc whalebridge > whalebridge-$(date +%F).du
           (SELECT count(*) FROM wb_services) AS services;
    ```
 
-6. 启动：`docker compose up -d`。在 `/api/v1/public/summary` 里再核对一遍设备数和服务数。
+6. 启动：`docker compose up -d`。用管理员账号打开 `/admin`，再核对一遍设备数和服务数。
 7. 去掉第 2 步的两段，重新加载 nginx。
 
 第 2 步是按代码的判断逻辑推出来的做法，**整个恢复流程没有实际演练过**。
@@ -706,7 +706,7 @@ curl -fsS https://bridge.example.com/api/v1/public/summary
 |---|---|---|
 | 容器 `healthy` | 进程在，管理端应答，**磁盘上的配置能通过校验**（含证书有效期） | 数据库、中继端口、nginx |
 | `/healthz` | nginx 到门户这一段是通的 | 数据库。它恒返回 `ok` |
-| `/api/v1/public/summary` | 门户在应答，能看到设备数和在线数 | 数据库 |
+| `/api/v1/public/summary` | 门户在应答 | 数据库，以及有多少设备在线：那要用管理员账号在 `/admin` 里看 |
 | `whale diagnose` | `ReloadFailed`、中继证书到期日、`bridge.yaml` 里配置的路由 | **不含门户里的设备和服务**，它们在控制台里看 |
 
 容器变成 `unhealthy` 不一定是进程出了问题：健康检查会重新读磁盘上的配置，改坏了配置或证书过期也会这样。先运行 `whale check` 看它怎么说。
@@ -756,7 +756,7 @@ curl -fsS https://bridge.example.com/api/v1/public/summary
 - 0.3 的程序**不能新登录**：门户回答 426 `upgrade_required`，提示先升级。
 - 设备升级到 0.4 之后，第一次启动时把原来的登记写成新格式的 `whale.yaml`，其中有一个名叫 `orca` 的服务。原来的文件不动。目标既不在本机也不在私有网段的，不再接出，要用 `whale service update orca --target …` 重新指定。
 
-迁移有测试覆盖：用构造的 0.3 数据库，在 SQLite 和 PostgreSQL 18 上都跑过。正式门户也已完成从结构 1 到 2 的平滑迁移，但在含大量存量设备与接入端的真实数据上仍建议升级前先拿备份在隔离库演练一次。
+迁移有测试覆盖：用构造的 0.3 数据库，在 SQLite 和 PostgreSQL 18 上都跑过。官方门户也做过从结构 1 到 2 的转换，账号和记录原样保留，但那时它上面还没有电脑，**电脑和接入端的转换没有在真实数据上验证过**，升级之前请先拿备份在隔离的库上启动一次 0.4 试试。
 
 ### 回滚
 
@@ -1107,7 +1107,7 @@ docker compose -p whalebridge-device -f deploy/compose.device.yaml down
 |---|---|
 | 首次搭建清单在全新机器上逐条执行 | 未重放。0.3 时脚本和模板在官方门户上使用过 |
 | `tunnel.domain` 的泛域名证书（DNS-01），在真实浏览器里经 nginx 走完 `login` 方式的登录 | 未验证。nginx 模板本身在容器里用自签证书验证过，见[网页域名](#网页域名tunneldomain) |
-| 0.3 到 0.4 的数据库迁移 | 测试用构造的 0.3 数据库，在 SQLite 和 PostgreSQL 18 上都通过。含大量存量设备的真实数据升级前建议先用副本演练 |
+| 0.3 到 0.4 的数据库迁移 | 测试用构造的 0.3 数据库，在 SQLite 和 PostgreSQL 18 上都通过。官方门户转换时还没有电脑；**电脑和接入端的转换没有在真实数据上验证过**，升级前先用副本演练 |
 | 从 0.4 退回 0.3 | 在官方门户数据库的副本上演练过一次（PostgreSQL），SQLite 上没有 |
 | 数据库恢复，以及恢复期间屏蔽设备接口 | 按代码推导，未演练 |
 | 登记 CA 丢失后的恢复 | 按代码推导，未演练 |
