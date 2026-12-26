@@ -357,6 +357,39 @@ func (g *Engine) leaseGone(c *tls.Conn, more func([]string)) <-chan struct{} {
 	return gone
 }
 
+// looking bounds the time two ends probe each other, and ends it early when
+// the connection through the relay goes. While they look, this end sends its
+// beat on that connection as it does once they have met: the other end waits
+// for a beat no longer than leasePatience, which may be much less than the
+// looking takes when it finds nothing, and a meeting that found no path would
+// pass for one that broke, to be asked for again at once.
+func (g *Engine) looking(ctx context.Context, c *tls.Conn, gone <-chan struct{}, limit time.Duration) (context.Context, context.CancelFunc) {
+	punch, done := context.WithTimeout(ctx, limit)
+	go func() {
+		beat := time.NewTicker(g.cadence())
+		defer beat.Stop()
+		for {
+			select {
+			case <-gone:
+				done()
+				return
+			case <-punch.Done():
+				return
+			case <-beat.C:
+				c.SetWriteDeadline(time.Now().Add(g.Pong))
+				if direct.Beat(c) != nil {
+					_ = c.NetConn().Close() // whoever reads it finds out, and gone says so
+				}
+			}
+		}
+	}()
+	return punch, done
+}
+
+// reachable is the addresses an end goes on to probe, of those it was told
+// and may use. Tests put networks in the way here that let nothing through.
+var reachable = func(at []netip.AddrPort) []netip.AddrPort { return at }
+
 // whereabouts says where an end's socket can be reached, for the message it
 // is about to send, and returns what to call once that is sent. The addresses
 // of its own machine are known at once. Where the relay saw its datagrams
@@ -595,19 +628,13 @@ func (g *Engine) meet(t *Tunnel, c *tls.Conn) {
 		return
 	}
 	after()
-	gone := g.leaseGone(c, func(late []string) { ep.Aim(ep.Usable(late, loopback)) })
+	aims := func(told []string) []netip.AddrPort { return reachable(ep.Usable(told, loopback)) }
+	gone := g.leaseGone(c, func(late []string) { ep.Aim(aims(late)) })
 	// The access side is the one to say that no way was found, and it began
 	// later than this side did. Were this side to give up first, the other
 	// would see a meeting taken back and ask for the next at once.
-	punch, done := context.WithTimeout(ctx, punchLimit+punchSlack)
-	go func() {
-		select {
-		case <-gone:
-			done()
-		case <-punch.Done():
-		}
-	}()
-	s, e := ep.Accept(punch, g.params(t, offer.Secret, ep.Usable(offer.At, loopback), name, key, g.Limit))
+	punch, done := g.looking(ctx, c, gone, punchLimit+punchSlack)
+	s, e := ep.Accept(punch, g.params(t, offer.Secret, aims(offer.At), name, key, g.Limit))
 	done()
 	if e != nil {
 		return // the access side goes on through the relay, and says so in its own log
@@ -910,16 +937,10 @@ func (g *Engine) meetOnce(t *Tunnel) (meetEnd, byte) {
 	if direct.Read(c, &answer) != nil {
 		return meetFailed, 0
 	}
-	gone := g.leaseGone(c, func(late []string) { ep.Aim(ep.Usable(late, loopback)) })
-	punch, done := context.WithTimeout(g.ctx, punchLimit)
-	go func() {
-		select {
-		case <-gone:
-			done()
-		case <-punch.Done():
-		}
-	}()
-	s, e := ep.Dial(punch, g.params(t, offer.Secret, ep.Usable(answer.At, loopback), name, key, 0))
+	aims := func(told []string) []netip.AddrPort { return reachable(ep.Usable(told, loopback)) }
+	gone := g.leaseGone(c, func(late []string) { ep.Aim(aims(late)) })
+	punch, done := g.looking(g.ctx, c, gone, punchLimit)
+	s, e := ep.Dial(punch, g.params(t, offer.Secret, aims(answer.At), name, key, 0))
 	done()
 	if e != nil {
 		if g.ctx.Err() != nil {

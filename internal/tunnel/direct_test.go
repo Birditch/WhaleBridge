@@ -1051,3 +1051,67 @@ func TestShunned(t *testing.T) {
 		t.Fatalf("记下的地址应当有上限，现在有 %d 个", len(s))
 	}
 }
+
+// nowhere puts a network between the two ends that lets no probe through.
+// It is called before anything starts.
+func nowhere(t *testing.T) {
+	was := reachable
+	reachable = func([]netip.AddrPort) []netip.AddrPort {
+		return []netip.AddrPort{netip.MustParseAddrPort("127.0.0.1:9")}
+	}
+	t.Cleanup(func() { reachable = was })
+}
+
+func count(s *Service, code string) (n int) {
+	for _, ev := range s.Journal.Recent(512) {
+		if ev.Code == code {
+			n++
+		}
+	}
+	return n
+}
+
+// Two ends that find no way to each other look for as long as looking takes,
+// say so once, and leave it at that for a good while. The connections of the
+// meantime and of afterwards go through the relay. The looking takes several
+// times as long here as either end waits for the other's beat: a meeting must
+// not pass for broken because of that, and be asked for again at once.
+func TestNoPathIsFoundOutOnceAndSaid(t *testing.T) {
+	nowhere(t)
+	l := setupWith(t, 16, func(role string, c *Config) {
+		c.Direct = ""
+		c.Wait = 4 * time.Second
+	})
+	access := l.route(l.access)
+	if patience := l.access.Engine().leasePatience(); patience > punchLimit/2 {
+		t.Fatalf("这个测试要求等心跳的时间（%s）远短于探测的时间", patience)
+	}
+	began := time.Now()
+	must(t, call(l.Local, []byte("meanwhile")))
+	if took := time.Since(began); took > 3*time.Second {
+		t.Fatalf("约见期间的连接最多等一小会儿，等了 %s", took)
+	}
+	within(t, punchLimit+6*time.Second, "打不通有了结论", func() bool { return access.Snapshot().DirectState == "none" })
+	if took := time.Since(began); took < punchLimit-time.Second {
+		t.Fatalf("只找了 %s 就说打不通", took)
+	}
+	if !logged(l.access, "direct_none") || logged(l.access, "direct_up") {
+		t.Fatal("接入端应当记下没能直连")
+	}
+	if n := count(l.relay, "meet"); n != 1 {
+		t.Fatalf("打不通之前应当只约了一次，中继安排了 %d 次", n)
+	}
+	began = time.Now()
+	must(t, call(l.Local, []byte("afterwards")))
+	if took := time.Since(began); took > time.Second {
+		t.Fatalf("知道打不通之后的连接不应当再等，等了 %s", took)
+	}
+	if st := l.status(); st.Streams != 2 {
+		t.Fatalf("两个连接都应当经中继，中继经手了 %d 条", st.Streams)
+	}
+	// It is not asked for again at once.
+	time.Sleep(time.Second)
+	if n := count(l.relay, "meet"); n != 1 {
+		t.Fatalf("打不通之后不应当马上再约，中继安排了 %d 次", n)
+	}
+}
