@@ -1,6 +1,6 @@
 {
   "name": "whalebridge-web",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "type": "module",
   "description": "The pages of the WhaleBridge hub. Built to static files that the hub serves itself.",
