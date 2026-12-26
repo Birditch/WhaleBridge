@@ -272,9 +272,9 @@ func (r *hubRig) past(uid int64, ago time.Duration, device, second string) {
 	}
 	now := time.Now()
 	began := now.Add(-ago).Truncate(time.Second)
-	for _, table := range []string{"wb_events", "wb_audit"} {
-		exec("UPDATE "+table+" SET at = at - ? WHERE uid = ?", ago.Milliseconds(), uid)
-	}
+	exec("UPDATE wb_audit SET at = at - ? WHERE uid = ?", ago.Milliseconds(), uid)
+	exec("UPDATE wb_events SET at = at - ? WHERE uid = ? AND kind <> 'offline'", ago.Milliseconds(), uid)
+	exec("UPDATE wb_events SET origin = ? WHERE uid = ? AND origin <> ''", "203.0.113.7", uid)
 	exec("UPDATE wb_devices SET created = ? WHERE uid = ?", began.Unix(), uid)
 	exec("UPDATE wb_users SET created = ? WHERE id = ?", began.Unix(), uid)
 	exec("UPDATE wb_logins SET first_at = ?, first_from = ?, first_agent = ?, count = 23 WHERE uid = ?", began.Unix(), "203.0.113.7",
@@ -290,11 +290,15 @@ func (r *hubRig) past(uid int64, ago time.Duration, device, second string) {
 		must(r.t, e)
 		return string(raw)
 	}
-	fresh.Version = version.Current
+	fresh.Version, fresh.Zone = version.Current, "" // the offset is known, and not the name of the zone
 	exec("UPDATE wb_facts SET first = ?, latest = ?, first_at = ?, latest_at = ?, enrolled_at = ?, enrolled_from = ? WHERE uid = ?",
 		text(fresh), text(fresh), began.Unix(), began.Unix(), began.Unix(), "203.0.113.7", uid)
 	exec("UPDATE wb_facts SET first = ?, latest = ?, latest_at = ? WHERE device = ?", text(first), text(latest), now.Add(-12*24*time.Hour).Unix(), device)
 	exec("UPDATE wb_facts SET first = '', latest = '', first_at = 0, latest_at = 0 WHERE device = ?", second) // from before there was anything to say
+	// These two connect again below, from this computer. Any other that ever did
+	// connected back then, and was there until just now.
+	exec("UPDATE wb_facts SET linked_at = linked_at - ?, linked_from = ?, called_from = ? WHERE uid = ? AND linked_at > 0 AND device <> ? AND device <> ?",
+		int64(ago.Seconds()), "203.0.113.7", "203.0.113.7", uid, device, second)
 
 	// Traffic, up to the hour it is: added to what the hub counted itself.
 	type route struct {
