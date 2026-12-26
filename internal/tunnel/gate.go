@@ -529,7 +529,11 @@ func (g *Engine) learn(h wire.Hello) {
 	if beat < 50*time.Millisecond || beat > 7*24*time.Hour {
 		beat = 0
 	}
-	if h.Version == "" {
+	// What a relay says of itself is kept when it says anything: which
+	// version it is, or what it can do. It need not say the first to be taken
+	// at its word on the second. A relay may keep its version and its system
+	// to itself, and it still arranges meetings.
+	if h.Version == "" && len(h.Caps) == 0 {
 		g.relayInfo.Store(nil)
 	} else {
 		g.relayInfo.Store(&h)

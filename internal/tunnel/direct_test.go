@@ -1083,6 +1083,26 @@ func TestStoppingEndWaitsForWhatItSent(t *testing.T) {
 	}
 }
 
+// A relay that keeps its version and its system to itself is still taken at
+// its word on what it can do: the two ends meet through it all the same.
+func TestRelayNeedNotNameItsVersionToArrangeMeetings(t *testing.T) {
+	l := setupWith(t, 16, nil)
+	g := NewEngine(loadTest(t, l.path("access")))
+	defer g.Stop(false)
+	g.learn(wire.Hello{Heartbeat: 1000, Caps: []string{wire.CapMeet}})
+	if h := g.relayInfo.Load(); h == nil || !h.Can(wire.CapMeet) {
+		t.Fatal("中继没有报版本，但说了能安排直连，应当照此办")
+	}
+	g.learn(wire.Hello{Heartbeat: 1000})
+	if g.relayInfo.Load() != nil {
+		t.Fatal("什么都没说的中继不应当被当成说过什么")
+	}
+	g.learn(wire.Hello{Version: "0.4.0", Heartbeat: 1000})
+	if h := g.relayInfo.Load(); h == nil || h.Can(wire.CapMeet) {
+		t.Fatal("报了版本、没说能安排直连的中继，应当记下它说过话，而它不安排直连")
+	}
+}
+
 // A direct connection that comes about and carries nothing was made to an
 // address that answers probes and passes nothing else on. Once may be chance.
 // The second time the address is left out: the two ends meet at another one
