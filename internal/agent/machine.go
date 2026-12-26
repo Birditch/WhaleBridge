@@ -189,24 +189,34 @@ func (m *Machine) Status(ctx context.Context) (*StatusSeen, error) {
 	return v, nil
 }
 
-// Reaches reports whether the hub at an address is the one this computer
-// belongs to: it has to know the computer by the key it has here, and name
-// that address as its own. What a hub says about having moved is taken up
-// only after this.
-func (m *Machine) Reaches(ctx context.Context, address string) bool {
+// There asks the hub at an address what it has of this computer, and gives
+// the answer when that hub is the one the computer belongs to: it has to
+// know the computer by the key it has here, and name that address as its
+// own. Anything else is no answer. What a hub says about having moved is
+// taken up only after this.
+func (m *Machine) There(ctx context.Context, address string) *StatusSeen {
 	at, e := NewPortal(address)
 	if e != nil || at.Base != address {
-		return false
+		return nil
 	}
 	// A hub on the internet has not moved to an address on this computer:
 	// nothing it says makes this computer talk to a program beside it.
 	if strings.HasPrefix(m.Hub.Base, "https://") && !strings.HasPrefix(address, "https://") {
-		return false
+		return nil
 	}
 	there := *m
 	there.Hub = at
 	v, e := there.Status(ctx)
-	return e == nil && v.Device.ID == m.State.Device.ID && v.Hub == address
+	if e != nil || v.Device.ID != m.State.Device.ID || v.Hub != address {
+		return nil
+	}
+	return v
+}
+
+// Reaches reports whether the hub at an address is the one this computer
+// belongs to, as There finds out.
+func (m *Machine) Reaches(ctx context.Context, address string) bool {
+	return m.There(ctx, address) != nil
 }
 
 // Follow goes with the hub to the address given, when that is where it has

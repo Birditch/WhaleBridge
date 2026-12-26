@@ -188,6 +188,16 @@ func Survey(ctx context.Context, dir string) *Standing {
 		}
 		return o
 	}
+	// The hub has moved, and the service of this computer has not gone after
+	// it yet. What the hub says where it is now is what holds from here on,
+	// the addresses of the services among it, once the computer is found
+	// there. Writing the new address down is left to the service and to
+	// whale login: a command that only asks changes nothing.
+	if v.Hub != "" && v.Hub != s.Hub {
+		if there := m.There(ctx, v.Hub); there != nil {
+			v, o.Hub = there, v.Hub
+		}
+	}
 	o.Name, o.Account, o.Online, o.Offered, o.Tunnel = v.Device.Name, v.Account, v.Device.Online, v.Offered, v.Tunnel
 	if tunnel.Addr(v.Relay, false) {
 		o.Relay = v.Relay
