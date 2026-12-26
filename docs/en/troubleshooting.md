@@ -95,6 +95,25 @@ What `whale connect` says while it runs:
 | 未能在中继注册（隧道并发上限已满） (Could not register with the relay (the tunnel's limit on simultaneous connections is reached)) | It did not get all the connections it keeps ready: the connections kept ready for one service are, taken together, limited to the same number, and other `whale connect` processes hold them. This does not get in the way of using it; new connections are made on the spot instead. It asks again every few seconds |
 | 未能在中继注册（中继连接数或等待队列已满） (Could not register with the relay (the relay's connections or its waiting queue are full)) | The relay's allowance of connections kept ready, for everybody together, is used up. As above, this does not get in the way of using it |
 
+### No direct connection
+
+Direct connections are on the `main` branch and not released yet. They are only a faster path: when there is no direct connection, the data goes through the relay, and both the way you use it and the result are the same. It is not a fault. If you want to know why there is none:
+
+| What `whale connect` says | Cause and remedy |
+|---|---|
+| 没能直连：两端之间打不通。数据经中继转发，不影响使用。 (No direct connection: the two ends cannot reach each other directly. The data is forwarded through the relay; this does not get in the way of using it.) | The networks on the two sides do not let them reach each other directly. Run `whale netcheck` once on each of the two computers and look at the item `“直连”` (Direct connection): `中继没有回应` (the relay does not answer) means that the network on that side does not allow UDP, or that the relay has not opened its UDP port (the official hub's relay has not opened it at present). If both sides get an answer and they still cannot reach each other directly, most likely one side is behind a symmetric NAT (mobile networks, some company and campus networks), and only a different network helps |
+| 没有直连：中继不安排直连。… (Not connected directly: the relay does not arrange direct connections. …) | The relay's operator has turned them off (`direct: off`), or the relay's version cannot arrange them yet |
+| 没有直连：中继或对方的电脑不安排直连。… (Not connected directly: the relay or the other computer does not arrange direct connections. …) | Same as above, or the other computer's `whale.yaml` contains `direct: off`, or the version on the other side cannot do it yet. When more than 64 computers are using a UDP service at the same time, the ones that came later get this sentence too |
+| 没有直连：被连接的电脑没有连上中继。… (Not connected directly: the computer being connected to is not connected to the relay. …) | The computer that provides the service is not online; in that case it cannot be reached through the relay either |
+| 直连断开，之后的连接经中继；能直连时会自动换回来。 (The direct connection broke; connections from now on go through the relay; it changes back automatically when a direct connection is possible.) | The path between the two computers broke (the network changed, the router forgot the path), or the relay took its permission back (the service was paused, the device was revoked, the relay restarted). TCP connections that are using the direct connection at that moment are dropped, and the application reconnects itself; new connections work right away |
+| Never a word about direct connections | The command was given `--stdio` (it does not write these lines to standard output), or this computer's `whale.yaml` contains `direct: off`: `whale status` then has a line `“直连 已关闭”` (Direct connections: turned off) |
+
+- Two computers on the same local network do not connect directly: check whether the firewall on either of them blocks `whale` from receiving UDP. When the firewall of macOS is on, it may ask the first time whether to allow whale to accept incoming network connections (`“是否允许 whale 接受传入网络连接”`); click Allow. This point has not actually been verified on a Mac with the firewall on.
+- After failing to get through, the program tries again after a while. The interval starts at 30 seconds and doubles each time, up to 15 minutes. After a change of network, or when you run `whale connect` again, it retries right away.
+- The direct connection breaks right after it is made, and after a few times there is no direct connection any more: the log has `direct_shunned`. A direct connection that hears nothing at all within a minute of being made is noted against the address it was made to; the second time at the same address, the program stops connecting directly to that address for 30 minutes. The data goes through the relay, and this does not get in the way of using it. It happens when the service itself is a VPN (the other computer's address inside the VPN answers the probes too), and when something between the two computers passes only very small packets.
+- The latency is higher with a direct connection, or it comes and goes: `whale connect --direct off` makes this one time go only through the relay; `direct: off` in `whale.yaml` makes this computer always go only through the relay.
+- A UDP service stutters when it goes through the relay: datagrams through the relay are carried inside TCP, and when the line loses packets, the ones behind them wait as well. This is a limit of this path; direct connections do not have this problem.
+
 **`whale ping` gets through but the application does not work**: the tunnel is fine, look at the application itself. Common cases:
 
 - SSH says that the host key has changed: `~/.ssh/known_hosts` remembers another machine of the same name. Once you have made sure that it is right, clear the old record, or use a different `Host` name in the SSH configuration.
@@ -105,6 +124,7 @@ What `whale connect` says while it runs:
 
 - The device has gone to sleep, see [Not online after a restart or sleep](#not-online-after-a-restart-or-sleep).
 - The network changed. The background service reconnects within a few seconds, but TCP connections that were already established cannot be picked up again; the application has to reconnect itself.
+- In the unreleased version: the path of the direct connection broke, see [No direct connection](#no-direct-connection).
 - Somebody paused the service, changed its address, tightened the allow list or revoked the device, or the quota was used up: each of these drops connections in progress immediately.
 - The target or the number of connections of this service was changed: dropped once.
 - Updates: the background service waits until nobody is connected before it restarts, but for at most 24 hours.
@@ -187,7 +207,7 @@ When a device has been offline for more than 30 seconds, new connections get 503
 | 网页服务没有 link 方式：… (Web services have no link way: …) | Use `login` or `public` |
 | 公开访问：…确认要公开，请加 --yes (Public access: …to confirm making it public, add --yes) | Think it through before adding it |
 | 每台设备最多 … 个服务，请先移除不用的。 (At most … services per device; please remove unused ones first.) | The limit is set by the hub's operator |
-| UDP 服务还没有实现：… (UDP services are not implemented yet: …) | There is no alternative |
+| UDP 服务还没有实现：… (UDP services are not implemented yet: …) | 0.4.0 has no UDP services. They are on the `main` branch and not released yet |
 | 服务 … 是另一台设备提供的，只有那台设备自己能改动它。… (Service … is provided by another device, and only that device itself can change it. …) | Run it on that device, or pause, rename or remove it in the console |
 | 注意：后台服务没有在运行，这个服务现在还接不上。运行 whale start (Note: the background service is not running, so this service cannot be connected yet. Run whale start) | Do as it says |
 

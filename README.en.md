@@ -4,11 +4,11 @@
 
 > This is a translation of [the Chinese original](README.md). Where the two differ, the Chinese text is the reference.
 
-WhaleBridge is a general-purpose, lightweight, cross-platform secure tunnel. You install a small program called `whale` on a computer. It connects outwards to a relay and exposes the services you name: SSH, web applications, HTTP APIs, WebSocket applications, NAS administration pages, remote desktops, or any TCP service. You do not need a public IP address and you do not open ports on your router.
+WhaleBridge is a general-purpose, lightweight, cross-platform secure tunnel. You install a small program called `whale` on a computer. It connects outwards to a relay and exposes the services you name: SSH, web applications, HTTP APIs, WebSocket applications, NAS administration pages, remote desktops, or any TCP or UDP service. You do not need a public IP address and you do not open ports on your router. When two of your own computers can reach each other directly, the data goes straight between them and does not go through the relay.
 
 You decide who can connect. By default it is only the other devices in your own account. You can open that up: a web page can be opened by you, in any browser, after logging in, and a WebSocket application by whoever has the address. It is open to everyone only if you explicitly say so.
 
-> **The current version is 0.4.0.** Once installed it works with the official hub at [bridge.birditch.net](https://bridge.birditch.net), where you log in with a GitHub account; you can also [run your own](docs/en/self-hosting.md). What has not been verified in a real environment yet is listed in the [release notes](RELEASE.md#已知限制与尚未验证) (in Chinese). 0.2.0 works in a completely different way; if you come from an old version, read [Migration](docs/en/migration.md) first.
+> **The current version is 0.4.0.** UDP services and direct connections are on `main` and not released yet; to use them you have to [build from source](#installation). Wherever they come up below, this is stated. Once installed it works with the official hub at [bridge.birditch.net](https://bridge.birditch.net), where you log in with a GitHub account; you can also [run your own](docs/en/self-hosting.md). What has not been verified in a real environment yet is listed in the [release notes](RELEASE.md#已知限制与尚未验证) (in Chinese). 0.2.0 works in a completely different way; if you come from an old version, read [Migration](docs/en/migration.md) first.
 
 ## A 60-second example: SSH to your home computer from elsewhere
 
@@ -54,6 +54,7 @@ More uses:
 ```sh
 whale service add web 3000                 # a web application
 whale service add tcp 5432 --name db       # any TCP
+whale service add udp 27015 --name game    # any UDP (not released yet)
 whale service add nas 192.168.1.20:5000 --allow-lan
 whale service templates                    # all templates
 whale status                               # how things are now
@@ -75,26 +76,29 @@ flowchart LR
   V1[Device in the same account<br/>whale connect] -->|TLS 1.3, certificates on both sides| M
   V2[Browser or application] -->|HTTPS / WSS| M
   W -->|Outbound only · TLS 1.3, certificates on both sides| M
+  V1 <-.->|Direct when reachable · QUIC| W
 ```
 
 An account has devices, and a device has services. Each service has a fixed local target, a protocol and a way of access. The target is stored only on the device. Neither a visitor nor the server can make the device connect anywhere else.
+
+**Direct connections** (not released yet). The two ends of `whale connect` are two computers of your own. The relay first checks the identity of both and then tells each one the other's addresses. Both sides send packets to each other at the same time, which opens a path through their routers. Once that has worked, the data of this service no longer goes through the relay: the latency is only the distance between the two computers, and none of the relay's traffic is used. When it does not work, or when the relay takes the path back (the service was paused, the device was revoked), the data goes through the relay as before, and you do not have to do anything. In which cases it works is in the [user guide](docs/en/guide.md#direct-connections).
 
 ## Ways of access
 
 | Way | Who can connect | Protocols | What the relay can see |
 |---|---|---|---|
-| `private` | The other devices in your account, optionally limited to certain ones | tcp, http, ws | The forwarded bytes. It cannot make sense of what the application encrypts itself (SSH, HTTPS); it can see plaintext |
+| `private` | The other devices in your account, optionally limited to certain ones | tcp, http, ws, and the unreleased udp | The forwarded bytes. It cannot make sense of what the application encrypts itself (SSH, HTTPS); it can see plaintext. With a direct connection (not released yet), nothing goes through it |
 | `login` | Only you: open the address in any browser and log in with your GitHub account | http | Web requests and responses in plaintext; HTTPS terminates here |
 | `link` | Whoever has the address; the address is equivalent to a password | ws | The WebSocket content, except what the application encrypts itself |
 | `public` | Anyone; requires explicit confirmation | http | Same as `login` |
 
-`login` and `public` require the hub's operator to have configured a web domain; otherwise they are refused. Whether the official hub will provide one has not been decided; do not assume it is available. UDP is not implemented.
+`login` and `public` require the hub's operator to have configured a web domain; otherwise they are refused. Whether the official hub will provide one has not been decided; do not assume it is available. UDP services (not released yet) have only one way, `private`.
 
 ## Security model
 
 - **Deny by default.** Only the services you name are exposed, and by default the target can only be the local machine. Public access is off by default and must be explicitly confirmed on the device.
 - **Every segment is TLS 1.3, and the device and the relay verify each other's certificates.** The device only makes outbound connections. Its private key is generated locally and does not leave the device.
-- **This is not end-to-end encryption.** The relay forwards bytes and is technically able to read them. When the relay must not see the content either, use a protocol that does its own encryption, such as SSH or HTTPS.
+- **This is not end-to-end encryption.** The relay forwards bytes and is technically able to read them. When the relay must not see the content either, use a protocol that does its own encryption, such as SSH or HTTPS. With a direct connection (not released yet) the data does not go through the relay, but the two computers recognise each other by certificates that the hub issued, so it is not a way to guard against the hub's operator either.
 - **Access can only be widened on the device.** The console and API keys can only view, rename, pause, tighten, change addresses and delete.
 - **You need to trust the relay's operator.** If you do not want to trust someone else, [run your own](docs/en/self-hosting.md).
 
@@ -154,10 +158,10 @@ Whoever visits a `login`, `link` or `public` service does not need to install an
 | Migration from the 0.3 database and local state | Done, verified with constructed data |
 | Windows background service and MSI | Experimental |
 | Real pairing with Orca | Experimental, not verified |
-| UDP services | Planned |
-| Direct peer-to-peer connections, NAT traversal | Planned |
+| UDP services, `private` access | Done, not released yet |
+| Direct connections between two computers (NAT traversal), through the relay when they cannot reach each other directly | Experimental, not released yet: only verified in a lab environment built from containers, not tested on real home networks |
 | Several relays per hub | Planned |
-| QUIC transport | Planned |
+| QUIC for the connections to the relay | Planned (direct connections already use QUIC) |
 | Virtual network interface | Planned |
 | Graphical client | Planned |
 

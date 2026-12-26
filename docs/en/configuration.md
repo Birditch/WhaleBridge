@@ -79,8 +79,9 @@ services:
 | `at` | The program | Time of enrolment |
 | `update` | This machine | `off` turns automatic updates off (`whale update --auto off`). Without this key they are on. On Windows, where the program is not run by the system service, there are no automatic updates whatever this says |
 | `allow_sleep` | This machine | macOS: allow idle sleep even when connected to power |
+| `direct` | This machine | Not released yet. With `off`, all data between this computer and other computers goes through the relay and there are no [direct connections](guide.md#direct-connections), whether this computer is the side that provides a service or the side that accesses one. Without this key, it connects directly whenever that is possible. After changing it, run `whale restart` |
 | `services[].id` | The hub | The service id, which is also the route name |
-| `services[].name`, `proto` | The hub | Updated at reconciliation |
+| `services[].name`, `proto` | The hub | Updated at reconciliation. `proto` is `tcp`, `http`, `ws`, or the unreleased `udp` |
 | `services[].target` | **Only on this machine** | Where it connects to, `host:port`. Never sent to the hub |
 | `services[].template` | This machine | Which template it came from; decides the default number of connections and the hints |
 | `services[].pool` | This machine | The number of connections kept ready at the relay, 0 to 64; with 0 or when absent, the template's value is used |
@@ -369,6 +370,7 @@ The relay always needs it. The device side and the access side in manual mode us
 | `routes[].access` | Relay | 1 to 128 access identities that may use this route; all must be in `pins`, and `device` itself cannot be included |
 | `routes[].target` | Device side | **The only, fixed target**, `host:port`. Prefer a loopback IP; with a domain name, this device's own resolution applies. **The range is not restricted here**: it connects to whatever you write |
 | `routes[].local` | Access side | Local listening address, loopback IP plus port, unique within the process |
+| `routes[].proto` | Device side, access side | Not released yet. `tcp` (default) or `udp`. With `udp`, the `target` on the device side is a UDP port, and the `local` on the access side listens on UDP as well. Both ends must have the same value. The relay does not accept this key; it does not distinguish what is carried in a route |
 
 Each role may only write its own keys. For example, `local` or `device` in a route on the device side is refused.
 
@@ -421,7 +423,18 @@ Keys that a role does not use must also pass the range check.
 | `selftest` | 1m | 0, or 5s to 24h | Relay | Interval at which the device is made to dial the fixed target without using it; no application data is sent. Skipped when there was a successful stream recently. 0 turns it off |
 | `allow_sleep` | false | Boolean | Device side | macOS: allow the computer to go to idle sleep as usual. Logged-in devices have a key of the same name in `whale.yaml`. Refused when written for another role |
 
-**A note on rollback.** 0.2.0 also refuses unknown keys and cannot read a file containing these three keys. When the program generates a configuration itself, it does not write `keepalive` and `selftest` if their values equal the defaults, precisely so that the old program can still read the file after a rollback. Before adding these keys by hand, make sure that you no longer need to roll back to 0.2.0.
+### Keys not released yet
+
+They are on the `main` branch; 0.4.0 does not have them. 0.4.0 and earlier programs refuse unknown keys and cannot read a file that contains them.
+
+| Key | Default | Values | Used by | Description |
+|---|---|---|---|---|
+| `direct` | `auto` | `auto`, `off`; on the access side also `only` | All | Whether the data between the two ends may bypass the relay. `auto`: directly when the two ends can reach each other, through the relay when they cannot. `off`: only through the relay. On the relay it means that this relay does not arrange direct connections, and it no longer opens the UDP port either; **changing this key on the relay needs a restart**, it is not hot-reloaded. On the device side or the access side it only concerns that end. `only`: the access side only goes directly, and local connections are simply closed until the direct connection has been established |
+| `routes[].proto` | `tcp` | `tcp`, `udp` | Device side, access side | See [Routes](#routes) |
+
+**The relay's UDP port.** A relay without `direct: off` opens a UDP port in addition, on the same port number as `listen`. Each of the two ends sends it a very small datagram, and it answers "this is the address I see you coming from"; this is how the two ends learn their own addresses on the public internet. It does not forward any data on this port, its answers are never longer than what it received, and the number of answers per second is limited. When this port cannot be opened (it is in use, or there is no permission), the relay starts as usual and the log has a line `reflect_unavailable`: in that case only two ends on the same network can connect directly.
+
+**A note on rollback.** 0.2.0 also refuses unknown keys and cannot read a file containing the three keys from 0.3. When the program generates a configuration itself, it does not write `keepalive` and `selftest` if their values equal the defaults, precisely so that the old program can still read the file after a rollback. Before adding these keys by hand, make sure that you no longer need to roll back to 0.2.0.
 
 ### Keys used by each role
 
@@ -445,6 +458,8 @@ Keys that a role does not use must also pass the range check.
 | `retry_min`, `retry_max` | Not used | Used | Used |
 | `selftest` | Used | Not used | Not used |
 | `allow_sleep` | Forbidden | Used | Forbidden |
+| `direct` | Used | Used | Used, `only` is allowed |
+| `routes[].proto` | Forbidden | Used | Used |
 
 ### Other files in the same directory
 

@@ -187,6 +187,7 @@ whale service add nas 192.168.1.20:5000 --allow-lan   # the administration page 
 whale service add rdp                       # Windows Remote Desktop, 3389
 whale service add vnc                       # VNC, macOS Screen Sharing, 5900
 whale service add tcp 5432 --name db        # any other TCP, for example a database
+whale service add udp 27015 --name game     # any UDP: game servers, DNS, WireGuard (not released yet)
 whale service add orca                      # Orca, see the Orca template
 ```
 
@@ -197,7 +198,7 @@ Notes:
 - By default the target can only be this computer itself. To expose another machine on the local network, add `--allow-lan` and write its IP address. Public addresses are never allowed.
 - Use `tcp` for services such as databases and Redis, and keep their own passwords.
 - gRPC can be exposed with `tcp`; it has not been tested separately.
-- UDP is not implemented.
+- For programs that only use UDP, use `udp`. It has only one way of access, `private`; see [UDP services](#udp-services). This template is on the `main` branch; 0.4.0 does not have it.
 - The automated tests use simulated TCP, HTTP and WebSocket services. Of real applications, OpenSSH, nginx and PostgreSQL have been verified over private access ([record, in Chinese](../results/v0.4.0/apps/README.md)); the others have not been verified one by one.
 
 The [Orca template](../orca-integration.md) (in Chinese) has its own document.
@@ -206,7 +207,7 @@ The [Orca template](../orca-integration.md) (in Chinese) has its own document.
 
 | Way | Who can use it | Protocols | Has an address |
 |---|---|---|---|
-| `private` | The other devices in your account, with `whale connect` | tcp, http, ws | No |
+| `private` | The other devices in your account, with `whale connect` | tcp, udp, http, ws | No |
 | `login` | Only **you**: open the address in any browser and log in with your GitHub account | http | `https://…` |
 | `link` | Anyone who has the address | ws | `wss://…`, equivalent to a password |
 | `public` | Anyone | http | `https://…` |
@@ -217,6 +218,7 @@ How to choose:
 |---|---|
 | Connecting your own computers to each other | `private` |
 | Terminals, databases, remote desktops | `private`. They are tcp, and this is the only way they have |
+| UDP services such as game servers, DNS and WireGuard | `private`, which is also the only way they have |
 | A web page only for yourself, opened on another computer or a phone with nothing installed there | `login` |
 | An application that supports WebSocket and can only be given an address | `link` |
 | A website that is meant for everyone | `public` |
@@ -254,6 +256,78 @@ whale connect mini/db --listen 127.0.0.1:15432
 While the command runs, connecting to `127.0.0.1:15432` on this computer connects to the database on mini. Without `--listen` the system picks a port. It can only listen on loopback addresses. Other users on the same computer can also connect to this port; on machines shared by several people use `--stdio`.
 
 Private web pages are used the same way. Once the port is open, open `http://127.0.0.1:port` in a browser.
+
+When the two computers can reach each other directly, these connections do not go through the relay; see [Direct connections](#direct-connections).
+
+### UDP services
+
+> What this section and the next one describe is on the `main` branch and not released yet: 0.4.0 does not have it.
+
+**Who can use it**: the other devices in your account, the same as for private TCP services.
+
+On the computer that provides the service:
+
+```sh
+whale service add udp 27015 --name game
+```
+
+On the computer that wants to use it:
+
+```sh
+whale connect mini/game --listen 127.0.0.1:27015
+```
+
+While the command runs, a UDP datagram sent to `127.0.0.1:27015` on this computer is sent to that service on mini, and the replies come back from the same port to the program that sent it. Several programs can use this port at the same time, and each one receives its own replies.
+
+- There is only one way of access, `private`, and there is no address. `--stdio` and `--pool` are of no use here.
+- A datagram can be at most 65507 bytes long.
+- One service remembers at most 1024 senders at a time, counted over all the computers that are using it. When that is full, a new sender takes the place of the one on the same computer that has been quiet the longest.
+- A sender is forgotten when nothing has gone back and forth for a while: 30 seconds at the beginning, 2 minutes once there have been a few exchanges in both directions. If it sends again after that, it counts as a new sender. Uses such as DNS queries and games do not notice this.
+- Through the relay, the datagrams are carried inside a TCP connection. When the line loses packets, the datagrams behind them wait as well, unlike UDP itself, where what is lost is simply lost. For uses that are sensitive to latency (games, voice), only a direct connection behaves the way UDP itself does.
+
+### Direct connections
+
+**Who can use it**: the two ends of `whale connect`, that is, two computers in the same account. It covers private services over both TCP and UDP. There is nothing to set up; it is on by default.
+
+When the two computers can reach each other directly, the data of `whale connect` goes straight between them and does not go through the relay: the latency is lower, and none of the relay's bandwidth is used. When they cannot reach each other directly, it goes through the relay as before, and you use it in exactly the same way. The command says which path is being used:
+
+```text
+已直连（跨公网），往返 12 ms。之后的连接不经过中继。
+```
+
+(“Connected directly (across the public internet), round trip 12 ms. Connections from now on do not go through the relay.”)
+
+| The networks of the two computers | Result |
+|---|---|
+| On the same local network | Direct, over the local network. Whether or not the relay has opened its UDP port makes no difference |
+| Each behind an ordinary home router | Direct |
+| One has a public address and its firewall allows UDP | Direct, whatever kind of router the other one is behind |
+| One is behind a “symmetric NAT” (common on mobile networks and on some company and campus networks), and the other one is behind a router too | They cannot reach each other directly; through the relay |
+| The network on one side does not allow UDP | They cannot reach each other directly; through the relay |
+| The relay has not opened its UDP port, and the two computers are not on the same local network | They cannot reach each other directly; through the relay |
+
+This table comes from a [lab environment](../results/direct/README.md) (in Chinese): networks built from containers and the Linux kernel's own address translation. **It has not been verified case by case on real home routers and carrier networks.** The official hub's relay has not opened its UDP port at present, so with the official hub only computers on the same local network connect directly.
+
+What you need to know:
+
+- Whether a direct connection is possible depends on the networks on both sides. The “直连” (“Direct connection”) item of `whale netcheck` says whether the relay answers over UDP, and at which address it sees this computer.
+- In the first second or two after the command has started, the program is trying to connect directly. The first connection waits for that for at most 1.2 seconds, so that it does not have to change paths just after it has connected through the relay.
+- A TCP connection stays on the path it started on. UDP datagrams change to the better path at any time, and the program does not notice.
+- After a direct connection has broken (the network changed, the router forgot the path), new connections go through the relay automatically, and a direct connection is tried again after a while. TCP connections that are using the direct connection at that moment are dropped, and the application has to reconnect itself; UDP carries on through the relay within one or two seconds.
+- Some addresses answer the probes, and then nothing sent over the connection arrives. The most common case is a service that is itself a VPN: the other computer's address inside the VPN answers too, and a direct connection made to it would run inside itself. When the program has met this twice at the same address, it stops connecting directly to that address for 30 minutes and uses another address, or the relay; after a change of network it tries again.
+- Data on a direct connection **does not count towards the traffic or the quota, and is not rate-limited**. The traffic in `whale status` is only the part that goes through the relay.
+- When a service is paused, a device is revoked, a device is taken off the allow list or the quota is used up, direct connections are cut immediately, just like the connections through the relay.
+- When a direct connection is set up, the two computers tell each other their local network addresses and public addresses. The other side can only be a device in your account that is allowed to access this service.
+- The data is still encrypted, and the two computers confirm each other's identity with their device certificates; see [Security model](security.md#513-direct-connections).
+
+If you do not want direct connections:
+
+```sh
+whale connect mini/db --direct off      # this time, only through the relay
+whale connect mini/db --direct only     # this time, only directly; if that is not possible, do not connect
+```
+
+With a line `direct: off` in `whale.yaml`, this computer always goes through the relay only, whether it is the side that provides a service or the side that accesses one. After the change, `whale restart` makes it take effect.
 
 ### SSH
 
