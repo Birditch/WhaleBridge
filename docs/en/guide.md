@@ -281,7 +281,7 @@ While the command runs, a UDP datagram sent to `127.0.0.1:27015` on this compute
 
 - There is only one way of access, `private`, and there is no address. `--stdio` and `--pool` are of no use here.
 - A datagram can be at most 65507 bytes long.
-- One service remembers at most 1024 senders at a time, counted over all the computers that are using it. When that is full, a new sender takes the place of the one on the same computer that has been quiet the longest.
+- One service keeps room for 16 senders for each computer that is using it, and for 1024 more that all of them share. When both are used up, a new sender on a computer takes the place of the one on that same computer that has been quiet the longest; other computers can fill what is shared, and cannot take its own 16.
 - A sender is forgotten when nothing has gone back and forth for a while: 30 seconds at the beginning, 2 minutes once there have been a few exchanges in both directions. If it sends again after that, it counts as a new sender. Uses such as DNS queries and games do not notice this.
 - Through the relay, the datagrams are carried inside a TCP connection. When the line loses packets, the datagrams behind them wait as well, unlike UDP itself, where what is lost is simply lost. For uses that are sensitive to latency (games, voice), only a direct connection behaves the way UDP itself does.
 

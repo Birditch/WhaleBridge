@@ -632,7 +632,7 @@ pg_dump -h 127.0.0.1 -U whalebridge -Fc whalebridge > whalebridge-$(date +%F).du
 
 关于 UDP 端口：
 
-- 它只回答“我看到你从哪个地址来”，答复不比问询长，每秒答复的次数有上限（每个来源地址 20 次，合计 2000 次），不认的数据报直接丢掉。详见[安全模型](security.md#513-直连)。
+- 它只回答“我看到你从哪个地址来”，答复不比问询长，每秒答复的次数有上限（每个来源地址每秒 20 次、最多攒下 100 次，合计每秒 2000 次），不认的数据报直接丢掉。详见[安全模型](security.md#513-直连)。
 - [deploy/compose.hub.yaml](../deploy/compose.hub.yaml) 用的是主机网络，程序自己会打开这个端口，只要云厂商的安全组和主机防火墙放行。
 - [compose.yaml](../compose.yaml) 把它和 TCP 端口一起发布。
 - **来源地址要原样到达程序。** 经过会改写来源地址的转发（Docker Desktop、无根模式的 Docker、关掉了 iptables 的 Docker、放在前面的四层负载均衡）时，中继看到的是转发那一层的地址，告诉两端的也就是它，跨网络的直连因此建不起来。建不起来时数据照常经中继。Linux 上默认设置的 Docker 没有这个问题。
