@@ -476,8 +476,7 @@ func (g *Engine) meet(t *Tunnel, c *tls.Conn) {
 		var session [datagram.SessionSize]byte
 		if len(offer.Session) == datagram.SessionSize {
 			copy(session[:], offer.Session)
-			if tb := t.table(session); tb != nil {
-				leave := tb.Join(l, rankDirect)
+			if tb, leave := t.seat(session, l, rankDirect); tb != nil {
 				defer leave()
 				go l.receive(&t.directUp, tb.Receive)
 			}

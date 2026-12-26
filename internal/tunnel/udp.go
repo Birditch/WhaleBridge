@@ -205,27 +205,32 @@ func (t *Tunnel) Flows() (n int) {
 
 // --- device ------------------------------------------------------------------
 
-// table returns the flows of the access side that names itself with the
-// session, making them when it is new. It is nil when the route keeps as many
-// sessions as it may and none of them can go.
-func (t *Tunnel) table(session [datagram.SessionSize]byte) *datagram.Table {
+// seat makes c one of the ways to and from the flows of the access side that
+// names itself with the session, making those flows when the session is new.
+// It returns them and what takes c away again, or nil when the route keeps as
+// many sessions as it may and none of them can go.
+//
+// Finding the flows and taking the seat are one step under the lock. Between
+// two steps the session could be found without a carrier, as it is for a
+// moment whenever one way ends and the next begins, and be closed for that.
+func (t *Tunnel) seat(session [datagram.SessionSize]byte, c datagram.Carrier, rank int) (*datagram.Table, func()) {
 	t.Mu.Lock()
 	defer t.Mu.Unlock()
-	if tb := t.tables[session]; tb != nil {
-		return tb
+	tb := t.tables[session]
+	if tb == nil {
+		if t.g.life.Err() != nil {
+			return nil, nil
+		}
+		if len(t.tables) >= sessionsMost && !t.reapLocked(0) {
+			return nil, nil
+		}
+		if t.tables == nil {
+			t.tables = map[[datagram.SessionSize]byte]*datagram.Table{}
+		}
+		tb = datagram.NewTable(func() (net.Conn, error) { return t.Reach(t.g.life, t.g.Dial) }, t.g.Ages)
+		t.tables[session] = tb
 	}
-	if t.g.life.Err() != nil {
-		return nil
-	}
-	if len(t.tables) >= sessionsMost && !t.reapLocked(0) {
-		return nil
-	}
-	if t.tables == nil {
-		t.tables = map[[datagram.SessionSize]byte]*datagram.Table{}
-	}
-	tb := datagram.NewTable(func() (net.Conn, error) { return t.Reach(t.g.life, t.g.Dial) }, t.g.Ages)
-	t.tables[session] = tb
-	return tb
+	return tb, tb.Join(c, rank)
 }
 
 // reapLocked closes the sessions nothing has carried to for longer than
@@ -287,18 +292,22 @@ func (in *inlet) deliver(p []byte) {
 	case tb != nil:
 		tb.Receive(p)
 	default:
-		session, ok := datagram.AsHello(p)
-		if ok {
-			tb = in.t.table(session)
+		var leave func()
+		if session, ok := datagram.AsHello(p); ok {
+			tb, leave = in.t.seat(session, in.port, rankRelay)
 		}
 		in.mu.Lock()
-		if tb == nil {
+		switch {
+		case tb == nil:
 			// Not a stream of packets, or one session more than there is room
 			// for. Ending it tells the other side at once.
 			in.bad = true
 			in.port.End()
-		} else {
-			in.table, in.leave = tb, tb.Join(in.port, rankRelay)
+		case in.bad:
+			// Closed while the seat was being taken.
+			defer leave()
+		default:
+			in.table, in.leave = tb, leave
 		}
 		in.mu.Unlock()
 	}
