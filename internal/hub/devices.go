@@ -250,12 +250,24 @@ func (h *Hub) deleteDevice(u *hubUser, id, origin string) *hubError {
 		}
 		lists[s] = left
 	}
+	gone := map[string]holder{}
+	for _, s := range d.services {
+		gone[s.ID] = h.holds(s)
+	}
 	h.Mu.RUnlock()
 	if h.Store.tx(func(run func(string, ...any) error) error {
 		for s, left := range lists {
 			if e := run("UPDATE wb_services SET allow = ? WHERE id = ?", strings.Join(left, ","), s.ID); e != nil {
 				return e
 			}
+		}
+		for service, who := range gone {
+			if e := lastNames(run, service, who); e != nil {
+				return e
+			}
+		}
+		if e := lastDeviceName(run, d); e != nil {
+			return e
 		}
 		if e := run("DELETE FROM wb_services WHERE device = ?", id); e != nil {
 			return e
@@ -265,10 +277,9 @@ func (h *Hub) deleteDevice(u *hubUser, id, origin string) *hubError {
 		return errUnavailable
 	}
 	h.Mu.Lock()
-	gone := map[string]bool{id: true}
+	gone[id] = holder{uid: u.ID, device: id, deviceName: d.Name}
 	delete(h.Devices, id)
 	for _, s := range d.services {
-		gone[s.ID] = true
 		h.unlist(s)
 	}
 	for s, left := range lists {
@@ -277,13 +288,13 @@ func (h *Hub) deleteDevice(u *hubUser, id, origin string) *hubError {
 	h.Mu.Unlock()
 	// The register no longer knows the device, so nothing new gets in. What
 	// is connected is closed now.
-	h.cut(func(route, identity string) bool { return gone[route] || identity == id })
-	for route := range gone {
+	h.cut(func(route, identity string) bool { _, ok := gone[route]; return ok || identity == id })
+	for route, who := range gone {
 		var t *tunnel.Tunnel
 		if g := h.svc.Engine(); g != nil {
 			t = g.Forget(route)
 		}
-		h.retire(u.ID, route, t)
+		h.retire(who, route, t)
 	}
 	h.Audit(u.ID, "device.delete", id, origin)
 	return nil

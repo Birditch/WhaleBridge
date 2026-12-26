@@ -25,10 +25,11 @@ type hubStore struct {
 // layout is brought up to it when the hub starts, see migrate.go; one of a
 // newer layout is refused.
 //
-// The tables of plans, packs and orders (wb_accounts, wb_packs, wb_orders)
-// came after layout 2 and did not change its number: they stand beside the
-// older tables and change none of them, so a program from before them starts
-// on the same database and simply does not look at them.
+// The tables of plans, packs and orders (wb_accounts, wb_packs, wb_orders) and
+// those of traffic over time (wb_traffic_hours, wb_traffic_days) came after
+// layout 2 and did not change its number: they stand beside the older tables
+// and change none of them, so a program from before them starts on the same
+// database and simply does not look at them.
 const hubSchemaVersion = "2"
 
 const Schema = `
@@ -54,7 +55,17 @@ CREATE TABLE IF NOT EXISTS wb_packs (id TEXT PRIMARY KEY, uid BIGINT NOT NULL, b
 CREATE TABLE IF NOT EXISTS wb_orders (id TEXT PRIMARY KEY, uid BIGINT NOT NULL, kind TEXT NOT NULL, product TEXT NOT NULL, title TEXT NOT NULL,
  months BIGINT NOT NULL, bytes BIGINT NOT NULL DEFAULT 0, days BIGINT NOT NULL DEFAULT 0, amount BIGINT NOT NULL, channel TEXT NOT NULL,
  status TEXT NOT NULL, trade TEXT NOT NULL DEFAULT '', created BIGINT NOT NULL, paid BIGINT NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS wb_traffic_hours (service TEXT NOT NULL, at BIGINT NOT NULL, uid BIGINT NOT NULL, device TEXT NOT NULL,
+ device_name TEXT NOT NULL, service_name TEXT NOT NULL, up BIGINT NOT NULL, down BIGINT NOT NULL, streams BIGINT NOT NULL,
+ direct_up BIGINT NOT NULL, direct_down BIGINT NOT NULL, PRIMARY KEY (service, at));
+CREATE TABLE IF NOT EXISTS wb_traffic_days (service TEXT NOT NULL, at BIGINT NOT NULL, uid BIGINT NOT NULL, device TEXT NOT NULL,
+ device_name TEXT NOT NULL, service_name TEXT NOT NULL, up BIGINT NOT NULL, down BIGINT NOT NULL, streams BIGINT NOT NULL,
+ direct_up BIGINT NOT NULL, direct_down BIGINT NOT NULL, PRIMARY KEY (service, at));
 CREATE INDEX IF NOT EXISTS wb_audit_at ON wb_audit (at);
+CREATE INDEX IF NOT EXISTS wb_traffic_hours_at ON wb_traffic_hours (at);
+CREATE INDEX IF NOT EXISTS wb_traffic_hours_uid ON wb_traffic_hours (uid, at);
+CREATE INDEX IF NOT EXISTS wb_traffic_days_at ON wb_traffic_days (at);
+CREATE INDEX IF NOT EXISTS wb_traffic_days_uid ON wb_traffic_days (uid, at);
 CREATE INDEX IF NOT EXISTS wb_packs_uid ON wb_packs (uid);
 CREATE INDEX IF NOT EXISTS wb_orders_uid ON wb_orders (uid, created);
 CREATE INDEX IF NOT EXISTS wb_sessions_uid ON wb_sessions (uid);

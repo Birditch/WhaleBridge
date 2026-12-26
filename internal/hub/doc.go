@@ -20,6 +20,7 @@
 //	migrate.go     bringing the records of 0.3 up to date
 //	hub.go         the hub while it runs: its records in memory, starting, sweeping, closing
 //	control.go     what the relay asks: who may connect, limits, traffic totals
+//	traffic.go     traffic over time: what every service moved, by the hour and by the day
 //	authority.go   the authority that signs the certificates of enrolled devices
 //	devices.go     enrolling, renaming, revoking and removing devices
 //	services.go    services: registering, changing, addresses, what the API shows of them

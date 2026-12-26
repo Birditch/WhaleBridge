@@ -314,11 +314,20 @@ func (h *Hub) deleteService(u *hubUser, id, device, origin string) *hubError {
 	h.Mu.RLock()
 	s := h.Services[id]
 	mine := s != nil && s.User == u.ID && (device == "" || s.Device == device)
+	var who holder
+	if mine {
+		who = h.holds(s)
+	}
 	h.Mu.RUnlock()
 	if !mine {
 		return refusal(404, "not_found", "找不到这个服务。")
 	}
-	if h.Store.Exec("DELETE FROM wb_services WHERE id = ?", id) != nil {
+	if h.Store.tx(func(run func(string, ...any) error) error {
+		if e := lastNames(run, id, who); e != nil {
+			return e
+		}
+		return run("DELETE FROM wb_services WHERE id = ?", id)
+	}) != nil {
 		return errUnavailable
 	}
 	h.Mu.Lock()
@@ -334,7 +343,7 @@ func (h *Hub) deleteService(u *hubUser, id, device, origin string) *hubError {
 	if g := h.svc.Engine(); g != nil {
 		t = g.Forget(id)
 	}
-	h.retire(u.ID, id, t)
+	h.retire(who, id, t)
 	h.Audit(u.ID, "service.delete", id, origin)
 	return nil
 }
