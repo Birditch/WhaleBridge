@@ -115,6 +115,12 @@ var errRoundOver = errors.New("the database has kept this round waiting for too 
 
 func (s *hubStore) round() *round { return &round{store: s, began: time.Now()} }
 
+// spent reports whether nothing more is tried in this round.
+func (r *round) spent() bool {
+	r.over = r.over || time.Since(r.began) >= roundTime
+	return r.over
+}
+
 func (r *round) try(f func() error) error {
 	from := time.Now()
 	if r.over = r.over || from.Sub(r.began) >= roundTime; r.over {
