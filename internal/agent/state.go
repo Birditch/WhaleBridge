@@ -82,6 +82,7 @@ type LocalState struct {
 	At         time.Time      `yaml:"at"`
 	Update     string         `yaml:"update,omitempty"` // "off" keeps the program from updating itself
 	AllowSleep bool           `yaml:"allow_sleep,omitempty"`
+	Direct     string         `yaml:"direct,omitempty"` // "off" keeps this computer from connecting to others without the relay in between
 	Services   []LocalService `yaml:"services,omitempty"`
 	Extra      map[string]any `yaml:",inline"`
 
