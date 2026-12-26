@@ -87,8 +87,8 @@ export function Happened({ path, depth, deepen, lines }: {
 /** An event in words. An administrator also gets the words of the record, which the manual explains. */
 export function useTold() {
   const { locale, t } = useMessages(INSIGHT_MESSAGES)
-  return (e: Pick<Happening, 'kind' | 'detail'>, exact: boolean): [what: ReactNode, detail: ReactNode] => {
-    const told = eventOf(e.kind, e.detail, locale)
+  return (e: Pick<Happening, 'kind' | 'code' | 'args' | 'detail'>, exact: boolean): [what: ReactNode, detail: ReactNode] => {
+    const told = eventOf(e, locale)
     return [
       <On key="what" tone={told.tone}>
         {told.label}

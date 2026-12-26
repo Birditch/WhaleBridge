@@ -255,7 +255,12 @@ export interface Traffic {
 export interface Happening {
   at: string
   kind: string
+  /** What happened, exactly, and the values it names. Neither changes; the sentence in detail may. */
+  code: string
+  args: Record<string, unknown>
   detail: string
   origin: string
   device: { id: string; name: string } | null
+  /** Whose it is, also of a device that is gone. Only an administrator is told. */
+  owner?: { id: number; login: string }
 }

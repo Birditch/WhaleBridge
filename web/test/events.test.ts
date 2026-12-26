@@ -1,58 +1,65 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { browserOf } from '../src/lib/agent.ts'
 import { eventOf } from '../src/lib/events.ts'
 
-// Everything the hub writes into an event, word for word: internal/hub and internal/tunnel.
-const WRITTEN: [kind: string, detail: string][] = [
-  ['enrolled', '新设备'],
-  ['enrolled', '重新登录，回到原来的位置'],
-  ['replaced', '新的登录接替了它，原来的密钥失效'],
-  ['online', ''],
-  ['online', '接替了还没断开的旧连接'],
-  ['offline', '对端发来意外的控制字节'],
-  ['offline', '对端不再应答'],
-  ['offline', '心跳应答超时'],
-  ['offline', '对端关闭了连接'],
-  ['offline', '连接被重置'],
-  ['offline', '连接已被本端关闭'],
-  ['offline', '连接中断'],
-  ['offline', '中继停止或重新加载'],
-  ['version', '0.5.0 → 0.6.0'],
-  ['renewed', '新的证书到 2027-03-20 为止'],
-  ['address', '203.0.113.7 → 198.51.100.20'],
-  ['revoked', '在控制台里'],
-  ['revoked', '用 API 密钥'],
-  ['revoked', '这台设备自己退出了登录'],
-  ['removed', '由这台设备自己移除'],
-  ['dropped', '变化太频繁，这一小时里另有 12 条没有逐条记下'],
-  ['quota_used', '2026-12'],
-  ['quota_restored', '2026-12'],
-]
+const ARGS: Record<string, Record<string, unknown>> = {
+  version: { from: '0.5.0', to: '0.6.0' },
+  address: { from: '203.0.113.7', to: '2001:db8::9' },
+  renewed: { until: '2027-03-20T12:00:00Z' },
+  quota_used: { period: '2026-12' },
+  quota_restored: { period: '2026-12' },
+  dropped: { count: 12 },
+}
 
-test('every event the hub writes has words in both languages', () => {
-  for (const [kind, detail] of WRITTEN) {
-    const zh = eventOf(kind, detail, 'zh')
-    const en = eventOf(kind, detail, 'en')
-    assert.notEqual(zh.label, kind, kind)
-    assert.ok(!/[\u4e00-\u9fff]/.test(en.label + en.text), `${kind} ${detail}: ${en.text}`)
-    assert.equal(zh.text === '', detail === '', detail)
-    if (kind === 'offline') assert.equal(zh.raw, detail)
-    else assert.equal(zh.raw, undefined)
+/** The codes as the manual lists them: a row names its kind, or stands under the one before it. */
+function listed(): [kind: string, code: string][] {
+  const manual = readFileSync(new URL('../../docs/operations.md', import.meta.url), 'utf8')
+  const table = manual.slice(manual.indexOf('| `kind` | `code` |')).split('\n\n')[0]!
+  let kind = ''
+  return table
+    .split('\n')
+    .slice(2)
+    .flatMap((row) => {
+      const [, k = '', codes = ''] = row.split('|')
+      kind = /`(\w+)`/.exec(k)?.[1] ?? kind
+      return [...codes.matchAll(/`([\w.]+)`/g)].map((m): [string, string] => [kind, m[1]!])
+    })
+}
+
+test('every event in the manual has words of its own in both languages', () => {
+  const codes = listed()
+  assert.ok(codes.length >= 24, `the table in the manual was not found: ${codes.length}`)
+  for (const [kind, code] of codes) {
+    // The sentence of the hub is one that must not show through.
+    const e = { kind, code, args: ARGS[code] ?? {}, detail: '门户自己的句子' }
+    for (const locale of ['zh', 'en'] as const) {
+      const told = eventOf(e, locale)
+      assert.notEqual(told.label, kind, `${code} ${locale}`)
+      assert.notEqual(told.text, e.detail, `${code} ${locale}`)
+      assert.equal(told.text === '', code === 'online', `${code} ${locale}`)
+      assert.ok(!/[{}]|undefined/.test(told.text), `${code}: ${told.text}`)
+      if (locale === 'en') assert.ok(!/[\u4e00-\u9fff]/.test(told.label + told.text), `${code}: ${told.text}`)
+      assert.equal(told.raw, kind === 'offline' ? e.detail : undefined, code)
+    }
   }
 })
 
-test('dates, numbers, versions and addresses come through', () => {
-  assert.equal(eventOf('version', '0.5.0 → 0.6.0', 'en').text, '0.5.0 → 0.6.0')
-  assert.match(eventOf('renewed', '新的证书到 2027-03-20 为止', 'en').text, /2027-03-20/)
-  assert.match(eventOf('dropped', '变化太频繁，这一小时里另有 12 条没有逐条记下', 'en').text, /\b12\b/)
-  assert.match(eventOf('quota_used', '2026-12').text, /2026-12/)
+test('versions, addresses, days, months and counts come through', () => {
+  const text = (code: string) => eventOf({ kind: code, code, args: ARGS[code]!, detail: '' }, 'en').text
+  assert.equal(text('version'), '0.5.0 → 0.6.0')
+  assert.equal(text('address'), '203.0.113.7 → 2001:db8::9')
+  assert.match(text('renewed'), /\b2027-03-2[01]\b/)
+  assert.match(text('quota_used'), /\b2026-12\b/)
+  assert.match(text('dropped'), /\b12\b/)
 })
 
-test('what a newer hub may say is shown as it came', () => {
-  assert.deepEqual(eventOf('moved', '搬家了', 'en'), { tone: 'off', label: 'moved', text: '搬家了' })
-  assert.deepEqual(eventOf('offline', 'constructor'), { tone: 'off', label: '离线', text: 'constructor' })
-  assert.equal(eventOf('toString', '').label, 'toString')
+test('what a newer hub may say is shown in its own words', () => {
+  assert.deepEqual(eventOf({ kind: 'moved', code: 'moved', args: {}, detail: '搬家了' }, 'en'), { tone: 'off', label: 'moved', text: '搬家了' })
+  assert.deepEqual(eventOf({ kind: 'offline', code: 'offline.unheard', args: {}, detail: '没听说过' }), { tone: 'off', label: '离线', text: '没听说过' })
+  assert.equal(eventOf({ kind: 'version', code: 'version', args: {}, detail: '0.5.0 → 0.6.0' }).text, '0.5.0 → 0.6.0', 'a value that did not come')
+  assert.equal(eventOf({ kind: 'toString', code: 'constructor', args: {}, detail: '' }).label, 'toString')
 })
 
 test('a browser is called by its own name, not by those it names as well', () => {
