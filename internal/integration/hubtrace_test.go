@@ -1,0 +1,233 @@
+package integration
+
+import (
+	"encoding/json"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"whalebridge/internal/hub"
+)
+
+// disguised is a browser that names itself and comes from an address.
+type disguised struct{ agent, from string }
+
+func (d disguised) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.Header.Set("User-Agent", d.agent)
+	r.Header.Set("X-Forwarded-For", d.from)
+	return http.DefaultTransport.RoundTrip(r)
+}
+
+type entranceSeen struct {
+	At            time.Time
+	Origin, Agent string
+}
+
+// personSeen is what the API shows of how somebody signs in.
+type personSeen struct {
+	ID      int64
+	Login   string
+	Signins *struct {
+		First, Latest entranceSeen
+		Count         int
+	}
+	Github *struct {
+		Created        *time.Time
+		Email, Profile *string
+	}
+}
+
+// TestSigninsAreKept: the first sign-in stays beside the latest, and of what
+// GitHub says of an account only three things are kept.
+func TestSigninsAreKept(t *testing.T) {
+	r := hubStage(t, func(c *hub.Config) { c.ProxyHeader, c.Proxies = "X-Forwarded-For", []string{"127.0.0.1/32"} })
+	says := func(v map[string]any) {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.says = v
+	}
+	says(map[string]any{"created_at": "2011-01-25T18:44:36Z", "email": "alice@example.com", "html_url": "https://github.com/alice",
+		"company": "不该留下的公司", "location": "不该留下的地点", "bio": "不该留下的简介", "blog": "https://secret.example", "twitter_username": "secretbird",
+		"public_repos": 4242, "followers": 4243, "node_id": "MDQ6VXNlcjE=", "gravatar_id": "abc123"})
+	alice, bob, captain := browser(), browser(), browser()
+	alice.Transport = disguised{"Mozilla/5.0 (Macintosh) 第一个" + strings.Repeat("x", 300), "198.51.100.7"}
+	r.signIn(alice, 2001, "alice", "")
+	me := func(who any) (p personSeen) {
+		t.Helper()
+		if code := r.do(who, "GET", "/api/v1/me", nil, &p); code != 200 {
+			t.Fatalf("/me 返回 %d", code)
+		}
+		return p
+	}
+	p := me(alice)
+	if p.Signins == nil || p.Signins.Count != 1 || p.Signins.First != p.Signins.Latest || p.Signins.First.Origin != "198.51.100.7" || time.Since(p.Signins.First.At) > time.Minute {
+		t.Fatalf("第一次登录没有记对：%+v", p.Signins)
+	}
+	if agent := []rune(p.Signins.First.Agent); len(agent) != 200 || !strings.HasPrefix(string(agent), "Mozilla/5.0 (Macintosh) 第一个x") {
+		t.Fatalf("浏览器应当截到 200 个字：%d %s", len(agent), string(agent))
+	}
+	if g := p.Github; g == nil || g.Created == nil || g.Created.Year() != 2011 || g.Email == nil || *g.Email != "alice@example.com" || g.Profile == nil || *g.Profile != "https://github.com/alice" {
+		t.Fatalf("GitHub 的三项没有记对：%+v", p.Github)
+	}
+	first := p.Signins.First
+
+	// The second time from elsewhere, with a browser that calls itself
+	// something no database takes. The address is no longer shown there, and
+	// is gone here.
+	says(map[string]any{"created_at": "昨天", "email": nil, "html_url": "javascript:alert(1)"})
+	again := browser()
+	again.Transport = disguised{"坏\xff的\t浏览器", "2001:db8::9"}
+	r.signIn(again, 2001, "alice", "")
+	check := func(when string, p personSeen) {
+		t.Helper()
+		if p.Signins == nil || p.Signins.Count != 2 || p.Signins.First != first || p.Signins.Latest.Origin != "2001:db8::9" || p.Signins.Latest.Agent != "坏的浏览器" {
+			t.Fatalf("%s：最初的应当不变，最近的应当是第二次：%+v", when, p.Signins)
+		}
+		if p.Github == nil || p.Github.Created != nil || p.Github.Email != nil || p.Github.Profile != nil {
+			t.Fatalf("%s：GitHub 不再给出的、不像样的都不应留着：%+v", when, p.Github)
+		}
+	}
+	check("第二次登录之后", me(alice))
+	r.restart(nil)
+	check("重新启动之后", me(alice))
+
+	// Whoever runs the hub sees the same of everybody; others see nothing.
+	says(nil)
+	r.signIn(bob, 3002, "bob", "")
+	r.signIn(captain, 1001, "captain", "")
+	var all struct{ Users []personSeen }
+	if code := r.do(captain, "GET", "/api/v1/admin/users", nil, &all); code != 200 || len(all.Users) != 3 {
+		t.Fatalf("账号列表不对：%d %+v", code, all)
+	}
+	check("管理员的列表里", all.Users[slices.IndexFunc(all.Users, func(p personSeen) bool { return p.ID == 2001 })])
+	var one personSeen
+	if code := r.do(captain, "GET", "/api/v1/admin/users/2001", nil, &one); code != 200 || one.ID != 2001 {
+		t.Fatalf("管理员应当能看一个账号：%d %+v", code, one)
+	}
+	check("管理员看一个账号", one)
+	for path, want := range map[string]int{"/api/v1/admin/users/2001": 403, "/api/v1/admin/users/2001/timeline": 403} {
+		if code := r.do(bob, "GET", path, nil, nil); code != want {
+			t.Fatalf("普通账号访问 %s 应当返回 %d，得到 %d", path, want, code)
+		}
+	}
+	for path, want := range map[string]int{"/api/v1/admin/users/4004": 404, "/api/v1/admin/users/alice": 422, "/api/v1/admin/users/4004/timeline": 404, "/api/v1/admin/users/alice/timeline": 422} {
+		if code := r.do(captain, "GET", path, nil, nil); code != want {
+			t.Fatalf("%s 应当返回 %d，得到 %d", path, want, code)
+		}
+	}
+	// A program with an API key is not told where the person was.
+	var bare map[string]json.RawMessage
+	if code := r.do(r.newKey(alice, "read"), "GET", "/api/v1/me", nil, &bare); code != 200 || bare["login"] == nil || bare["signins"] != nil || bare["github"] != nil {
+		t.Fatalf("API 密钥不应看到登录的来源和邮箱：%d %v", code, bare)
+	}
+
+	// Nothing else of what GitHub said is anywhere in the tables.
+	for _, table := range []string{"wb_users", "wb_signins", "wb_audit"} {
+		var n int
+		must(t, r.hub.Store.Row([]any{&n}, "SELECT COUNT(*) FROM "+table+" WHERE "+map[string]string{
+			"wb_users":   "name LIKE '%不该留下%' OR avatar LIKE '%secret%'",
+			"wb_signins": "email LIKE '%secret%' OR page LIKE '%secret%' OR latest_agent LIKE '%不该留下%'",
+			"wb_audit":   "subject LIKE '%不该留下%' OR subject LIKE '%example.com%'"}[table]))
+		if n != 0 {
+			t.Fatalf("%s 里有不该留下的东西", table)
+		}
+	}
+}
+
+// TestAccountsOfBeforeHaveNoSignins: an account from before this was kept is
+// shown without it, and its next sign-in is the first that is known.
+func TestAccountsOfBeforeHaveNoSignins(t *testing.T) {
+	r := hubStage(t, nil)
+	alice := browser()
+	r.signIn(alice, 2001, "alice", "")
+	must(t, r.hub.Store.Exec("DELETE FROM wb_signins"))
+	r.restart(nil)
+	var p personSeen
+	if code := r.do(alice, "GET", "/api/v1/me", nil, &p); code != 200 || p.Signins != nil || p.Github != nil {
+		t.Fatalf("没有记录的账号应当是空的：%d %+v", code, p)
+	}
+	r.signIn(alice, 2001, "alice", "")
+	if code := r.do(alice, "GET", "/api/v1/me", nil, &p); code != 200 || p.Signins == nil || p.Signins.Count != 1 {
+		t.Fatalf("下一次登录应当开始记：%d %+v", code, p.Signins)
+	}
+}
+
+type stepSeen struct {
+	Source, Kind, Detail, Origin string
+	At                           time.Time
+	By                           *ownerSeen
+	Device                       *struct{ ID, Name string }
+}
+
+// TestTimelineTellsWhatHappenedAround an account: what its person did, what an
+// administrator did to it, and what became of its devices, in one order; and
+// nothing of another account, not even of one whose number begins alike.
+func TestTimelineTellsWhatHappenedAround(t *testing.T) {
+	r := hubStage(t, nil)
+	alice, other, captain := browser(), browser(), browser()
+	// Two things of the same moment have no order. The clock of Windows
+	// stands still for up to a sixtieth of a second.
+	later := func() { time.Sleep(20 * time.Millisecond) }
+	r.signIn(captain, 1001, "captain", "")
+	r.signIn(alice, 2001, "alice", "")
+	r.signIn(other, 20015, "other", "")
+	later()
+	key := r.newKey(alice, "enroll")
+	later()
+	home, e := r.device(key, "home", false)
+	must(t, e)
+	id := home.State.Device.ID
+	later()
+	r.hub.Came(id, "198.51.100.7:4000", false)
+	edit := func(uid, note string) {
+		t.Helper()
+		if code := r.do(captain, "PATCH", "/api/v1/admin/users/"+uid, map[string]any{"note": note}, nil); code != 200 {
+			t.Fatalf("改备注返回 %d", code)
+		}
+		later()
+	}
+	later()
+	edit("2001", "常客")
+	edit("20015", "不是同一个人")
+	if code := r.do(captain, "POST", "/api/v1/admin/users/2001/packs", map[string]any{"bytes": 1 << 30, "days": 3}, nil); code != 200 {
+		t.Fatalf("送流量包返回 %d", code)
+	}
+	later()
+	r.hub.Went(id, "心跳应答超时")
+	timeline := func(query string) (list []stepSeen) {
+		t.Helper()
+		var v struct{ Entries []stepSeen }
+		if code := r.do(captain, "GET", "/api/v1/admin/users/2001/timeline"+query, nil, &v); code != 200 {
+			t.Fatalf("时间线返回 %d", code)
+		}
+		return v.Entries
+	}
+	list := timeline("")
+	var got []string
+	for _, s := range slices.Backward(list) {
+		got = append(got, s.Source+":"+s.Kind)
+	}
+	// An enrolment is an event and a record of the audit at once.
+	slices.Sort(got[2:min(4, len(got))])
+	want := []string{"audit:login", "audit:key.create", "audit:device.enrol", "event:enrolled", "event:online", "audit:user.note", "audit:user.pack", "event:offline"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("时间线应当是\n%v\n得到\n%v", want, got)
+	}
+	for i := range list[1:] {
+		if list[i+1].At.After(list[i].At) {
+			t.Fatalf("应当从新到旧：%+v", list)
+		}
+	}
+	if s := list[0]; s.Detail != "心跳应答超时" || s.By != nil || s.Device == nil || s.Device.ID != id || s.Device.Name != "home" {
+		t.Fatalf("设备的事件不对：%+v", s)
+	}
+	if s := list[1]; s.By == nil || s.By.Login != "captain" || s.Device != nil || s.Origin != "127.0.0.1" {
+		t.Fatalf("管理员做的事应当写明是谁：%+v", s)
+	}
+	if list = timeline("?limit=3"); len(list) != 3 || list[0].Kind != "offline" || list[2].Kind != "user.note" {
+		t.Fatalf("limit 应当只取最近的几条：%+v", list)
+	}
+}

@@ -37,10 +37,16 @@ func (c *hubCall) me() {
 		c.fail(errUnavailable)
 		return
 	}
-	c.json(200, map[string]any{"id": u.ID, "login": u.Login, "name": u.Name, "avatar": u.Avatar, "admin": c.cfg.admin(&u),
+	v := map[string]any{"id": u.ID, "login": u.Login, "name": u.Name, "avatar": u.Avatar, "admin": c.cfg.admin(&u),
 		"limits": limitsView(c.cfg.allowance(&u, now)), "plan": planView(c.cfg, &u, now),
 		"usage": map[string]any{"devices": devices, "services": services, "keys": keys, "bytes": used, "period": period, "spare": spare},
-		"hub":   c.cfg.Origin, "relay": c.cfg.Relay, "tunnel": c.cfg.Tunnel.Domain})
+		"hub":   c.cfg.Origin, "relay": c.cfg.Relay, "tunnel": c.cfg.Tunnel.Domain}
+	if c.key == nil {
+		// What is kept of the person is for the person. An API key is a
+		// program's, and has no use for it.
+		u.origins(v)
+	}
+	c.json(200, v)
 }
 
 func (c *hubCall) listDevices() {

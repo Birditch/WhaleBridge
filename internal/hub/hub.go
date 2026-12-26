@@ -36,6 +36,9 @@ type hubUser struct {
 	PlanUntil time.Time
 	Own       *Grant
 	Note      string
+	// How they signed in and what GitHub said of them then, see signins.go.
+	signins signins
+	github  githubFacts
 }
 
 // Device is one enrolled computer, server or other machine of an account.
@@ -297,6 +300,9 @@ func (h *Hub) restore() error {
 		}
 		return nil
 	}, "SELECT uid, plan, plan_until, own, note FROM wb_accounts"); e != nil {
+		return e
+	}
+	if e := h.restoreSignins(); e != nil {
 		return e
 	}
 	now := time.Now()

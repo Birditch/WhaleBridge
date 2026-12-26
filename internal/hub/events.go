@@ -290,15 +290,6 @@ func (h *Hub) events(limit int, cond string, args ...any) ([]event, error) {
 	}, "SELECT id, at, uid, device, name, kind, detail, origin FROM wb_events WHERE "+cond+" ORDER BY at DESC LIMIT "+strconv.Itoa(limit), args...)
 }
 
-// limited reads how many entries somebody asks for.
-func (c *hubCall) limited() int {
-	limit, _ := strconv.Atoi(c.r.URL.Query().Get("limit"))
-	if limit < 1 || limit > 500 {
-		limit = 100
-	}
-	return limit
-}
-
 // deviceEvents answers with what happened to one device: of the caller's
 // account, or of any for whoever runs the hub. One that was removed is still
 // asked about, by its id. What concerned the whole account is in the list of

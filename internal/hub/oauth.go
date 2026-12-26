@@ -147,10 +147,11 @@ func (h *Hub) callback(w http.ResponseWriter, r *http.Request) {
 		back("denied")
 		return
 	}
-	created := now
+	created, trail := now, signins{}
 	if known != nil {
-		created = known.Created
+		created, trail = known.Created, known.signins
 	}
+	trail = trail.next(entrance{sighting{now.Unix(), from}, agentOf(r)})
 	var priorSession string
 	if prev, e := r.Cookie(cfg.cookie("wb_session")); e == nil && len(prev.Value) >= 40 && len(prev.Value) <= 64 {
 		priorSession = Digest(prev.Value)
@@ -160,6 +161,9 @@ func (h *Hub) callback(w http.ResponseWriter, r *http.Request) {
 		if e := run(`INSERT INTO wb_users (id, login, name, avatar, created, seen, disabled) VALUES (?, ?, ?, ?, ?, ?, 0)
  ON CONFLICT (id) DO UPDATE SET login = excluded.login, name = excluded.name, avatar = excluded.avatar, seen = excluded.seen`,
 			account.ID, account.Login, account.Name, account.Avatar, created.Unix(), now.Unix()); e != nil {
+			return e
+		}
+		if e := run(keepSignins, trail.values(account.ID, account.github)...); e != nil {
 			return e
 		}
 		if priorSession != "" {
@@ -179,6 +183,7 @@ func (h *Hub) callback(w http.ResponseWriter, r *http.Request) {
 			h.Users[account.ID] = known
 		}
 		known.Login, known.Name, known.Avatar, known.Seen = account.Login, account.Name, account.Avatar, now
+		known.signins, known.github = trail, account.github
 		h.Mu.Unlock()
 	}
 	h.Wmu.Unlock()
@@ -229,6 +234,10 @@ func (h *Hub) identify(cfg *hubSettings, code, verifier string) (*hubUser, error
 		Login  string `json:"login"`
 		Name   string `json:"name"`
 		Avatar string `json:"avatar_url"`
+		// Of the rest of what it says only these are kept.
+		Created string `json:"created_at"`
+		Email   string `json:"email"`
+		Page    string `json:"html_url"`
 	}
 	if e = h.ask(req, &who); e != nil {
 		return nil, e
@@ -243,7 +252,7 @@ func (h *Hub) identify(cfg *hubSettings, code, verifier string) (*hubUser, error
 	if !strings.HasPrefix(who.Avatar, "https://avatars.githubusercontent.com/") || len(who.Avatar) > 200 {
 		who.Avatar = ""
 	}
-	return &hubUser{ID: who.ID, Login: who.Login, Name: name, Avatar: who.Avatar}, nil
+	return &hubUser{ID: who.ID, Login: who.Login, Name: name, Avatar: who.Avatar, github: githubFactsOf(who.Created, who.Email, who.Page)}, nil
 }
 
 func (h *Hub) ask(req *http.Request, out any) error {

@@ -27,8 +27,8 @@ type hubStore struct {
 //
 // The tables of plans, packs and orders (wb_accounts, wb_packs, wb_orders) and
 // those that help to trace a problem (wb_traffic_hours, wb_traffic_days,
-// wb_direct, wb_facts, wb_events) came after layout 2 and did not change its
-// number: they stand beside the older tables and change none of them, so a
+// wb_direct, wb_facts, wb_events, wb_signins) came after layout 2 and did not
+// change its number: they stand beside the older tables and change none of them, so a
 // program from before them starts on the same database and simply does not
 // look at them.
 const hubSchemaVersion = "2"
@@ -69,6 +69,9 @@ CREATE TABLE IF NOT EXISTS wb_facts (device TEXT PRIMARY KEY, uid BIGINT NOT NUL
  called_at BIGINT NOT NULL, called_from TEXT NOT NULL, linked_from TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS wb_events (id TEXT PRIMARY KEY, at BIGINT NOT NULL, uid BIGINT NOT NULL, device TEXT NOT NULL, name TEXT NOT NULL,
  kind TEXT NOT NULL, detail TEXT NOT NULL, origin TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS wb_signins (uid BIGINT PRIMARY KEY, first_at BIGINT NOT NULL, first_from TEXT NOT NULL, first_agent TEXT NOT NULL,
+ latest_at BIGINT NOT NULL, latest_from TEXT NOT NULL, latest_agent TEXT NOT NULL, count BIGINT NOT NULL,
+ joined BIGINT NOT NULL, email TEXT NOT NULL, page TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS wb_events_at ON wb_events (at);
 CREATE INDEX IF NOT EXISTS wb_events_device ON wb_events (device, at);
 CREATE INDEX IF NOT EXISTS wb_events_uid ON wb_events (uid, at);

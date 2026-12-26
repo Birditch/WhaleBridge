@@ -61,7 +61,7 @@ func userView(cfg *hubSettings, u hubUser, t tally, keys int, held holding, now 
 	if u.Plan != "" && cfg.planOf(&u, now) == nil {
 		v["lapsed"] = u.Plan
 	}
-	return v
+	return u.origins(v)
 }
 
 // holding is the traffic an account has in packs: what is left in all of
@@ -333,10 +333,6 @@ func (c *hubCall) listOrders() {
 	if !c.admin() {
 		return
 	}
-	limit, _ := strconv.Atoi(c.r.URL.Query().Get("limit"))
-	if limit < 1 || limit > 500 {
-		limit = 100
-	}
 	list := []any{}
 	if c.h.Store.rows(func(r *sql.Rows) error {
 		o, e := scanOrder(r.Scan)
@@ -346,7 +342,7 @@ func (c *hubCall) listOrders() {
 			list = append(list, v)
 		}
 		return e
-	}, "SELECT "+orderColumns+" FROM wb_orders ORDER BY created DESC, id DESC LIMIT "+strconv.Itoa(limit)) != nil {
+	}, "SELECT "+orderColumns+" FROM wb_orders ORDER BY created DESC, id DESC LIMIT "+strconv.Itoa(c.limited())) != nil {
 		c.fail(errUnavailable)
 		return
 	}
@@ -357,20 +353,14 @@ func (c *hubCall) listAudit() {
 	if !c.admin() {
 		return
 	}
-	limit, _ := strconv.Atoi(c.r.URL.Query().Get("limit"))
-	if limit < 1 || limit > 500 {
-		limit = 100
-	}
-	entries := []any{}
-	if c.h.Store.rows(func(r *sql.Rows) error {
-		var at, uid int64
-		var action, subject, origin string
-		e := r.Scan(&at, &uid, &action, &subject, &origin)
-		entries = append(entries, map[string]any{"at": tunnel.Stamp(time.UnixMilli(at)), "user": uid, "action": action, "subject": subject, "origin": origin})
-		return e
-	}, "SELECT at, uid, action, subject, origin FROM wb_audit ORDER BY at DESC LIMIT "+strconv.Itoa(limit)) != nil {
+	list, e := c.h.records(c.limited(), "1 = 1")
+	if e != nil {
 		c.fail(errUnavailable)
 		return
+	}
+	entries := make([]any, len(list))
+	for i := range list {
+		entries[i] = list[i].view()
 	}
 	c.json(200, map[string]any{"entries": entries})
 }

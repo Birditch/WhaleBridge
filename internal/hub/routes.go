@@ -81,6 +81,8 @@ func (h *Hub) handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/machine/renew", h.signed((*deviceCall).renew))
 	mux.HandleFunc("POST /api/v1/machine/leave", h.signed((*deviceCall).leave))
 	mux.HandleFunc("GET /api/v1/admin/users", h.wrap(needSession, (*hubCall).listUsers))
+	mux.HandleFunc("GET /api/v1/admin/users/{id}", h.wrap(needSession, (*hubCall).getUser))
+	mux.HandleFunc("GET /api/v1/admin/users/{id}/timeline", h.wrap(needSession, (*hubCall).timeline))
 	mux.HandleFunc("PATCH /api/v1/admin/users/{id}", h.wrap(needSession, (*hubCall).editUser))
 	mux.HandleFunc("GET /api/v1/admin/devices", h.wrap(needSession, (*hubCall).listAllDevices))
 	mux.HandleFunc("GET /api/v1/admin/devices/{id}", h.wrap(needSession, (*hubCall).showAnyDevice))

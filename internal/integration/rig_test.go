@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/cookiejar"
@@ -49,6 +50,7 @@ type hubRig struct {
 
 	mu         sync.Mutex
 	challenges map[string]string // state → PKCE challenge seen at the authorize step
+	says       map[string]any    // what the stand-in answers about an account beyond, or instead of, the usual
 	services   []*tunnel.Service
 	fleets     []*agent.Fleet
 }
@@ -58,7 +60,7 @@ const hubTestSecret = "0123456789abcdef0123456789abcdef01234567"
 // hubTables are the tables a hub ever made: those of this layout and those
 // of the one before.
 var hubTables = []string{"wb_meta", "wb_users", "wb_sessions", "wb_keys", "wb_devices", "wb_services", "wb_totals", "wb_usage", "wb_audit", "wb_bridges", "wb_identities", "wb_accounts", "wb_packs", "wb_orders",
-	"wb_traffic_hours", "wb_traffic_days", "wb_direct", "wb_facts", "wb_events"}
+	"wb_traffic_hours", "wb_traffic_days", "wb_direct", "wb_facts", "wb_events", "wb_signins"}
 
 // hubStage starts the rig. With WHALEBRIDGE_TEST_POSTGRES set to a database
 // address the hub keeps its records there instead of in SQLite; the hub's
@@ -97,7 +99,11 @@ func hubStage(t *testing.T, tune func(*hub.Config)) *hubRig {
 				w.WriteHeader(401)
 				return
 			}
-			json.NewEncoder(w).Encode(map[string]any{"id": n, "login": login, "name": nil, "avatar_url": "https://avatars.githubusercontent.com/u/" + id + "?v=4"})
+			answer := map[string]any{"id": n, "login": login, "name": nil, "avatar_url": "https://avatars.githubusercontent.com/u/" + id + "?v=4"}
+			r.mu.Lock()
+			maps.Copy(answer, r.says)
+			r.mu.Unlock()
+			json.NewEncoder(w).Encode(answer)
 		default:
 			w.WriteHeader(404)
 		}
