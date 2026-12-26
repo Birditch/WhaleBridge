@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"flag"
-	"fmt"
 	"os"
 	"runtime"
 	"time"
@@ -12,6 +11,7 @@ import (
 	"whalebridge/internal/agent"
 	"whalebridge/internal/exit"
 	"whalebridge/internal/platform"
+	"whalebridge/internal/term"
 	"whalebridge/internal/version"
 )
 
@@ -71,13 +71,13 @@ func updateCommand(ctx context.Context, f *flag.FlagSet, args []string) error {
 		}
 		switch {
 		case *auto == "off":
-			fmt.Println("已关闭自动更新。需要时运行 whale update。")
+			say(term.OK, "已关闭自动更新。需要时运行 whale update。")
 		case brewed:
-			fmt.Println(platform.UpgradeWith(platform.Packaging()))
+			say(term.Warn, "%s", platform.UpgradeWith(platform.Packaging()))
 		case !platform.Supervised():
-			fmt.Println("这台电脑上没有后台服务，whale daemon 由你自己运行，所以不会自动更新。需要时运行 whale update。")
+			say(term.Warn, "这台电脑上没有后台服务，whale daemon 由你自己运行，所以不会自动更新。需要时运行 whale update。")
 		default:
-			fmt.Println("已打开自动更新：有新版本时，后台服务在空闲时自动换用。")
+			say(term.OK, "已打开自动更新：有新版本时，后台服务在空闲时自动换用。")
 		}
 		return nil
 	}
@@ -104,26 +104,26 @@ func updateCommand(ctx context.Context, f *flag.FlagSet, args []string) error {
 	}
 	switch {
 	case !version.Newer(r.Version, version.Current):
-		fmt.Printf("已是最新版本 %s。\n", version.Current)
+		say(term.OK, "已是最新版本 %s。", version.Current)
 	case brewed:
-		fmt.Printf("有新版本 %s。%s\n", r.Version, platform.UpgradeWith(platform.Packaging()))
+		say(term.Accent, "有新版本 %s。%s", r.Version, platform.UpgradeWith(platform.Packaging()))
 	case *only:
-		fmt.Printf("有新版本 %s（现在是 %s）。运行 whale update 安装。\n", r.Version, version.Current)
+		say(term.Accent, "有新版本 %s（现在是 %s）。运行 whale update 安装。", r.Version, version.Current)
 	default:
 		note, e := agent.Upgrade(ctx, p, r, exe, dir, false)
 		if e != nil {
 			return e
 		}
 		if note != "" {
-			fmt.Println(note)
+			say(term.Warn, "%s", note)
 		}
 		if platform.Supervised() {
-			fmt.Printf("已更新到 %s。后台服务会在没有人连接时自动换用新版本，通常在一两分钟内。\n", r.Version)
+			say(term.OK, "已更新到 %s。后台服务会在没有人连接时自动换用新版本，通常在一两分钟内。", r.Version)
 		} else {
-			fmt.Printf("已更新到 %s。正在运行的 whale daemon 会在没有人连接时结束，请再运行一次来换用新版本。\n", r.Version)
+			say(term.OK, "已更新到 %s。正在运行的 whale daemon 会在没有人连接时结束，请再运行一次来换用新版本。", r.Version)
 		}
 		if m != nil {
-			fmt.Printf("原来的 %s 先留着：新版本连上服务器后删除，一直连不上就自动换回。\n", version.Current)
+			say(term.Plain, "原来的 %s 先留着：新版本连上服务器后删除，一直连不上就自动换回。", version.Current)
 		}
 	}
 	return nil
