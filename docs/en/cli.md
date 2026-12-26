@@ -9,7 +9,7 @@ This document lists every command of `whale` 0.5. The options, output and exit c
 
 ## General rules
 
-- The usage is `whale [--system|--user] <命令> [参数]` (`<command> [arguments]`). Running `whale` without a command lists all commands.
+- The usage is `whale [--system|--user] [--color=…] <命令> [参数]` (`<command> [arguments]`). Running `whale` without a command lists all commands.
 - `whale <命令> -h`, `--help` and `whale help <命令>` show the same text.
 - Options can be written with one hyphen or two (`-json` is the same as `--json`), and can come before or after the arguments. Anything after `--` is no longer treated as an option.
 - Results go to standard output, errors go to standard error.
@@ -27,6 +27,31 @@ These two options can only be written **before** the command, for example `sudo 
 | Windows (experimental) | No automatic background service; run `whale daemon` yourself | Windows service | The machine's in an administrator terminal, otherwise the user's |
 
 The environment variable `WHALE_SCOPE=system` or `user` does the same; what is written in the command takes precedence.
+
+### Colour
+
+Seen in a terminal, the output has colour: green is in order, yellow is waiting, stopped or worth a look, red is broken, cyan is a command you can type or an address you can open, names and headings are bold, and labels are faint. Colour only makes it quicker to read; the words and marks (such as `✓` and `✗`) are the same with and without it. The colours are the terminal's own basic ones and read well on a dark and on a light background.
+
+What goes to a file, a pipe or a log has no colour. Standard output and standard error are judged separately: with `whale status > file` the file has no colour, while an error shown on the screen at the same time still does.
+
+To decide for yourself, write `--color` **before** the command, like `--system`, for example `whale --color=never status`:
+
+| Value | Effect |
+|---|---|
+| `auto` | Default: colour for what goes to a terminal, none for the rest |
+| `always` | Colour wherever it goes, for example `whale --color=always status \| less -R` |
+| `never` | None |
+
+Environment variables can decide as well. When several are set, the first in this list applies:
+
+1. `--color` in the command.
+2. `WHALE_COLOR`, with the same values as `--color`. A wrong value is mentioned once and treated as `auto`.
+3. `FORCE_COLOR` or `CLICOLOR_FORCE`: the same as `always`. Empty, `0` and `false` do not count.
+4. `NO_COLOR`: no colour when it is not empty. `TERM=dumb` does the same.
+
+What programs read is not affected by any of this and never has colour: the output of `--json`, the address printed by `whale service address`, logs, and what the background service says. When `whale version` goes to a pipe it has colour only if `--color=always` is written out; the environment variables do not count, because other programs read this line during installation and updates.
+
+Where a Windows console is too old to show colour, there is none, and no stray characters appear either.
 
 ### Exit codes
 
@@ -687,6 +712,7 @@ whale version [--json]
 | `WHALE_HUB` | Hub address, for the first login, and for `update` and `netcheck` when not logged in. `--hub` takes precedence; after login, the hub that was logged in to applies |
 | `WHALE_HOME` | Location of the state directory. It is written into the user-level background service |
 | `WHALE_SCOPE` | `system` or `user`, see [above](#who-an-installation-belongs-to---system-and---user) |
+| `WHALE_COLOR` | `auto` (default), `always` or `never`, see [above](#colour). `NO_COLOR`, `FORCE_COLOR` and `CLICOLOR_FORCE` are honoured too |
 | `WHALE_NO_BROWSER` | When not empty, no browser is opened automatically |
 | `WHALE_LOG_LEVEL` | `debug`, `info` (default), `warn`, `error` |
 | `WHALE_LOG_FORMAT` | `text` (default) or `json`. JSON is one object per line, with `time`, `level`, `msg`; connection events also have `code`, `route`, `peer` |

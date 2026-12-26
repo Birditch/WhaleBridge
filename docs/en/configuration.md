@@ -164,6 +164,7 @@ When a log written to a file exceeds 4 MiB, its last 512 KiB are saved as `whale
 | `WHALE_SCOPE` | `system` or `user`, see the previous section |
 | `WHALE_LOG_LEVEL` | `debug`, `info` (default), `warn`, `error`. Also applies to `whale run` |
 | `WHALE_LOG_FORMAT` | `text` (default) or `json`. json writes one object per line with the fields `time`, `level`, `msg`; connection events also have `code`, `route`, `peer` |
+| `WHALE_COLOR` | `auto` (default), `always` or `never`: whether output has colour, see the [command-line reference](cli.md#colour) |
 | `WHALE_NO_BROWSER` | When not empty, the browser is not opened and only the address is printed |
 | `WHALE_ORCA` | Path of the Orca command-line program used by `whale pair` |
 | `WHALE_POLL_MS` | Interval of login polling, for tests only |
