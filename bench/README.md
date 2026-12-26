@@ -2,6 +2,8 @@
 
 这套工具把 `whalebridge` 当黑盒，用同一组场景分别测量不同版本，给出可对照的数字。它只使用临时生成的证书和模拟服务，不连接任何真实中继、设备或 Orca。
 
+两台电脑在各种路由器后面能不能直连，是另一个独立的实验，在 [natlab/](natlab/README.md)。
+
 ```mermaid
 flowchart LR
   subgraph client[client 容器]
