@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { accountRoute, operatorRoute, signin, toDevice, toService } from '../src/lib/routes.ts'
+import { accountRoute, operatorRoute, signin, toAccount, toDevice, toService, toTraffic } from '../src/lib/routes.ts'
 
 test('addresses of the account console', () => {
   for (const hash of ['', '#', '#/', '#/nothing', '#/admin', '#/admin/users', '#/d', '#/d/', '#/s/'])
@@ -28,9 +28,34 @@ test('an id survives the way into an address and back', () => {
   assert.deepEqual(accountRoute(toService(id)), { view: 'service', id })
 })
 
+test('a look at traffic survives the way into an address and back', () => {
+  for (const look of [
+    { span: 'hour' },
+    { span: 'day' },
+    { span: 'hour', day: '2026-12-20' },
+    { span: 'day', user: '2001', device: 'd-1' },
+    { span: 'hour', service: 'a/b #?%é&x=1', all: true },
+  ] as const) {
+    assert.deepEqual(accountRoute(toTraffic(look)), { view: 'traffic', look })
+  }
+  assert.equal(toTraffic({}), '#/traffic')
+})
+
+test('an address that asks for traffic that cannot be asks for the last day', () => {
+  for (const q of ['span=week', 'day=2026-02-31', 'day=yesterday', 'user=alice', 'user=-1', 'device='])
+    assert.deepEqual(accountRoute('#/traffic?' + q), { view: 'traffic', look: { span: 'hour' } }, q)
+})
+
 test('addresses of the operator console', () => {
-  for (const hash of ['', '#/', '#/overview', '#/x']) assert.equal(operatorRoute(hash), 'overview')
-  for (const view of ['users', 'orders', 'devices', 'audit']) assert.equal(operatorRoute('#/' + view), view)
+  assert.equal(operatorRoute(''), 'overview')
+  assert.equal(operatorRoute('#/overview'), 'overview')
+  assert.equal(operatorRoute('#/users'), 'users')
+  assert.equal(operatorRoute('#/orders'), 'orders')
+  assert.equal(operatorRoute('#/devices'), 'devices')
+  assert.equal(operatorRoute('#/audit'), 'audit')
+  assert.equal(operatorRoute('#/x'), 'overview')
+  assert.deepEqual(accountRoute(toAccount(2001)), { view: 'list' }, 'no page of the account console')
+  assert.deepEqual(accountRoute('#/me'), { view: 'me' })
 })
 
 test('signing in comes back to the same place', () => {
