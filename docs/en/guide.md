@@ -10,7 +10,7 @@ A few words:
 
 - **Device**: a computer on which `whale` is logged in.
 - **Service**: an entry point to a program on a device, for example SSH on port 22. Others can only connect to the ones you name and expose.
-- **Hub**: the website that manages accounts, devices and services. It also provides the console. The official hub is at `https://bridge.birditch.net`; you can also [run your own](self-hosting.md).
+- **Hub**: the website that manages accounts, devices and services. It also provides the console. The official hub is at `https://whalebridge.dev`; you can also [run your own](self-hosting.md).
 - **Relay**: the server that forwards traffic. At present it is on the same machine as the hub.
 
 Contents: [Installation](#installation) · [Logging in](#logging-in) · [Exposing services](#exposing-services) · [Choosing a way of access](#choosing-a-way-of-access) · [Accessing services](#accessing-services) · [Managing devices and services](#managing-devices-and-services) · [Background service](#background-service) · [Checking the status](#checking-the-status) · [Updating](#updating) · [Logging out and uninstalling](#logging-out-and-uninstalling) · [File locations](#file-locations) · [Privacy](#privacy)
@@ -48,8 +48,8 @@ A program built this way does not include the hub's web pages. Logging in, expos
 ### Installing from a hub
 
 ```sh
-curl -fsSL https://bridge.birditch.net/install.sh | sh                 # install only
-curl -fsSL https://bridge.birditch.net/install.sh | sh -s -- login     # install, then log in
+curl -fsSL https://whalebridge.dev/install.sh | sh                 # install only
+curl -fsSL https://whalebridge.dev/install.sh | sh -s -- login     # install, then log in
 ```
 
 For a hub of your own, use its address. The script downloads the program for your system, checks its SHA-256 and installs it to `~/.local/bin/whale`. It does not need administrator rights. If that directory is not in `PATH`, the script adds a small marked section to your shell's configuration file. It takes effect in newly opened terminals and is removed when you uninstall.
@@ -93,13 +93,13 @@ The same packages as above, updated together with your system from then on.
 ```sh
 # Debian, Ubuntu
 sudo install -d -m 0755 /etc/apt/keyrings
-sudo curl -fsSL -o /etc/apt/keyrings/whalebridge.asc https://bridge.birditch.net/packages/whalebridge/whalebridge.asc
-sudo curl -fsSL -o /etc/apt/sources.list.d/whalebridge.list https://bridge.birditch.net/packages/whalebridge/whalebridge.list
+sudo curl -fsSL -o /etc/apt/keyrings/whalebridge.asc https://whalebridge.dev/packages/whalebridge/whalebridge.asc
+sudo curl -fsSL -o /etc/apt/sources.list.d/whalebridge.list https://whalebridge.dev/packages/whalebridge/whalebridge.list
 sudo apt-get update && sudo apt-get install whalebridge
 
 # Fedora, RHEL family
-sudo curl -fsSL -o /etc/pki/rpm-gpg/RPM-GPG-KEY-whalebridge https://bridge.birditch.net/packages/whalebridge/whalebridge.asc
-sudo curl -fsSL -o /etc/yum.repos.d/whalebridge.repo https://bridge.birditch.net/packages/whalebridge/whalebridge.repo
+sudo curl -fsSL -o /etc/pki/rpm-gpg/RPM-GPG-KEY-whalebridge https://whalebridge.dev/packages/whalebridge/whalebridge.asc
+sudo curl -fsSL -o /etc/yum.repos.d/whalebridge.repo https://whalebridge.dev/packages/whalebridge/whalebridge.repo
 sudo dnf install whalebridge
 ```
 

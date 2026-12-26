@@ -157,7 +157,7 @@ services:
 | 变量 | 作用 |
 |---|---|
 | `WHALE_KEY` | API 密钥 `wbk_…`。`login`、`up` 用它跳过浏览器（需要 `enroll`）；`device revoke` 吊销另一台设备时用它（需要 `manage`）。不要写在命令行参数里 |
-| `WHALE_HUB` | 门户地址。低于 `--hub`，高于内置的 `https://bridge.birditch.net` |
+| `WHALE_HUB` | 门户地址。低于 `--hub`，高于内置的 `https://whalebridge.dev` |
 | `WHALE_HOME` | 状态目录 |
 | `WHALE_SCOPE` | `system` 或 `user`，见上一节 |
 | `WHALE_LOG_LEVEL` | `debug`、`info`（默认）、`warn`、`error`。对 `whale run` 同样有效 |
@@ -223,6 +223,7 @@ tunnel:
 | 键 | 默认 | 取值 | 说明 |
 |---|---|---|---|
 | `url` | 必填 | `https://域名`，不带路径 | 门户的访问地址，也是凭地址访问的前缀。只有回环地址可以用 `http` |
+| `aliases` | 空 | 地址的列表，最多 8 个，写法和 `url` 一样 | 门户以前用过的地址，换域名时用。在这些地址上：以前登录的电脑照常被认可，并被告知现在的地址；人打开的页面转到 `url`；接口、凭地址访问的链接、下载和安装脚本原地回答。步骤见 [operations.md](operations.md#更换门户的域名) |
 | `listen` | 必填 | 回环 IP 加端口 | 门户的 HTTP 监听，公网的 HTTPS 交给反向代理 |
 | `relay` | 必填 | `host:port` | 设备要拨的中继地址。主机部分必须在中继证书里 |
 | `database` | 空 | `postgres://用户@主机:端口/库名` | 空表示自带的 SQLite（`data/hub.db`）。**写口令会被拒绝**，口令放 `database.secret`。可带查询参数；没写时自动补 `connect_timeout=5` 和 `application_name=whalebridge` |
@@ -255,6 +256,8 @@ tunnel:
 | 情况 | 错误 |
 |---|---|
 | `url` 不是 https，也不是回环 | `hub.yaml url 必须是 https 地址，只有本机调试才可以用 http` |
+| `aliases` 里有一项不是合法的门户地址，或者超过 8 个 | `hub.yaml aliases 请填写这个门户以前用过的地址，最多 8 个，写法和 url 一样，例如 https://old.example.com` |
+| `aliases` 里有一项和 `url` 相同，或者重复 | `hub.yaml aliases 里的地址不能和 url 相同，也不能重复` |
 | 管理端不是回环 | `admin 请使用 127.0.0.1:端口`（`bridge.yaml`） |
 | `listen` 不是回环 | `hub.yaml listen 请使用 127.0.0.1:端口，公网的 HTTPS 交给反向代理` |
 | `database` 里有口令 | `hub.yaml database 不要写口令，口令请放进同目录的 database.secret` |
@@ -333,7 +336,7 @@ OAuth App 的回调地址填 `<url>/auth/github/callback`。数据库驱动是 `
 
 | 改动 | 生效方式 |
 |---|---|
-| `admins`、`allow`、`block`、`limits`、`region`、`repo`、`proxies`、`proxy_header`、`relay`、`tunnel.domain`、`github.client_id`、`github.secret` | 3 秒内生效，不动数据面。只断开被名单新挡住的账号 |
+| `admins`、`allow`、`block`、`limits`、`region`、`repo`、`proxies`、`proxy_header`、`relay`、`aliases`、`tunnel.domain`、`github.client_id`、`github.secret` | 3 秒内生效，不动数据面。只断开被名单新挡住的账号 |
 | `url`、`listen`、`database`、`database.secret` | 需要重启。此前记错误 `hub.yaml 的 url、listen 或 database 变化，请重新启动`，沿用旧配置 |
 | 增加或移除 `hub.yaml` | 需要重启 |
 

@@ -7,10 +7,12 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -24,7 +26,11 @@ import (
 // Config is hub.yaml, which sits beside the relay's bridge.yaml. The file
 // being there is what switches the hub on.
 type Config struct {
-	URL         string   // the address people open in a browser
+	URL string // the address people open in a browser
+	// Aliases are addresses this hub was reached at before it moved to URL.
+	// A computer that logged in at one of them goes on being answered there,
+	// and is told the address the hub has now.
+	Aliases     []string `yaml:",omitempty"`
 	Listen      string   // loopback address the reverse proxy forwards to
 	Relay       string   // what devices dial, as in the relay certificate
 	Database    string   `yaml:",omitempty"` // postgres://user@host:port/name, empty for the bundled SQLite file
@@ -72,7 +78,40 @@ type hubSettings struct {
 	Secret  string `json:"-" yaml:"-"` // GitHub OAuth client secret, empty while sign-in is not set up
 	DSN     string `json:"-" yaml:"-"` // complete database address, empty for SQLite
 	proxies []*net.IPNet
+	former  map[string]string // host of an address this hub had before, in lower case → that address
 	digest  [32]byte
+}
+
+// origins are the addresses a computer may have signed its requests for:
+// the hub's own first, then those it had before.
+func (s *hubSettings) origins() []string {
+	return append([]string{s.Origin}, s.Aliases...)
+}
+
+// spoken is the hub's address as a request used it: one it had before when
+// the request came in under that name, its own otherwise. A program from
+// before the move insists on being answered with the address it asked at.
+func (s *hubSettings) spoken(r *http.Request) string {
+	if at, ok := s.former[strings.ToLower(r.Host)]; ok {
+		return at
+	}
+	return s.Origin
+}
+
+// moved reports whether a request is somebody opening a page at an address
+// the hub had before. They are sent on to where it is now. What programs
+// ask for stays where it is: the API, addresses of services, downloads and
+// the installer answer under the old name as they did.
+func (s *hubSettings) moved(r *http.Request) bool {
+	if _, ok := s.former[strings.ToLower(r.Host)]; !ok || r.Method != http.MethodGet && r.Method != http.MethodHead {
+		return false
+	}
+	for _, kept := range []string{"/api/", "/t/", "/dl/", "/install.sh", "/healthz", "/setup.md"} {
+		if strings.HasPrefix(r.URL.Path, kept) {
+			return false
+		}
+	}
+	return true
 }
 
 const Repo = "https://github.com/Birditch/WhaleBridge"
@@ -83,6 +122,26 @@ var (
 	validHeader  = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9-]{0,63}$`)
 	validDomain  = regexp.MustCompile(`^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
 )
+
+// address reads an address of the hub the way hub.yaml gives one: a scheme
+// and a host, with plain http only for this computer itself. It returns the
+// address as programs name it, its host name in lower case, and which of
+// three things is wrong with it when one is: the form, the name, the scheme.
+func address(text string) (origin, host string, flaw int) {
+	u, e := url.Parse(text)
+	if e != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || strings.Trim(u.Path, "/") != "" {
+		return "", "", 1
+	}
+	host = strings.ToLower(u.Hostname())
+	local := net.ParseIP(host).IsLoopback() || host == "localhost"
+	if !local && net.ParseIP(host) == nil && !validDomain.MatchString(host) {
+		return "", "", 2
+	}
+	if u.Scheme != "https" && (u.Scheme != "http" || !local) {
+		return "", "", 3
+	}
+	return u.Scheme + "://" + u.Host, host, 0
+}
 
 // Load reads hub.yaml and its secrets. It returns nil when the relay has
 // no hub.
@@ -119,19 +178,22 @@ func Load(dir string) (*hubSettings, error) {
 		loc := regexp.MustCompile(`line [0-9]+(:( field [A-Za-z0-9_-]+)?)?`).FindString(err.Error())
 		return nil, fmt.Errorf("hub.yaml %s 请核对字段拼写、缩进和类型", loc)
 	}
-	u, e := url.Parse(s.URL)
-	if e != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || strings.Trim(u.Path, "/") != "" {
-		return nil, errors.New("hub.yaml url 请填写门户的访问地址，例如 https://bridge.example.com")
+	var flaw int
+	if s.Origin, s.host, flaw = address(s.URL); flaw != 0 {
+		return nil, errors.New([]string{"hub.yaml url 请填写门户的访问地址，例如 https://bridge.example.com", "hub.yaml url 请填写合法的域名或 IP 地址",
+			"hub.yaml url 必须是 https 地址，只有本机调试才可以用 http"}[flaw-1])
 	}
-	hostLow := strings.ToLower(u.Hostname())
-	local := net.ParseIP(hostLow).IsLoopback() || hostLow == "localhost"
-	if !local && net.ParseIP(hostLow) == nil && !validDomain.MatchString(hostLow) {
-		return nil, errors.New("hub.yaml url 请填写合法的域名或 IP 地址")
+	s.Secure, s.former = strings.HasPrefix(s.Origin, "https://"), map[string]string{}
+	for i, alias := range s.Aliases {
+		at, _, flaw := address(alias)
+		if flaw != 0 || len(s.Aliases) > 8 {
+			return nil, errors.New("hub.yaml aliases 请填写这个门户以前用过的地址，最多 8 个，写法和 url 一样，例如 https://old.example.com")
+		}
+		if at == s.Origin || slices.Contains(s.Aliases[:i], at) {
+			return nil, errors.New("hub.yaml aliases 里的地址不能和 url 相同，也不能重复")
+		}
+		s.Aliases[i], s.former[strings.ToLower(at[strings.Index(at, "://")+3:])] = at, at
 	}
-	if u.Scheme != "https" && (u.Scheme != "http" || !local) {
-		return nil, errors.New("hub.yaml url 必须是 https 地址，只有本机调试才可以用 http")
-	}
-	s.Origin, s.Secure, s.host = u.Scheme+"://"+u.Host, u.Scheme == "https", hostLow
 	if !tunnel.Addr(s.Listen, true) {
 		return nil, errors.New("hub.yaml listen 请使用 127.0.0.1:端口，公网的 HTTPS 交给反向代理")
 	}

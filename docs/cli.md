@@ -90,7 +90,7 @@ whale login [选项]
 | 选项 | 作用 |
 |---|---|
 | `--name 名字` | 这台设备在账号里叫什么，默认取电脑名。1–48 个字符，不能有 `/` |
-| `--hub 地址` | 门户地址，默认 `https://bridge.birditch.net`。必须是 `https://`，只有回环地址可以用 `http://` |
+| `--hub 地址` | 门户地址，默认 `https://whalebridge.dev`。必须是 `https://`，只有回环地址可以用 `http://` |
 | `--replace` | 接替账号里同名的那台设备：它原来的密钥立刻失效，服务和地址不变 |
 | `--no-service` | 只登录，不安装后台服务，之后自己运行 `whale daemon` |
 | `--allow-sleep` | macOS：接着电源时也允许闲置睡眠。改回来用 `--allow-sleep=false`，登录后随时可以改。用电池并且合上盖子时，无论这个选项怎样，程序都不拦着电脑睡眠 |

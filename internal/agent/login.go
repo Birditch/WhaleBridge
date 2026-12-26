@@ -350,9 +350,16 @@ func Login(ctx context.Context, o LoginOptions) (*Standing, error) {
 			at = prior.Hub
 		}
 		if o.Hub != "" {
-			if p, e := NewPortal(o.Hub); e != nil {
+			p, e := NewPortal(o.Hub)
+			if e != nil {
 				return nil, e
-			} else if p.Base != at {
+			}
+			// The same hub at the address it has moved to is not another one.
+			if p.Base != at && known != nil && known.Follow(ctx, p.Base) {
+				say("门户换了地址：%s（原来是 %s）。这台电脑的登记不变，以后到新地址去问。", platform.Plain(p.Base), platform.Plain(at))
+				at = p.Base
+			}
+			if p.Base != at {
 				return nil, fmt.Errorf("这台电脑已经登记在 %s。要换一个门户，请先运行 whale uninstall", at)
 			}
 		}
