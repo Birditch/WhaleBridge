@@ -722,6 +722,10 @@ func (g *Engine) answerDirect(l *directLink) {
 			if send(c, wire.CtlPing) != nil {
 				return
 			}
+			if directMute.Load() {
+				_, _ = One(c)
+				return
+			}
 			// A stream that is given up takes with it what it has not
 			// delivered yet. The one byte that says no is followed by an
 			// orderly end, so that it arrives.
@@ -749,6 +753,10 @@ func (g *Engine) answerDirect(l *directLink) {
 // directDeaf makes a device say nothing to the streams that reach it on a
 // direct connection, the way a path that has died says nothing. Tests set it.
 var directDeaf atomic.Bool
+
+// directMute makes a device say that it heard and nothing after, the way a
+// path does that dies between the two. Tests set it.
+var directMute atomic.Bool
 
 // --- access ------------------------------------------------------------------
 
@@ -1094,7 +1102,11 @@ func (g *Engine) openDirect(ctx context.Context, t *Tunnel, l *directLink) (c ne
 		return nil, 0
 	}
 	l.strikes.answered()
-	c.SetDeadline(time.Now().Add(g.Dial + g.Pong))
+	// The device takes no longer than this to reach its target or to give it
+	// up, and its word takes no longer to arrive than its first did. A path
+	// that dies right now is found out by then, with time left of what a
+	// local connection is given to go through the relay instead.
+	c.SetDeadline(time.Now().Add(g.Dial + limit))
 	stop := context.AfterFunc(ctx, func() { c.Close() })
 	b, e := One(c)
 	if stop() && e == nil && b == wire.CtlReady {

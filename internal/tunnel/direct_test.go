@@ -341,6 +341,32 @@ func TestUnheardStreamFallsBackToTheRelay(t *testing.T) {
 	must(t, call(l.Local, []byte("heard again")))
 }
 
+// A device that says it heard and then says nothing is waited for only as
+// long as it may take to reach its target: the connection goes through the
+// relay with time to spare, not when its time is all but up.
+func TestStreamThatStopsAfterItWasHeardLeavesTimeForTheRelay(t *testing.T) {
+	l := setupWith(t, 16, func(role string, c *Config) {
+		c.Direct = ""
+		c.Dial, c.Pong, c.Wait = 300*time.Millisecond, 4*time.Second, 6*time.Second
+	})
+	access := l.route(l.access)
+	directly(t, access)
+	must(t, call(l.Local, []byte("heard")))
+	directMute.Store(true)
+	defer directMute.Store(false)
+	began := time.Now()
+	must(t, call(l.Local, []byte("heard and no more")))
+	if took := time.Since(began); took > 2500*time.Millisecond {
+		t.Fatalf("设备应答之后再没有下文，改走中继花了 %s", took)
+	}
+	if st := l.status(); st.Streams != 1 {
+		t.Fatalf("这个连接应当改走中继，中继经手了 %d 条", st.Streams)
+	}
+	if logged(l.access, "direct_down") || logged(l.access, "direct_unheard") {
+		t.Fatal("设备应答过，这不算直连没有应答，直连也不应当被放弃")
+	}
+}
+
 // Connections that are made at the same moment and go unheard together say
 // one thing between them. However many they are, the direct connection stays,
 // and so does what is running on it.
