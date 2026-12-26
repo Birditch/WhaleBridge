@@ -4,11 +4,10 @@ import { useMemo, useState } from 'react'
 import { OPERATOR_MESSAGES } from '@/i18n/operator'
 import { useMessages, useSharedI18n } from '@/i18n/use-i18n'
 import { channelOf, money, orderState, orderTitle } from '@/lib/billing'
-import { currentLocale } from '@/lib/browser'
 import { num, size, time } from '@/lib/format'
-import { Act, Blank, On, Stale, Table, Title } from '@/hub/pieces'
-import { hasData, load, toast, useSlot } from '@/hub/store'
-import { MOST, ORDERS, USERS, type Sale, type Users } from './data'
+import { Blank, LoadMore, On, Stale, Table, Title } from '@/hub/pieces'
+import { useSlot } from '@/hub/store'
+import { ORDERS, USERS, type Sale, type Users } from './data'
 import { FilterBar, Waiting } from './views'
 
 export function OrdersView({ depth, deepen }: { depth: number; deepen: (depth: number) => void }) {
@@ -86,19 +85,9 @@ export function OrdersView({ depth, deepen }: { depth: number; deepen: (depth: n
                   }
                 })}
               />
-              {depth < MOST && orders.length === depth && (
-                <div className="pad">
-                  <Act
-                    run={async () => {
-                      await load(ORDERS + MOST)
-                      if (hasData(ORDERS + MOST)) deepen(MOST)
-                      else toast(OPERATOR_MESSAGES[currentLocale()].auditLoadMoreFailed)
-                    }}
-                  >
-                    {t.ordersLoadMore}
-                  </Act>
-                </div>
-              )}
+              <LoadMore path={ORDERS} depth={depth} count={orders.length} deepen={deepen}>
+                {t.ordersLoadMore}
+              </LoadMore>
             </div>
           ) : (
             <div className="card pad dim">{t.noMatchingRows}</div>

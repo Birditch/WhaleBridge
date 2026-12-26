@@ -47,6 +47,7 @@ export interface SharedMessages {
     langLabel: string
     sessionExpired: string
     secondsUnit: string
+    loadMoreFailed: string
   }
   frame: {
     signInTitle: string
@@ -120,6 +121,7 @@ export const SHARED_MESSAGES: Record<Locale, SharedMessages> = {
       langLabel: '语言',
       sessionExpired: '登录已过期，请重新登录。',
       secondsUnit: '秒',
+      loadMoreFailed: '没有读到更多记录，请重试。',
     },
     frame: {
       signInTitle: '请先登录',
@@ -191,6 +193,7 @@ export const SHARED_MESSAGES: Record<Locale, SharedMessages> = {
       langLabel: 'Language',
       sessionExpired: 'Session expired. Please sign in again.',
       secondsUnit: 's',
+      loadMoreFailed: 'Could not load more records. Try again.',
     },
     frame: {
       signInTitle: 'Sign in required',

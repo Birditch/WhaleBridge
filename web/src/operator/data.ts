@@ -7,10 +7,6 @@ export const ORDERS = '/api/v1/admin/orders?limit='
 export const ALL = '/api/v1/admin/devices'
 export const AUDIT = '/api/v1/admin/audit?limit='
 
-/** The first look at a list that grows, and the most the hub gives of it. */
-export const FEW = 100
-export const MOST = 500
-
 /** Traffic an account holds beyond its month. The source is the order that paid for it, or admin. */
 export interface Pack {
   id: string

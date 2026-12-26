@@ -165,7 +165,6 @@ export interface OperatorMessages {
   auditColOrigin: string
   auditColTime: string
   auditLoadMore: string
-  auditLoadMoreFailed: string
   auditEmptyTitle: string
   auditEmptyBody: string
   auditActions: Record<string, string>
@@ -347,7 +346,6 @@ export const OPERATOR_MESSAGES: Record<Locale, OperatorMessages> = {
     auditColOrigin: '来源 IP',
     auditColTime: '时间',
     auditLoadMore: '加载最近 500 条',
-    auditLoadMoreFailed: '没有读到更多记录，请重试。',
     auditEmptyTitle: '还没有记录',
     auditEmptyBody: '登录、设备登记与服务变更会记录在这里。',
     auditActions: {
@@ -565,7 +563,6 @@ export const OPERATOR_MESSAGES: Record<Locale, OperatorMessages> = {
     auditColOrigin: 'Source IP',
     auditColTime: 'Time',
     auditLoadMore: 'Load latest 500 entries',
-    auditLoadMoreFailed: 'Could not load more entries. Please retry.',
     auditEmptyTitle: 'No audit entries yet',
     auditEmptyBody: 'Sign-ins, enrollments, and service changes are recorded here.',
     auditActions: {

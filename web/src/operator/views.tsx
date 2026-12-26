@@ -10,11 +10,11 @@ import { ago, day, ms, num, size, time } from '@/lib/format'
 import { limitName, limitValue, LIMITS } from '@/lib/billing'
 import { presence } from '@/lib/meaning'
 import type { Device } from '@/lib/types'
-import { Act, Blank, Fact, On, Pending, Points, Stale, Table, Title } from '@/hub/pieces'
-import { ask, call, done, hasData, load, toast, useMe, useSlot } from '@/hub/store'
+import { Blank, Fact, LoadMore, On, Pending, Points, Stale, Table, Title } from '@/hub/pieces'
+import { ask, call, done, useMe, useSlot } from '@/hub/store'
 import { adjust, givePack } from './adjust'
 import { auditActionOf, auditSubject } from './audit'
-import { ALL, AUDIT, MOST, OVERVIEW, toUser, USERS, type User, type Users } from './data'
+import { ALL, AUDIT, OVERVIEW, toUser, USERS, type User, type Users } from './data'
 
 interface Overview {
   since: string
@@ -540,19 +540,9 @@ export function AuditView({ depth, deepen }: { depth: number; deepen: (depth: nu
                   ],
                 }))}
               />
-              {depth < MOST && entries.length === depth && (
-                <div className="pad">
-                  <Act
-                    run={async () => {
-                      await load(AUDIT + MOST)
-                      if (hasData(AUDIT + MOST)) deepen(MOST)
-                      else toast(OPERATOR_MESSAGES[currentLocale()].auditLoadMoreFailed)
-                    }}
-                  >
-                    {t.auditLoadMore}
-                  </Act>
-                </div>
-              )}
+              <LoadMore path={AUDIT} depth={depth} count={entries.length} deepen={deepen}>
+                {t.auditLoadMore}
+              </LoadMore>
             </div>
           ) : (
             <div className="card pad dim">{t.noMatchingRows}</div>

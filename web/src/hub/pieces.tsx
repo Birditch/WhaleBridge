@@ -6,7 +6,7 @@ import { onServer } from '@/lib/api'
 import { time } from '@/lib/format'
 import type { Tone } from '@/lib/meaning'
 import { CopyCommand } from '@/parts/command'
-import { poll, toast, useHub, useSlot } from './store'
+import { hasData, load, poll, toast, useHub, useSlot } from './store'
 
 export const On = ({ tone, children }: { tone: Tone; children: ReactNode }) => (
   <span className="on" data-s={tone}>
@@ -159,6 +159,35 @@ export const Table = ({ name, heads, rows, num }: { name: string; heads: string[
     </tbody>
   </table>
 )
+
+/** The first look at a list that grows, and the most the hub gives of it. */
+export const FEW = 100
+export const MOST = 500
+
+/** Under a list that has more to it: reads as much of it as the hub gives. path ends in how many. */
+export function LoadMore({ path, depth, count, deepen, children }: {
+  path: string
+  depth: number
+  count: number
+  deepen: (depth: number) => void
+  children: ReactNode
+}) {
+  const { t } = useSharedI18n()
+  if (depth >= MOST || count < depth) return null
+  return (
+    <div className="pad">
+      <Act
+        run={async () => {
+          await load(path + MOST)
+          if (hasData(path + MOST)) deepen(MOST)
+          else toast(t.common.loadMoreFailed)
+        }}
+      >
+        {children}
+      </Act>
+    </div>
+  )
+}
 
 export const Points = ({ of }: { of: ReactNode[] }) => (
   <ul>
