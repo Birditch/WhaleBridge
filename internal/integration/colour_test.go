@@ -77,6 +77,16 @@ func TestHelpAndErrorsInColour(t *testing.T) {
 	}
 }
 
+// What a computer tells the hub is a list like any other: a title, and labels
+// that stand back behind what they are about.
+func TestFactsInColour(t *testing.T) {
+	sit(t, "mini")
+	out, _ := inColour(t, "facts")
+	if !strings.HasPrefix(out, "\x1b[1m这台电脑会告诉门户的全部情况\x1b[0m") || !strings.Contains(out, "\n  \x1b[2m鲸桥版本  \x1b[0m  "+version.Current+"\n") {
+		t.Fatalf("标题和标签应当有样式，值没有：%q", out)
+	}
+}
+
 // Like --system, --color stands in front of the command, in either order.
 func TestColourOption(t *testing.T) {
 	sit(t, "mini")
@@ -105,7 +115,7 @@ func TestColourOption(t *testing.T) {
 func TestProgramsReadNoColour(t *testing.T) {
 	sit(t, "mini")
 	uncoloured(t)
-	for _, args := range [][]string{{"version", "--json"}, {"status", "--json"}, {"doctor", "--json"}, {"service", "templates", "--json"}} {
+	for _, args := range [][]string{{"version", "--json"}, {"status", "--json"}, {"doctor", "--json"}, {"facts", "--json"}, {"service", "templates", "--json"}} {
 		if _, out, _ := typed(t, append([]string{"--color=always"}, args...)...); strings.Contains(out, "\x1b") || !strings.HasPrefix(out, "{") {
 			t.Fatalf("whale %s 是给程序读的，不应有颜色：%q", strings.Join(args, " "), out)
 		}

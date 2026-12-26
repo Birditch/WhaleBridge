@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"whalebridge/internal/exit"
+	"whalebridge/internal/hubapi"
 	"whalebridge/internal/logs"
 	"whalebridge/internal/platform"
 	"whalebridge/internal/power"
@@ -68,7 +69,10 @@ var RenewRetry, RenewRetryMax = 5 * time.Second, 5 * time.Minute
 
 type Keeper struct {
 	Machine *Machine
-	Fleet   *Fleet // nil while this computer has no certificate the relay takes
+	Fleet   *Fleet        // nil while this computer has no certificate the relay takes
+	Carried *Carried      // what went over direct connections since the process started
+	known   *hubapi.Facts // what the hub last said it knows of this computer
+	post    post          // what the hub is told of how this service runs
 	Exe     string
 	brewed  bool
 	Sleep   bool        // the configuration lets the computer sleep
@@ -103,7 +107,7 @@ type Keeper struct {
 }
 
 func NewKeeper(m *Machine, sleep bool, exe string, brewed bool) *Keeper {
-	k := &Keeper{Machine: m, Sleep: sleep, Exe: exe, brewed: brewed, Halted: map[string]bool{}, said: map[string]string{}, Vigil: power.Vigil{On: power.Mains}}
+	k := &Keeper{Machine: m, Sleep: sleep, Exe: exe, brewed: brewed, Carried: NewCarried(), post: stationed(), Halted: map[string]bool{}, said: map[string]string{}, Vigil: power.Vigil{On: power.Mains}}
 	k.born, _ = os.Stat(k.Exe)
 	now := time.Now()
 	k.Update = now.Add(2*time.Minute + time.Duration(rand.Int64N(int64(3*time.Minute))))
@@ -390,7 +394,8 @@ func (k *Keeper) follows(ctx context.Context, address string) string {
 // should end.
 func (k *Keeper) Consult(ctx context.Context, now time.Time, online bool) (vouched, stop bool) {
 	was := k.Machine.State
-	v, e := k.Machine.Status(ctx)
+	report := hubapi.StatusReport{Direct: k.Carried.Report(k.Fleet), Facts: news(k.post.facts(was, Parked(k.Machine.Dir) == ParkedManual), k.known)}
+	v, e := k.Machine.Report(ctx, report)
 	// Does the hub explain why the relay does not have this device? An
 	// account that is switched off, a device that is removed and a request
 	// the hub would not check all do, and a hub that cannot be asked settles
@@ -406,6 +411,8 @@ func (k *Keeper) Consult(ctx context.Context, now time.Time, online bool) (vouch
 	vouched = !k.fine.IsZero()
 	switch {
 	case e == nil:
+		k.Carried.heard(report.Direct)
+		k.known = v.Device.Facts
 		k.Denied, k.deniedAt, k.out = 0, time.Time{}, false
 		k.explain(nil)
 		k.Moved = k.follows(ctx, v.Hub)
@@ -592,6 +599,26 @@ func (k *Keeper) Tick(ctx context.Context, now time.Time) (stop bool) {
 	}
 	return false
 }
+
+// Farewell tells the hub, as the service ends, what went over direct
+// connections since it was last asked. The next process counts from nothing,
+// so what is not said now is never known. It is given a moment and no more:
+// whoever stops the service is waiting.
+func (k *Keeper) Farewell(ctx context.Context) {
+	report := hubapi.StatusReport{Direct: k.Carried.Report(k.Fleet)}
+	if k.out || !k.Carried.news(report.Direct) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), FarewellWait)
+	defer cancel()
+	if _, e := k.Machine.Report(ctx, report); e == nil {
+		k.Carried.heard(report.Direct)
+	}
+}
+
+// FarewellWait is how long the service waits, as it ends, for the hub to hear
+// what it has last to say. Tests change it.
+var FarewellWait = 3 * time.Second
 
 // Finish waits a moment for a fetch that is still going on. Its context has
 // ended by then, so it is on its way out.
@@ -817,7 +844,10 @@ func DaemonIn(ctx context.Context, dir, exe string, brewed bool) error {
 	k := NewKeeper(m, true, exe, brewed)
 	k.Pending = proving
 	journal := logs.NewJournal()
-	defer func() { k.Fleet.Close() }()
+	defer func() {
+		k.Fleet.Close()
+		k.Farewell(ctx)
+	}()
 	defer k.Power(true)
 	// What the keeper starts beside the loop ends with the loop.
 	work, cancel := context.WithCancel(ctx)
@@ -841,7 +871,7 @@ func DaemonIn(ctx context.Context, dir, exe string, brewed bool) error {
 			broken = true
 			return e
 		}
-		k.Fleet = f
+		k.Fleet, f.Carried = f, k.Carried
 		k.Power(m.State.AllowSleep)
 		log.Printf("%s 已启动：%s，%d 个服务", version.Banner(), platform.Plain(m.State.Device.Name), len(m.State.Services))
 		for _, note := range f.Apply(m.State.Services, k.Halted) {

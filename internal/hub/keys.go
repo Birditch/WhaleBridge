@@ -211,22 +211,20 @@ func (c *hubCall) createKey() {
 		c.fail(errUnavailable)
 		return
 	}
-	h.Audit(c.user.ID, "key.create", k.ID, c.from)
+	h.Audit(c.user.ID, "key.create", k.ID, k.Name, c.from)
 	c.json(201, map[string]any{"key": keyView(k), "secret": secret})
 }
 
 func (c *hubCall) deleteKey() {
-	ctx, cancel := hubDeadline()
-	defer cancel()
-	res, e := c.h.Store.DB.ExecContext(ctx, c.h.Store.q("DELETE FROM wb_keys WHERE id = ? AND uid = ?"), c.r.PathValue("id"), c.user.ID)
-	if e != nil {
+	var name string
+	switch e := c.h.Store.Row([]any{&name}, "DELETE FROM wb_keys WHERE id = ? AND uid = ? RETURNING name", c.r.PathValue("id"), c.user.ID); {
+	case errors.Is(e, sql.ErrNoRows):
+		c.fail(refusal(404, "not_found", "找不到这把密钥。"))
+		return
+	case e != nil:
 		c.fail(errUnavailable)
 		return
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		c.fail(refusal(404, "not_found", "找不到这把密钥。"))
-		return
-	}
-	c.h.Audit(c.user.ID, "key.delete", c.r.PathValue("id"), c.from)
+	c.h.Audit(c.user.ID, "key.delete", c.r.PathValue("id"), name, c.from)
 	c.w.WriteHeader(204)
 }

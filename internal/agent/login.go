@@ -501,6 +501,8 @@ func Enlist(ctx context.Context, dir string, o LoginOptions, prior *LocalState, 
 	if bearer != "" && !hubapi.ValidKey.MatchString(bearer) {
 		return nil, errors.New("环境变量 WHALE_KEY 不是有效的 API 密钥（形如 wbk_…）")
 	}
+	// Said before anything is sent: whoever minds can still stop here.
+	say("登录时会把这台电脑的基本情况（系统、版本、时区等）告诉门户，出了问题好查原因。具体有哪些，运行 whale facts 就能看到。")
 	if bearer == "" {
 		// A computer that had a place is not given another one without a word:
 		// where its services lead would be lost with the old one.
@@ -509,7 +511,7 @@ func Enlist(ctx context.Context, dir string, o LoginOptions, prior *LocalState, 
 		}
 	}
 	out, key, e := p.register(ctx, bearer, map[string]any{"name": name, "platform": runtime.GOOS + "/" + runtime.GOARCH, "version": version.Current,
-		"replace": o.Replace, "unique": !named && prior == nil, "resume": resume})
+		"replace": o.Replace, "unique": !named && prior == nil, "resume": resume, "facts": Facts(prior, o.Foreground)})
 	if e != nil {
 		return nil, e
 	}

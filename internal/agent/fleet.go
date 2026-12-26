@@ -31,6 +31,7 @@ type Fleet struct {
 	Beacon  *tunnel.Engine
 	Served  map[string]*Serving
 	Failed  map[string]string // why a service could not be started, as last said
+	Carried *Carried          // what went over direct connections; the service's own, which outlives a fleet
 }
 
 // NewFleet connects the device itself. What it offers follows with apply.
@@ -43,7 +44,7 @@ func NewFleet(m *Machine, j *logs.Journal) (*Fleet, error) {
 	if e != nil {
 		return nil, e
 	}
-	f := &Fleet{Machine: m, Secure: secure, Relay: m.State.Relay, Journal: j, Served: map[string]*Serving{}, Failed: map[string]string{}}
+	f := &Fleet{Machine: m, Secure: secure, Relay: m.State.Relay, Journal: j, Served: map[string]*Serving{}, Failed: map[string]string{}, Carried: NewCarried()}
 	f.Beacon = f.launch(cfg)
 	return f, nil
 }
@@ -79,6 +80,7 @@ func (f *Fleet) Apply(want []LocalService, halted map[string]bool) (notes []stri
 				continue
 			}
 			now.Engine.Stop(false)
+			f.Carried.ended(v.ID, now.Engine)
 			delete(f.Served, v.ID)
 		}
 		cfg, e := f.Machine.SettingsFor(f.Secure, "device", tunnel.Route{Name: v.ID, Target: v.Target, Scope: v.Scope(), Proto: v.Carries()}, pool)
@@ -102,6 +104,7 @@ func (f *Fleet) Apply(want []LocalService, halted map[string]bool) (notes []stri
 	}) {
 		s := f.Served[id]
 		s.Engine.Stop(false)
+		f.Carried.ended(id, s.Engine)
 		delete(f.Served, id)
 		notes = append(notes, "不再接出服务 "+label(s.spec))
 	}
@@ -161,5 +164,8 @@ func (f *Fleet) Close() {
 	}
 	wg.Go(func() { f.Beacon.Stop(true) })
 	wg.Wait()
+	for id, s := range f.Served {
+		f.Carried.ended(id, s.Engine)
+	}
 	f.Served = map[string]*Serving{}
 }

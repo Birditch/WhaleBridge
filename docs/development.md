@@ -1,6 +1,6 @@
 # 开发
 
-本文面向要读、改、测鲸桥代码的人，对应 0.5.0。安全红线、提交与 PR 的规矩在 [CONTRIBUTING.md](../CONTRIBUTING.md)，这里不重复；结构与线协议见 [architecture.md](architecture.md)，发布见 [releasing.md](releasing.md)。
+本文面向要读、改、测鲸桥代码的人，对应 0.6.0。安全红线、提交与 PR 的规矩在 [CONTRIBUTING.md](../CONTRIBUTING.md)，这里不重复；结构与线协议见 [architecture.md](architecture.md)，发布见 [releasing.md](releasing.md)。
 
 ## 环境
 
@@ -131,7 +131,7 @@ WHALEBRIDGE_TEST_POSTGRES_PASSWORD=wbtest-only go test -count=1 ./internal/integ
 docker compose -p wbtest-pg -f scripts/compose.test-postgres.yaml down
 ```
 
-**测试会删掉它连到的数据库里门户的表**（名字以 `wb_` 开头的那 14 张），不要指向别的库。端口冲突时设 `WBTEST_PG_PORT`，连接串里的端口一起改。所有测试共用这一个库，一个接一个地跑，所以不要给这个包里的测试加 `t.Parallel()`。模拟数据库写不进去的那一个测试用的是 SQLite 的只读开关，在 PostgreSQL 上会跳过；其余的，包括从 0.3 转换数据库的那几个，两种数据库上都跑。
+**测试会删掉它连到的数据库里门户的表**（名字以 `wb_` 开头的那 20 张），不要指向别的库。端口冲突时设 `WBTEST_PG_PORT`，连接串里的端口一起改。所有测试共用这一个库，一个接一个地跑，所以不要给这个包里的测试加 `t.Parallel()`。模拟数据库写不进去的那几个测试用的是 SQLite 的只读开关，在 PostgreSQL 上会跳过；其余的，包括从 0.3 转换数据库的那几个，两种数据库上都跑。
 
 只能在 Linux 上跑的测试，先交叉编译成一个程序再放进容器：
 
@@ -195,13 +195,14 @@ WHALE_DEV_HUB=http://127.0.0.1:端口 npm --prefix web run dev
 |---|---|---|
 | `cmd/whale` | 入口，只调用 `cli.Main()` | `cli` |
 | `internal/cli` | 命令行：每条命令的参数、输出和退出码 | 下面几乎全部 |
-| `internal/agent` | 登录了的设备：登录与登记、`whale.yaml`、服务与引擎的对应、后台进程、自动更新、卸载 | `tunnel`、`templates`、`platform`、`term`、`hubapi`、`wire`、`logs`、`exit`、`version` |
+| `internal/agent` | 登录了的设备：登录与登记、`whale.yaml`、服务与引擎的对应、后台进程、自动更新、卸载 | `tunnel`、`templates`、`platform`、`power`、`facts`、`term`、`hubapi`、`wire`、`logs`、`exit`、`version` |
 | `internal/hub` | 门户（控制平面）：账号、设备、服务、授权、证书签发、额度、网页域名、下载、网页与 API | `tunnel`、`webui`、`hubapi`、`wire`、`version`，以及根包里的安装脚本 |
 | `internal/tunnel` | 数据面：引擎、三种角色（中继、设备、访问端）、证书与配置、中继的进程和本机管理端 | `wire`、`datagram`、`direct`、`logs`、`version` |
 | `internal/wire` | 线协议：前言、角色、控制字节 | `version` |
 | `internal/datagram` | UDP 服务用的零件：数据报在流里和在 DATAGRAM 帧里的格式、拆分与拼合、发送方的记录和它的过期 | 无 |
 | `internal/direct` | 两台电脑直连：一个 UDP 套接字上的地址问询、探测和 QUIC 连接，中继一侧的地址答复，约见时两端交换的消息 | 无 |
 | `internal/hubapi` | 设备端与门户之间的约定：路径、请求与回答的形状 | 无 |
+| `internal/facts` | 看看这台电脑是什么样的：系统与版本、处理器、内存、时区、语言、是不是虚拟机。不运行别的程序，看不出来就留空 | `hubapi` |
 | `internal/templates` | 服务模板 | `exit` |
 | `internal/orca` | 对 Orca 的适配，只有命令行引用它 | `agent`、`hubapi`、`platform`、`term` |
 | `internal/platform` | 系统集成：launchd、systemd、Windows 服务、锁、终端、路径 | `exit`（Windows 上另有 `logs`） |

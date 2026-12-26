@@ -25,7 +25,7 @@ func TestWinsockErrorsAreToldApart(t *testing.T) {
 		if code, _, broken := ending(e); code != "peer_reset" || broken {
 			t.Errorf("%d 结束的数据连接应当记作被重置：%s %v", errno, code, broken)
 		}
-		if lapse(e) != "连接被重置" {
+		if causeOf(e) != (Cause{"reset", "连接被重置"}) {
 			t.Errorf("%d 的说明不对：%s", errno, lapse(e))
 		}
 	}
@@ -38,7 +38,7 @@ func TestWinsockErrorsAreToldApart(t *testing.T) {
 	if code, _, broken := ending(e); code != "stream_timeout" || !broken {
 		t.Errorf("对端失联结束的数据连接应当记作超时：%s %v", code, broken)
 	}
-	if lapse(e) != "对端不再应答" {
+	if causeOf(e) != (Cause{"silent", "对端不再应答"}) {
 		t.Errorf("对端失联的说明不对：%s", lapse(e))
 	}
 	// A port that is closed is none of these.

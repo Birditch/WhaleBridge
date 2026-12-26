@@ -20,8 +20,13 @@
 //	migrate.go     bringing the records of 0.3 up to date
 //	hub.go         the hub while it runs: its records in memory, starting, sweeping, closing
 //	control.go     what the relay asks: who may connect, limits, traffic totals
+//	traffic.go     traffic over time: what every service moved, by the hour and by the day
+//	direct.go      what devices report of direct connections, turned into what is new of it
 //	authority.go   the authority that signs the certificates of enrolled devices
 //	devices.go     enrolling, renaming, revoking and removing devices
+//	facts.go       what is known of the computer behind a device
+//	events.go      what happened to a device, kept for ninety days
+//	eventwords.go  what those events say, in words and in codes
 //	services.go    services: registering, changing, addresses, what the API shows of them
 //	errors.go      a refusal, as the API reports it
 //
@@ -29,11 +34,16 @@
 //	http.go        one request: who is asking, what they may do, the headers of every answer
 //	meter.go       counting requests per origin
 //	oauth.go       signing in with GitHub, sessions
+//	logins.go      what is kept of how a person signs in
 //	keys.go        API keys
 //	signin.go      a device signing in through somebody's browser
 //	deviceapi.go   the API a device uses with its own key
 //	account.go     the API of a session or an API key: devices and services
+//	trafficapi.go  what that API shows of the traffic over time
 //	admin.go       the API of an administrator
+//	trace.go       one account and what happened around it, for tracing a problem
+//	export.go      all there is about one account, in one file
+//	lookup.go      whose an address, a number or a name is
 //	summary.go     the figures anyone may see
 //	pages.go       the pages and the guide for assistants
 //	downloads.go   the program and the install script, handed out by the hub

@@ -202,6 +202,13 @@ func (m *deviceCall) snapshot() (deviceCopy, bool) {
 // status tells a device what the hub knows about it and about what it offers.
 func (m *deviceCall) status() {
 	h := m.h
+	// What it says of itself on the way is taken in when it can be read. The
+	// question is answered either way: it is what a device lives by.
+	var in hubapi.StatusReport
+	if json.Unmarshal(m.body, &in) != nil {
+		in = hubapi.StatusReport{}
+	}
+	h.heard(m.device, in, m.from, time.Now())
 	cp, ok := m.snapshot()
 	if !ok {
 		m.fail(errDeviceGone)
@@ -219,7 +226,10 @@ func (m *deviceCall) status() {
 	spare := h.spare(u.ID, now)
 	h.Mu.RUnlock()
 	l := m.cfg.allowance(&u, now)
-	m.json(200, map[string]any{"device": cp.view(false, true), "account": m.owner.Login, "hub": m.cfg.Origin, "relay": m.cfg.Relay, "pool": h.pool,
+	view := cp.view(false, true)
+	// Back to the one who said it: what differs from it is said again.
+	view["facts"] = factsView(cp.known.latest, cp.known.latestAt)
+	m.json(200, map[string]any{"device": view, "account": m.owner.Login, "hub": m.cfg.Origin, "relay": m.cfg.Relay, "pool": h.pool,
 		"offered": h.Shelf.offered(), "tunnel": m.cfg.Tunnel.Domain,
 		"limits": map[string]any{"devices": l.Devices, "services": l.Services, "streams": l.Streams, "quota": l.Quota, "rate": l.Rate},
 		"usage":  map[string]any{"period": period, "bytes": used, "spare": spare}, "plan": planView(m.cfg, &u, now)})
@@ -229,6 +239,7 @@ func (m *deviceCall) status() {
 // it is told about the service its tunnel became. That is enough for it to
 // keep working, and to find the release that replaces it.
 func (m *deviceCall) legacyStatus() {
+	m.h.heard(m.device, hubapi.StatusReport{}, m.from, time.Now())
 	cp, ok := m.snapshot()
 	if !ok {
 		m.fail(errMachineGone)
@@ -297,26 +308,33 @@ func (m *deviceCall) renew() {
 	h.Mu.Lock()
 	d.Fingerprint, d.Expires = key, expires
 	h.Mu.Unlock()
-	h.Audit(m.owner.ID, "device.renew", d.ID, m.from)
+	h.Audit(m.owner.ID, "device.renew", d.ID, d.Name, m.from)
+	h.happened(d, saidRenewed(expires), m.from)
 	m.json(200, map[string]any{"certificate": string(cert), "expires": tunnel.Stamp(expires)})
 }
 
 // leave removes the device from its owner's account for good, with what it
 // offers and the addresses of that.
 func (m *deviceCall) leave() {
-	if e := m.h.deleteDevice(m.owner, m.device, m.from); e != nil && e.Status != 404 {
+	m.h.Mu.RLock()
+	name := ""
+	if d := m.h.Devices[m.device]; d != nil {
+		name = d.Name
+	}
+	m.h.Mu.RUnlock()
+	if e := m.h.deleteDevice(m.owner, m.device, byDevice, m.from); e != nil && e.Status != 404 {
 		m.fail(e)
 		return
 	}
 	m.h.Brief.Store(nil)
-	m.h.Audit(m.owner.ID, "device.leave", m.device, m.from)
+	m.h.Audit(m.owner.ID, "device.leave", m.device, name, m.from)
 	m.w.WriteHeader(204)
 }
 
 // signOut gives up the key of the calling machine. The device stays in the
 // account with what it offers, and waits for a machine to sign in as it.
 func (m *deviceCall) signOut() {
-	if e := m.h.revokeDevice(m.owner, m.device, m.from); e != nil {
+	if e := m.h.revokeDevice(m.owner, m.device, byDevice, m.from); e != nil {
 		m.fail(e)
 		return
 	}

@@ -132,9 +132,9 @@ func (h *Hub) AddService(u *hubUser, device string, ask ServiceAsk, origin strin
 		h.hosts[s.Host] = s.ID
 	}
 	h.Mu.Unlock()
-	h.Audit(u.ID, "service.add", s.ID, origin)
+	h.Audit(u.ID, "service.add", s.ID, h.titled(s), origin)
 	if s.Mode == "public" {
-		h.Audit(u.ID, "service.public", s.ID, origin)
+		h.Audit(u.ID, "service.public", s.ID, h.titled(s), origin)
 	}
 	return s, nil
 }
@@ -301,7 +301,7 @@ func (h *Hub) editService(u *hubUser, id, device string, edit serviceEdit, origi
 	}{{old.Name != next.Name, "service.rename"}, {old.Mode != next.Mode, "service.mode." + next.Mode}, {edit.allow != nil, "service.allow"},
 		{next.Paused && !old.Paused, "service.pause"}, {!next.Paused && old.Paused, "service.resume"}} {
 		if change.did {
-			h.Audit(u.ID, change.action, id, origin)
+			h.Audit(u.ID, change.action, id, h.titled(s), origin)
 		}
 	}
 	return nil
@@ -314,11 +314,20 @@ func (h *Hub) deleteService(u *hubUser, id, device, origin string) *hubError {
 	h.Mu.RLock()
 	s := h.Services[id]
 	mine := s != nil && s.User == u.ID && (device == "" || s.Device == device)
+	var who holder
+	if mine {
+		who = h.holds(s)
+	}
 	h.Mu.RUnlock()
 	if !mine {
 		return refusal(404, "not_found", "找不到这个服务。")
 	}
-	if h.Store.Exec("DELETE FROM wb_services WHERE id = ?", id) != nil {
+	if h.Store.tx(func(run func(string, ...any) error) error {
+		if e := lastNames(run, id, who); e != nil {
+			return e
+		}
+		return run("DELETE FROM wb_services WHERE id = ?", id)
+	}) != nil {
 		return errUnavailable
 	}
 	h.Mu.Lock()
@@ -334,8 +343,8 @@ func (h *Hub) deleteService(u *hubUser, id, device, origin string) *hubError {
 	if g := h.svc.Engine(); g != nil {
 		t = g.Forget(id)
 	}
-	h.retire(u.ID, id, t)
-	h.Audit(u.ID, "service.delete", id, origin)
+	h.retire(who, id, t)
+	h.Audit(u.ID, "service.delete", id, who.title(), origin)
 	return nil
 }
 
@@ -372,7 +381,7 @@ func (h *Hub) readdress(u *hubUser, id, device, origin string) *hubError {
 	}
 	h.Mu.Unlock()
 	h.cut(func(route, identity string) bool { return route == id && identity == tunnel.LinkPeer })
-	h.Audit(u.ID, "service.readdress", id, origin)
+	h.Audit(u.ID, "service.readdress", id, h.titled(s), origin)
 	return nil
 }
 
@@ -447,6 +456,7 @@ type deviceCopy struct {
 	tunnel   *tunnel.Tunnel
 	reached  bool // connected to the relay, on its own route or on one of its services
 	services []serviceCopy
+	known    known
 }
 
 // copyDevice is called with mu held.
@@ -460,6 +470,9 @@ func (h *Hub) copyDevice(g *tunnel.Engine, d *Device) deviceCopy {
 		c.tunnel = g.Peek(d.ID)
 	}
 	c.reached = h.reachable(g, d)
+	if a := h.known[d.ID]; a != nil {
+		c.known = a.known
+	}
 	for _, s := range d.services {
 		c.services = append(c.services, h.copyService(g, s))
 	}

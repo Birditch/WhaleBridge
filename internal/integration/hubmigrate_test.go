@@ -127,6 +127,13 @@ func (r *hubRig) from03(fill func(records)) {
 // rewind is from03 for a hub that is stopped already.
 func (r *hubRig) rewind(fill func(records)) {
 	r.t.Helper()
+	r.relaid(schema03, fill)
+}
+
+// relaid puts a database of the given layout in the place of the hub's own,
+// which has to be stopped.
+func (r *hubRig) relaid(schema string, fill func(records)) {
+	r.t.Helper()
 	for _, tail := range []string{"", "-wal", "-shm", "-journal"} {
 		_ = os.Remove(r.file() + tail)
 	}
@@ -138,7 +145,7 @@ func (r *hubRig) rewind(fill func(records)) {
 			d.exec("DROP TABLE IF EXISTS " + table)
 		}
 	}
-	for _, stmt := range strings.Split(schema03, ";\n") {
+	for _, stmt := range strings.Split(schema, ";\n") {
 		if strings.TrimSpace(stmt) != "" {
 			d.exec(stmt)
 		}

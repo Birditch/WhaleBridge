@@ -61,7 +61,7 @@ func userView(cfg *hubSettings, u hubUser, t tally, keys int, held holding, now 
 	if u.Plan != "" && cfg.planOf(&u, now) == nil {
 		v["lapsed"] = u.Plan
 	}
-	return v
+	return u.origins(v)
 }
 
 // holding is the traffic an account has in packs: what is left in all of
@@ -243,7 +243,7 @@ func (h *Hub) adjust(admin *hubUser, uid int64, in accountEdit, origin string) *
 	delete(h.capped, uid)
 	h.Mu.Unlock()
 	for _, action := range did {
-		h.Audit(admin.ID, action, strconv.FormatInt(uid, 10), origin)
+		h.Audit(admin.ID, action, strconv.FormatInt(uid, 10), was.Login, origin)
 	}
 	return nil
 }
@@ -289,7 +289,7 @@ func (c *hubCall) grantPack() {
 	delete(h.capped, uid)
 	h.Mu.Unlock()
 	h.Wmu.Unlock()
-	h.Audit(c.user.ID, "user.pack", strconv.FormatInt(uid, 10)+" "+strconv.FormatInt(in.Bytes, 10), c.from)
+	h.Audit(c.user.ID, "user.pack", strconv.FormatInt(uid, 10)+" "+strconv.FormatInt(in.Bytes, 10), h.loginOf(uid), c.from)
 	c.showUser(uid)
 }
 
@@ -324,7 +324,7 @@ func (c *hubCall) takePack() {
 	h.packs[uid] = slices.DeleteFunc(h.packs[uid], func(p *trafficPack) bool { return p.ID == id })
 	h.Mu.Unlock()
 	h.Wmu.Unlock()
-	h.Audit(c.user.ID, "user.pack.delete", strconv.FormatInt(uid, 10)+" "+id, c.from)
+	h.Audit(c.user.ID, "user.pack.delete", strconv.FormatInt(uid, 10)+" "+id, h.loginOf(uid), c.from)
 	c.showUser(uid)
 }
 
@@ -332,10 +332,6 @@ func (c *hubCall) takePack() {
 func (c *hubCall) listOrders() {
 	if !c.admin() {
 		return
-	}
-	limit, _ := strconv.Atoi(c.r.URL.Query().Get("limit"))
-	if limit < 1 || limit > 500 {
-		limit = 100
 	}
 	list := []any{}
 	if c.h.Store.rows(func(r *sql.Rows) error {
@@ -346,7 +342,7 @@ func (c *hubCall) listOrders() {
 			list = append(list, v)
 		}
 		return e
-	}, "SELECT "+orderColumns+" FROM wb_orders ORDER BY created DESC, id DESC LIMIT "+strconv.Itoa(limit)) != nil {
+	}, "SELECT "+orderColumns+" FROM wb_orders ORDER BY created DESC, id DESC LIMIT "+strconv.Itoa(c.limited())) != nil {
 		c.fail(errUnavailable)
 		return
 	}
@@ -357,44 +353,70 @@ func (c *hubCall) listAudit() {
 	if !c.admin() {
 		return
 	}
-	limit, _ := strconv.Atoi(c.r.URL.Query().Get("limit"))
-	if limit < 1 || limit > 500 {
-		limit = 100
-	}
-	entries := []any{}
-	if c.h.Store.rows(func(r *sql.Rows) error {
-		var at, uid int64
-		var action, subject, origin string
-		e := r.Scan(&at, &uid, &action, &subject, &origin)
-		entries = append(entries, map[string]any{"at": tunnel.Stamp(time.UnixMilli(at)), "user": uid, "action": action, "subject": subject, "origin": origin})
-		return e
-	}, "SELECT at, uid, action, subject, origin FROM wb_audit ORDER BY at DESC LIMIT "+strconv.Itoa(limit)) != nil {
+	list, e := c.h.records(c.limited(), "1 = 1")
+	if e != nil {
 		c.fail(errUnavailable)
 		return
+	}
+	entries := make([]any, len(list))
+	for i := range list {
+		entries[i] = list[i].view()
 	}
 	c.json(200, map[string]any{"entries": entries})
 }
 
-// listAllDevices returns every enrolled device with its owner for the
-// administrator console, omitting service addresses (which belong only to owners).
+// listAllDevices returns every enrolled device, or those of one account, with
+// its owner for the administrator console, omitting service addresses (which
+// belong only to owners).
 func (c *hubCall) listAllDevices() {
 	if !c.admin() {
 		return
+	}
+	owner, every := int64(0), true
+	if s := c.r.URL.Query().Get("account"); s != "" {
+		n, e := strconv.ParseInt(s, 10, 64)
+		if e != nil {
+			c.fail(refusal(422, "invalid", "account 请填账号的数字 ID。"))
+			return
+		}
+		owner, every = n, false
 	}
 	h := c.h
 	g := h.svc.Engine()
 	h.Mu.RLock()
 	list := make([]deviceCopy, 0, len(h.Devices))
 	for _, d := range h.Devices {
-		list = append(list, h.copyDevice(g, d))
+		if every || d.User == owner {
+			list = append(list, h.copyDevice(g, d))
+		}
 	}
 	h.Mu.RUnlock()
 	sortDevices(list)
 	views := make([]any, 0, len(list))
 	for i := range list {
-		views = append(views, list[i].view(true, false))
+		views = append(views, list[i].profile(true, false))
 	}
 	c.json(200, map[string]any{"devices": views})
+}
+
+// showAnyDevice shows whoever runs the hub one device, as listAllDevices does.
+func (c *hubCall) showAnyDevice() {
+	if !c.admin() {
+		return
+	}
+	h, g := c.h, c.h.svc.Engine()
+	h.Mu.RLock()
+	d := h.Devices[c.r.PathValue("id")]
+	var cp deviceCopy
+	if d != nil {
+		cp = h.copyDevice(g, d)
+	}
+	h.Mu.RUnlock()
+	if d == nil {
+		c.fail(refusal(404, "not_found", "找不到这台设备。"))
+		return
+	}
+	c.json(200, cp.profile(true, false))
 }
 
 // overview tells whoever runs the hub how the relay is performing operationally,

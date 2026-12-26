@@ -99,6 +99,7 @@ func (r *hubRig) reconfigure(change func(*hub.Config)) {
 	raw, e = yaml.Marshal(c)
 	must(r.t, e)
 	must(r.t, os.WriteFile(path, raw, 0600))
+	r.former = len(c.Aliases) > 0
 	must(r.t, r.relay.Reload(filepath.Join(r.root, "kit", "relay", "bridge.yaml")))
 }
 

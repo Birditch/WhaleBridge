@@ -33,6 +33,7 @@ const (
 type hubFlow struct {
 	verifier, next string
 	from           string
+	back           string // the address GitHub was asked to send the person back to, "" when left to the App
 	expires        time.Time
 }
 
@@ -87,14 +88,18 @@ func (h *Hub) login(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "登录请求过多，请稍后再试。", http.StatusServiceUnavailable)
 		return
 	}
-	h.Flows[state] = hubFlow{verifier: verifier, next: SafeNext(r.URL.Query().Get("next")), from: key, expires: time.Now().Add(flowLife)}
+	at := cfg.callback()
+	h.Flows[state] = hubFlow{verifier: verifier, next: SafeNext(r.URL.Query().Get("next")), from: key, back: at, expires: time.Now().Add(flowLife)}
 	h.Fmu.Unlock()
 	// The state also travels in a cookie: only the browser that started a
 	// sign-in can finish it.
 	cfg.setCookie(w, "wb_oauth", state, flowLife)
 	challenge := sha256.Sum256([]byte(verifier))
-	q := url.Values{"client_id": {cfg.GitHub.ClientID}, "redirect_uri": {cfg.Origin + "/auth/github/callback"}, "state": {state},
+	q := url.Values{"client_id": {cfg.GitHub.ClientID}, "state": {state},
 		"code_challenge": {base64.RawURLEncoding.EncodeToString(challenge[:])}, "code_challenge_method": {"S256"}, "allow_signup": {"true"}}
+	if at != "" {
+		q.Set("redirect_uri", at)
+	}
 	http.Redirect(w, r, h.Endpoint.Authorize+"?"+q.Encode(), http.StatusFound)
 }
 
@@ -124,14 +129,14 @@ func (h *Hub) callback(w http.ResponseWriter, r *http.Request) {
 		back("failed")
 		return
 	}
-	account, e := h.identify(cfg, code, flow.verifier)
+	account, e := h.identify(cfg, code, flow.verifier, flow.back)
 	if e != nil {
 		log.Print("门户：GitHub 登录未完成：", e)
 		back("failed")
 		return
 	}
 	if !cfg.Welcome(account.Login, account.ID) {
-		h.Audit(account.ID, "login.denied", account.Login, from)
+		h.Audit(account.ID, "login.denied", account.Login, "", from)
 		back("denied")
 		return
 	}
@@ -143,14 +148,15 @@ func (h *Hub) callback(w http.ResponseWriter, r *http.Request) {
 	h.Mu.RUnlock()
 	if off {
 		h.Wmu.Unlock()
-		h.Audit(account.ID, "login.denied", account.Login, from)
+		h.Audit(account.ID, "login.denied", account.Login, "", from)
 		back("denied")
 		return
 	}
-	created := now
+	created, trail := now, logins{}
 	if known != nil {
-		created = known.Created
+		created, trail = known.Created, known.logins
 	}
+	trail = trail.next(entrance{sighting{now.Unix(), from}, agentOf(r)})
 	var priorSession string
 	if prev, e := r.Cookie(cfg.cookie("wb_session")); e == nil && len(prev.Value) >= 40 && len(prev.Value) <= 64 {
 		priorSession = Digest(prev.Value)
@@ -160,6 +166,9 @@ func (h *Hub) callback(w http.ResponseWriter, r *http.Request) {
 		if e := run(`INSERT INTO wb_users (id, login, name, avatar, created, seen, disabled) VALUES (?, ?, ?, ?, ?, ?, 0)
  ON CONFLICT (id) DO UPDATE SET login = excluded.login, name = excluded.name, avatar = excluded.avatar, seen = excluded.seen`,
 			account.ID, account.Login, account.Name, account.Avatar, created.Unix(), now.Unix()); e != nil {
+			return e
+		}
+		if e := run(keepLogins, trail.values(account.ID, account.github)...); e != nil {
 			return e
 		}
 		if priorSession != "" {
@@ -179,6 +188,7 @@ func (h *Hub) callback(w http.ResponseWriter, r *http.Request) {
 			h.Users[account.ID] = known
 		}
 		known.Login, known.Name, known.Avatar, known.Seen = account.Login, account.Name, account.Avatar, now
+		known.logins, known.github = trail, account.github
 		h.Mu.Unlock()
 	}
 	h.Wmu.Unlock()
@@ -187,7 +197,7 @@ func (h *Hub) callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.Brief.Store(nil)
-	h.Audit(account.ID, "login", account.Login, from)
+	h.Audit(account.ID, "login", account.Login, "", from)
 	cfg.setCookie(w, "wb_oauth", "", 0)
 	cfg.setCookie(w, "wb_session", secret, sessionLife)
 	http.Redirect(w, r, flow.next, http.StatusFound)
@@ -197,9 +207,13 @@ var validLogin = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$`)
 
 // identify trades the code GitHub sent back for the account it belongs to.
 // The access token is used for that one question and then forgotten.
-func (h *Hub) identify(cfg *hubSettings, code, verifier string) (*hubUser, error) {
-	form := url.Values{"client_id": {cfg.GitHub.ClientID}, "client_secret": {cfg.Secret}, "code": {code},
-		"redirect_uri": {cfg.Origin + "/auth/github/callback"}, "code_verifier": {verifier}}
+// back is what the request for the code named as the way back: GitHub wants
+// the same here, also when hub.yaml has changed in between.
+func (h *Hub) identify(cfg *hubSettings, code, verifier, back string) (*hubUser, error) {
+	form := url.Values{"client_id": {cfg.GitHub.ClientID}, "client_secret": {cfg.Secret}, "code": {code}, "code_verifier": {verifier}}
+	if back != "" {
+		form.Set("redirect_uri", back)
+	}
 	req, e := http.NewRequest("POST", h.Endpoint.Token, strings.NewReader(form.Encode()))
 	if e != nil {
 		return nil, e
@@ -229,6 +243,10 @@ func (h *Hub) identify(cfg *hubSettings, code, verifier string) (*hubUser, error
 		Login  string `json:"login"`
 		Name   string `json:"name"`
 		Avatar string `json:"avatar_url"`
+		// Of the rest of what it says only these are kept.
+		Created string `json:"created_at"`
+		Email   string `json:"email"`
+		Page    string `json:"html_url"`
 	}
 	if e = h.ask(req, &who); e != nil {
 		return nil, e
@@ -243,7 +261,7 @@ func (h *Hub) identify(cfg *hubSettings, code, verifier string) (*hubUser, error
 	if !strings.HasPrefix(who.Avatar, "https://avatars.githubusercontent.com/") || len(who.Avatar) > 200 {
 		who.Avatar = ""
 	}
-	return &hubUser{ID: who.ID, Login: who.Login, Name: name, Avatar: who.Avatar}, nil
+	return &hubUser{ID: who.ID, Login: who.Login, Name: name, Avatar: who.Avatar, github: githubFactsOf(who.Created, who.Email, who.Page)}, nil
 }
 
 func (h *Hub) ask(req *http.Request, out any) error {
@@ -274,6 +292,6 @@ func (c *hubCall) logout() {
 		c.h.unpass(Digest(ck.Value))
 	}
 	c.cfg.setCookie(c.w, "wb_session", "", 0)
-	c.h.Audit(c.user.ID, "logout", c.user.Login, c.from)
+	c.h.Audit(c.user.ID, "logout", c.user.Login, "", c.from)
 	c.w.WriteHeader(204)
 }

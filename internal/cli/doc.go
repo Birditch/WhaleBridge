@@ -17,6 +17,7 @@
 //	commands.go    the table of commands, their options and their answers
 //	help.go        what each command says about itself
 //	login.go       login, up, logout, status
+//	facts.go       facts
 //	service.go     service add, list, info, update, pause, resume, remove, address, templates
 //	device.go      device list, info, rename, revoke
 //	relay.go       relay list, status

@@ -63,9 +63,10 @@ func (h *Hub) room() int {
 type enrolAsk struct {
 	name, csr         string
 	platform, version string
-	resume            string // the device this machine was before its key was taken away
-	replace           bool   // take the place of the device that has the name
-	unique            bool   // take a free name when this one belongs to another device
+	facts             hubapi.Facts // what it says of itself
+	resume            string       // the device this machine was before its key was taken away
+	replace           bool         // take the place of the device that has the name
+	unique            bool         // take a free name when this one belongs to another device
 	// Set for a sign-in somebody approved in the browser, which is for one
 	// outcome only: place is the device they agreed to hand over, and without
 	// one the machine never takes a place that exists.
@@ -147,24 +148,56 @@ func (h *Hub) enrol(u *hubUser, ask enrolAsk, origin string) (*Device, []byte, *
 	expires = expires.Truncate(time.Second)
 	if fresh {
 		d = &Device{ID: id, User: u.ID, Name: name, Created: now}
-		if h.Store.Exec("INSERT INTO wb_devices (id, uid, name, fingerprint, created, expires, seen, platform, version) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)",
-			d.ID, d.User, d.Name, fingerprint, now.Unix(), expires.Unix(), ask.platform, ask.version) != nil {
-			return nil, nil, errUnavailable
+	}
+	// What it says of itself is what this machine is, even where another one
+	// had the place: nothing of that one is mixed in. The first word stays.
+	var k known
+	h.Mu.RLock()
+	if a := h.known[id]; a != nil {
+		k = a.known
+	}
+	h.Mu.RUnlock()
+	k.enrolled = sighting{now.Unix(), origin}
+	k.told(ask.facts, false, now)
+	if h.Store.tx(func(run func(string, ...any) error) error {
+		var e error
+		if fresh {
+			e = run("INSERT INTO wb_devices (id, uid, name, fingerprint, created, expires, seen, platform, version) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)",
+				d.ID, d.User, d.Name, fingerprint, now.Unix(), expires.Unix(), ask.platform, ask.version)
+		} else {
+			e = run("UPDATE wb_devices SET fingerprint = ?, expires = ?, platform = ?, version = ? WHERE id = ?", fingerprint, expires.Unix(), ask.platform, ask.version, d.ID)
 		}
-	} else if h.Store.Exec("UPDATE wb_devices SET fingerprint = ?, expires = ?, platform = ?, version = ? WHERE id = ?", fingerprint, expires.Unix(), ask.platform, ask.version, d.ID) != nil {
+		if e != nil {
+			return e
+		}
+		return run(keepKnown, k.values(d.ID, d.User)...)
+	}) != nil {
 		return nil, nil, errUnavailable
 	}
+	ran := d.Version
 	h.Mu.Lock()
 	d.Fingerprint, d.Expires, d.Platform, d.Version = fingerprint, expires, ask.platform, ask.version
 	h.Devices[d.ID] = d
+	h.known[d.ID] = &acquaintance{known: k, kept: k}
 	h.Mu.Unlock()
 	if held {
 		// The machine that had the place is out: its key is no longer the
 		// device's, and what it has connected is closed now.
 		h.cut(func(_, identity string) bool { return identity == d.ID })
-		h.Audit(u.ID, "device.replace", d.ID, origin)
+		h.Audit(u.ID, "device.replace", d.ID, d.Name, origin)
 	}
-	h.Audit(u.ID, "device.enrol", d.ID, origin)
+	switch {
+	case held:
+		h.happened(d, saidReplaced, origin)
+	case fresh:
+		h.happened(d, saidNew, origin)
+	default:
+		h.happened(d, saidBack, origin)
+	}
+	if ran != "" && ask.version != "" && ran != ask.version {
+		h.happened(d, saidVersion(ran, ask.version), origin)
+	}
+	h.Audit(u.ID, "device.enrol", d.ID, d.Name, origin)
 	return d, cert, nil
 }
 
@@ -202,14 +235,14 @@ func (h *Hub) renameDevice(u *hubUser, id, name, origin string) *hubError {
 	h.Mu.Lock()
 	d.Name = clean
 	h.Mu.Unlock()
-	h.Audit(u.ID, "device.rename", id, origin)
+	h.Audit(u.ID, "device.rename", id, clean, origin)
 	return nil
 }
 
 // revokeDevice takes a device's key away. The machine that held it is out at
 // once. The place stays, with the services and their addresses, for the
-// machine that is enrolled in its stead.
-func (h *Hub) revokeDevice(u *hubUser, id, origin string) *hubError {
+// machine that is enrolled in its stead. how is for the events of the device.
+func (h *Hub) revokeDevice(u *hubUser, id string, how means, origin string) *hubError {
 	h.Wmu.Lock()
 	defer h.Wmu.Unlock()
 	d, e := h.mine(u, id)
@@ -219,16 +252,18 @@ func (h *Hub) revokeDevice(u *hubUser, id, origin string) *hubError {
 	if h.Store.Exec("UPDATE wb_devices SET fingerprint = '' WHERE id = ?", id) != nil {
 		return errUnavailable
 	}
+	h.happened(d, saidRevoked(how), origin)
 	h.Mu.Lock()
 	d.Fingerprint = ""
 	h.Mu.Unlock()
 	h.cut(func(_, identity string) bool { return identity == id })
-	h.Audit(u.ID, "device.revoke", id, origin)
+	h.Audit(u.ID, "device.revoke", id, d.Name, origin)
 	return nil
 }
 
-// deleteDevice removes a device for good, with everything it offers.
-func (h *Hub) deleteDevice(u *hubUser, id, origin string) *hubError {
+// deleteDevice removes a device for good, with everything it offers. how is as
+// for revokeDevice.
+func (h *Hub) deleteDevice(u *hubUser, id string, how means, origin string) *hubError {
 	h.Wmu.Lock()
 	defer h.Wmu.Unlock()
 	d, e := h.mine(u, id)
@@ -250,6 +285,10 @@ func (h *Hub) deleteDevice(u *hubUser, id, origin string) *hubError {
 		}
 		lists[s] = left
 	}
+	gone := map[string]holder{}
+	for _, s := range d.services {
+		gone[s.ID] = h.holds(s)
+	}
 	h.Mu.RUnlock()
 	if h.Store.tx(func(run func(string, ...any) error) error {
 		for s, left := range lists {
@@ -257,18 +296,30 @@ func (h *Hub) deleteDevice(u *hubUser, id, origin string) *hubError {
 				return e
 			}
 		}
+		for service, who := range gone {
+			if e := lastNames(run, service, who); e != nil {
+				return e
+			}
+		}
+		if e := lastDeviceName(run, d); e != nil {
+			return e
+		}
 		if e := run("DELETE FROM wb_services WHERE device = ?", id); e != nil {
+			return e
+		}
+		if e := run("DELETE FROM wb_facts WHERE device = ?", id); e != nil {
 			return e
 		}
 		return run("DELETE FROM wb_devices WHERE id = ?", id)
 	}) != nil {
 		return errUnavailable
 	}
+	h.happened(d, saidRemoved(how), origin)
 	h.Mu.Lock()
-	gone := map[string]bool{id: true}
+	gone[id] = holder{uid: u.ID, device: id, deviceName: d.Name}
 	delete(h.Devices, id)
+	delete(h.known, id)
 	for _, s := range d.services {
-		gone[s.ID] = true
 		h.unlist(s)
 	}
 	for s, left := range lists {
@@ -277,15 +328,15 @@ func (h *Hub) deleteDevice(u *hubUser, id, origin string) *hubError {
 	h.Mu.Unlock()
 	// The register no longer knows the device, so nothing new gets in. What
 	// is connected is closed now.
-	h.cut(func(route, identity string) bool { return gone[route] || identity == id })
-	for route := range gone {
+	h.cut(func(route, identity string) bool { _, ok := gone[route]; return ok || identity == id })
+	for route, who := range gone {
 		var t *tunnel.Tunnel
 		if g := h.svc.Engine(); g != nil {
 			t = g.Forget(route)
 		}
-		h.retire(u.ID, route, t)
+		h.retire(who, route, t)
 	}
-	h.Audit(u.ID, "device.delete", id, origin)
+	h.Audit(u.ID, "device.delete", id, d.Name, origin)
 	return nil
 }
 
@@ -347,9 +398,9 @@ func (h *Hub) disable(admin *hubUser, uid int64, off bool, origin string) (*hubU
 	if off {
 		h.unpassUser(uid)
 		h.cut(func(route, _ string) bool { return routes[route] })
-		h.Audit(admin.ID, "user.disable", strconv.FormatInt(uid, 10), origin)
+		h.Audit(admin.ID, "user.disable", strconv.FormatInt(uid, 10), u.Login, origin)
 	} else {
-		h.Audit(admin.ID, "user.enable", strconv.FormatInt(uid, 10), origin)
+		h.Audit(admin.ID, "user.enable", strconv.FormatInt(uid, 10), u.Login, origin)
 	}
 	return u, nil
 }

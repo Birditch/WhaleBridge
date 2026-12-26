@@ -75,7 +75,7 @@ Commands with `--json` write one JSON object to standard output. Most fields wit
 
 ### Which permissions are needed
 
-Apart from `login`, `up`, `setup`, `status`, `doctor`, `netcheck`, `logs`, `stop`, `update`, `uninstall`, `version` and `service templates`, all everyday commands require this computer to be logged in, and otherwise exit with 3. "Permissions" below states only additional requirements. When you work on a system-level installation, every command needs administrator rights (on Linux, add `sudo`).
+Apart from `login`, `up`, `setup`, `status`, `doctor`, `netcheck`, `facts`, `logs`, `stop`, `update`, `uninstall`, `version` and `service templates`, all everyday commands require this computer to be logged in, and otherwise exit with 3. "Permissions" below states only additional requirements. When you work on a system-level installation, every command needs administrator rights (on Linux, add `sudo`).
 
 ## Logging in and out
 
@@ -90,6 +90,8 @@ whale login [选项]
 Logs this computer in to the hub, and installs and starts the background service. Running it again when already logged in has no side effects: it checks the background service, renews the certificate if needed, and then shows the status.
 
 Only one command logs this computer in at a time. While another `whale login` or `whale up` has not finished, a later one says that it is waiting, and then carries on from what it finds: a computer that is logged in by then is not enrolled a second time.
+
+Logging in tells the hub the basic facts about this computer (its system, versions, time zone and so on), so that the cause can be found when something goes wrong. A line says so before anything is sent. What is sent is exactly what [`whale facts`](#whale-facts) shows.
 
 | Option | Effect |
 |---|---|
@@ -212,10 +214,10 @@ Lists the services this device provides. `--all` lists those of the whole accoun
 
 ```console
 $ whale service list --all
-mini（这一台）  在线  whale 0.5.0 darwin/arm64
+mini（这一台）  在线  whale 0.6.0 darwin/arm64
     ssh            tcp   私有，可以访问
     db             tcp   私有，目标没有在运行
-studio  在线  whale 0.5.0 linux/amd64
+studio  在线  whale 0.6.0 linux/amd64
     web            http  登录后访问，可以访问
 ```
 
@@ -438,7 +440,7 @@ Details of one device, by default this one.
 
 ```console
 $ whale device info
-mini（这一台）  在线  whale 0.5.0 darwin/arm64
+mini（这一台）  在线  whale 0.6.0 darwin/arm64
   ID    d-k4q3p8zexfd5
   登记  2026-12-24
   证书  2027-12-24 到期，到期前自动续期
@@ -522,7 +524,7 @@ How this device and its services are doing now. Whether they are online comes fr
 
 ```console
 $ whale status
-鲸桥 0.5.0
+鲸桥 0.6.0
   这台设备  mini（账号 alice）
   状态      已连上中继 relay.example.com:24443
   后台服务  运行中（进程 4242），登录后自动启动
@@ -534,7 +536,7 @@ $ whale status
   证书      2027-12-24 到期，到期前自动续期
 ```
 
-(In English, line by line: "WhaleBridge 0.5.0"; "This device: mini (account alice)"; "State: connected to relay relay.example.com:24443"; "Background service: running (process 4242), starts automatically after login"; "Log"; "Services: ssh (tcp, private (devices of the same account use whale connect))"; "State: reachable"; "Target: 127.0.0.1:22"; "Sleep: no idle sleep while on mains power; on battery kept awake only while the lid is open and someone is connected. On battery with the lid closed, or with the battery below 20%, this program does not keep the computer from sleeping. To allow sleep on mains power too: whale login --allow-sleep"; "Certificate: expires 2027-12-24, renewed automatically before that".)
+(In English, line by line: "WhaleBridge 0.6.0"; "This device: mini (account alice)"; "State: connected to relay relay.example.com:24443"; "Background service: running (process 4242), starts automatically after login"; "Log"; "Services: ssh (tcp, private (devices of the same account use whale connect))"; "State: reachable"; "Target: 127.0.0.1:22"; "Sleep: no idle sleep while on mains power; on battery kept awake only while the lid is open and someone is connected. On battery with the lid closed, or with the battery below 20%, this program does not keep the computer from sleeping. To allow sleep on mains power too: whale login --allow-sleep"; "Certificate: expires 2027-12-24, renewed automatically before that".)
 
 The main JSON fields:
 
@@ -581,8 +583,52 @@ Since 0.5.0 a service has one more field, `direct`: how many computers are [conn
 When not logged in:
 
 ```json
-{"version":"0.5.0","enrolled":false,"online":false,"services":[],"agent":{"installed":false,"running":false,"scope":"user"},"autoUpdate":false}
+{"version":"0.6.0","enrolled":false,"online":false,"services":[],"agent":{"installed":false,"running":false,"scope":"user"},"autoUpdate":false}
 ```
+
+### whale facts
+
+```text
+whale facts [--json]
+```
+
+What this computer tells the hub about itself. It is sent when you log in, and again by the background service when something has changed. You and the hub's administrators can see it. This command only shows it: it sends nothing, and it works without being logged in.
+
+```console
+$ whale facts
+这台电脑会告诉门户的全部情况：
+  系统        macOS 27.2.1
+  系统类型    darwin
+  内核        27.2.0
+  处理器      arm64，12 个
+  内存        32 GiB
+  虚拟环境    没有发现虚拟机或容器
+  时区        Asia/Shanghai
+  时差        UTC+08:00
+  语言        zh_CN.UTF-8
+  鲸桥版本    0.6.0
+  安装方式    Homebrew
+  服务归谁    你自己的后台服务
+  服务由谁管  launchd
+  直连        允许
+  自动更新    开着
+```
+
+(In English, line by line: "Everything this computer tells the hub"; "System"; "Kind of system"; "Kernel"; "Processor: arm64, 12 of them"; "Memory"; "Virtual environment: no virtual machine or container found"; "Time zone"; "Offset from UTC"; "Language"; "WhaleBridge version"; "Installed with"; "Whose service: your own background service"; "Service kept running by"; "Direct connections: allowed"; "Automatic updates: on". A few lines of explanation follow and are left out here.)
+
+What cannot be determined is shown as `看不出来` ("cannot tell"). `--json` prints exactly what the hub is sent:
+
+| Field | Meaning |
+|---|---|
+| `system`, `release`, `kernel` | `darwin`, `linux` or `windows`; the name and version of the system as people know it; the kernel version |
+| `arch`, `cpus`, `memoryGiB` | Architecture and number of processors; memory, rounded to whole GiB |
+| `version`, `package` | The version of WhaleBridge; how it was installed: `homebrew`, `scoop`, `deb`, `rpm`, `msi`, `script` (the install script), or `file` (any other way) |
+| `scope`, `manager` | Whether the background service is a `user` or a `system` one; what keeps it running: `launchd`, `systemd`, `windows` or `none` |
+| `virtual` | `container`, `wsl`, `vm` or `none` |
+| `zone`, `offset`, `locale` | Time zone, offset from UTC, language of the interface |
+| `direct`, `update` | Direct connections and automatic updates: `on` or `off` |
+
+An empty string or 0 means that it cannot be determined. What is deliberately not sent is listed in the [security model](security.md#facts-about-this-computer).
 
 ### whale doctor
 
@@ -597,7 +643,7 @@ Checks layer by layer: the program, login, state file, certificate, background s
 
 ```console
 $ whale doctor
-✓ 程序：WhaleBridge 0.5.0 darwin arm64 go1.27.5
+✓ 程序：WhaleBridge 0.6.0 darwin arm64 go1.27.5
 ✓ 登录：已登录为 mini，门户 https://bridge.example.com
 ✓ 中继：relay.example.com:24443 可达，接受这台电脑的证书（TCP 18 ms，TLS 41 ms）
 ✓ 服务 ssh：端到端探测通过（中继 → 这台设备 → 127.0.0.1:22，19 ms），私有
@@ -701,7 +747,7 @@ whale version [--json]
 `-v` and `--version` do the same.
 
 ```json
-{"arch":"arm64","go":"go1.27.5","os":"darwin","revision":"","version":"0.5.0"}
+{"arch":"arm64","go":"go1.27.5","os":"darwin","revision":"","version":"0.6.0"}
 ```
 
 ## Environment variables

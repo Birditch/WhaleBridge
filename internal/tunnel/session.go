@@ -279,22 +279,28 @@ func acquire(ch chan struct{}) bool {
 }
 func release(ch chan struct{}) { <-ch }
 
+// Cause is why a connection ended: a word a program can tell apart, and the
+// same in operator terms.
+type Cause struct{ Code, Text string }
+
 // lapse explains a control-channel failure in operator terms.
-func lapse(e error) string {
+func lapse(e error) string { return causeOf(e).Text }
+
+func causeOf(e error) Cause {
 	var ne net.Error
 	switch {
 	case e == nil:
-		return "对端发来意外的控制字节"
+		return Cause{"garbled", "对端发来意外的控制字节"}
 	case gaveUp(e):
-		return "对端不再应答"
+		return Cause{"silent", "对端不再应答"}
 	case errors.Is(e, os.ErrDeadlineExceeded) || errors.As(e, &ne) && ne.Timeout():
-		return "心跳应答超时"
+		return Cause{"timeout", "心跳应答超时"}
 	case errors.Is(e, io.EOF), errors.Is(e, io.ErrUnexpectedEOF):
-		return "对端关闭了连接"
+		return Cause{"closed", "对端关闭了连接"}
 	case reset(e):
-		return "连接被重置"
+		return Cause{"reset", "连接被重置"}
 	case errors.Is(e, net.ErrClosed):
-		return "连接已被本端关闭"
+		return Cause{"cut", "连接已被本端关闭"}
 	}
-	return "连接中断"
+	return Cause{"broken", "连接中断"}
 }

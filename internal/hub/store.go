@@ -25,10 +25,13 @@ type hubStore struct {
 // layout is brought up to it when the hub starts, see migrate.go; one of a
 // newer layout is refused.
 //
-// The tables of plans, packs and orders (wb_accounts, wb_packs, wb_orders)
-// came after layout 2 and did not change its number: they stand beside the
-// older tables and change none of them, so a program from before them starts
-// on the same database and simply does not look at them.
+// The tables of plans, packs and orders (wb_accounts, wb_packs, wb_orders) and
+// those that help to trace a problem (wb_traffic_hours, wb_traffic_days,
+// wb_direct, wb_facts, wb_events, wb_logins) came after layout 2 and did not
+// change its number: they stand beside the older tables, so a program from
+// before them starts on the same database and simply does not look at them.
+// The same goes for the one column that was added to an older table, see
+// widen: every statement names its columns, and this one may be left out.
 const hubSchemaVersion = "2"
 
 const Schema = `
@@ -46,7 +49,8 @@ CREATE TABLE IF NOT EXISTS wb_services (id TEXT PRIMARY KEY, uid BIGINT NOT NULL
  created BIGINT NOT NULL, UNIQUE (device, name));
 CREATE TABLE IF NOT EXISTS wb_totals (route TEXT PRIMARY KEY, up BIGINT NOT NULL, down BIGINT NOT NULL, streams BIGINT NOT NULL);
 CREATE TABLE IF NOT EXISTS wb_usage (uid BIGINT NOT NULL, period TEXT NOT NULL, bytes BIGINT NOT NULL, PRIMARY KEY (uid, period));
-CREATE TABLE IF NOT EXISTS wb_audit (at BIGINT NOT NULL, uid BIGINT NOT NULL, action TEXT NOT NULL, subject TEXT NOT NULL, origin TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS wb_audit (at BIGINT NOT NULL, uid BIGINT NOT NULL, action TEXT NOT NULL, subject TEXT NOT NULL, origin TEXT NOT NULL,
+ name TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS wb_accounts (uid BIGINT PRIMARY KEY, plan TEXT NOT NULL DEFAULT '', plan_until BIGINT NOT NULL DEFAULT 0,
  own TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS wb_packs (id TEXT PRIMARY KEY, uid BIGINT NOT NULL, bytes BIGINT NOT NULL, used BIGINT NOT NULL DEFAULT 0,
@@ -54,7 +58,30 @@ CREATE TABLE IF NOT EXISTS wb_packs (id TEXT PRIMARY KEY, uid BIGINT NOT NULL, b
 CREATE TABLE IF NOT EXISTS wb_orders (id TEXT PRIMARY KEY, uid BIGINT NOT NULL, kind TEXT NOT NULL, product TEXT NOT NULL, title TEXT NOT NULL,
  months BIGINT NOT NULL, bytes BIGINT NOT NULL DEFAULT 0, days BIGINT NOT NULL DEFAULT 0, amount BIGINT NOT NULL, channel TEXT NOT NULL,
  status TEXT NOT NULL, trade TEXT NOT NULL DEFAULT '', created BIGINT NOT NULL, paid BIGINT NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS wb_traffic_hours (service TEXT NOT NULL, at BIGINT NOT NULL, uid BIGINT NOT NULL, device TEXT NOT NULL,
+ device_name TEXT NOT NULL, service_name TEXT NOT NULL, up BIGINT NOT NULL, down BIGINT NOT NULL, streams BIGINT NOT NULL,
+ direct_up BIGINT NOT NULL, direct_down BIGINT NOT NULL, PRIMARY KEY (service, at));
+CREATE TABLE IF NOT EXISTS wb_traffic_days (service TEXT NOT NULL, at BIGINT NOT NULL, uid BIGINT NOT NULL, device TEXT NOT NULL,
+ device_name TEXT NOT NULL, service_name TEXT NOT NULL, up BIGINT NOT NULL, down BIGINT NOT NULL, streams BIGINT NOT NULL,
+ direct_up BIGINT NOT NULL, direct_down BIGINT NOT NULL, PRIMARY KEY (service, at));
+CREATE TABLE IF NOT EXISTS wb_direct (service TEXT NOT NULL, boot TEXT NOT NULL, up BIGINT NOT NULL, down BIGINT NOT NULL, since BIGINT NOT NULL,
+ PRIMARY KEY (service, boot));
+CREATE TABLE IF NOT EXISTS wb_facts (device TEXT PRIMARY KEY, uid BIGINT NOT NULL, first TEXT NOT NULL, first_at BIGINT NOT NULL,
+ latest TEXT NOT NULL, latest_at BIGINT NOT NULL, enrolled_at BIGINT NOT NULL, enrolled_from TEXT NOT NULL,
+ called_at BIGINT NOT NULL, called_from TEXT NOT NULL, linked_from TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS wb_events (id TEXT PRIMARY KEY, at BIGINT NOT NULL, uid BIGINT NOT NULL, device TEXT NOT NULL, name TEXT NOT NULL,
+ kind TEXT NOT NULL, code TEXT NOT NULL, detail TEXT NOT NULL, args TEXT NOT NULL, origin TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS wb_logins (uid BIGINT PRIMARY KEY, first_at BIGINT NOT NULL, first_from TEXT NOT NULL, first_agent TEXT NOT NULL,
+ latest_at BIGINT NOT NULL, latest_from TEXT NOT NULL, latest_agent TEXT NOT NULL, count BIGINT NOT NULL,
+ joined BIGINT NOT NULL, email TEXT NOT NULL, page TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS wb_events_at ON wb_events (at);
+CREATE INDEX IF NOT EXISTS wb_events_device ON wb_events (device, at);
+CREATE INDEX IF NOT EXISTS wb_events_uid ON wb_events (uid, at);
 CREATE INDEX IF NOT EXISTS wb_audit_at ON wb_audit (at);
+CREATE INDEX IF NOT EXISTS wb_traffic_hours_at ON wb_traffic_hours (at);
+CREATE INDEX IF NOT EXISTS wb_traffic_hours_uid ON wb_traffic_hours (uid, at);
+CREATE INDEX IF NOT EXISTS wb_traffic_days_at ON wb_traffic_days (at);
+CREATE INDEX IF NOT EXISTS wb_traffic_days_uid ON wb_traffic_days (uid, at);
 CREATE INDEX IF NOT EXISTS wb_packs_uid ON wb_packs (uid);
 CREATE INDEX IF NOT EXISTS wb_orders_uid ON wb_orders (uid, created);
 CREATE INDEX IF NOT EXISTS wb_sessions_uid ON wb_sessions (uid);
@@ -135,7 +162,26 @@ func OpenStore(dsn, dir string) (*hubStore, error) {
 		s.DB.Close()
 		return nil, errors.New("门户数据库来自更新的版本，请使用对应版本的程序")
 	}
+	if s.widen() != nil {
+		s.DB.Close()
+		return nil, errHubStore
+	}
 	return s, nil
+}
+
+// widen gives the audit records of an older hub the column that names what each
+// is about. It looks first whether that is there: PostgreSQL would wait for
+// everybody who reads the table, a backup for one, even with nothing to add.
+func (s *hubStore) widen() error {
+	have := "SELECT COUNT(*) FROM pragma_table_info('wb_audit') WHERE name = 'name'"
+	if s.pg {
+		have = "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'wb_audit' AND column_name = 'name'"
+	}
+	var n int
+	if e := s.Row([]any{&n}, have); e != nil || n > 0 {
+		return e
+	}
+	return s.Exec("ALTER TABLE wb_audit ADD COLUMN name TEXT NOT NULL DEFAULT ''")
 }
 
 // q turns the ? placeholders into the numbered ones PostgreSQL wants.

@@ -37,10 +37,16 @@ func (c *hubCall) me() {
 		c.fail(errUnavailable)
 		return
 	}
-	c.json(200, map[string]any{"id": u.ID, "login": u.Login, "name": u.Name, "avatar": u.Avatar, "admin": c.cfg.admin(&u),
+	v := map[string]any{"id": u.ID, "login": u.Login, "name": u.Name, "avatar": u.Avatar, "admin": c.cfg.admin(&u),
 		"limits": limitsView(c.cfg.allowance(&u, now)), "plan": planView(c.cfg, &u, now),
 		"usage": map[string]any{"devices": devices, "services": services, "keys": keys, "bytes": used, "period": period, "spare": spare},
-		"hub":   c.cfg.Origin, "relay": c.cfg.Relay, "tunnel": c.cfg.Tunnel.Domain})
+		"hub":   c.cfg.Origin, "relay": c.cfg.Relay, "tunnel": c.cfg.Tunnel.Domain}
+	if c.key == nil {
+		// What is kept of the person is for the person. An API key is a
+		// program's, and has no use for it.
+		u.origins(v)
+	}
+	c.json(200, v)
 }
 
 func (c *hubCall) listDevices() {
@@ -57,7 +63,7 @@ func (c *hubCall) listDevices() {
 	sortDevices(list)
 	views := []any{}
 	for i := range list {
-		views = append(views, list[i].view(false, true))
+		views = append(views, list[i].profile(false, true))
 	}
 	c.json(200, map[string]any{"devices": views})
 }
@@ -78,7 +84,7 @@ func (c *hubCall) device(id string, status int) {
 		c.fail(refusal(404, "not_found", "找不到这台设备。"))
 		return
 	}
-	c.json(status, cp.view(false, true))
+	c.json(status, cp.profile(false, true))
 }
 
 func (c *hubCall) getDevice() { c.device(c.r.PathValue("id"), 200) }
@@ -102,7 +108,7 @@ func (c *hubCall) editDevice() {
 }
 
 func (c *hubCall) deleteDevice() {
-	if e := c.h.deleteDevice(c.user, c.r.PathValue("id"), c.from); e != nil {
+	if e := c.h.deleteDevice(c.user, c.r.PathValue("id"), c.means(), c.from); e != nil {
 		c.fail(e)
 		return
 	}
@@ -110,9 +116,17 @@ func (c *hubCall) deleteDevice() {
 	c.w.WriteHeader(204)
 }
 
+// means says what the caller did something to a device with.
+func (c *hubCall) means() means {
+	if c.key != nil {
+		return byKey
+	}
+	return byConsole
+}
+
 // revokeDevice takes the key of a device away and keeps its place.
 func (c *hubCall) revokeDevice() {
-	if e := c.h.revokeDevice(c.user, c.r.PathValue("id"), c.from); e != nil {
+	if e := c.h.revokeDevice(c.user, c.r.PathValue("id"), c.means(), c.from); e != nil {
 		c.fail(e)
 		return
 	}

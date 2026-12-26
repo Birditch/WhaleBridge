@@ -37,7 +37,7 @@ You need Go; the minimum version is in `go.mod`. After checking out the source:
 
 ```sh
 go build -o whale ./cmd/whale
-./whale version          # should show WhaleBridge 0.5.0
+./whale version          # should show WhaleBridge 0.6.0
 mkdir -p ~/.local/bin && mv whale ~/.local/bin/whale
 ```
 
@@ -64,7 +64,7 @@ The SHA-256 file and the program come from the same hub. It can only show that t
 curl -fsSL https://raw.githubusercontent.com/Birditch/WhaleBridge/main/install.sh | sh
 ```
 
-Add `-s -- --version v0.5.0` to choose a version. From 0.4.0 on, the script also checks the release signature with `ssh-keygen`. If the signature is wrong it does not install. If the machine has no suitable `ssh-keygen`, it says explicitly that only the SHA-256 was checked.
+Add `-s -- --version v0.6.0` to choose a version. From 0.4.0 on, the script also checks the release signature with `ssh-keygen`. If the signature is wrong it does not install. If the machine has no suitable `ssh-keygen`, it says explicitly that only the SHA-256 was checked.
 
 Environment variables the install script reads:
 
@@ -79,8 +79,8 @@ Environment variables the install script reads:
 Download the package for your architecture from [Releases](https://github.com/Birditch/WhaleBridge/releases). Suited to servers: the background service belongs to the whole machine, runs from boot, and runs as the unprivileged `whalebridge` account.
 
 ```sh
-sudo apt-get install ./whalebridge_0.5.0_amd64.deb        # Debian, Ubuntu
-sudo dnf install ./whalebridge-0.5.0-1.x86_64.rpm         # Fedora, RHEL family
+sudo apt-get install ./whalebridge_0.6.0_amd64.deb        # Debian, Ubuntu
+sudo dnf install ./whalebridge-0.6.0-1.x86_64.rpm         # Fedora, RHEL family
 sudo whale --system login
 ```
 
@@ -491,6 +491,8 @@ Normally you change settings with commands and do not need to edit `whale.yaml` 
 
 ## Privacy
 
-WhaleBridge does not analyze or store the content that passes through the tunnel, and has no telemetry. The hub stores the records it needs to run: your GitHub numeric ID, user name and avatar address; the names, versions and last online times of devices and services; traffic counters; and an audit log with source IP addresses (180 days). Which port a service points to is stored only on the device; the hub does not know it.
+WhaleBridge does not analyze or store the content that passes through the tunnel, and sends nothing to third parties. The hub stores the records it needs to run: your GitHub numeric ID, user name and avatar address; the names, versions and last online times of devices and services; how much each service carried in each hour and on each day; and an audit log with source IP addresses (180 days). Which port a service points to is stored only on the device; the hub does not know it.
+
+So that the cause can be found when something goes wrong, the hub also records: the basic facts about each computer (system, versions, processor and memory, time zone, language, how WhaleBridge was installed); when it came online, when it went offline and why (90 days); and the time, source IP address and browser of your first and your latest login on the web page. You and the hub's operator can see this; other accounts cannot. The audit log is visible to the operator only. Run `whale facts` to see exactly what this computer says; it works without being logged in. What is deliberately not collected, and the complete list, is in the [security model](security.md#8-privacy-what-is-collected-and-what-is-not).
 
 But **WhaleBridge does not provide end-to-end encryption**. Every segment is encrypted with TLS 1.3; the relay decrypts in the middle and then forwards, so the relay's operator is technically able to read the content that passes through. Protocols that do their own encryption, such as SSH and HTTPS, are not affected. For plaintext HTTP, VNC and databases without TLS, have the application encrypt by itself, or [run your own relay](self-hosting.md). The full explanation is in [Security model](security.md).

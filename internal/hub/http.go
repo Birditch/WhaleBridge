@@ -51,6 +51,15 @@ func (c *hubCall) json(status int, v any) {
 	_ = json.NewEncoder(c.w).Encode(v) // the status line has gone out; a caller that left misses the rest
 }
 
+// limited reads how many entries somebody asks for.
+func (c *hubCall) limited() int {
+	limit, _ := strconv.Atoi(c.r.URL.Query().Get("limit"))
+	if limit < 1 || limit > 500 {
+		limit = 100
+	}
+	return limit
+}
+
 func (c *hubCall) fail(e *hubError) {
 	c.json(e.Status, map[string]any{"error": map[string]string{"code": e.Code, "message": e.Text}})
 }

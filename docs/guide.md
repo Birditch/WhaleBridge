@@ -35,7 +35,7 @@
 
 ```sh
 go build -o whale ./cmd/whale
-./whale version          # 应当显示 WhaleBridge 0.5.0
+./whale version          # 应当显示 WhaleBridge 0.6.0
 mkdir -p ~/.local/bin && mv whale ~/.local/bin/whale
 ```
 
@@ -62,7 +62,7 @@ SHA-256 文件和程序来自同一个门户，它只能说明下载完整，不
 curl -fsSL https://raw.githubusercontent.com/Birditch/WhaleBridge/main/install.sh | sh
 ```
 
-加 `-s -- --version v0.5.0` 指定版本。从 0.4.0 起，脚本还会用 `ssh-keygen` 核对发布签名；签名不对就不安装，本机没有合适的 `ssh-keygen` 时会明确说明只核对了 SHA-256。
+加 `-s -- --version v0.6.0` 指定版本。从 0.4.0 起，脚本还会用 `ssh-keygen` 核对发布签名；签名不对就不安装，本机没有合适的 `ssh-keygen` 时会明确说明只核对了 SHA-256。
 
 安装脚本读取的环境变量：
 
@@ -77,8 +77,8 @@ curl -fsSL https://raw.githubusercontent.com/Birditch/WhaleBridge/main/install.s
 从 [Releases](https://github.com/Birditch/WhaleBridge/releases) 下载对应架构的包。适合服务器：后台服务属于整台机器，开机就运行，以没有特权的 `whalebridge` 账户运行。
 
 ```sh
-sudo apt-get install ./whalebridge_0.5.0_amd64.deb        # Debian、Ubuntu
-sudo dnf install ./whalebridge-0.5.0-1.x86_64.rpm         # Fedora、RHEL 系
+sudo apt-get install ./whalebridge_0.6.0_amd64.deb        # Debian、Ubuntu
+sudo dnf install ./whalebridge-0.6.0-1.x86_64.rpm         # Fedora、RHEL 系
 sudo whale --system login
 ```
 
@@ -487,6 +487,8 @@ Homebrew、deb、rpm、MSI、Scoop 安装的程序由包管理器更新，`whale
 
 ## 隐私
 
-鲸桥不分析、不保存经过隧道的内容，也没有遥测。门户保存运行所需的登记：你的 GitHub 数字 ID、用户名和头像地址，设备与服务的名字、版本和最近在线时间，流量计数，以及带来源 IP 的操作记录（180 天）。服务指向哪个端口只存在设备上，门户不知道。
+鲸桥不分析、不保存经过隧道的内容，也不向第三方发送任何东西。门户保存运行所需的登记：你的 GitHub 数字 ID、用户名和头像地址，设备与服务的名字、版本和最近在线时间，每个服务每小时、每天传了多少，以及带来源 IP 的操作记录（180 天）。服务指向哪个端口只存在设备上，门户不知道。
+
+为了出问题时查得到原因，门户另外记着：每台电脑的基本情况（系统、版本、处理器和内存、时区、语言，鲸桥是怎么装的），它什么时候上线、下线和为什么（90 天），以及你第一次和最近一次登录网页的时间、来源 IP 和浏览器。这些你自己和门户的运营者看得到，别的账号看不到；操作记录只有运营者看得到。运行 `whale facts` 可以看到这台电脑到底说了什么，不登录也能看。有意不收集的和完整的清单见[安全模型](security.md#8-隐私收集什么不收集什么)。
 
 但**鲸桥不提供端到端加密**。每一段都用 TLS 1.3 加密，中继在中间解开再转发，所以中继的运营者在技术上能读到经过的内容。SSH、HTTPS 这类自己加密的协议不受影响。明文的 HTTP、VNC、未开启 TLS 的数据库，请让应用自己加密，或者[自建中继](self-hosting.md)。完整说明见[安全模型](security.md)。

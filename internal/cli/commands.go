@@ -90,7 +90,7 @@ type verb func(ctx context.Context, args []string) error
 
 func verbs() map[string]verb {
 	return map[string]verb{
-		"login": cmdLogin, "up": cmdUp, "logout": cmdLogout, "setup": cmdSetup, "status": cmdStatus,
+		"login": cmdLogin, "up": cmdUp, "logout": cmdLogout, "setup": cmdSetup, "status": cmdStatus, "facts": cmdFacts,
 		"start": cmdStart, "stop": cmdStop, "down": cmdStop, "restart": cmdRestart, "logs": cmdLogs,
 		"doctor": cmdDoctor, "netcheck": cmdNetcheck, "ping": cmdPing, "connect": cmdConnect, "pair": cmdPair,
 		"uninstall": cmdUninstall,

@@ -89,7 +89,7 @@ Create this kind of key only when needed, set an expiry, and delete it after use
 
 ### 5.4 The hub's web pages: sessions, CSRF, XSS
 
-- Login is by GitHub OAuth only (with PKCE and state). The session cookie has the `__Host-` prefix, `HttpOnly`, `Secure` and `SameSite=Lax`, and is valid for 30 days.
+- Login is by GitHub OAuth only (with PKCE and state). The hub names its callback address in the request; while it is moving to another domain (`aliases` is set in `hub.yaml`) it names none, and where a person comes back to is decided by the one address registered in the OAuth App. State and PKCE apply as before: only the browser that began a sign-in can finish it. The session cookie has the `__Host-` prefix, `HttpOnly`, `Secure` and `SameSite=Lax`, and is valid for 30 days.
 - Requests that change state must carry the `X-Whale-Hub: 1` header, and `Origin` must be the hub itself; cross-site requests are refused.
 - The pages do not insert data returned by the API as HTML; device names, service names and so on are all handled as text.
 
@@ -197,8 +197,9 @@ so that another QUIC connection is not mistaken for this one.
 
 **What the relay does not control.** The data on a direct connection does not pass through its hands, so:
 
-- **It is not counted as traffic, does not count towards the quota, is not rate-limited, and does not take up any of the limit on simultaneous connections.** The usage the operator sees is only the part through the relay. The number of direct connections can be seen (in the console, and as
-  `whalebridge_direct_connections` in `/metrics`); how much went through them cannot.
+- **It is not counted as usage, does not count towards the quota, is not rate-limited, and does not take up any of the limit on simultaneous connections.** The relay sees how many direct connections there are (in the console, and as
+  `whalebridge_direct_connections` in `/metrics`). It does not see how many bytes went through them; the computer that provides the service tells the hub:
+  only the number of bytes up and down for each service, not the content, and not who was on the other side. The hub cannot check that number, so it is listed separately, for information, and is not used for the quota.
 - One route has at most 16 pairs connected directly at the same time.
 - The relay's operator cannot read the content on a direct connection. This is not a guarantee of secrecy from the operator: the operator also holds the CA that issues the certificates, and can issue a certificate to themselves,
   arrange a direct connection and stand in the middle. It is the same level of trust as "the operator can read plaintext that goes through the relay"; direct connections make it neither stronger nor weaker.
@@ -236,7 +237,7 @@ so that another QUIC connection is not mistaken for this one.
 - By default a target can only be a loopback address of the local machine.
 - The background service runs as the current user or as an unprivileged service account; it does not stay resident as root / Administrator.
 - The installers and packages do not modify the firewall, and do not turn off Gatekeeper, antivirus software or PowerShell's security mechanisms.
-- There is no telemetry.
+- There are no usage statistics, and nothing is sent to third parties. A device tells the hub it logs in to the basic facts about the computer; there is no switch for this, see [section 8](#facts-about-this-computer).
 
 ## 8. Privacy: what is collected and what is not
 
@@ -249,16 +250,48 @@ so that another QUIC connection is not mistaken for this one.
 | GitHub numeric ID, username, display name, avatar address | Identifying the account | As long as the account exists |
 | Devices: name, system and architecture, program version, public key fingerprint, time of creation and time last online | Device management | As long as the device exists |
 | Services: name, protocol, way of access, allow list, whether paused | Authorisation | As long as the service exists |
-| Usage: bytes up and down and number of connections per route, monthly total per account | Quota and statistics | Merged into the site-wide total after the route is deleted |
-| Audit log: who did what and when, source IP | Auditing | 180 days |
+| Usage: total bytes and number of connections per route, monthly total per account | Quota and statistics | The totals of a route are merged into the site-wide total after it is deleted; monthly totals for 13 months |
+| Traffic over time: bytes and number of connections of each service in each hour and on each day, and the bytes on direct connections that the device reports | Seeing where and when traffic is used | By the hour for 35 days, by the day for 400 days. Not deleted earlier when the service or device is removed |
+| Facts about the computer: see below | Finding the cause when something goes wrong | As long as the device exists |
+| Device events: when it logged in, came online, went offline and why, changed version, changed source IP, renewed its certificate, was revoked or removed; when the account used up its traffic for the month | The same | 90 days. Not deleted earlier when the device is removed |
+| Logins: time, source IP and browser (at most 200 characters) of the first and the latest login on the web page, and how many there were; when the GitHub account was created, its public email and its home page | Telling whether it is really you, and being able to reach you | As long as the account exists |
+| Plan, traffic packs and orders; limits the operator set for the account alone, and the operator's note | Deciding how much may be used, and what was sold | As long as the account exists |
+| Audit log: who did what to what and when, what that was called at the time, source IP | Auditing | 180 days. Not deleted earlier when the device, service or key is removed |
 
-**Not stored:** the target addresses of services (only on the device), which paths visitors accessed, the content of requests and responses, DNS queries.
+**Not stored:** the target addresses of services (only on the device), who the visitors are and which paths they accessed, the content of requests and responses, DNS queries.
+
+### Facts about this computer
+
+`whale login` tells the hub the basic facts about this computer, and a line says so before they are sent. When one of them changes later, the background service says it again when it reconciles with the hub.
+**There is no way to log in without sending them.** To see exactly what is sent, run `whale facts`: what it shows is the very thing that is sent, and it works without being logged in. This is all of it:
+
+| What is said | Example |
+|---|---|
+| System, version of the system, version of the kernel | macOS 27.2.1; Debian GNU/Linux 13 (trixie) |
+| Architecture and number of processors, memory in GiB (rounded) | arm64, 12, 32 GiB |
+| Whether it is a container, WSL or a virtual machine | Only files and settings in which the system says so itself are looked at; when they do not tell, it is said that none was found |
+| Time zone, offset from UTC, language of the interface | Asia/Shanghai, +08:00, zh_CN.UTF-8 |
+| Version of WhaleBridge, what it was installed with, whose the background service is and what keeps it running | 0.6.0, homebrew, the current user, launchd |
+| Whether direct connections and automatic updates are on | |
+
+**Deliberately not collected:** hardware serial numbers and hardware identifiers, addresses of network cards, user names of the system, the home directory or any other path, names of Wi-Fi networks, which programs are installed or running, the precise location.
+Two things to keep in mind: the name of the device in the account is by default the name of the computer; if you do not want that, add `--name` when you log in. And a source IP address gives away the rough region: the hub records the address at enrolment, the one of the latest status query, and changes of the address.
+
+What was said first is kept beside what is true now, so that "what was it like in the beginning" can be answered. When another machine takes over the device, the current facts are replaced by what the new machine says.
+
+**Who can see it.** You: the account, this month's usage and the logins are at `/api/v1/me`; devices, services and the facts about the computers at `/api/v1/devices`; device events and when the traffic ran out at `/api/v1/events` (also those of devices you have removed); traffic over time at `/api/v1/traffic`; plan, traffic packs and the latest 20 orders at `/api/v1/billing`. The source IP addresses of logins and the email are shown only after you have logged in on the web page yourself, not to a program that holds an API key.
+**Some things you cannot see yourself, only the hub's operator can:** the audit log, the note the operator may have written about your account, and the monthly totals of earlier months. To learn what they say, ask the operator.
+The hub's operator: can see this for all accounts, and can export what there is about one account to a file; the export is recorded in the audit log, and the file contains no `link` addresses, keys or sessions.
+When somebody complains about an address, the operator can use that address to find which service of which account it belongs to. It does not work the other way round: the account does not show its `link` addresses.
+Other accounts cannot see it. Another device of the same account sees only the name of the device, its system, whether it is online, and its services, and none of the above.
+
+No additional permission is asked for at GitHub: the email is there only if you have made it public on GitHub. The latest login counts: once you have made it private, it is gone here too after your next login.
 
 **Logs:** only the ids of routes and devices appear. Source addresses, keys, fingerprints and transferred content do not appear (the source IP in the audit log is in the database, not in
 the runtime log).
 
-**Requests a device sends to the hub:** querying state, renewal, reconciliation, checking for updates. The request headers carry the program version (`User-Agent: whale/<version>`).
-Apart from this nothing is reported, and there is no optional telemetry switch either, because there is no telemetry.
+**Requests a device sends to the hub:** login and enrolment, querying state, renewal, reconciliation, checking for updates. The request headers carry the program version (`User-Agent: whale/<version>`).
+The facts about the computer and the number of bytes on direct connections travel with two of these, enrolment and querying state; there is no request of their own. They go only to the hub you logged in to, not through any third party, and there are no usage statistics.
 
 The statistics on the public home page are site-wide totals only and contain no figures for any individual account.
 

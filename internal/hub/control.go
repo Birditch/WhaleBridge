@@ -165,7 +165,6 @@ func (h *Hub) Settle(g *tunnel.Engine, final bool) {
 		return
 	}
 	now := time.Now().UTC()
-	period := now.Format("2006-01")
 	cfg, at := h.Cfg.Load(), now
 	var closing []int64 // accounts that have just used up their month
 	type glimpse struct {
@@ -173,15 +172,16 @@ func (h *Hub) Settle(g *tunnel.Engine, final bool) {
 	}
 	var online []glimpse
 	h.Mu.Lock()
-	if period != h.Period {
-		h.Period, h.Usage, h.Owed, h.capped = period, map[int64]int64{}, map[int64]bool{}, map[int64]bool{}
-	}
+	period := h.turn(now)
 	for _, t := range g.Tunnels() {
 		now, mark := counters(t), h.marks[t]
 		if now != mark {
 			gain := hubCount{now.up - mark.up, now.down - mark.down, now.streams - mark.streams}
 			h.totals[t.Name] = h.totals[t.Name].plus(gain)
 			h.dirty[t.Name] = true
+			if who, ok := h.booked(g, t.Name); ok {
+				h.book(t.Name, who, moved{hubCount: gain}, at)
+			}
 			if s := h.Services[t.Name]; s != nil && gain.up+gain.down > 0 {
 				before := h.Usage[s.User]
 				h.Usage[s.User] = before + gain.up + gain.down
@@ -214,12 +214,16 @@ func (h *Hub) Settle(g *tunnel.Engine, final bool) {
 			if st := t.Snapshot(); st.Online && (time.Since(d.Seen) > 10*time.Minute || st.Version != "" && (st.Version != d.Version || st.Platform != d.Platform)) {
 				d.Seen = time.Now().UTC().Truncate(time.Second)
 				if st.Version != "" {
+					if d.Version != "" && d.Version != st.Version {
+						h.happened(d, saidVersion(d.Version, st.Version), "")
+					}
 					d.Version, d.Platform = st.Version, st.Platform
 				}
 				online = append(online, glimpse{d.ID, d.Platform, d.Version})
 			}
 		}
 	}
+	h.noteQuotas()
 	pending := map[string]hubCount{}
 	for route := range h.dirty {
 		pending[route] = h.totals[route]
@@ -275,6 +279,9 @@ func (h *Hub) Settle(g *tunnel.Engine, final bool) {
 		delete(h.spent, id)
 		h.Mu.Unlock()
 	}
+	h.keepTraffic(now)
+	h.keepFacts()
+	h.keepEvents()
 	for _, d := range online {
 		// When a device was last seen is for display. A round that misses it
 		// is made up for by the next.
@@ -288,6 +295,15 @@ func (h *Hub) Settle(g *tunnel.Engine, final bool) {
 			h.svc.Journal.Add("warn", "", "", "quota_reached", fmt.Sprintf("有 %d 个账号用完了本月的流量额度：它们的服务到下个月之前不再转发，设备的登记保留", len(closing)))
 		}
 	}
+}
+
+// turn begins a new month's count when one has begun, and returns the month it
+// is. The caller holds mu.
+func (h *Hub) turn(now time.Time) string {
+	if period := now.UTC().Format("2006-01"); period != h.Period {
+		h.Period, h.Usage, h.Owed, h.capped = period, map[int64]int64{}, map[int64]bool{}, map[int64]bool{}
+	}
+	return h.Period
 }
 
 // traffic is a route's total including what its live tunnel has not yet had
@@ -304,15 +320,21 @@ func (h *Hub) traffic(route string, t *tunnel.Tunnel) hubCount {
 // retire folds the totals of a removed route into the site-wide remainder, so
 // the public sums never go down. What it moved since the last round of settle
 // is still its account's: removing a service is no way around the quota.
-func (h *Hub) retire(uid int64, route string, t *tunnel.Tunnel) {
+func (h *Hub) retire(who holder, route string, t *tunnel.Tunnel) {
 	h.Mu.Lock()
+	now := time.Now().UTC()
+	h.turn(now)
 	c, counted := h.traffic(route, t), h.totals[route]
-	if gain := c.up + c.down - counted.up - counted.down; gain > 0 {
-		h.Usage[uid] += gain
-		h.Owed[uid] = true
+	gain := hubCount{c.up - counted.up, c.down - counted.down, c.streams - counted.streams}
+	h.book(route, who, moved{hubCount: gain}, now)
+	h.renamed(route, who)
+	if n := gain.up + gain.down; n > 0 {
+		h.Usage[who.uid] += n
+		h.Owed[who.uid] = true
 	}
 	delete(h.totals, route)
 	delete(h.dirty, route)
+	delete(h.reports, route)
 	if t != nil {
 		delete(h.marks, t)
 	}

@@ -162,6 +162,41 @@ func Packaging() string {
 	return PackagerOf(exe)
 }
 
+// InstalledBy is how the running program got where it is: by the package
+// manager that owns it, by the install script, whose own directory it is in,
+// or as a file somebody put there.
+func InstalledBy() string {
+	if by := Packaging(); by != "" {
+		return by
+	}
+	exe, e := Executable()
+	if e != nil {
+		return "file"
+	}
+	if real, e := filepath.EvalSymlinks(exe); e == nil {
+		exe = real
+	}
+	home, _ := os.UserHomeDir()
+	if ours := installDirs(home)[0]; home != "" && filepath.Dir(exe) == ours {
+		return "script"
+	}
+	return "file"
+}
+
+// KeptBy names what starts the background service again when it ends, "none"
+// where nothing does.
+func KeptBy() string {
+	switch {
+	case Manager == "darwin":
+		return "launchd"
+	case Manager == "linux" && Exists("/run/systemd/system"): // where systemd says it is what runs the system
+		return "systemd"
+	case Manager == "windows" && SystemScope():
+		return "windows"
+	}
+	return "none"
+}
+
 // UpgradeWith says how a program that a package manager owns is brought up to
 // date.
 func UpgradeWith(packager string) string {

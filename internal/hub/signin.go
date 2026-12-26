@@ -423,7 +423,7 @@ func (c *hubCall) cliApprove() {
 	if in.Allow {
 		action = "cli.approve"
 	}
-	h.Audit(c.user.ID, action, g.name, c.from)
+	h.Audit(c.user.ID, action, g.name, "", c.from)
 	c.w.WriteHeader(204)
 }
 
@@ -510,6 +510,8 @@ func (c *hubCall) enroll() {
 		Replace  bool   `json:"replace"`
 		Unique   bool   `json:"unique"`
 		Resume   string `json:"resume"`
+		// What the machine says of itself. A whale from before that does not.
+		Facts hubapi.Facts `json:"facts"`
 	}
 	if !c.body(&in) {
 		return
@@ -532,6 +534,7 @@ func (c *hubCall) enroll() {
 		// a new place of its own, or exactly the one they were shown.
 		ask = enrolAsk{name: t.name, csr: in.CSR, platform: in.Platform, version: in.Version, approved: true, unique: !t.named, place: t.place, replace: t.replace}
 	}
+	ask.facts = in.Facts
 	d, cert, e := h.enrol(c.user, ask, c.from)
 	if e != nil {
 		c.fail(e)

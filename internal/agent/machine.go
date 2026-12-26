@@ -151,6 +151,7 @@ type DeviceSeen struct {
 	Version  string        `json:"version"`
 	Platform string        `json:"platform"`
 	Services []ServiceSeen `json:"services"`
+	Facts    *hubapi.Facts `json:"facts,omitempty"` // what it said of itself; only of the device that asks
 }
 
 type StatusSeen struct {
@@ -181,9 +182,15 @@ type StatusSeen struct {
 	} `json:"plan"`
 }
 
+// Status asks the hub what it has of this computer.
 func (m *Machine) Status(ctx context.Context) (*StatusSeen, error) {
+	return m.Report(ctx, hubapi.StatusReport{})
+}
+
+// Report is Status with what the service has to tell the hub on the way.
+func (m *Machine) Report(ctx context.Context, r hubapi.StatusReport) (*StatusSeen, error) {
 	v := &StatusSeen{}
-	if e := m.Call(ctx, "/api/v1/device/status", nil, v); e != nil {
+	if e := m.Call(ctx, "/api/v1/device/status", r, v); e != nil {
 		return nil, e
 	}
 	return v, nil
@@ -192,7 +199,8 @@ func (m *Machine) Status(ctx context.Context) (*StatusSeen, error) {
 // Reaches reports whether the hub at an address is the one this computer
 // belongs to: it has to know the computer by the key it has here, and name
 // that address as its own. What a hub says about having moved is taken up
-// only after this.
+// only after this. Until then whoever answers there may be anyone, so the
+// question is the bare one: Status, never Report.
 func (m *Machine) Reaches(ctx context.Context, address string) bool {
 	at, e := NewPortal(address)
 	if e != nil || at.Base != address {

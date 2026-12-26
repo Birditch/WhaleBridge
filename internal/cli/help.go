@@ -20,6 +20,7 @@ var guides = map[string]guide{
 	"logout":    {"logout [--force]", "退出登录：吊销这台电脑的密钥，设备和服务留在账号里", "本机只删除密钥。各个服务接到哪里的设置留着，重新 whale login 之后接着用。\n要把设备从账号里彻底移除并清理本机，用 whale uninstall。"},
 	"setup":     {"setup", "一步一步完成登录和第一个服务", ""},
 	"status":    {"status [--json]", "这台设备和它提供的服务现在怎么样", "状态取自门户：它反映的是中继实际看到的情况，而不只是本机进程是否在运行。"},
+	"facts":     {"facts [--json]", "这台电脑会告诉门户哪些关于它自己的情况", "登录时发送，以后有变化时由后台服务再发，用来在出问题时查原因。这条命令只是显示，不发送任何东西，没有登录也能用。\n--json 输出的就是发给门户的那一份。"},
 	"doctor":    {"doctor [--json]", "逐层检查：后台服务、登录、门户、中继、每个服务的目标和端到端通路", "有一项不通过时退出状态非 0。给手工配置的接入端用：whale doctor -config <文件>"},
 	"netcheck":  {"netcheck [--json]", "检查这台电脑到门户和中继的网络：DNS、TCP、TLS、时钟、IPv4/IPv6", "不需要登录。登录后还会用这台电脑的证书和中继握手一次。"},
 	"ping":      {"ping <服务> [-c 次数] [--json]", "端到端探测一个服务：经过中继、对方设备，直到它的目标端口", "服务可以写名字、设备名/名字，或服务 ID。探测不传输任何业务数据。\n对自己提供的服务，由中继发起探测；对别的设备提供的服务，从这台电脑发起，和 whale connect 走同一条路。"},
@@ -65,7 +66,7 @@ var groups = []struct {
 	{"访问", []string{"connect", "ping", "pair"}},
 	{"设备", []string{"device list", "device info", "device rename", "device revoke"}},
 	{"后台服务", []string{"start", "stop", "restart", "logs", "status"}},
-	{"诊断", []string{"doctor", "netcheck", "relay list", "relay status"}},
+	{"诊断", []string{"doctor", "netcheck", "facts", "relay list", "relay status"}},
 	{"维护", []string{"update", "uninstall", "version"}},
 }
 

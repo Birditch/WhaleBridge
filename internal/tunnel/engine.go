@@ -276,6 +276,13 @@ type directory interface {
 	Streams(route string) int
 	// Rate caps the bytes per second of one stream, 0 for the relay's own rate.
 	Rate(route string) int64
+	// Came tells that a device has connected on the route it says it is there
+	// on, from which address, and whether it did so while the relay still held
+	// a connection of it. Went tells that it is gone, and why as far as the
+	// relay can say. Both are called by the goroutine that serves the
+	// connection, and must not keep it waiting.
+	Came(route, remote string, again bool)
+	Went(route string, why Cause)
 }
 
 // tracked is a relay-bound TCP connection that removes itself from the

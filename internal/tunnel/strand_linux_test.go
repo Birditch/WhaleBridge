@@ -191,7 +191,7 @@ func TestKernelGivesUpASilentPresence(t *testing.T) {
 	if !errors.Is(e, syscall.ETIMEDOUT) || after < 4500*time.Millisecond || after > 7500*time.Millisecond {
 		t.Fatalf("静默的监测连接在 %v 以 %v 结束", after, e)
 	}
-	if why := lapse(e); why != "对端不再应答" {
+	if why := causeOf(e); why != (Cause{"silent", "对端不再应答"}) {
 		t.Fatalf("原因写成了 %q", why)
 	}
 	t.Logf("静默的监测连接在 %.1fs 由内核结束：%v", after.Seconds(), e)
