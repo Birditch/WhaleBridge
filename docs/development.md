@@ -131,7 +131,7 @@ WHALEBRIDGE_TEST_POSTGRES_PASSWORD=wbtest-only go test -count=1 ./internal/integ
 docker compose -p wbtest-pg -f scripts/compose.test-postgres.yaml down
 ```
 
-**测试会删掉它连到的数据库里门户的表**（名字以 `wb_` 开头的那 11 张），不要指向别的库。端口冲突时设 `WBTEST_PG_PORT`，连接串里的端口一起改。所有测试共用这一个库，一个接一个地跑，所以不要给这个包里的测试加 `t.Parallel()`。模拟数据库写不进去的那一个测试用的是 SQLite 的只读开关，在 PostgreSQL 上会跳过；其余的，包括从 0.3 转换数据库的那几个，两种数据库上都跑。
+**测试会删掉它连到的数据库里门户的表**（名字以 `wb_` 开头的那 14 张），不要指向别的库。端口冲突时设 `WBTEST_PG_PORT`，连接串里的端口一起改。所有测试共用这一个库，一个接一个地跑，所以不要给这个包里的测试加 `t.Parallel()`。模拟数据库写不进去的那一个测试用的是 SQLite 的只读开关，在 PostgreSQL 上会跳过；其余的，包括从 0.3 转换数据库的那几个，两种数据库上都跑。
 
 只能在 Linux 上跑的测试，先交叉编译成一个程序再放进容器：
 
