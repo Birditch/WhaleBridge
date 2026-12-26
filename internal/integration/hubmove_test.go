@@ -63,10 +63,18 @@ func TestFormerAddressStillServesComputers(t *testing.T) {
 	refused(t, e, 401, "unverified")
 
 	// Listed as an address it had, the old one answers, and says where the
-	// hub is now.
-	r.moved(after, before)
-	if v := r.seen(m); v.Hub != after || v.Device.ID != m.State.Device.ID || len(v.Device.Services) != 1 {
-		t.Fatalf("老地址上应当照常回答，并说出新地址：%+v", v)
+	// hub is now. The list is read while the hub runs, as it is on a start.
+	for _, list := range []func(...string){
+		func(former ...string) { r.reconfigure(func(c *hub.Config) { c.Aliases = former }) },
+		func(former ...string) { r.moved(after, former...) },
+	} {
+		list(before)
+		if v := r.seen(m); v.Hub != after || v.Device.ID != m.State.Device.ID || len(v.Device.Services) != 1 {
+			t.Fatalf("老地址上应当照常回答，并说出新地址：%+v", v)
+		}
+		list()
+		_, e = m.Status(context.Background())
+		refused(t, e, 401, "unverified")
 	}
 }
 
@@ -317,7 +325,46 @@ func TestSigningInAtTheFormerAddress(t *testing.T) {
 	if m := mustOpen(t, dir); m.State.Hub != after || m.State.Device.ID != id {
 		t.Fatalf("应当是同一台设备，换到了新地址：%+v", m.State)
 	}
+	// So it is once the old address is gone for good, which a computer that
+	// was away all the while comes back to: the hub no longer takes what is
+	// signed for that address, or nothing answers there at all. Named the
+	// new address by its owner, the computer is found there and goes on.
+	back := func(to string) {
+		t.Helper()
+		must(t, agent.Amend(dir, func(s *agent.LocalState) (bool, error) {
+			s.Hub = to
+			return true, nil
+		}))
+	}
+	r.moved(after)
+	for _, gone := range []string{before, "http://localhost:9"} {
+		back(gone)
+		if _, e := mustOpen(t, dir).Status(context.Background()); e == nil {
+			t.Fatalf("%s 上不应再有回答", gone)
+		}
+		// Not to any address that claims it: it has to be known there by its key.
+		if _, e := agent.Login(context.Background(), agent.LoginOptions{Hub: "http://localhost:10", Foreground: true, Say: d.say}); e == nil || !strings.Contains(e.Error(), "已经登记在 "+gone) {
+			t.Fatalf("老地址 %s 没了之后，没有这台电脑的地方仍应被拒绝：%v", gone, e)
+		}
+		if _, e := agent.Login(context.Background(), agent.LoginOptions{Hub: after, Foreground: true, Say: d.say}); e != nil {
+			t.Fatalf("老地址 %s 没了之后用新地址登录：%v", gone, e)
+		}
+		if m := mustOpen(t, dir); m.State.Hub != after || m.State.Device.ID != id {
+			t.Fatalf("老地址 %s 没了之后应当接回同一台设备：%+v", gone, m.State)
+		}
+	}
 	if n := len(r.devicesOf(alice)); n != 1 {
 		t.Fatalf("账号里应当还是一台设备，有 %d 台", n)
+	}
+	// A hub that answers, and turns the computer away for a reason of its
+	// own, has not gone anywhere: no other address takes its place.
+	if code := r.do(alice, "DELETE", "/api/v1/devices/"+id+"/key", nil, nil); code != 204 {
+		t.Fatalf("在控制台里让这台电脑退出登录返回 %d", code)
+	}
+	if _, e := mustOpen(t, dir).Status(context.Background()); agent.ReasonOf(e) != "device_revoked" {
+		t.Fatalf("门户应当说这台电脑的密钥已经作废：%v", e)
+	}
+	if _, e := agent.Login(context.Background(), agent.LoginOptions{Hub: claims.URL, Foreground: true, Say: d.say}); e == nil || !strings.Contains(e.Error(), "已经登记在 "+after) {
+		t.Fatalf("门户还在、只是不认这把密钥时，别的地址应当被拒绝：%v", e)
 	}
 }

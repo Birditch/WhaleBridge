@@ -196,12 +196,20 @@ func (m *Machine) Reaches(ctx context.Context, address string) bool {
 	return e == nil && v.Device.ID == m.State.Device.ID && v.Hub == address
 }
 
-// Follow goes with the hub when it has moved to the address given: the hub
-// this computer knows has to say so, and the computer has to be found there.
-// The enrolment stays the one it was. It reports whether the computer now
-// asks at that address.
+// Follow goes with the hub to the address given, when that is where it has
+// moved: the hub this computer knows says so, and the computer is found
+// there. A hub that can no longer be asked, or no longer takes this
+// computer's requests as made for it, says nothing either way; then the
+// person naming the address is what there is to go by, and the computer
+// still has to be found there. A hub that answers from somewhere else is
+// believed over any address that claims the computer. The enrolment stays
+// the one it was. It reports whether the computer now asks at that address.
 func (m *Machine) Follow(ctx context.Context, address string) bool {
-	if v, e := m.Status(ctx); e != nil || v.Hub != address || !m.Reaches(ctx, address) {
+	v, e := m.Status(ctx)
+	if why := ReasonOf(e); e == nil && v.Hub != address || e != nil && why != "unreachable" && why != "unverified" {
+		return false
+	}
+	if !m.Reaches(ctx, address) {
 		return false
 	}
 	was, moved := m.State, false
