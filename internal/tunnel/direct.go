@@ -623,6 +623,17 @@ func (g *Engine) meet(t *Tunnel, c *tls.Conn) {
 	if direct.Read(c, &offer) != nil || len(offer.Secret) != direct.SecretSize {
 		return
 	}
+	// A connection nothing could be carried on is not made. The two ends
+	// have to mean the same by the route, streams or datagrams, and a route
+	// of datagrams has to have room for the flows of one access side more.
+	// Said in so many words, the access side leaves it at that for a while;
+	// a meeting that merely broke off it would ask for again at once.
+	var session [datagram.SessionSize]byte
+	flows := len(offer.Session) == datagram.SessionSize
+	if copy(session[:], offer.Session); flows != t.Datagrams() || flows && !t.seatable(session) {
+		_ = direct.Write(c, direct.Answer{No: true})
+		return
+	}
 	at, after := g.whereabouts(c, ep, local, seen)
 	if direct.Write(c, direct.Answer{At: at}) != nil {
 		return
@@ -658,17 +669,17 @@ func (g *Engine) meet(t *Tunnel, c *tls.Conn) {
 		t.Mu.Unlock()
 	}()
 	t.note("info", name, "direct_up", fmt.Sprintf("已与这个接入身份直连（%s），它的连接不再经过中继", where(s.Near())))
-	if t.Datagrams() {
+	if flows {
 		// The flows are the ones it has through the relay: the same session,
 		// one more way to and from them, and the better one.
-		var session [datagram.SessionSize]byte
-		if len(offer.Session) == datagram.SessionSize {
-			copy(session[:], offer.Session)
-			if tb, leave := t.seat(session, l, rankDirect); tb != nil {
-				defer leave()
-				go l.receive(&t.directUp, tb.Receive)
-			}
+		tb, leave := t.seat(session, l, rankDirect)
+		if tb == nil {
+			// The room there was a moment ago is taken. A connection that
+			// stayed would swallow every datagram sent into it.
+			return
 		}
+		defer leave()
+		go l.receive(&t.directUp, tb.Receive)
 	} else {
 		go g.answerDirect(l)
 	}
@@ -936,6 +947,9 @@ func (g *Engine) meetOnce(t *Tunnel) (meetEnd, byte) {
 	after()
 	if direct.Read(c, &answer) != nil {
 		return meetFailed, 0
+	}
+	if answer.No {
+		return meetRefused, wire.WhyNoMeet
 	}
 	aims := func(told []string) []netip.AddrPort { return reachable(ep.Usable(told, loopback)) }
 	gone := g.leaseGone(c, func(late []string) { ep.Aim(aims(late)) })

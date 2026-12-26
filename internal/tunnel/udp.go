@@ -236,6 +236,21 @@ func (t *Tunnel) seat(session [datagram.SessionSize]byte, c datagram.Carrier, ra
 	return tb, tb.Join(c, rank)
 }
 
+// seatable reports whether seat would find room for the session now.
+func (t *Tunnel) seatable(session [datagram.SessionSize]byte) bool {
+	t.Mu.Lock()
+	defer t.Mu.Unlock()
+	if t.tables[session] != nil || len(t.tables) < sessionsMost {
+		return true
+	}
+	for _, tb := range t.tables {
+		if _, vacant := tb.Vacant(); vacant {
+			return true
+		}
+	}
+	return false
+}
+
 // reapLocked closes the sessions nothing has carried to for longer than
 // linger and reports whether there was one. The caller holds the lock.
 func (t *Tunnel) reapLocked(linger time.Duration) (any bool) {

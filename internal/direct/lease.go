@@ -43,6 +43,9 @@ type Offer struct {
 type Answer struct {
 	// At is where the device's socket can be reached.
 	At []string `json:"at"`
+	// No says that the device will not meet after all: what the offer asks
+	// for is not something it can carry on a connection of its own.
+	No bool `json:"no,omitempty"`
 }
 
 // More is what either end adds to its offer or its answer: addresses it has

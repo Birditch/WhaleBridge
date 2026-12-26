@@ -1119,6 +1119,72 @@ func TestNoPathIsFoundOutOnceAndSaid(t *testing.T) {
 	}
 }
 
+// A device does not make a direct connection it could carry nothing on. The
+// two ends have to mean the same by the route: here the device's carries
+// datagrams and the access side asks for streams. The device says no, and
+// the access side leaves it at that.
+func TestDeviceDeclinesAMeetingItCouldCarryNothingOn(t *testing.T) {
+	l := packets(t, datagram.Ages{}, func(role string, c *Config) {
+		c.Direct = ""
+		if role == "access" {
+			c.Routes[0].Proto = ""
+		}
+	})
+	access := l.access.Engine().ByRoute["game"]
+	within(t, 10*time.Second, "设备回绝了约见", func() bool { return access.Snapshot().DirectState == "off" })
+	if access.direct.Load() != nil || logged(l.access, "direct_up") || logged(l.device, "direct_up") {
+		t.Fatal("两端对这条线路的理解不一致时不应当建立直连")
+	}
+	if n := count(l.relay, "meet"); n != 1 {
+		t.Fatalf("设备回绝之后不应当马上再约，中继安排了 %d 次", n)
+	}
+}
+
+type sink struct{}
+
+func (sink) Send([]byte) bool { return true }
+
+// A route of datagrams keeps the flows of so many access sides. One more is
+// seated when one of them has nothing carrying to it any more, and not
+// otherwise: the device says so before a direct connection is made for it.
+func TestSeats(t *testing.T) {
+	l := packets(t, datagram.Ages{}, nil)
+	g := NewEngine(loadTest(t, l.path("device")))
+	defer g.Stop(false)
+	rt := g.ByRoute["game"]
+	session := func(i int) (id [datagram.SessionSize]byte) {
+		id[0], id[1] = byte(i), byte(i>>8)
+		return id
+	}
+	var leave func()
+	for i := range sessionsMost {
+		if !rt.seatable(session(i)) {
+			t.Fatalf("第 %d 个会话应当有位置", i+1)
+		}
+		tb, out := rt.seat(session(i), sink{}, rankRelay)
+		if tb == nil {
+			t.Fatalf("第 %d 个会话应当入座", i+1)
+		}
+		leave = out
+	}
+	if rt.seatable(session(sessionsMost)) {
+		t.Fatal("满了之后不应当还有位置")
+	}
+	if tb, _ := rt.seat(session(sessionsMost), sink{}, rankDirect); tb != nil {
+		t.Fatal("满了之后不应当还能入座")
+	}
+	if !rt.seatable(session(0)) {
+		t.Fatal("已经在座的会话多一条路不占位置")
+	}
+	leave()
+	if !rt.seatable(session(sessionsMost)) {
+		t.Fatal("有一个会话没有路了，应当腾得出位置")
+	}
+	if tb, _ := rt.seat(session(sessionsMost), sink{}, rankDirect); tb == nil {
+		t.Fatal("腾出位置之后应当能入座")
+	}
+}
+
 // The wait for a meeting comes out of the time a local connection has to get
 // its go-ahead, and never uses it up: where that time is short, a connection
 // made while two ends look for each other still gets through the relay.
