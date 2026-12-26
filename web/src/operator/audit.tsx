@@ -12,16 +12,13 @@ export function auditActionOf(action: string, locale: Locale = DEFAULT_LOCALE): 
 }
 
 /** A name, and under it the number it goes by in the records, which stays the same when the name changes. */
-const Named = ({ name, id, href }: { name: string | undefined; id: string; href?: string }) => {
+const Named = ({ name, id, href, more }: { name: string | undefined; id: string; href?: string; more?: string | undefined }) => {
   const shown = name || <code>{id}</code>
   return (
     <>
       {href ? <a href={href}>{shown}</a> : shown}
-      {name && (
-        <small>
-          <code>{id}</code>
-        </small>
-      )}
+      {more && ' · ' + more}
+      {name && <small className="mono">{id}</small>}
     </>
   )
 }
@@ -39,12 +36,7 @@ export function Subject({ e, who, devices = [] }: {
   const a = aboutOf(e.action, e.subject)
   switch (a.what) {
     case 'account':
-      return (
-        <>
-          <Named name={e.name || who(a.id)} id={'ID ' + a.id} href={toAccount(a.id)} />
-          {a.bytes && size(a.bytes)}
-        </>
-      )
+      return <Named name={e.name || who(a.id)} id={'ID ' + a.id} href={toAccount(a.id)} more={a.bytes ? size(a.bytes) : undefined} />
     case 'device':
       return <Named name={e.name || devices.find((d) => d.id === a.id)?.name} id={a.id} href={toDevice(a.id)} />
     case 'service': {
