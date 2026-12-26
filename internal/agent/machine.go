@@ -199,7 +199,8 @@ func (m *Machine) Report(ctx context.Context, r hubapi.StatusReport) (*StatusSee
 // Reaches reports whether the hub at an address is the one this computer
 // belongs to: it has to know the computer by the key it has here, and name
 // that address as its own. What a hub says about having moved is taken up
-// only after this.
+// only after this. Until then whoever answers there may be anyone, so the
+// question is the bare one: Status, never Report.
 func (m *Machine) Reaches(ctx context.Context, address string) bool {
 	at, e := NewPortal(address)
 	if e != nil || at.Base != address {
