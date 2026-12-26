@@ -2,6 +2,8 @@ package integration
 
 import (
 	"context"
+	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -12,12 +14,15 @@ import (
 	"time"
 
 	"whalebridge/internal/hub"
+	"whalebridge/internal/tunnel"
+	"whalebridge/internal/version"
 )
 
 type eventSeen struct {
-	ID, Kind, Detail, Origin string
-	At                       time.Time
-	Device                   *struct{ ID, Name string }
+	ID, Kind, Code, Detail, Origin string
+	Args                           map[string]any
+	At                             time.Time
+	Device                         *struct{ ID, Name string }
 }
 
 // happened reads the events of a device, newest first.
@@ -28,6 +33,9 @@ func (r *hubRig) happened(who any, path string) (list []eventSeen) {
 		r.t.Fatalf("%s 返回 %d", path, code)
 	}
 	for i, e := range v.Events {
+		if !strings.HasPrefix(e.Code, e.Kind) || e.Args == nil {
+			r.t.Fatalf("每个事件都应有代码和参数：%+v", e)
+		}
 		if e.ID == "" || i > 0 && e.At.After(v.Events[i-1].At) {
 			r.t.Fatalf("事件应当从新到旧排列：第 %d 条 %+v", i, e)
 		}
@@ -42,6 +50,25 @@ func kinds(list []eventSeen) string {
 		names = append(names, e.Kind)
 	}
 	return strings.Join(names, " ")
+}
+
+// codes tells what the events of a list say to a program, oldest first. Of an
+// argument that depends on the day only the name is left.
+func codes(list []eventSeen) string {
+	words := []string{}
+	for _, e := range slices.Backward(list) {
+		word := e.Code
+		for _, name := range slices.Sorted(maps.Keys(e.Args)) {
+			switch v := e.Args[name]; name {
+			case "until", "period":
+				word += fmt.Sprintf(" %s", name)
+			default:
+				word += fmt.Sprintf(" %s=%v", name, v)
+			}
+		}
+		words = append(words, word)
+	}
+	return strings.Join(words, "\n")
 }
 
 // TestDeviceEventsAreKept follows one device from its first login to its
@@ -84,13 +111,16 @@ func TestDeviceEventsAreKept(t *testing.T) {
 	r.hub.Devices[id].Version = "0.0.1"
 	r.hub.Mu.Unlock()
 	r.hub.Settle(r.relay.Engine(), false)
-	if v := next("version"); !strings.HasPrefix(v.Detail, "0.0.1 → ") {
+	if v := next("version"); v.Detail != "0.0.1 → "+version.Current || v.Args["from"] != "0.0.1" || v.Args["to"] != version.Current {
 		t.Fatalf("换版本的事件应当写明从哪个到哪个：%+v", v)
 	}
 	r.hub.Settle(r.relay.Engine(), false)
 	time.Sleep(1100 * time.Millisecond) // a certificate of a later second, or it is not a newer one
 	must(t, home.Renew(context.Background()))
-	if v := next("renewed"); v.Origin != "127.0.0.1" || !strings.Contains(v.Detail, "20") {
+	r.hub.Mu.RLock()
+	until := r.hub.Devices[id].Expires
+	r.hub.Mu.RUnlock()
+	if v := next("renewed"); v.Origin != "127.0.0.1" || v.Args["until"] != until.Format(time.RFC3339) || !strings.Contains(v.Detail, until.Format("2006-01-02")) {
 		t.Fatalf("更换证书的事件不对：%+v", v)
 	}
 	r.fleets[0].Close()
@@ -123,7 +153,7 @@ func TestDeviceEventsAreKept(t *testing.T) {
 		r.hub.Settle(r.relay.Engine(), false)
 	}
 	spend(quota)
-	if v := next("quota_used"); v.Device != nil || v.Detail != time.Now().UTC().Format("2006-01") {
+	if v := next("quota_used"); v.Device != nil || v.Detail != time.Now().UTC().Format("2006-01") || v.Args["period"] != v.Detail {
 		t.Fatalf("流量用完是整个账号的事：%+v", v)
 	}
 	r.restart(nil)
@@ -161,10 +191,62 @@ func TestDeviceEventsAreKept(t *testing.T) {
 		if kinds(list) != own || list[0].Device.Name != "home" || !strings.Contains(list[0].Detail, "自己") {
 			t.Fatalf("移除之后应当还能查到：%s %+v", kinds(list), list[0])
 		}
+		said := strings.Join([]string{"enrolled.new", "online", "version from=0.0.1 to=" + version.Current, "renewed until", "offline.closed",
+			"replaced", "revoked.console", "enrolled.back", "removed.device"}, "\n")
+		if got := codes(list); got != said {
+			t.Fatalf("事件的代码和参数应当是\n%s\n得到\n%s", said, got)
+		}
 	}
 	if code := r.do(bob, "GET", path, nil, nil); code != 404 {
 		t.Fatalf("别人移除的设备应当返回 404，得到 %d", code)
 	}
+}
+
+// TestEventsTellByWhatMeans: the same thing done in the console, with an API
+// key or by the computer itself has a code for each, and a connection that
+// ended because the relay stopped is not one the device lost.
+func TestEventsTellByWhatMeans(t *testing.T) {
+	r := hubStage(t, nil)
+	alice := browser()
+	r.signIn(alice, 2001, "alice", "")
+	key, manage := r.newKey(alice, "enroll"), r.newKey(alice, "manage")
+	home, e := r.device(key, "home", false)
+	must(t, e)
+	id := home.State.Device.ID
+	path := "/api/v1/devices/" + id + "/events"
+	until := func(want ...string) {
+		t.Helper()
+		all := strings.Join(want, "\n")
+		var got string
+		eventually(t, func() bool { got = codes(r.happened(alice, path)); return len(got) >= len(all) })
+		if got != all {
+			t.Fatalf("事件的代码应当是\n%s\n得到\n%s", all, got)
+		}
+	}
+	r.run(home)
+	until("enrolled.new", "online")
+	r.restart(nil)
+	until("enrolled.new", "online", "offline.relay", "online")
+	if code := r.do(manage, "DELETE", "/api/v1/devices/"+id+"/key", nil, nil); code != 204 {
+		t.Fatalf("用密钥撤销返回 %d", code)
+	}
+	until("enrolled.new", "online", "offline.relay", "online", "revoked.key", "offline.cut")
+	r.fleets[0].Close()
+	again, e := r.newcomer(key, filepath.Join(r.root, "again"), "home", false)
+	must(t, e)
+	must(t, again.Call(context.Background(), "/api/v1/device/logout", nil, nil))
+	if code := r.do(manage, "DELETE", "/api/v1/devices/"+id, nil, nil); code != 204 {
+		t.Fatalf("用密钥移除返回 %d", code)
+	}
+	until("enrolled.new", "online", "offline.relay", "online", "revoked.key", "offline.cut", "enrolled.back", "revoked.device", "removed.key")
+	last, e := r.device(key, "last", false)
+	must(t, e)
+	id = last.State.Device.ID
+	path = "/api/v1/devices/" + id + "/events"
+	if code := r.do(alice, "DELETE", "/api/v1/devices/"+id, nil, nil); code != 204 {
+		t.Fatalf("在控制台里移除返回 %d", code)
+	}
+	until("enrolled.new", "removed.console")
 }
 
 // TestAddressEvents: a device that comes from elsewhere is noted. One that
@@ -201,6 +283,9 @@ func TestAddressEvents(t *testing.T) {
 	if list := moves(); !slices.Equal(list, []string{"2001:db8::7 → 198.51.100.7"}) {
 		t.Fatalf("换地址应当正好记一次，写明从哪里到哪里：%q", list)
 	}
+	if got := codes(r.happened(alice, "/api/v1/devices/"+id+"/events")); !strings.HasSuffix(got, "\nonline.reconnected\naddress from=2001:db8::7 to=198.51.100.7\nonline\nonline") {
+		t.Fatalf("接替旧连接和换地址应当有自己的代码：\n%s", got)
+	}
 	// It is compared with what was seen before a restart as well.
 	r.restart(nil)
 	r.hub.Came(id, "203.0.113.9:4004", false)
@@ -224,15 +309,15 @@ func TestEventsAreCapped(t *testing.T) {
 	const flaps = 2 * hub.EventsPerHour
 	for range flaps {
 		r.hub.Came(id, "127.0.0.1:4000", false)
-		r.hub.Went(id, "对端关闭了连接")
+		r.hub.Went(id, tunnel.Cause{Code: "closed", Text: "对端关闭了连接"})
 	}
 	list := r.happened(alice, "/api/v1/devices/"+id+"/events?limit=500")
-	if len(list) != hub.EventsPerHour+2 || list[0].Kind != "dropped" || !strings.Contains(list[0].Detail, strconv.Itoa(2*flaps-hub.EventsPerHour)) {
+	if len(list) != hub.EventsPerHour+2 || list[0].Kind != "dropped" || !strings.Contains(list[0].Detail, strconv.Itoa(2*flaps-hub.EventsPerHour)) || list[0].Args["count"] != float64(2*flaps-hub.EventsPerHour) {
 		t.Fatalf("应当是登记一条、来去 %d 条、合计一条，得到 %d 条：%+v", hub.EventsPerHour, len(list), list[0])
 	}
 	// The count goes on in the same row.
-	r.hub.Went(id, "对端关闭了连接")
-	if list = r.happened(alice, "/api/v1/devices/"+id+"/events?limit=500"); len(list) != hub.EventsPerHour+2 || !strings.Contains(list[0].Detail, strconv.Itoa(2*flaps-hub.EventsPerHour+1)) {
+	r.hub.Went(id, tunnel.Cause{Code: "closed", Text: "对端关闭了连接"})
+	if list = r.happened(alice, "/api/v1/devices/"+id+"/events?limit=500"); len(list) != hub.EventsPerHour+2 || !strings.Contains(list[0].Detail, strconv.Itoa(2*flaps-hub.EventsPerHour+1)) || list[0].Args["count"] != float64(2*flaps-hub.EventsPerHour+1) {
 		t.Fatalf("没有逐条记下的应当合计在同一条里：%d %+v", len(list), list[0])
 	}
 	r.hub.Came(laptop.State.Device.ID, "127.0.0.1:4000", false)
@@ -264,7 +349,7 @@ func TestEventsWaitForTheDatabase(t *testing.T) {
 	r.happened(alice, path)
 	must(t, r.hub.Store.Exec("PRAGMA query_only = ON"))
 	r.hub.Came(id, "127.0.0.1:4000", false)
-	r.hub.Went(id, "心跳应答超时")
+	r.hub.Went(id, tunnel.Cause{Code: "timeout", Text: "心跳应答超时"})
 	r.hub.Settle(r.relay.Engine(), false)
 	if got := kinds(r.happened(alice, path)); got != "enrolled" {
 		t.Fatalf("写不进去的时候不应有新的：%s", got)
@@ -278,7 +363,7 @@ func TestEventsWaitForTheDatabase(t *testing.T) {
 	}
 	// What is still waiting when the relay stops is written on the way out.
 	must(t, r.hub.Store.Exec("PRAGMA query_only = ON"))
-	r.hub.Went(id, "停止之前")
+	r.hub.Went(id, tunnel.Cause{Code: "broken", Text: "停止之前"})
 	r.hub.Settle(r.relay.Engine(), false)
 	must(t, r.hub.Store.Exec("PRAGMA query_only = OFF"))
 	r.restart(nil)
@@ -287,7 +372,7 @@ func TestEventsWaitForTheDatabase(t *testing.T) {
 	}
 	now := time.Now()
 	for name, at := range map[string]time.Time{"e-old": now.Add(-hub.EventsKeep - time.Hour), "e-kept": now.Add(-hub.EventsKeep + time.Hour)} {
-		must(t, r.hub.Store.Exec("INSERT INTO wb_events (id, at, uid, device, name, kind, detail, origin) VALUES (?, ?, 2001, ?, 'home', 'online', '', '')", name, at.UnixMilli(), id))
+		must(t, r.hub.Store.Exec("INSERT INTO wb_events (id, at, uid, device, name, kind, code, detail, args, origin) VALUES (?, ?, 2001, ?, 'home', 'online', 'online', '', '', '')", name, at.UnixMilli(), id))
 	}
 	r.hub.Sweep(now)
 	list = r.happened(alice, path)

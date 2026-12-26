@@ -117,11 +117,11 @@ func (c *hubCall) deleteDevice() {
 }
 
 // means says what the caller did something to a device with.
-func (c *hubCall) means() string {
+func (c *hubCall) means() means {
 	if c.key != nil {
-		return "用 API 密钥"
+		return byKey
 	}
-	return "在控制台里"
+	return byConsole
 }
 
 // revokeDevice takes the key of a device away and keeps its place.

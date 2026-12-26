@@ -188,14 +188,14 @@ func (h *Hub) enrol(u *hubUser, ask enrolAsk, origin string) (*Device, []byte, *
 	}
 	switch {
 	case held:
-		h.happened(d, eventReplaced, "新的登录接替了它，原来的密钥失效", origin)
+		h.happened(d, saidReplaced, origin)
 	case fresh:
-		h.happened(d, eventEnrolled, "新设备", origin)
+		h.happened(d, saidNew, origin)
 	default:
-		h.happened(d, eventEnrolled, "重新登录，回到原来的位置", origin)
+		h.happened(d, saidBack, origin)
 	}
 	if ran != "" && ask.version != "" && ran != ask.version {
-		h.happened(d, eventVersion, ran+" → "+ask.version, origin)
+		h.happened(d, saidVersion(ran, ask.version), origin)
 	}
 	h.Audit(u.ID, "device.enrol", d.ID, origin)
 	return d, cert, nil
@@ -241,9 +241,8 @@ func (h *Hub) renameDevice(u *hubUser, id, name, origin string) *hubError {
 
 // revokeDevice takes a device's key away. The machine that held it is out at
 // once. The place stays, with the services and their addresses, for the
-// machine that is enrolled in its stead. how says, for the events of the
-// device, by what means it was done.
-func (h *Hub) revokeDevice(u *hubUser, id, how, origin string) *hubError {
+// machine that is enrolled in its stead. how is for the events of the device.
+func (h *Hub) revokeDevice(u *hubUser, id string, how means, origin string) *hubError {
 	h.Wmu.Lock()
 	defer h.Wmu.Unlock()
 	d, e := h.mine(u, id)
@@ -253,7 +252,7 @@ func (h *Hub) revokeDevice(u *hubUser, id, how, origin string) *hubError {
 	if h.Store.Exec("UPDATE wb_devices SET fingerprint = '' WHERE id = ?", id) != nil {
 		return errUnavailable
 	}
-	h.happened(d, eventRevoked, how, origin)
+	h.happened(d, saidRevoked(how), origin)
 	h.Mu.Lock()
 	d.Fingerprint = ""
 	h.Mu.Unlock()
@@ -264,7 +263,7 @@ func (h *Hub) revokeDevice(u *hubUser, id, how, origin string) *hubError {
 
 // deleteDevice removes a device for good, with everything it offers. how is as
 // for revokeDevice.
-func (h *Hub) deleteDevice(u *hubUser, id, how, origin string) *hubError {
+func (h *Hub) deleteDevice(u *hubUser, id string, how means, origin string) *hubError {
 	h.Wmu.Lock()
 	defer h.Wmu.Unlock()
 	d, e := h.mine(u, id)
@@ -315,7 +314,7 @@ func (h *Hub) deleteDevice(u *hubUser, id, how, origin string) *hubError {
 	}) != nil {
 		return errUnavailable
 	}
-	h.happened(d, eventRemoved, how, origin)
+	h.happened(d, saidRemoved(how), origin)
 	h.Mu.Lock()
 	gone[id] = holder{uid: u.ID, device: id, deviceName: d.Name}
 	delete(h.Devices, id)

@@ -2,6 +2,7 @@ package hub
 
 import (
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"net"
 	"slices"
@@ -21,22 +22,6 @@ import (
 // being served. So an event is only put in a queue, in memory, and written
 // down beside that. What could not be written stays in the queue.
 
-// The kinds of events.
-const (
-	eventEnrolled = "enrolled"       // a machine took a place that was free
-	eventReplaced = "replaced"       // a new login took the place of a machine that had it
-	eventOnline   = "online"         // its presence connection was made
-	eventOffline  = "offline"        // and lost
-	eventVersion  = "version"        // it runs another version of whale
-	eventRenewed  = "renewed"        // its certificate was renewed
-	eventAddress  = "address"        // it comes from another address
-	eventRevoked  = "revoked"        // its key was taken away
-	eventRemoved  = "removed"        // it was taken out of the account
-	eventDropped  = "dropped"        // how much was not written down, see eventsPerHour
-	eventUsedUp   = "quota_used"     // the account used up its month; belongs to no one device
-	eventRestored = "quota_restored" // and may move data again
-)
-
 const (
 	// EventsKeep is how long events are kept.
 	EventsKeep = 90 * 24 * time.Hour
@@ -52,11 +37,11 @@ const (
 
 type event struct {
 	id           string
-	at           int64 // Unix milliseconds, later than those of every event before it
-	uid          int64
+	at           int64  // Unix milliseconds, later than those of every event before it
+	uid          int64  // whose it is, also once the device is gone
 	device, name string // empty for what concerns the whole account
-	kind, detail string
-	origin       string
+	said
+	origin string
 }
 
 // diary is the events on their way to the database.
@@ -98,8 +83,7 @@ func (h *Hub) note(e event) {
 		}
 		if hour.n++; hour.n > EventsPerHour {
 			hour.dropped++
-			e = event{id: hour.id, uid: e.uid, device: e.device, name: e.name, kind: eventDropped,
-				detail: fmt.Sprintf("变化太频繁，这一小时里另有 %d 条没有逐条记下", hour.dropped)}
+			e = event{id: hour.id, uid: e.uid, device: e.device, name: e.name, said: saidDropped(hour.dropped)}
 		}
 	}
 	if e.id == "" {
@@ -142,8 +126,8 @@ func (h *Hub) keepEvents() {
 			for _, e := range batch {
 				// Written again when it is not known whether it was, and for
 				// the row that counts what was dropped.
-				if e := run(`INSERT INTO wb_events (`+eventColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
- ON CONFLICT (id) DO UPDATE SET at = excluded.at, detail = excluded.detail`, e.id, e.at, e.uid, e.device, e.name, e.kind, e.detail, e.origin); e != nil {
+				if e := run(`INSERT INTO wb_events (`+eventColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ ON CONFLICT (id) DO UPDATE SET at = excluded.at, detail = excluded.detail, args = excluded.args`, e.id, e.at, e.uid, e.device, e.name, e.kind, e.code, e.detail, e.args, e.origin); e != nil {
 					return e
 				}
 			}
@@ -182,8 +166,8 @@ func (h *Hub) sweepEvents(now time.Time) {
 
 // happened notes an event of a device. It is called with mu held, or with
 // Wmu, which keeps a device's name as it is.
-func (h *Hub) happened(d *Device, kind, detail, origin string) {
-	h.note(event{uid: d.User, device: d.ID, name: d.Name, kind: kind, detail: detail, origin: origin})
+func (h *Hub) happened(d *Device, what said, origin string) {
+	h.note(event{uid: d.User, device: d.ID, name: d.Name, said: what, origin: origin})
 }
 
 // plainAddress is an address without its port, the way Caller writes one.
@@ -204,7 +188,7 @@ func plainAddress(remote string) string {
 // what this door saw last. The caller holds mu.
 func (h *Hub) moved(d *Device, was, other, now string) {
 	if was != "" && now != "" && now != was && now != other {
-		h.happened(d, eventAddress, was+" → "+now, now)
+		h.happened(d, saidAddress(was, now), now)
 	}
 }
 
@@ -216,23 +200,23 @@ func (h *Hub) Came(route, remote string, again bool) {
 	if d == nil {
 		return
 	}
-	origin, detail := plainAddress(remote), ""
+	origin, what := plainAddress(remote), saidOnline
 	if again {
-		detail = "接替了还没断开的旧连接"
+		what = saidOnlineOver
 	}
-	h.happened(d, eventOnline, detail, origin)
+	h.happened(d, what, origin)
 	a := h.acquainted(route)
 	h.moved(d, a.linked, a.called.from, origin)
 	a.linked = origin
 }
 
 // Went is told by the relay that a device is gone, and what it knows of why.
-func (h *Hub) Went(route, why string) {
+func (h *Hub) Went(route string, why tunnel.Cause) {
 	h.Mu.RLock()
 	defer h.Mu.RUnlock()
 	// One that was removed is gone for that reason, which has been noted.
 	if d := h.Devices[route]; d != nil {
-		h.happened(d, eventOffline, why, "")
+		h.happened(d, saidOffline(why), "")
 	}
 }
 
@@ -240,7 +224,7 @@ func (h *Hub) Went(route, why string) {
 // look, and which may move data again: because a new month began, or because
 // they were given more. The caller holds mu for writing.
 func (h *Hub) noteQuotas() {
-	say := func(uid int64, kind string) { h.note(event{uid: uid, kind: kind, detail: h.Period}) }
+	say := func(uid int64, kind string) { h.note(event{uid: uid, said: saidQuota(kind, h.Period)}) }
 	for uid := range h.Usage {
 		if !h.exhausted[uid] && h.over(uid) {
 			h.exhausted[uid] = true
@@ -276,17 +260,21 @@ func (h *Hub) restoreEvents() error {
 // --- what the API shows ---------------------------------------------------------
 
 func (e *event) view() map[string]any {
-	v := map[string]any{"id": e.id, "at": tunnel.Stamp(time.UnixMilli(e.at)), "kind": e.kind, "detail": e.detail, "origin": e.origin, "device": nil}
+	args := json.RawMessage("{}")
+	if e.args != "" {
+		args = json.RawMessage(e.args)
+	}
+	v := map[string]any{"id": e.id, "at": tunnel.Stamp(time.UnixMilli(e.at)), "kind": e.kind, "code": e.code, "args": args, "detail": e.detail, "origin": e.origin, "device": nil}
 	if e.device != "" {
 		v["device"] = map[string]any{"id": e.device, "name": e.name}
 	}
 	return v
 }
 
-const eventColumns = "id, at, uid, device, name, kind, detail, origin"
+const eventColumns = "id, at, uid, device, name, kind, code, detail, args, origin"
 
 func scanEvent(r *sql.Rows) (e event, err error) {
-	err = r.Scan(&e.id, &e.at, &e.uid, &e.device, &e.name, &e.kind, &e.detail, &e.origin)
+	err = r.Scan(&e.id, &e.at, &e.uid, &e.device, &e.name, &e.kind, &e.code, &e.detail, &e.args, &e.origin)
 	return e, err
 }
 

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"whalebridge/internal/hub"
+	"whalebridge/internal/tunnel"
 )
 
 // disguised is a browser that names itself and comes from an address.
@@ -196,7 +197,7 @@ func TestTimelineTellsWhatHappenedAround(t *testing.T) {
 		t.Fatalf("送流量包返回 %d", code)
 	}
 	later()
-	r.hub.Went(id, "心跳应答超时")
+	r.hub.Went(id, tunnel.Cause{Code: "timeout", Text: "心跳应答超时"})
 	timeline := func(query string) (list []stepSeen) {
 		t.Helper()
 		var v struct{ Entries []stepSeen }

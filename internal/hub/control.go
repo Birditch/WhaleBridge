@@ -215,7 +215,7 @@ func (h *Hub) Settle(g *tunnel.Engine, final bool) {
 				d.Seen = time.Now().UTC().Truncate(time.Second)
 				if st.Version != "" {
 					if d.Version != "" && d.Version != st.Version {
-						h.happened(d, eventVersion, d.Version+" → "+st.Version, "")
+						h.happened(d, saidVersion(d.Version, st.Version), "")
 					}
 					d.Version, d.Platform = st.Version, st.Platform
 				}

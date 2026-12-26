@@ -282,7 +282,7 @@ type directory interface {
 	// relay can say. Both are called by the goroutine that serves the
 	// connection, and must not keep it waiting.
 	Came(route, remote string, again bool)
-	Went(route, why string)
+	Went(route string, why Cause)
 }
 
 // tracked is a relay-bound TCP connection that removes itself from the

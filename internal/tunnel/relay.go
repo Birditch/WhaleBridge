@@ -1026,28 +1026,28 @@ func (g *Engine) selfTestLoop(t *Tunnel) {
 // keepPresence pings one presence connection until it fails and says why. The
 // rest between beats is spent reading, so a close by the peer ends the loop
 // at once rather than at the next heartbeat.
-func (g *Engine) keepPresence(c *tls.Conn, report func(rtt time.Duration, state byte)) string {
+func (g *Engine) keepPresence(c *tls.Conn, report func(rtt time.Duration, state byte)) Cause {
 	stop := context.AfterFunc(g.ctx, func() { c.NetConn().Close() })
 	defer stop()
 	for {
 		c.SetDeadline(time.Now().Add(g.Pong))
 		begin := time.Now()
 		if e := send(c, wire.CtlPing); e != nil {
-			return lapse(e)
+			return causeOf(e)
 		}
 		if v, e := One(c); e != nil || v != wire.CtlPing {
-			return lapse(e)
+			return causeOf(e)
 		}
 		rtt := time.Since(begin)
 		c.SetReadDeadline(time.Now().Add(g.Dial + g.Pong))
 		state, e := One(c)
 		if e != nil || state != wire.CtlReady && state != wire.CtlFailed {
-			return lapse(e)
+			return causeOf(e)
 		}
 		report(rtt, state)
 		c.SetReadDeadline(time.Now().Add(g.beat()))
 		if _, e = One(c); !errors.Is(e, os.ErrDeadlineExceeded) {
-			return lapse(e)
+			return causeOf(e)
 		}
 	}
 }
@@ -1100,7 +1100,7 @@ func (g *Engine) serveMonitor(t *Tunnel, c *tls.Conn, raw net.Conn, name string,
 		t.monitor = nil
 		t.meets.Store(false) // whatever registers next says for itself what it can do
 		t.Status.Online, t.Status.Since, t.Status.Target, t.Status.RTTms = false, time.Now().UTC(), "未知", 0
-		t.Status.ReconnectReason, t.Status.ReconnectAt = why, time.Now().UTC()
+		t.Status.ReconnectReason, t.Status.ReconnectAt = why.Text, time.Now().UTC()
 	}
 	t.Mu.Unlock()
 	if !current {
@@ -1108,10 +1108,10 @@ func (g *Engine) serveMonitor(t *Tunnel, c *tls.Conn, raw net.Conn, name string,
 		return
 	}
 	if g.ctx.Err() == nil {
-		t.fail("monitor_lost", "设备监测连接中断："+why)
+		t.fail("monitor_lost", "设备监测连接中断："+why.Text)
 		t.suspectAll(false)
 	} else {
-		why = "中继停止或重新加载"
+		why = Cause{"relay", "中继停止或重新加载"}
 	}
 	if t.Beacon && g.dir != nil {
 		g.dir.Went(t.Name, why)

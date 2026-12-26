@@ -26,6 +26,7 @@
 //	devices.go     enrolling, renaming, revoking and removing devices
 //	facts.go       what is known of the computer behind a device
 //	events.go      what happened to a device, kept for ninety days
+//	eventwords.go  what those events say, in words and in codes
 //	services.go    services: registering, changing, addresses, what the API shows of them
 //	errors.go      a refusal, as the API reports it
 //

@@ -183,7 +183,7 @@ func TestDarwinGivesUpASilentPresence(t *testing.T) {
 	if !errors.Is(e, syscall.ETIMEDOUT) || after < 4*time.Second || after > 9*time.Second {
 		t.Fatalf("静默的监测连接在 %v 以 %v 结束，应当在 7 秒上下由内核放弃", after, e)
 	}
-	if why := lapse(e); why != "对端不再应答" {
+	if why := causeOf(e); why != (Cause{"silent", "对端不再应答"}) {
 		t.Fatalf("原因写成了 %q", why)
 	}
 }
