@@ -127,24 +127,26 @@ var typed = regexp.MustCompile(`(?:sudo )?\bwhale -{0,2}[a-z][!-~]*(?: (?:<[^<>\
 
 // Prose styles what there is to type in a text: the commands in its
 // sentences, and the lines set in by two spaces, which is how this program
-// writes a command that stands by itself. After a gap such a line goes on to
-// say what the command is for.
+// writes a command that stands by itself. Such a line may say what the command
+// is for in front of it, up to a colon, or behind it, after a gap.
 func (p Paint) Prose(text string) string {
 	if !p.on {
 		return text
 	}
 	lines := strings.Split(text, "\n")
 	for i, line := range lines {
-		alone, ok := strings.CutPrefix(line, "  ")
-		if !ok {
+		if !strings.HasPrefix(line, "  ") {
 			lines[i] = typed.ReplaceAllStringFunc(line, p.Accent)
 			continue
 		}
-		gap := strings.Index(alone, "  ")
-		if gap < 0 {
-			gap = len(alone)
+		from, to := 2, len(line)
+		if gap := strings.Index(line[from:], "  "); gap >= 0 {
+			to = from + gap
 		}
-		lines[i] = "  " + p.Accent(alone[:gap]) + alone[gap:]
+		if colon := strings.Index(line[from:to], "："); colon >= 0 {
+			from += colon + len("：")
+		}
+		lines[i] = line[:from] + p.Accent(line[from:to]) + line[to:]
 	}
 	return strings.Join(lines, "\n")
 }

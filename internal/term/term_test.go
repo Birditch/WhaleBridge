@@ -150,6 +150,7 @@ func TestLeadAndProse(t *testing.T) {
 		"下一步：\n  whale pair            给电脑\n  whale pair --mobile   给手机": "«下一步»：\n  {whale pair}            给电脑\n  {whale pair --mobile}   给手机",
 		"whale join 没有了：用 whale login":                                   "«whale join 没有了»：用 {whale login}",
 		"这个版本的 whale 太旧，由 whale.yaml 决定。whale 命令前加 sudo，whale 0.5.0":     "«这个版本的 whale 太旧，由 whale.yaml 决定»。whale 命令前加 sudo，whale 0.5.0",
+		"没有接出：\n  改目标：~/bin/whale service update db --target 1\n  地址":    "«没有接出»：\n  改目标：{~/bin/whale service update db --target 1}\n  {地址}",
 		"：x": "«：x»",
 		"":   "",
 	} {
