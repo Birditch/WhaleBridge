@@ -276,12 +276,17 @@ func scanEvent(r *sql.Rows) (e event, err error) {
 // events reads the latest events that match, newest first.
 func (h *Hub) events(limit int, cond string, args ...any) ([]event, error) {
 	h.keepEvents(h.Store.round()) // what has just happened is there as well
+	return h.selectEvents(cond+" ORDER BY at DESC LIMIT "+strconv.Itoa(limit), args...)
+}
+
+func (h *Hub) selectEvents(which string, args ...any) ([]event, error) {
 	list := []event{}
-	return list, h.Store.rows(func(r *sql.Rows) error {
+	e := h.Store.rows(func(r *sql.Rows) error {
 		e, err := scanEvent(r)
 		list = append(list, e)
 		return err
-	}, "SELECT "+eventColumns+" FROM wb_events WHERE "+cond+" ORDER BY at DESC LIMIT "+strconv.Itoa(limit), args...)
+	}, "SELECT "+eventColumns+" FROM wb_events WHERE "+which, args...)
+	return list, e
 }
 
 // deviceEvents answers with what happened to one device: of the caller's
