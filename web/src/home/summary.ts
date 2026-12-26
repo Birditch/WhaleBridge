@@ -1,5 +1,5 @@
 'use client'
-// The public figures of this hub, read once for the whole page and again every 30 seconds.
+// Reads public hub capabilities (sign-in availability, invite mode, web domain) once per page load.
 import { useSyncExternalStore } from 'react'
 import type { Summary } from '@/lib/types'
 
@@ -9,8 +9,8 @@ interface State {
 }
 const nothing: State = { data: null, failed: false }
 let state = nothing
+let loaded = false
 const listeners = new Set<() => void>()
-let timer: ReturnType<typeof setInterval> | undefined
 
 const set = (next: State) => {
   state = next
@@ -26,22 +26,15 @@ async function read() {
     set({ data: state.data, failed: true })
   }
 }
-const whenSeen = () => {
-  if (!document.hidden) void read()
-}
 
 function subscribe(f: () => void) {
   listeners.add(f)
-  if (listeners.size === 1) {
+  if (!loaded) {
+    loaded = true
     void read()
-    timer = setInterval(whenSeen, 30000)
-    document.addEventListener('visibilitychange', whenSeen)
   }
   return () => {
     listeners.delete(f)
-    if (listeners.size) return
-    clearInterval(timer)
-    document.removeEventListener('visibilitychange', whenSeen)
   }
 }
 

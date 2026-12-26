@@ -1,6 +1,7 @@
 'use client'
-// What surrounds a view of either console: the bar, the sign-in state, the dialog and the toast.
+// Role-aware layout shell for the personal console (/app) and operator console (/admin).
 import { useEffect, useRef, type ReactNode } from 'react'
+import { useSharedI18n } from '@/i18n/use-i18n'
 import { HubError, messageOf } from '@/lib/api'
 import { reloadWhenRestored } from '@/lib/browser'
 import { signin } from '@/lib/routes'
@@ -8,30 +9,60 @@ import { face } from '@/lib/safe'
 import type { Me } from '@/lib/types'
 import { Brand } from '@/parts/brand'
 import { Footer } from '@/parts/footer'
+import { ArrowRightIcon, GithubIcon, ShieldIcon } from '@/parts/icons'
+import { LangToggle, ThemeToggle } from '@/parts/theme'
 import { Sheet, Toast } from './overlays'
 import { Act, Blank } from './pieces'
 import { call, dismiss, poll, run, start, toast, useHub } from './store'
 
+export interface SwitchLink {
+  href: string
+  text: string
+  kind: 'admin' | 'account'
+}
+
 interface Props {
+  /** Which permission surface this shell represents. */
+  surface: 'account' | 'admin'
+  /** Optional role badge displayed next to the brand (e.g. Hub Admin). */
+  badge?: string
+  /** Optional workspace switcher pill placed apart from primary navigation. */
+  switchLink?: (me: Me) => SwitchLink | null
   /** The address signing in comes back to. */
   here: string
   /** What the title of the page says once somebody is signed in. */
   title: (me: Me) => string
+  /** Localized fallback title before sign-in state resolves. */
+  defaultTitle: string
+  /** Localized navigation landmark label. */
+  navLabel?: string
   /** What the current view reads. */
   needs: (me: Me) => string[]
   tabs: (me: Me) => { href: string; text: string; current: boolean }[]
-  /** The view. Only asked for while somebody is signed in. */
+  /** The view. Only rendered while somebody is signed in. */
   children: () => ReactNode
 }
 
-export function Frame({ here, title, needs, tabs, children }: Props) {
+export function Frame({
+  surface,
+  badge,
+  switchLink,
+  here,
+  title,
+  defaultTitle,
+  navLabel,
+  needs,
+  tabs,
+  children,
+}: Props) {
+  const { t } = useSharedI18n()
   const { me, out, error } = useHub()
   const main = useRef<HTMLElement>(null)
   const latest = useRef(needs)
   useEffect(() => {
     latest.current = needs
   })
-  useEffect(() => run((me) => latest.current(me)), [])
+  useEffect(() => run((currentMe) => latest.current(currentMe)), [])
   useEffect(() => reloadWhenRestored(), [])
   useEffect(() => {
     const moved = () => {
@@ -43,18 +74,23 @@ export function Frame({ here, title, needs, tabs, children }: Props) {
     addEventListener('hashchange', moved)
     return () => removeEventListener('hashchange', moved)
   }, [])
-  // Reads at once what a view needs, when it opens and when it changes what it asks for.
-  const wanted = me && here + ' ' + needs(me).join(' ')
+
+  // Fetch only when the required API paths actually change (not on intra-view hash transitions).
+  const wanted = me ? needs(me).join(' ') : ''
   useEffect(() => {
     if (wanted) void poll()
   }, [wanted])
-  const name = out ? '请先登录' : me ? title(me) : null
+
+  const docName = out ? t.frame.signInTitle : me ? title(me) : error ? t.frame.consoleUnavailable : defaultTitle
   useEffect(() => {
-    if (name) document.title = name + ' · 鲸桥'
-  }, [name])
+    document.title = docName + t.brand.pageSuffix
+  }, [docName, t.brand.pageSuffix])
+
+  const items = me ? tabs(me) : []
+  const switcher = me && switchLink ? switchLink(me) : null
 
   return (
-    <>
+    <div className={surface === 'admin' ? 'shell shell-admin' : 'shell'}>
       <a
         className="skip"
         href="#main"
@@ -63,86 +99,107 @@ export function Frame({ here, title, needs, tabs, children }: Props) {
           main.current?.focus()
         }}
       >
-        跳到主要内容
+        {t.common.skipToMain}
       </a>
-      <header>
+      <header className={surface === 'admin' ? 'op-header' : undefined}>
         <div className="wrap bar">
-          <Brand />
-          <nav aria-label="主导航" id="nav">
-            {me &&
-              tabs(me).map((t) => (
-                <a
-                  key={t.href}
-                  href={t.href}
-                  className={t.href.startsWith('/admin') ? 'op' : undefined}
-                  aria-current={t.current ? 'page' : undefined}
-                >
-                  {t.text}
+          <Brand badge={badge} href={surface === 'admin' ? '/admin' : '/'} />
+          {items.length > 0 && (
+            <nav aria-label={navLabel ?? t.frame.navAria} id="nav">
+              {items.map((tab) => (
+                <a key={tab.href} href={tab.href} aria-current={tab.current ? 'page' : undefined}>
+                  {tab.text}
                 </a>
               ))}
-          </nav>
-          <div className="me">{me && <Self me={me} />}</div>
+            </nav>
+          )}
+          <div className="bar-right">
+            {switcher && (
+              <a
+                href={switcher.href}
+                className={switcher.kind === 'admin' ? 'ws-switch ws-switch-admin' : 'ws-switch'}
+              >
+                {switcher.kind === 'admin' && <ShieldIcon className="icon-xs" />}
+                <span>{switcher.text}</span>
+                {switcher.kind === 'admin' && <ArrowRightIcon className="icon-xs" />}
+              </a>
+            )}
+            <div className="bar-tools">
+              <LangToggle />
+              <ThemeToggle />
+            </div>
+            {me && (
+              <div className="me">
+                <Self me={me} />
+              </div>
+            )}
+          </div>
         </div>
       </header>
       <main id="main" className="wrap" tabIndex={-1} ref={main}>
         {out ? (
           <div className="card blank">
-            <h1>请先登录</h1>
-            <p>你还没有登录，或者登录已经过期。</p>
+            <h1>{t.frame.signInTitle}</h1>
+            <p>{t.frame.signInLead}</p>
             <a className="btn primary" href={signin(here)}>
-              使用 GitHub 登录
+              <GithubIcon className="icon-sm" />
+              <span>{t.frame.signInBtn}</span>
             </a>
           </div>
         ) : me ? (
           children()
         ) : error ? (
           <div>
-            <h1 className="sr">控制台</h1>
-            <Blank title="暂时打不开控制台" text={error}>
+            <h1 className="sr">{defaultTitle}</h1>
+            <Blank title={t.frame.consoleUnavailable} text={error}>
               <button type="button" onClick={() => void start()}>
-                重试
+                {t.common.retry}
               </button>
             </Blank>
           </div>
         ) : (
           <>
-            <p role="status">正在读取…</p>
+            <p role="status">{t.common.loading}</p>
             <noscript>
-              <p>控制台需要启用 JavaScript。</p>
+              <p>{t.frame.noscript}</p>
             </noscript>
           </>
         )}
       </main>
       <Footer>
-        <span>鲸桥 WhaleBridge</span>
-        <a href="/setup.md">命令与 API 说明</a>
+        <span>{t.brand.full}</span>
+        <a href="/setup.md">{t.common.docsLink}</a>
       </Footer>
       <Sheet />
       <Toast />
-    </>
+    </div>
   )
 }
 
 function Self({ me }: { me: Me }) {
+  const { t } = useSharedI18n()
   const src = face(me.avatar)
   return (
     <>
-      {/* A small picture from GitHub: there is nothing here that could make it smaller. */}
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      {src && <img className="av" src={src} alt="" referrerPolicy="no-referrer" />}
-      <span title={me.login}>{me.login}</span>
+      <div className="me-chip">
+        {/* A small picture from GitHub: there is nothing here that could make it smaller. */}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        {src && <img className="av" src={src} alt="" referrerPolicy="no-referrer" />}
+        <span title={me.login}>{me.login}</span>
+      </div>
       <Act
+        className="ghost"
         run={async () => {
           try {
             await call('POST', '/auth/logout', {})
             location.replace('/')
           } catch (e) {
             // Signed out already is no failure to sign out.
-            if (!(e instanceof HubError && e.status === 401)) toast('没有退出：' + messageOf(e))
+            if (!(e instanceof HubError && e.status === 401)) toast(t.frame.signOutFailed(messageOf(e)))
           }
         }}
       >
-        退出
+        {t.frame.signOut}
       </Act>
     </>
   )

@@ -1,72 +1,76 @@
 'use client'
+import { ACCOUNT_MESSAGES } from '@/i18n/account'
+import { useMessages, useSharedI18n } from '@/i18n/use-i18n'
 import { now } from '@/lib/api'
+import { currentLocale } from '@/lib/browser'
 import { loginCommand } from '@/lib/commands'
 import { ago, num, span, stamp, time } from '@/lib/format'
-import { SCOPE } from '@/lib/meaning'
+import { scopesOf } from '@/lib/meaning'
 import type { Key } from '@/lib/types'
 import { Blank, Command, Field, On, Pending, Points, Stale, Table, Title, typed } from '@/hub/pieces'
 import { ask, call, dismiss, done, load, useMe, useSlot } from '@/hub/store'
 
 export const KEYS = '/api/v1/keys'
 
-const TTL: [seconds: number, text: string][] = [
-  [3600, '1 小时'],
-  [86400, '1 天'],
-  [604800, '7 天'],
-  [2592000, '30 天'],
-  [0, '不过期'],
-]
-
-/** The key is in this dialog and nowhere else: closing it is the end of the plain text. */
-const Secret = ({ text, enrols }: { text: string; enrols: boolean }) => (
-  <div>
-    <h2 id="dlgT">密钥已创建</h2>
-    <div className="note warn">
-      <b>现在就保存，关闭后无法再次查看</b>
-      它等同于这个账号的部分权限。不要写进代码仓库，也不要发到公开的地方。
+function Secret({ text, enrols }: { text: string; enrols: boolean }) {
+  const { t } = useMessages(ACCOUNT_MESSAGES)
+  return (
+    <div>
+      <h2 id="dlgT">{t.secretCreatedTitle}</h2>
+      <div className="note warn">
+        <b>{t.secretSaveWarningTitle}</b>
+        {t.secretSaveWarningBody}
+      </div>
+      <Command text={text} label={t.secretCopyLabel} focus />
+      {enrols ? (
+        <p className="dim">
+          {t.secretEnrollHintBefore}
+          <code>{loginCommand(location.origin)}</code>
+          {t.secretEnrollHintAfter}
+        </p>
+      ) : (
+        <p className="dim">
+          {t.secretApiHintBefore}
+          <code>{t.secretApiHintCode}</code>
+          {t.secretApiHintAfter}
+        </p>
+      )}
+      <div className="foot">
+        <button type="button" className="primary" onClick={() => dismiss()}>
+          {t.secretDoneBtn}
+        </button>
+      </div>
     </div>
-    <Command text={text} label="密钥" focus />
-    {enrols ? (
-      <p className="dim">
-        在脚本里登录设备：把密钥放进环境变量 WHALE_KEY，再运行 <code>{loginCommand(location.origin)}</code>。
-      </p>
-    ) : (
-      <p className="dim">
-        调用 API 时放进请求头：<code>Authorization: Bearer 密钥</code>。
-      </p>
-    )}
-    <div className="foot">
-      <button type="button" className="primary" onClick={() => dismiss()}>
-        我已保存，关闭
-      </button>
-    </div>
-  </div>
-)
+  )
+}
 
-const createKey = () =>
+function createKey() {
+  const locale = currentLocale()
+  const m = ACCOUNT_MESSAGES[locale]
+  const scopesMap = scopesOf(locale)
   ask({
-    title: '创建 API 密钥',
+    title: m.dlgCreateKeyTitle,
     body: (
       <>
-        <Field label="名称" note="方便以后辨认用途。" />
+        <Field label={m.keysColName} note={m.dlgCreateKeyNameNote} />
         <fieldset className="f">
-          <legend>权限</legend>
-          {Object.entries(SCOPE).map(([k, [name, note]]) => (
+          <legend>{m.dlgCreateKeyScopesLegend}</legend>
+          {Object.entries(scopesMap).map(([k, [name, note]]) => (
             <label className="check" key={k}>
               <input type="checkbox" name="scope" value={k} defaultChecked={k === 'enroll'} />
               <span>
-                {`${name}（${k}）`}
+                {locale === 'en' ? `${name} (${k})` : `${name}（${k}）`}
                 <small>{note}</small>
               </span>
             </label>
           ))}
-          <small>任何密钥都不能放宽服务的访问范围，也不能管理密钥。</small>
+          <small>{m.dlgCreateKeyScopesNote}</small>
         </fieldset>
         <label className="f">
-          有效期
-          <small>到期后密钥失效，用它登录的设备不受影响。</small>
+          {m.dlgCreateKeyTtlLabel}
+          <small>{m.dlgCreateKeyTtlNote}</small>
           <select name="ttl" defaultValue={86400}>
-            {TTL.map(([seconds, text]) => (
+            {m.ttlOptions.map(([seconds, text]) => (
               <option key={seconds} value={seconds}>
                 {text}
               </option>
@@ -75,49 +79,58 @@ const createKey = () =>
         </label>
       </>
     ),
-    yes: '创建',
+    yes: m.dlgCreateKeyYes,
     tone: 'primary',
     submit: async (f) => {
       const scopes = f.getAll('scope').map(String)
-      if (!scopes.length) throw new Error('请至少选择一项权限。')
+      if (!scopes.length) throw new Error(ACCOUNT_MESSAGES[currentLocale()].dlgCreateKeyNoScopesErr)
       const { secret } = await call<{ secret: string }>('POST', KEYS, { name: typed(f), ttl: Number(f.get('ttl')), scopes })
       void load(KEYS)
       return <Secret text={secret} enrols={scopes.includes('enroll')} />
     },
   })
+}
 
-const dropKey = (k: Key) =>
+function dropKey(k: Key) {
+  const m = ACCOUNT_MESSAGES[currentLocale()]
   ask({
-    title: `吊销密钥“${k.name}”？`,
-    body: <Points of={['使用它的脚本和程序立即失去权限。', '用它登录过的设备不受影响。', '无法撤销。']} />,
-    yes: '吊销密钥',
+    title: m.dlgDropKeyTitle(k.name),
+    body: <Points of={m.dlgDropKeyPoints} />,
+    yes: m.revokeKeyBtn,
     tone: 'danger',
     submit: async () => {
       await call('DELETE', KEYS + '/' + encodeURIComponent(k.id))
-      await done('密钥已吊销', KEYS)
+      await done(ACCOUNT_MESSAGES[currentLocale()].toastKeyRevoked, KEYS)
     },
   })
+}
 
 function Until({ k }: { k: Key }) {
+  const { locale, t } = useMessages(ACCOUNT_MESSAGES)
   const end = stamp(k.expires)
-  if (!end) return '不过期'
+  if (!end) return t.keysNeverExpires
   const left = (end - now()) / 1000
-  if (left <= 0) return <On tone="off">已过期</On>
+  if (left <= 0) return <On tone="off">{t.keysExpired}</On>
   return (
     <>
       {time(end)}
-      <small>{span(left)}后到期</small>
+      <small>{t.keysExpiresIn(span(left, locale))}</small>
     </>
   )
 }
 
 export function KeysView() {
+  const { locale, t } = useMessages(ACCOUNT_MESSAGES)
+  const { t: shared } = useSharedI18n()
   const { data } = useSlot<{ keys: Key[] }>(KEYS)
   const max = useMe().limits.keys
+  const scopesMap = scopesOf(locale)
+  const sep = locale === 'en' ? ', ' : '、'
+
   if (!data)
     return (
       <div>
-        <Title>API 密钥</Title>
+        <Title>{t.titles.keys}</Title>
         <Pending path={KEYS} />
       </div>
     )
@@ -125,7 +138,7 @@ export function KeysView() {
   const full = keys.length >= max
   const make = (
     <button type="button" className="primary" disabled={full} onClick={createKey}>
-      创建密钥
+      {t.keysCreateBtn}
     </button>
   )
   return (
@@ -133,21 +146,22 @@ export function KeysView() {
       <Title
         sub={
           <>
-            给脚本、服务器和 AI 助手使用。自己在电脑上登录时不需要密钥。用法见
-            <a href="/setup.md">命令与 API 说明</a>。
+            {t.keysSubBefore}
+            <a href="/setup.md">{t.keysSubLink}</a>
+            {t.keysSubAfter}
           </>
         }
         acts={keys.length > 0 && make}
       >
-        API 密钥
+        {t.titles.keys}
       </Title>
       <Stale paths={[KEYS]} />
-      {full && <p className="note">{`已经有 ${keys.length} 把密钥，到了上限。请先吊销不用的。`}</p>}
+      {full && <p className="note">{t.keysLimitReached(keys.length)}</p>}
       {keys.length ? (
         <div className="card">
           <Table
             name="keys"
-            heads={['名称', '权限', '有效期', '最近使用', '操作']}
+            heads={[t.keysColName, t.keysColScopes, t.keysColExpiry, t.keysColLastUsed, t.keysColActions]}
             rows={keys.map((k) => ({
               key: k.id,
               cells: [
@@ -155,26 +169,32 @@ export function KeysView() {
                   {k.name}
                   <small className="mono">{k.prefix}_…</small>
                 </>,
-                k.scopes.map((x) => SCOPE[x]?.[0] ?? x).join('、'),
+                k.scopes.map((x) => scopesMap[x]?.[0] ?? x).join(sep),
                 <Until key="until" k={k} />,
                 stamp(k.used) ? (
                   <>
-                    {ago(k.used, now())}
-                    <small>{`共 ${num(k.usedCount)} 次`}</small>
+                    {ago(k.used, now(), locale)}
+                    <small>{t.keysUsedTimes(num(k.usedCount, locale))}</small>
                   </>
                 ) : (
-                  '没有使用过'
+                  t.keysNeverUsed
                 ),
-                <button key="drop" type="button" className="risky" aria-label={'吊销密钥 ' + k.name} onClick={() => dropKey(k)}>
-                  吊销
+                <button
+                  key="drop"
+                  type="button"
+                  className="risky"
+                  aria-label={t.keysRevokeAria(k.name)}
+                  onClick={() => dropKey(k)}
+                >
+                  {shared.common.revoke}
                 </button>,
               ],
             }))}
           />
-          <p className="dim pad">{`${keys.length} / ${max} 把`}</p>
+          <p className="dim pad">{t.keysCountSummary(keys.length, max)}</p>
         </div>
       ) : (
-        <Blank title="还没有密钥" text="需要让脚本登录设备或读取状态时，再创建一把。">
+        <Blank title={t.keysEmptyTitle} text={t.keysEmptyBody}>
           {make}
         </Blank>
       )}

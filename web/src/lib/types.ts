@@ -59,19 +59,9 @@ export interface Key {
 }
 
 export interface Summary {
-  version: string
-  since: string
   signup: string
   login: boolean
   signedIn: boolean
-  devices: number
-  devicesOnline: number
-  services: number
-  servicesReady: number
-  streamsActive: number
-  streamsTotal: number
-  bytesTotal: number
-  region: string | null
   repo: string
   web: boolean
 }

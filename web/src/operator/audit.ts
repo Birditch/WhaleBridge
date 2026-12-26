@@ -1,31 +1,8 @@
-// The names of what the audit log records.
-export const DID: Record<string, string> = {
-  'device.enrol': '设备登录',
-  'device.replace': '设备被接替',
-  'device.rename': '设备改名',
-  'device.revoke': '吊销设备密钥',
-  'device.delete': '移除设备',
-  'device.leave': '设备自行注销',
-  'device.renew': '设备证书续期',
-  'service.add': '添加服务',
-  'service.public': '公开服务',
-  'service.rename': '服务改名',
-  'service.allow': '修改设备名单',
-  'service.pause': '暂停服务',
-  'service.resume': '恢复服务',
-  'service.delete': '删除服务',
-  'service.readdress': '更换服务地址',
-  'service.mode.private': '服务改为私有',
-  'service.mode.login': '服务改为登录后访问',
-  'service.mode.link': '服务改为凭地址访问',
-  'service.mode.public': '服务改为公开',
-  'cli.approve': '批准设备登录',
-  'cli.refuse': '拒绝设备登录',
-  'key.create': '创建 API 密钥',
-  'key.delete': '吊销 API 密钥',
-  'user.disable': '停用用户',
-  'user.enable': '恢复用户',
-  'login.denied': '网页登录被拒绝',
-  login: '登录网页',
-  logout: '退出网页',
+// Localized names for audit log actions. Loaded exclusively by /admin.
+import { OPERATOR_MESSAGES } from '@/i18n/operator'
+import { DEFAULT_LOCALE, type Locale } from '@/lib/locale'
+
+export function auditActionOf(action: string, locale: Locale = DEFAULT_LOCALE): string | null {
+  const table = OPERATOR_MESSAGES[locale].auditActions
+  return Object.hasOwn(table, action) ? (table[action] ?? null) : null
 }

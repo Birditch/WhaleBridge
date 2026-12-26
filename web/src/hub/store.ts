@@ -1,9 +1,10 @@
 'use client'
-// The state both consoles work from: who is signed in, and the last answer of
-// every address the current view needs. One page load has one of these.
+// Shared console state: signed-in identity, polled endpoint cache, dialog, and toast.
 import type { ReactNode } from 'react'
 import { useSyncExternalStore } from 'react'
+import { SHARED_MESSAGES } from '@/i18n/shared'
 import { call as request, HubError, messageOf } from '@/lib/api'
+import { currentLocale } from '@/lib/browser'
 import type { Device, Me } from '@/lib/types'
 
 export const ME = '/api/v1/me'
@@ -77,6 +78,8 @@ export function useMe(): Me {
 
 function ended() {
   clearTimeout(timer)
+  turn++
+  meAt = 0
   set({ out: true, me: null, slots: {}, sheet: null })
 }
 
@@ -86,7 +89,7 @@ export async function call<T>(method: string, path: string, body?: unknown, wait
   } catch (e) {
     if (e instanceof HubError && e.status === 401) {
       ended()
-      throw new HubError('登录已过期，请重新登录。', 401, e.code)
+      throw new HubError(SHARED_MESSAGES[currentLocale()].common.sessionExpired, 401, e.code)
     }
     throw e
   }
@@ -107,32 +110,52 @@ export async function load(path: string): Promise<void> {
 }
 
 const EVERY = 10000
+const ME_FRESH_MS = 4500
 let timer: ReturnType<typeof setTimeout> | undefined
 let turn = 0
+let meAt = 0
 /** What the view on screen reads, decided anew at every turn. */
 let needs: (me: Me) => string[] = () => []
+
+function schedule() {
+  clearTimeout(timer)
+  if (!state.out && state.me && needs(state.me).length > 0 && !document.hidden) {
+    timer = setTimeout(() => void poll(), EVERY)
+  }
+}
 
 export async function poll(): Promise<void> {
   clearTimeout(timer)
   if (state.out || !state.me) return
   const paths = needs(state.me)
+  if (paths.length === 0) return
   if (document.hidden && paths.every(hasData)) return
   const mine = ++turn
-  await Promise.all([
-    ...paths.map(load),
-    call<Me>('GET', ME).then(
-      (me) => set({ me }),
-      () => {},
-    ),
-  ])
+  const tasks: Promise<unknown>[] = paths.map(load)
+  if (Date.now() - meAt >= ME_FRESH_MS) {
+    tasks.push(
+      call<Me>('GET', ME).then(
+        (me) => {
+          if (!state.out && mine === turn) {
+            meAt = Date.now()
+            set({ me })
+          }
+        },
+        () => {},
+      ),
+    )
+  }
+  await Promise.all(tasks)
   if (state.out || mine !== turn) return
-  timer = setTimeout(poll, EVERY)
+  schedule()
 }
 
 /** Finds out who is signed in. The page starts reading once it knows. */
 export async function start(): Promise<void> {
   try {
-    set({ me: await call<Me>('GET', ME), error: null })
+    const me = await call<Me>('GET', ME)
+    meAt = Date.now()
+    set({ me, error: null })
   } catch (e) {
     if (!state.out) set({ error: messageOf(e) })
   }
@@ -165,15 +188,29 @@ export const dismiss = (id?: number): void => {
   if (state.sheet && (id === undefined || id === state.sheet.id)) set({ sheet: null })
 }
 
-/** After a change: shows it as the hub sees it, and says so. */
+/** After a mutation: refreshes the changed view and identity once, then resets the poll interval. */
 export async function done(text: string, path = DEVICES): Promise<void> {
-  await load(path)
+  const mine = ++turn
+  clearTimeout(timer)
+  await Promise.all([
+    load(path),
+    call<Me>('GET', ME).then(
+      (me) => {
+        if (!state.out && mine === turn) {
+          meAt = Date.now()
+          set({ me })
+        }
+      },
+      () => {},
+    ),
+  ])
   if (state.out) return
   toast(text)
-  void poll()
+  if (mine === turn) schedule()
 }
 
 export async function copy(text: string, said: string, from?: { reveal?: () => void; pre: () => HTMLElement | null }) {
+  const m = SHARED_MESSAGES[currentLocale()].common
   try {
     await navigator.clipboard.writeText(text)
     toast(said)
@@ -181,10 +218,6 @@ export async function copy(text: string, said: string, from?: { reveal?: () => v
     from?.reveal?.()
     const pre = from?.pre()
     if (pre) getSelection()?.selectAllChildren(pre)
-    toast(
-      pre
-        ? '浏览器不允许自动复制，内容已选中，请手动复制。'
-        : '浏览器不允许自动复制，请打开服务页面手动复制。',
-    )
+    toast(pre ? m.copyManualSelected : m.copyManualOpenService)
   }
 }

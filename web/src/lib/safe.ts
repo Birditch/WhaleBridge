@@ -6,6 +6,10 @@ import type { Service } from './types.ts'
 export const web = (address: string | null | undefined): string | null =>
   /^https?:\/\//.test(address || '') ? (address as string) : null
 
+/** A single safe shell/config identifier token, falling back to fallback when unsafe. */
+export const safeToken = (name: string, fallback: string): string =>
+  /^[\p{L}\p{N}][\p{L}\p{N}._-]*$/u.test(name) ? name : fallback
+
 /**
  * How a command names a service. A device may be called anything, so its name
  * goes into a command only when a shell reads it as one plain word. The id

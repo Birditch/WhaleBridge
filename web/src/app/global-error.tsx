@@ -1,21 +1,24 @@
 'use client'
 import { useLayoutEffect } from 'react'
 import './globals.css'
-import { restoreTheme } from '@/lib/browser'
+import { useSharedI18n } from '@/i18n/use-i18n'
+import { restorePreferences } from '@/lib/browser'
+import { htmlLang } from '@/lib/locale'
 import { Plain } from '@/parts/plain'
 
 // Stands in for the whole document when a page fails, so it brings its own.
 export default function GlobalError() {
-  useLayoutEffect(restoreTheme, [])
+  useLayoutEffect(restorePreferences, [])
+  const { locale, t } = useSharedI18n()
   return (
-    <html lang="zh-CN">
+    <html lang={htmlLang(locale)}>
       <body>
-        <title>页面出错了 · 鲸桥</title>
-        <Plain title="页面出错了">
-          <p role="alert">这个页面没能显示出来。你的设备和服务不受影响。</p>
+        <title>{t.plain.errorTitle + t.brand.pageSuffix}</title>
+        <Plain title={t.plain.errorTitle}>
+          <p role="alert">{t.plain.errorBody}</p>
           <p className="acts">
             <button type="button" className="primary" onClick={() => location.reload()}>
-              重新加载
+              {t.plain.reloadBtn}
             </button>
           </p>
         </Plain>

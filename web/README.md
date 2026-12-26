@@ -37,7 +37,8 @@ WHALE_PREVIEW=1 go test ./internal/integration -run TestPreview -timeout 60m -co
 ## 代码在哪里
 
 - `src/app/`：每个网址一个目录，只放标题、样式和入口。
-- `src/home/`、`src/approve/`、`src/account/`、`src/operator/`：四个页面各自的内容。首页的安装步骤和平台表在 `src/home/content.tsx`。
+- `src/home/`、`src/approve/`、`src/account/`、`src/operator/`：四个页面各自的内容。首页的安装步骤、使用场景（Orca、SSH、HTTP/HTTPS 等）和平台表在 `src/home/content.tsx` 与 `src/i18n/scenarios.ts`。
+- `src/i18n/`：中英双语词典与使用场景说明。
 - `src/hub/`：控制台和中继管理共用的部分：登录状态、每 10 秒读取、对话框、提示。
 - `src/lib/`：不依赖界面的逻辑，测试在 `test/`。
 
@@ -51,6 +52,7 @@ WHALE_PREVIEW=1 go test ./internal/integration -run TestPreview -timeout 60m -co
 - **接口返回的内容只当文本。** 设备名、服务名和 GitHub 账号都由别人决定。不要把它们交给 `dangerouslySetInnerHTML`；做成链接、头像或命令之前，先经过 `src/lib/safe.ts`。
 - **改动类请求带 `X-Whale-Hub: 1`**，读取不带。统一走 `src/lib/api.ts`。
 - **页面之间用普通的 `<a href>`。** 每个页面单独加载，前一个账号看到的内容随页面一起消失。页面内部用 `#` 后面的地址。
-- **`/app` 不含中继管理的代码，也不请求 `/api/v1/admin/*`。** `/admin` 先确认当前账号是管理员，再读取别的内容。
-- **密钥和地址不落盘。** 新建的 API 密钥只在对话框里，关闭就没有了。`localStorage` 只记外观选择。
+- **严格的权限与构建产物隔离。** 服务端对 `/admin` 强制鉴权（非管理员返回 403 且不下发管理员页面）；同时各路由使用独立的词典模块，`check-export.mjs` 会在构建时校验 `/app`、`/`、`/link` 等非管理员页面的 JS 产物不包含 `/api/v1/admin` 或运营管理台词典。
+- **不暴露机器内部信息。** 首页不公开在线设备/连接计数或服务端版本；`/admin` 概览仅展示业务与容量运行状态，不暴露宿主机 OS、Go 版本、内存或文件描述符上限。
+- **密钥和地址不落盘。** 新建的 API 密钥只在对话框里，关闭就没有了。`localStorage` 只记外观与语言选择（`wb-theme`、`wb-lang`）。
 - **只用不需要服务器的 Next.js 功能。** 重写、响应头、图片优化、Server Actions 都不行，因为导出的是文件。

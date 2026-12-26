@@ -31,12 +31,6 @@ export function operatorRoute(hash: string): OperatorView {
   return a === 'users' || a === 'devices' || a === 'audit' ? a : 'overview'
 }
 
-/** Where an address from when the operator's views were part of /app leads now. */
-export function forwarded(hash: string): string | null {
-  const m = /^#\/admin(?:\/(.*))?$/.exec(hash)
-  return m ? '/admin#/' + (m[1] ?? '') : null
-}
-
 export const toDevice = (id: string): string => '#/d/' + encodeURIComponent(id)
 export const toService = (id: string): string => '#/s/' + encodeURIComponent(id)
 

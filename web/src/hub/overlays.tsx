@@ -1,6 +1,7 @@
 'use client'
 // The one dialog and the one toast of a console.
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useSharedI18n } from '@/i18n/use-i18n'
 import { messageOf } from '@/lib/api'
 import { dismiss, useHub, type SheetSpec } from './store'
 
@@ -10,6 +11,7 @@ export function Sheet() {
 }
 
 function Dialog({ id, sheet }: { id: number; sheet: SheetSpec }) {
+  const { t } = useSharedI18n()
   const box = useRef<HTMLDialogElement>(null)
   const [busy, setBusy] = useState(false)
   const [wrong, setWrong] = useState('')
@@ -55,10 +57,10 @@ function Dialog({ id, sheet }: { id: number; sheet: SheetSpec }) {
           </p>
           <div className="foot">
             <button type="button" onClick={() => dismiss(id)}>
-              取消
+              {t.common.cancel}
             </button>
             <button className={sheet.tone} disabled={busy}>
-              {busy ? '正在提交…' : sheet.yes}
+              {busy ? t.common.submitBusy : sheet.yes}
             </button>
           </div>
         </form>
@@ -70,16 +72,36 @@ function Dialog({ id, sheet }: { id: number; sheet: SheetSpec }) {
 export function Toast() {
   const box = useRef<HTMLDivElement>(null)
   const { toast } = useHub()
+  const [shown, setShown] = useState(false)
   useEffect(() => {
-    const t = box.current
-    if (!t || !toast) return
-    t.hidePopover()
-    t.showPopover() // enters the top layer again, above any open dialog
-    const timer = setTimeout(() => t.hidePopover(), 6000)
+    const el = box.current
+    if (!el || !toast) return
+    const hasPopover = typeof el.showPopover === 'function'
+    if (hasPopover) {
+      try {
+        el.hidePopover()
+      } catch {
+        // Ignore if not currently open.
+      }
+      el.showPopover()
+    } else {
+      setShown(true)
+    }
+    const timer = setTimeout(() => {
+      if (hasPopover) {
+        try {
+          el.hidePopover()
+        } catch {
+          // Ignore if already dismissed.
+        }
+      } else {
+        setShown(false)
+      }
+    }, 6000)
     return () => clearTimeout(timer)
   }, [toast])
   return (
-    <div id="toast" role="status" popover="manual" ref={box}>
+    <div id="toast" role="status" popover="manual" data-open={shown ? 'true' : undefined} ref={box}>
       {toast?.text}
     </div>
   )

@@ -8,7 +8,7 @@
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import http from 'node:http'
-import { dirname, extname, join, normalize } from 'node:path'
+import { dirname, extname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const out = join(dirname(fileURLToPath(import.meta.url)), '..', 'out')
@@ -48,11 +48,12 @@ function policy(html) {
 async function page(path, res) {
   const name = path === '/' ? 'index.html' : extname(path) ? path : path + '.html'
   let status = 200
-  let file = join(out, normalize(name))
-  let body = await readFile(file).catch(() => null)
+  const root = resolve(out)
+  let file = resolve(root, name.replace(/^[/\\]+/, ''))
+  let body = file.startsWith(root + sep) ? await readFile(file).catch(() => null) : null
   if (!body) {
     status = 404
-    file = join(out, '404.html')
+    file = join(root, '404.html')
     body = await readFile(file)
   }
   const type = TYPES[extname(file)] ?? 'application/octet-stream'
@@ -73,7 +74,13 @@ function pass(req, res) {
 
 http
   .createServer((req, res) => {
-    const path = decodeURIComponent(new URL(req.url, 'http://x').pathname)
+    let path
+    try {
+      path = decodeURIComponent(new URL(req.url, 'http://x').pathname)
+    } catch {
+      res.writeHead(400, headers(TYPES['.txt'])).end('bad request')
+      return
+    }
     if (hub && HUB.test(path)) pass(req, res)
     else page(path, res).catch(() => res.writeHead(500).end())
   })

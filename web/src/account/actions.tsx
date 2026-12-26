@@ -1,9 +1,12 @@
 'use client'
-// Everything the account console can change, each with its question asked first.
+// Mutations initiated from the personal account console, each with confirmation.
+import { ACCOUNT_MESSAGES } from '@/i18n/account'
+import { SHARED_MESSAGES } from '@/i18n/shared'
 import { messageOf } from '@/lib/api'
-import { ms } from '@/lib/format'
-import { MODE } from '@/lib/meaning'
+import { currentLocale } from '@/lib/browser'
 import { loginCommand } from '@/lib/commands'
+import { ms } from '@/lib/format'
+import { modeOf } from '@/lib/meaning'
 import { accountRoute, toDevice } from '@/lib/routes'
 import type { Device, Mode, Service } from '@/lib/types'
 import { Field, Points, typed } from '@/hub/pieces'
@@ -14,186 +17,161 @@ const service = (s: Service) => SERVICES + encodeURIComponent(s.id)
 const patch = (s: Service, change: { name?: string; paused?: boolean; mode?: string; allow?: string[] }) =>
   call('PATCH', service(s), change)
 
-export const renameDevice = (d: Device) =>
+const acct = () => ACCOUNT_MESSAGES[currentLocale()]
+const common = () => SHARED_MESSAGES[currentLocale()].common
+
+export function renameDevice(d: Device) {
+  const m = acct()
   ask({
-    title: '给设备改名',
-    body: (
-      <Field
-        label="名字"
-        note="命令里用它指代这台设备，例如 whale connect 设备名/服务名。改名后，已经写在脚本里的旧名字会失效。"
-        value={d.name}
-      />
-    ),
-    yes: '保存',
+    title: m.dlgRenameDeviceTitle,
+    body: <Field label={m.dlgNameLabel} note={m.dlgRenameDeviceNote} value={d.name} />,
+    yes: common().save,
     tone: 'primary',
     submit: async (f) => {
       await call('PATCH', device(d), { name: typed(f) })
-      await done('名字已修改')
+      await done(acct().toastRenamed)
     },
   })
+}
 
-export const revokeDevice = (d: Device) =>
+export function revokeDevice(d: Device) {
+  const m = acct()
+  const [p0, p1, [p2a, p2b], p3] = m.dlgRevokeDevicePoints
   ask({
-    title: `吊销“${d.name}”的密钥？`,
+    title: m.dlgRevokeDeviceTitle(d.name),
     body: (
       <Points
         of={[
-          '这台设备立即断开，它手里的密钥不能再用。',
-          '设备的位置、它的服务和地址都保留。',
+          p0,
+          p1,
           <>
-            要恢复，在那台机器上重新运行 <code>{loginCommand(location.origin)}</code> 并批准。
+            {p2a}
+            <code>{loginCommand(location.origin)}</code>
+            {p2b}
           </>,
-          '别的机器用同样的名字登录时，经你批准也可以接替这个位置。',
+          p3,
         ]}
       />
     ),
-    yes: '吊销密钥',
+    yes: m.revokeKeyBtn,
     tone: 'danger',
     submit: async () => {
       await call('DELETE', device(d) + '/key')
-      await done('密钥已吊销，设备已断开')
+      await done(acct().toastDeviceRevoked)
     },
   })
+}
 
-export const removeDevice = (d: Device) =>
+export function removeDevice(d: Device) {
+  const locale = currentLocale()
+  const m = ACCOUNT_MESSAGES[locale]
+  const sep = locale === 'en' ? ', ' : '、'
   ask({
-    title: `移除“${d.name}”？`,
-    body: (
-      <Points
-        of={[
-          '设备立即断开，不再属于你的账号。',
-          d.services.length
-            ? `它的 ${d.services.length} 个服务（${d.services.map((s) => s.name).join('、')}）一起删除，地址永久失效。`
-            : '它没有服务。',
-          '无法撤销。那台机器上的 whale 程序不会被卸载。',
-        ]}
-      />
-    ),
-    yes: '移除设备',
+    title: m.dlgRemoveDeviceTitle(d.name),
+    body: <Points of={m.dlgRemoveDevicePoints(d.services.length, d.services.map((s) => s.name).join(sep))} />,
+    yes: m.removeDeviceBtn,
     tone: 'danger',
     submit: async () => {
       await call('DELETE', device(d))
       location.hash = '#/'
-      await done('设备已移除')
+      await done(acct().toastDeviceRemoved)
     },
   })
+}
 
-export const renameService = (s: Service) =>
+export function renameService(s: Service) {
+  const m = acct()
   ask({
-    title: '给服务改名',
-    body: (
-      <Field
-        label="名字"
-        note="小写字母开头，只用小写字母、数字和连字符。对外的地址不变，whale connect 命令要用新名字。"
-        value={s.name}
-      />
-    ),
-    yes: '保存',
+    title: m.dlgRenameServiceTitle,
+    body: <Field label={m.dlgNameLabel} note={m.dlgRenameServiceNote} value={s.name} />,
+    yes: common().save,
     tone: 'primary',
     submit: async (f) => {
       await patch(s, { name: typed(f).trim() })
-      await done('名字已修改')
+      await done(acct().toastRenamed)
     },
   })
+}
 
-export const pause = (s: Service) =>
+export function pause(s: Service) {
+  const m = acct()
   ask({
-    title: `暂停“${s.name}”？`,
-    body: <Points of={['正在进行的连接立即断开，恢复之前谁都不能访问。', '地址和设置保留，可以随时恢复。']} />,
-    yes: '暂停服务',
+    title: m.dlgPauseServiceTitle(s.name),
+    body: <Points of={m.dlgPauseServicePoints} />,
+    yes: m.dlgPauseServiceYes,
     tone: 'danger',
     submit: async () => {
       await patch(s, { paused: true })
-      await done('服务已暂停')
+      await done(acct().toastServicePaused)
     },
   })
+}
 
 export async function resume(s: Service): Promise<void> {
   try {
     await patch(s, { paused: false })
-    await done('服务已恢复，设备一分钟内会重新接上')
+    await done(acct().toastServiceResumed)
   } catch (e) {
-    toast('没有恢复：' + messageOf(e))
+    toast(acct().toastResumeFailed(messageOf(e)))
   }
 }
 
-export const removeService = (s: Service) =>
+export function removeService(s: Service) {
+  const m = acct()
   ask({
-    title: `删除服务“${s.name}”？`,
-    body: (
-      <Points
-        of={[
-          '正在进行的连接立即断开。',
-          s.address ? '它的地址永久失效，以后重新添加会得到新地址。' : '以后需要时，要在设备上重新添加。',
-          '不影响设备上的程序本身。',
-        ]}
-      />
-    ),
-    yes: '删除服务',
+    title: m.dlgRemoveServiceTitle(s.name),
+    body: <Points of={m.dlgRemoveServicePoints(!!s.address)} />,
+    yes: m.deleteServiceBtn,
     tone: 'danger',
     submit: async () => {
       await call('DELETE', service(s))
       const at = accountRoute(location.hash)
       if (at.view === 'service' && at.id === s.id) location.hash = toDevice(s.device.id)
-      await done('服务已删除')
+      await done(acct().toastServiceRemoved)
     },
   })
+}
 
-export const readdress = (s: Service, changed: () => void) =>
+export function readdress(s: Service, changed: () => void) {
+  const m = acct()
   ask({
-    title: `更换“${s.name}”的地址？`,
-    body: (
-      <Points
-        of={[
-          '旧地址立即失效，经由它的连接会断开。',
-          '每个还在使用旧地址的人和应用，都需要换成新地址。',
-          '旧地址无法恢复。',
-        ]}
-      />
-    ),
-    yes: '更换地址',
+    title: m.dlgReaddressTitle(s.name),
+    body: <Points of={m.dlgReaddressPoints} />,
+    yes: m.rotateAddressBtn,
     tone: 'danger',
     submit: async () => {
       await call('POST', service(s) + '/address', {})
       changed()
-      await done('地址已更换，旧地址不能再用')
+      await done(acct().toastReaddressed)
     },
   })
+}
 
-export const narrow = (s: Service, to: Mode) =>
+export function narrow(s: Service, to: Mode) {
+  const locale = currentLocale()
+  const m = ACCOUNT_MESSAGES[locale]
   ask({
-    title: `把“${s.name}”收紧为${MODE[to][0]}？`,
-    body: (
-      <Points
-        of={[
-          to === 'private'
-            ? '现在的地址永久失效，以后重新放宽会得到新地址。'
-            : '地址不变，但以后只有你自己能打开，打开时要用你的 GitHub 账号登录。',
-          '经由地址的连接会断开。',
-          '在控制台里不能再放宽，需要到提供它的设备上操作。',
-        ]}
-      />
-    ),
-    yes: '收紧访问范围',
+    title: m.dlgNarrowTitle(s.name, modeOf(to, locale)[0]),
+    body: <Points of={m.dlgNarrowPoints(to === 'private')} />,
+    yes: m.dlgNarrowYes,
     tone: 'danger',
     submit: async () => {
       await patch(s, { mode: to })
-      await done('访问范围已收紧')
+      await done(acct().toastNarrowed)
     },
   })
+}
 
 export function limit(s: Service, devices: Device[]) {
+  const m = acct()
   const may = devices.filter((d) => d.id !== s.device.id && (!s.allow.length || s.allow.includes(d.id)))
   ask({
-    title: '限定可以连接的设备',
+    title: m.dlgLimitTitle,
     body: (
       <>
-        <p className="dim">
-          取消勾选的设备会立即断开，不能再连接。之后要加回来，需要到提供服务的设备上操作。
-          {!s.allow.length && '保存后，以后新登录的设备也不会自动获得权限。'}
-        </p>
+        <p className="dim">{m.dlgLimitLead(!s.allow.length)}</p>
         <fieldset className="f">
-          <legend>允许连接</legend>
+          <legend>{m.dlgLimitLegend}</legend>
           {may.length ? (
             <div className="pick">
               {may.map((d) => (
@@ -204,27 +182,29 @@ export function limit(s: Service, devices: Device[]) {
               ))}
             </div>
           ) : (
-            <small>账号里没有其他设备。保存后，以后登录的设备也不能连接。</small>
+            <small>{m.dlgLimitEmpty}</small>
           )}
         </fieldset>
       </>
     ),
-    yes: '保存',
+    yes: common().save,
     tone: 'primary',
     submit: async (f) => {
       const chosen = f.getAll('d').map(String)
       await patch(s, { allow: chosen.length ? chosen : [s.device.id] }) // its own device alone: nobody else
-      await done('名单已更新')
+      await done(acct().toastAllowlistUpdated)
     },
   })
 }
 
 export async function probe(s: Service): Promise<void> {
+  const locale = currentLocale()
+  const m = ACCOUNT_MESSAGES[locale]
   try {
     const p = await call<Service['probe']>('POST', service(s) + '/probe', {}, 40000)
-    toast(p.state === 'ok' ? `检查通过，用时 ${ms(p.ms)}` : `检查没有通过：${p.error}`)
+    toast(p.state === 'ok' ? m.toastProbeOk(ms(p.ms, locale)) : m.toastProbeFail(p.error))
   } catch (e) {
-    toast('检查没有完成：' + messageOf(e))
+    toast(m.toastProbeError(messageOf(e)))
   }
   await load(DEVICES)
 }

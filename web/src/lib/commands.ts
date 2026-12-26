@@ -8,6 +8,7 @@ export const loginCommand = (origin: string): string =>
   'whale login' + (origin === OFFICIAL ? '' : ' --hub ' + origin)
 
 export const ADD = [
+  'whale service add orca',
   'whale service add ssh',
   'whale service add web 3000',
   'whale service add tcp 5432 --name db',

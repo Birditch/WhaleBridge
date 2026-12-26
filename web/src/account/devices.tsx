@@ -1,4 +1,6 @@
 'use client'
+import { ACCOUNT_MESSAGES } from '@/i18n/account'
+import { useMessages, useSharedI18n } from '@/i18n/use-i18n'
 import { now } from '@/lib/api'
 import { useOrigin } from '@/lib/browser'
 import { ADD, installCommand, loginCommand } from '@/lib/commands'
@@ -11,34 +13,41 @@ import { Back, Blank, Command, Fact, On, Pending, Stale, Table, Title } from '@/
 import { copy, DEVICES, useDevices, useMe, useSlot } from '@/hub/store'
 import { removeDevice, renameDevice, revokeDevice } from './actions'
 
-export const Home = () => <Back href="#/">设备与服务</Back>
+export function Home() {
+  const { t } = useMessages(ACCOUNT_MESSAGES)
+  return <Back href="#/">{t.backToDevices}</Back>
+}
 
-export const Missing = ({ what }: { what: string }) => (
-  <Blank title={'找不到' + what} text="它可能已被移除，或者不属于你的账号。">
-    <a className="btn" href="#/">
-      返回设备与服务
-    </a>
-  </Blank>
-)
+export function Missing({ what }: { what: string }) {
+  const { t } = useMessages(ACCOUNT_MESSAGES)
+  return (
+    <Blank title={t.missingTitle(what)} text={t.missingBody}>
+      <a className="btn" href="#/">
+        {t.missingBtn}
+      </a>
+    </Blank>
+  )
+}
 
 function Usage() {
+  const { locale, t } = useMessages(ACCOUNT_MESSAGES)
   const { usage: u, limits: l } = useMe()
   const q = l.quota
   return (
     <dl className="card use">
       <div>
-        <dt>设备</dt>
-        <dd>{`${num(u.devices)} / ${num(l.devices)}`}</dd>
+        <dt>{t.usageDevices}</dt>
+        <dd>{`${num(u.devices, locale)} / ${num(l.devices, locale)}`}</dd>
       </div>
       <div>
-        <dt>服务</dt>
+        <dt>{t.usageServices}</dt>
         <dd>
-          {num(u.services)}
-          <small>{`每台设备最多 ${num(l.services)} 个`}</small>
+          {num(u.services, locale)}
+          <small>{t.usageServicesMax(num(l.services, locale))}</small>
         </dd>
       </div>
       <div>
-        <dt>{u.period} 流量</dt>
+        <dt>{t.usageTraffic(u.period)}</dt>
         <dd>
           {q ? `${size(u.bytes)} / ${size(q)}` : size(u.bytes)}
           {q > 0 && (
@@ -49,10 +58,10 @@ function Usage() {
               high={q * 0.95}
               optimum={0}
               value={Math.min(u.bytes, q)}
-              aria-label="本月流量用量"
+              aria-label={t.usageQuotaAria}
             />
           )}
-          <small>{q ? '收发合计，每月按 UTC 重新计算' : '收发合计，没有额度限制'}</small>
+          <small>{q ? t.usageQuotaHint : t.usageUnlimitedHint}</small>
         </dd>
       </div>
     </dl>
@@ -60,19 +69,21 @@ function Usage() {
 }
 
 function Spent() {
+  const { t } = useMessages(ACCOUNT_MESSAGES)
   const { limits, usage } = useMe()
   return (
     limits.quota > 0 &&
     usage.bytes >= limits.quota && (
       <div className="note err">
-        <b>本月的流量额度已经用完</b>
-        全部服务停止转发，下个月（按 UTC 计算）自动恢复。设备的登录不受影响。
+        <b>{t.quotaExhaustedTitle}</b>
+        {t.quotaExhaustedBody}
       </div>
     )
   )
 }
 
 function Where({ s }: { s: Service }) {
+  const { t } = useMessages(ACCOUNT_MESSAGES)
   const open = web(s.address)
   if (open)
     return (
@@ -86,26 +97,27 @@ function Where({ s }: { s: Service }) {
       <button
         type="button"
         className="link"
-        aria-label={`复制 ${s.name} 的地址`}
-        onClick={() => copy(secret, '地址已复制。它等同于密码，请只交给信任的人')}
+        aria-label={t.copyAddressAria(s.name)}
+        onClick={() => copy(secret, t.copySecretToast)}
       >
-        复制地址
+        {t.copyAddress}
       </button>
     )
-  return <span className="dim">没有对外地址</span>
+  return <span className="dim">{t.noPublicAddress}</span>
 }
 
 function Services({ of }: { of: Service[] }) {
+  const { locale, t } = useMessages(ACCOUNT_MESSAGES)
   const devices = useDevices()
   const signin = loginCommand(useOrigin())
   return (
     <Table
       name="svc"
-      heads={['服务', '状态', '谁能访问', '地址', '流量']}
+      heads={[t.svcColName, t.svcColState, t.svcColWho, t.svcColAddress, t.svcColTraffic]}
       num={4}
       rows={of.map((s) => {
-        const v = verdict(s, signin)
-        const [mode, who] = modeOf(s.mode)
+        const v = verdict(s, signin, locale)
+        const [mode, who] = modeOf(s.mode, locale)
         return {
           key: s.id,
           cells: [
@@ -118,12 +130,15 @@ function Services({ of }: { of: Service[] }) {
             </On>,
             <>
               {mode}
-              <small>{s.mode === 'private' ? reach(s, devices) : who}</small>
+              <small>{s.mode === 'private' ? reach(s, devices, locale) : who}</small>
             </>,
             <Where key="where" s={s} />,
             <>
               {size(s.traffic.up + s.traffic.down)}
-              <small>{`${num(s.traffic.streams)} 次连接` + (Number(s.direct) > 0 ? `，${num(Number(s.direct))} 台直连` : '')}</small>
+              <small>
+                {t.svcStreamsCount(num(s.traffic.streams, locale)) +
+                  (Number(s.direct) > 0 ? t.svcDirectCount(num(Number(s.direct), locale)) : '')}
+              </small>
             </>,
           ],
         }
@@ -132,28 +147,38 @@ function Services({ of }: { of: Service[] }) {
   )
 }
 
-const Adding = ({ d }: { d: Device }) => (
-  <details>
-    <summary>添加服务</summary>
-    <p>{`添加服务只能在“${d.name}”上操作，控制台不能替它打开入口。在那台设备的终端里运行，例如：`}</p>
-    {ADD.map((c) => (
-      <Command key={c} text={c} />
-    ))}
-    <p>
-      三条分别接出 SSH、3000 端口的网页、5432 端口的 TCP 服务。<code>whale service templates</code> 列出全部模板。
-    </p>
-  </details>
-)
+function Adding({ d }: { d: Device }) {
+  const { t } = useMessages(ACCOUNT_MESSAGES)
+  return (
+    <details>
+      <summary>{t.addServiceSummary}</summary>
+      <p>{t.addServiceIntro(d.name)}</p>
+      {ADD.map((c) => (
+        <Command key={c} text={c} />
+      ))}
+      <p>
+        {t.addServiceFooterBefore}
+        <code>whale service templates</code>
+        {t.addServiceFooterAfter} <a href="/#scenarios">{t.addServiceScenariosLink}</a>
+      </p>
+    </details>
+  )
+}
 
-const Offered = ({ d }: { d: Device }) => (
-  <>
-    {d.services.length ? <Services of={d.services} /> : <p className="none dim">还没有服务。</p>}
-    {!d.vacant && <Adding d={d} />}
-  </>
-)
+function Offered({ d }: { d: Device }) {
+  const { t } = useMessages(ACCOUNT_MESSAGES)
+  return (
+    <>
+      {d.services.length ? <Services of={d.services} /> : <p className="none dim">{t.noServicesYet}</p>}
+      {!d.vacant && <Adding d={d} />}
+    </>
+  )
+}
 
 function DeviceCard({ d }: { d: Device }) {
-  const p = presence(d, now())
+  const { locale, t } = useMessages(ACCOUNT_MESSAGES)
+  const { t: shared } = useSharedI18n()
+  const p = presence(d, now(), locale)
   return (
     <section className="card dev">
       <div className="top">
@@ -162,8 +187,8 @@ function DeviceCard({ d }: { d: Device }) {
         </h2>
         <On tone={p.tone}>{p.label}</On>
         <small>{[p.more, d.platform, d.version && 'whale ' + d.version].filter(Boolean).join(' · ')}</small>
-        <a className="btn" href={toDevice(d.id)} aria-label={'管理设备 ' + d.name}>
-          管理
+        <a className="btn" href={toDevice(d.id)} aria-label={t.manageDeviceAria(d.name)}>
+          {shared.common.manage}
         </a>
       </div>
       <Offered d={d} />
@@ -172,33 +197,40 @@ function DeviceCard({ d }: { d: Device }) {
 }
 
 function Steps() {
+  const { t } = useMessages(ACCOUNT_MESSAGES)
   const origin = useOrigin()
   const { relay } = useMe()
   return (
     <ol className="steps">
       <li>
-        <h3>安装 whale</h3>
-        <p>在提供服务的那台设备上打开终端（macOS 或 Linux），不需要管理员权限。</p>
+        <h3>{t.stepInstallTitle}</h3>
+        <p>{t.stepInstallBody}</p>
         <Command text={installCommand(origin)} />
         <p>
-          Windows 请下载 <a href="/dl/whalebridge-windows-amd64.exe">amd64</a> 或{' '}
-          <a href="/dl/whalebridge-windows-arm64.exe">arm64</a> 程序。
+          {t.stepInstallWinBefore}
+          <a href="/dl/whalebridge-windows-amd64.exe">amd64</a>
+          {t.stepInstallWinOr}
+          <a href="/dl/whalebridge-windows-arm64.exe">arm64</a>
+          {t.stepInstallWinAfter}
         </p>
       </li>
       <li>
-        <h3>登录这台设备</h3>
-        <p>新开一个终端运行，在浏览器里核对验证码并批准。</p>
+        <h3>{t.stepLoginTitle}</h3>
+        <p>{t.stepLoginBody}</p>
         <Command text={loginCommand(origin)} />
-        <p>{`设备需要能向外连接 ${relay}（TCP）。`}</p>
+        <p>{t.stepLoginRelay(relay)}</p>
       </li>
       <li>
-        <h3>接出一个服务</h3>
-        <p>选一条符合你情况的，或者用自己的端口：</p>
+        <h3>{t.stepExposeTitle}</h3>
+        <p>{t.stepExposeBody}</p>
         {ADD.map((c) => (
           <Command key={c} text={c} />
         ))}
         <p>
-          也可以把第 2、3 步合成一条，例如 <code>whale up web 3000</code>。
+          {t.stepExposeCombinedBefore}
+          <code>whale up orca</code>
+          {t.stepExposeCombinedAfter}
+          <code>whale up web 3000</code> · <a href="/#scenarios">{t.addServiceScenariosLink}</a>
         </p>
       </li>
     </ol>
@@ -206,18 +238,19 @@ function Steps() {
 }
 
 export function ListView() {
+  const { t } = useMessages(ACCOUNT_MESSAGES)
   const { data } = useSlot(DEVICES)
   const devices = useDevices()
   if (!data)
     return (
       <div>
-        <Title>设备与服务</Title>
+        <Title>{t.titles.list}</Title>
         <Pending path={DEVICES} />
       </div>
     )
   return (
     <div>
-      <Title>设备与服务</Title>
+      <Title>{t.titles.list}</Title>
       <Stale paths={[DEVICES]} />
       <Spent />
       {devices.length ? (
@@ -227,14 +260,14 @@ export function ListView() {
             <DeviceCard key={d.id} d={d} />
           ))}
           <details className="card pad">
-            <summary>添加另一台设备</summary>
+            <summary>{t.addAnotherDevice}</summary>
             <Steps />
           </details>
         </>
       ) : (
         <div className="card pad">
-          <h2>添加第一台设备</h2>
-          <p>完成下面三步，设备和服务会自动出现在这里。</p>
+          <h2>{t.addFirstDeviceTitle}</h2>
+          <p>{t.addFirstDeviceLead}</p>
           <Steps />
         </div>
       )}
@@ -243,6 +276,8 @@ export function ListView() {
 }
 
 export function DeviceView({ id }: { id: string }) {
+  const { locale, t } = useMessages(ACCOUNT_MESSAGES)
+  const { t: shared } = useSharedI18n()
   const { data } = useSlot(DEVICES)
   const d = useDevices().find((d) => d.id === id)
   const signin = loginCommand(useOrigin())
@@ -250,11 +285,11 @@ export function DeviceView({ id }: { id: string }) {
     return (
       <div>
         <Home />
-        {data ? <Missing what="这台设备" /> : <Pending path={DEVICES} />}
+        {data ? <Missing what={t.missingDeviceWord} /> : <Pending path={DEVICES} />}
       </div>
     )
-  const p = presence(d, now())
-  const end = expiry(d, now())
+  const p = presence(d, now(), locale)
+  const end = expiry(d, now(), locale)
   return (
     <div>
       <Home />
@@ -262,7 +297,7 @@ export function DeviceView({ id }: { id: string }) {
         sub={<On tone={p.tone}>{p.label}</On>}
         acts={
           <button type="button" onClick={() => renameDevice(d)}>
-            改名
+            {shared.common.rename}
           </button>
         }
       >
@@ -272,55 +307,55 @@ export function DeviceView({ id }: { id: string }) {
       <Spent />
       {d.vacant && (
         <div className="note warn">
-          <b>这个位置现在没有机器登录</b>
-          服务和地址都留着。在原来的机器上重新登录，或者在另一台机器上用同样的名字登录并批准接替。
+          <b>{t.vacantBannerTitle}</b>
+          {t.vacantBannerBody}
           <Command text={signin} />
         </div>
       )}
       <div className="card pad">
         <dl className="kv">
-          <Fact k="状态" more={p.more}>
+          <Fact k={t.factState} more={p.more}>
             {p.label}
           </Fact>
-          <Fact k="系统">{d.platform || '没有上报'}</Fact>
-          <Fact k="whale 版本">{d.version || '没有上报'}</Fact>
-          <Fact k="到中继的往返">{d.rttMs == null ? '没有数据' : ms(d.rttMs)}</Fact>
-          <Fact k="加入账号">{time(d.created)}</Fact>
-          <Fact k="证书到期" more={end.more} tone={end.tone}>
+          <Fact k={t.factSystem}>{d.platform || shared.common.notReported}</Fact>
+          <Fact k={t.factVersion}>{d.version || shared.common.notReported}</Fact>
+          <Fact k={t.factRtt}>{d.rttMs == null ? shared.common.noData : ms(d.rttMs, locale)}</Fact>
+          <Fact k={t.factJoined}>{time(d.created)}</Fact>
+          <Fact k={t.factCertExpiry} more={end.more} tone={end.tone}>
             {end.value}
           </Fact>
-          <Fact k="设备 ID">
+          <Fact k={t.factDeviceId}>
             <code>{d.id}</code>
           </Fact>
         </dl>
       </div>
       <section className="sect">
-        <h2>服务</h2>
+        <h2>{t.sectionServices}</h2>
         <div className="card dev">
           <Offered d={d} />
         </div>
       </section>
       <section className="sect">
-        <h2>停用这台设备</h2>
+        <h2>{t.sectionDisableDevice}</h2>
         <div className="card rows">
           {!d.vacant && (
             <div className="line">
               <div>
-                <h3>吊销密钥</h3>
-                <p>设备立即断开。位置、服务和地址保留，重新登录后恢复。设备丢失时先做这一步。</p>
+                <h3>{t.revokeKeyTitle}</h3>
+                <p>{t.revokeKeyDesc}</p>
               </div>
               <button type="button" className="risky" onClick={() => revokeDevice(d)}>
-                吊销密钥
+                {t.revokeKeyBtn}
               </button>
             </div>
           )}
           <div className="line">
             <div>
-              <h3>移除设备</h3>
-              <p>连同它的全部服务和地址一起删除，无法撤销。</p>
+              <h3>{t.removeDeviceTitle}</h3>
+              <p>{t.removeDeviceDesc}</p>
             </div>
             <button type="button" className="risky" onClick={() => removeDevice(d)}>
-              移除设备
+              {t.removeDeviceBtn}
             </button>
           </div>
         </div>

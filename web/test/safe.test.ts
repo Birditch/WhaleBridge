@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { face, masked, ref, web } from '../src/lib/safe.ts'
+import { face, masked, ref, safeToken, web } from '../src/lib/safe.ts'
 
 test('only http and https addresses become links', () => {
   assert.equal(web('https://web-1.example.net'), 'https://web-1.example.net')
@@ -11,8 +11,14 @@ test('only http and https addresses become links', () => {
 
 test('a device is named in a command only as one plain shell word', () => {
   const said = (name: string) => ref({ id: 's-1', name: 'db', device: { id: 'd-1', name } })
-  for (const name of ['office-mac', '书房', 'a.b_c-2', '9pm']) assert.equal(said(name), name + '/db')
-  for (const name of ['书房 NAS', '-rf', '$(id)', '`id`', "a'b", 'a;b', 'a&b', '~', 'a\nb', '<img>', '.hidden', '']) assert.equal(said(name), 's-1', name)
+  for (const name of ['office-mac', '书房', 'a.b_c-2', '9pm']) {
+    assert.equal(said(name), name + '/db')
+    assert.equal(safeToken(name, 'ssh'), name)
+  }
+  for (const name of ['书房 NAS', '-rf', '$(id)', '`id`', "a'b", 'a;b', 'a&b', '~', 'a\nb', '<img>', '.hidden', '']) {
+    assert.equal(said(name), 's-1', name)
+    assert.equal(safeToken(name, 'ssh'), 'ssh', name)
+  }
 })
 
 test('a masked address keeps everything but the secret', () => {

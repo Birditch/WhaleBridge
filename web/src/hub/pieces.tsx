@@ -1,10 +1,12 @@
 'use client'
-// The pieces both consoles are made of.
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+// Reusable UI primitives shared across the account and operator consoles.
+import { useState, type ReactNode } from 'react'
+import { useSharedI18n } from '@/i18n/use-i18n'
 import { onServer } from '@/lib/api'
 import { time } from '@/lib/format'
 import type { Tone } from '@/lib/meaning'
-import { copy, poll, useHub, useSlot } from './store'
+import { CopyCommand } from '@/parts/command'
+import { poll, toast, useHub, useSlot } from './store'
 
 export const On = ({ tone, children }: { tone: Tone; children: ReactNode }) => (
   <span className="on" data-s={tone}>
@@ -12,26 +14,18 @@ export const On = ({ tone, children }: { tone: Tone; children: ReactNode }) => (
   </span>
 )
 
-export function Command({ text, label = '命令', focus }: { text: string; label?: string; focus?: boolean }) {
-  const pre = useRef<HTMLPreElement>(null)
-  const button = useRef<HTMLButtonElement>(null)
-  useEffect(() => {
-    if (focus) button.current?.focus()
-  }, [focus])
+export function Command({ text, label, focus }: { text: string; label?: string; focus?: boolean }) {
+  const { t } = useSharedI18n()
+  const what = label ?? t.common.commandLabel
   return (
-    <div className="cmd">
-      <pre tabIndex={0} ref={pre}>
-        {text}
-      </pre>
-      <button
-        type="button"
-        ref={button}
-        aria-label={`复制${label}：${text}`}
-        onClick={() => copy(text, label + '已复制', { pre: () => pre.current })}
-      >
-        复制
-      </button>
-    </div>
+    <CopyCommand
+      text={text}
+      label={what}
+      focus={focus}
+      onCopied={(ok, _txt, pre) => {
+        toast(ok ? t.common.copiedNamed(what) : pre ? t.common.copyManualSelected : t.common.copyManualOpenService)
+      }}
+    />
   )
 }
 
@@ -89,22 +83,26 @@ export const Blank = ({ title, text, children }: { title: string; text: string; 
   </div>
 )
 
-const Retry = () => (
-  <button type="button" onClick={() => void poll()}>
-    立即重试
-  </button>
-)
+function Retry() {
+  const { t } = useSharedI18n()
+  return (
+    <button type="button" onClick={() => void poll()}>
+      {t.common.retryNow}
+    </button>
+  )
+}
 
 /** Says that what is shown is not the latest, when one of these could not be read again. */
 export function Stale({ paths }: { paths: string[] }) {
+  const { t } = useSharedI18n()
   const { slots } = useHub()
   const s = paths.map((p) => slots[p]).find((s) => s?.error && s.data)
   return (
     s && (
       <div className="note warn line" role="status">
         <div>
-          <b>没有读到最新数据</b>
-          {`${s.error}下面是 ${time(onServer(s.at))} 的内容，稍后自动重试。`}
+          <b>{t.frame.staleTitle}</b>
+          {t.frame.staleBody(s.error ?? '', time(onServer(s.at)))}
         </div>
         <Retry />
       </div>
@@ -114,13 +112,14 @@ export function Stale({ paths }: { paths: string[] }) {
 
 /** What stands where an answer has not arrived yet. */
 export function Pending({ path }: { path: string }) {
+  const { t } = useSharedI18n()
   const { error } = useSlot(path)
   return error ? (
-    <Blank title="暂时读取不到" text={error}>
+    <Blank title={t.frame.pendingErrorTitle} text={error}>
       <Retry />
     </Blank>
   ) : (
-    <p role="status">正在读取…</p>
+    <p role="status">{t.common.loading}</p>
   )
 }
 
@@ -164,9 +163,7 @@ export const Table = ({ name, heads, rows, num }: { name: string; heads: string[
 export const Points = ({ of }: { of: ReactNode[] }) => (
   <ul>
     {of.map((x, i) => (
-      <li key={i}>
-        {x}
-      </li>
+      <li key={i}>{x}</li>
     ))}
   </ul>
 )

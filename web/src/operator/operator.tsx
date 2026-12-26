@@ -1,48 +1,51 @@
 'use client'
-// /admin: the relay as its operator sees it. Nothing here is asked for before
-// the hub has said that whoever is signed in is an administrator.
+// /admin: dedicated Hub Administrator shell with single-level navigation and
+// strict permission separation from /app.
 import { useState } from 'react'
+import { OPERATOR_MESSAGES } from '@/i18n/operator'
+import { useMessages, useSharedI18n } from '@/i18n/use-i18n'
 import { useHash } from '@/lib/browser'
 import { operatorRoute, type OperatorView } from '@/lib/routes'
 import { Frame } from '@/hub/frame'
 import { useMe } from '@/hub/store'
+import { ShieldIcon } from '@/parts/icons'
 import { ALL, AUDIT, AuditView, DevicesView, OVERVIEW, OverviewView, USERS, UsersView } from './views'
 
-const TABS: [view: OperatorView, href: string, text: string][] = [
-  ['overview', '#/', '概览'],
-  ['users', '#/users', '用户'],
-  ['devices', '#/devices', '全部设备'],
-  ['audit', '#/audit', '操作记录'],
+const TAB_DEFS: [view: OperatorView, href: string][] = [
+  ['overview', '#/'],
+  ['users', '#/users'],
+  ['devices', '#/devices'],
+  ['audit', '#/audit'],
 ]
 
 export function Operator() {
+  const { t } = useMessages(OPERATOR_MESSAGES)
   const hash = useHash() ?? ''
   const view = operatorRoute(hash)
-  const [depth, setDepth] = useState(100) // how many audit entries are asked for
+  const [depth, setDepth] = useState(100)
   const needs = { overview: [OVERVIEW], users: [USERS], devices: [ALL], audit: [AUDIT + depth, USERS] }[view]
+
   return (
     <Frame
+      surface="admin"
+      badge={t.roleBadge}
       here={'/admin' + hash}
-      title={(me) => (me.admin ? TABS.find(([v]) => v === view)![2] + ' · 中继管理' : '不对这个账号开放')}
+      defaultTitle={t.pageTitle}
+      navLabel={t.navAria}
+      title={(me) => (me.admin ? `${t.tabs[view]} · ${t.pageTitle}` : t.notAllowedDocTitle)}
       needs={(me) => (me.admin ? needs : [])}
-      tabs={(me) => [
-        { href: '/app', text: '设备与服务', current: false },
-        { href: '/app#/keys', text: 'API 密钥', current: false },
-        ...(me.admin ? [{ href: '/admin', text: '中继管理', current: true }] : []),
-      ]}
+      tabs={(me) =>
+        me.admin
+          ? TAB_DEFS.map(([v, href]) => ({ href, text: t.tabs[v], current: v === view }))
+          : []
+      }
+      switchLink={() => ({ href: '/app', text: t.backToConsole, kind: 'account' })}
     >
       {() => (
         <Gate>
-          <div className="opbar">
-            <b>中继管理</b>
-            <span className="dim"> 这里的内容和操作涉及所有用户，不只是你自己。</span>
-            <nav aria-label="中继管理">
-              {TABS.map(([v, href, text]) => (
-                <a key={v} href={href} aria-current={v === view ? 'page' : undefined}>
-                  {text}
-                </a>
-              ))}
-            </nav>
+          <div className="op-strip" role="note">
+            <ShieldIcon className="icon-sm" />
+            <span>{t.bannerNote}</span>
           </div>
           {view === 'users' ? (
             <UsersView />
@@ -60,14 +63,16 @@ export function Operator() {
 }
 
 function Gate({ children }: { children: React.ReactNode }) {
+  const { t } = useMessages(OPERATOR_MESSAGES)
+  const { t: shared } = useSharedI18n()
   return useMe().admin ? (
     <div>{children}</div>
   ) : (
     <div className="card blank">
-      <h1>这个页面不对你的账号开放</h1>
-      <p>中继管理只供这个门户的管理员使用。你自己的设备和服务在控制台里。</p>
+      <h1>{t.gateTitle}</h1>
+      <p>{t.gateBody}</p>
       <a className="btn primary" href="/app">
-        打开控制台
+        {shared.plain.openConsole}
       </a>
     </div>
   )

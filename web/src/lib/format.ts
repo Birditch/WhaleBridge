@@ -1,5 +1,6 @@
 // Numbers and times as the pages write them. Nothing here reads a clock of
 // its own: the caller passes the time, already corrected to the server's.
+import { DEFAULT_LOCALE, intlLocale, type Locale } from './locale.ts'
 
 /** Milliseconds since the epoch, or 0 for anything that is not a time. */
 export const stamp = (v: string | null | undefined): number => {
@@ -20,24 +21,41 @@ export const time = (v: string | number): string => {
 }
 
 /** A length of time, in seconds, in one unit. */
-export const span = (s: number): string =>
-  s < 60
+export const span = (s: number, locale: Locale = DEFAULT_LOCALE): string => {
+  if (locale === 'en') {
+    if (s < 60) return 'less than 1 min'
+    if (s < 3600) {
+      const m = Math.floor(s / 60)
+      return `${m} min`
+    }
+    if (s < 86400) {
+      const h = Math.floor(s / 3600)
+      return `${h} ${h === 1 ? 'hr' : 'hrs'}`
+    }
+    const d = Math.floor(s / 86400)
+    return `${d} ${d === 1 ? 'day' : 'days'}`
+  }
+  return s < 60
     ? '不到 1 分钟'
     : s < 3600
       ? `${Math.floor(s / 60)} 分钟`
       : s < 86400
         ? `${Math.floor(s / 3600)} 小时`
         : `${Math.floor(s / 86400)} 天`
+}
 
 export const elapsed = (v: string | null, now: number): number => Math.max(0, (now - stamp(v)) / 1000)
 
-export const ago = (v: string | null, now: number): string => {
+export const ago = (v: string | null, now: number, locale: Locale = DEFAULT_LOCALE): string => {
   const s = elapsed(v, now)
-  return s < 60 ? '刚刚' : span(s) + '前'
+  if (locale === 'en') return s < 60 ? 'just now' : span(s, 'en') + ' ago'
+  return s < 60 ? '刚刚' : span(s, 'zh') + '前'
 }
 
-export const ms = (v: number): string =>
-  (v < 0.1 ? '小于 0.1' : v < 100 ? +v.toFixed(1) : Math.round(v)) + ' ms'
+export const ms = (v: number, locale: Locale = DEFAULT_LOCALE): string => {
+  if (v < 0.1) return locale === 'en' ? '< 0.1 ms' : '小于 0.1 ms'
+  return (v < 100 ? +v.toFixed(1) : Math.round(v)) + ' ms'
+}
 
 const UNITS = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB']
 
@@ -51,4 +69,11 @@ export const size = (bytes: number): string => {
   return (i && v < 100 ? v.toFixed(1) : Math.round(v)) + ' ' + UNITS[i]
 }
 
-export const num = (v: number): string => Number(v || 0).toLocaleString('zh-CN')
+export const num = (v: number, locale: Locale = DEFAULT_LOCALE): string =>
+  Number(v || 0).toLocaleString(intlLocale(locale))
+
+export const localeDate = (v: string | number, locale: Locale = DEFAULT_LOCALE): string =>
+  new Date(v).toLocaleDateString(intlLocale(locale))
+
+export const clockTime = (v: string | number, locale: Locale = DEFAULT_LOCALE): string =>
+  new Date(v).toLocaleTimeString(intlLocale(locale), { hour: '2-digit', minute: '2-digit' })

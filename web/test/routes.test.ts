@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { accountRoute, forwarded, operatorRoute, signin, toDevice, toService } from '../src/lib/routes.ts'
+import { accountRoute, operatorRoute, signin, toDevice, toService } from '../src/lib/routes.ts'
 
 test('addresses of the account console', () => {
-  for (const hash of ['', '#', '#/', '#/nothing', '#/d', '#/d/', '#/s/']) assert.deepEqual(accountRoute(hash), { view: 'list' }, hash)
+  for (const hash of ['', '#', '#/', '#/nothing', '#/admin', '#/admin/users', '#/d', '#/d/', '#/s/'])
+    assert.deepEqual(accountRoute(hash), { view: 'list' }, hash)
   assert.deepEqual(accountRoute('#/keys'), { view: 'keys' })
   assert.deepEqual(accountRoute('#/d/d-1'), { view: 'device', id: 'd-1' })
   assert.deepEqual(accountRoute('#/s/s-1'), { view: 'service', id: 's-1' })
@@ -19,13 +20,6 @@ test('an id survives the way into an address and back', () => {
 test('addresses of the operator console', () => {
   for (const hash of ['', '#/', '#/overview', '#/x']) assert.equal(operatorRoute(hash), 'overview')
   for (const view of ['users', 'devices', 'audit']) assert.equal(operatorRoute('#/' + view), view)
-})
-
-test('the old addresses of the operator console lead to the new page', () => {
-  assert.equal(forwarded('#/admin'), '/admin#/')
-  assert.equal(forwarded('#/admin/'), '/admin#/')
-  assert.equal(forwarded('#/admin/users'), '/admin#/users')
-  for (const hash of ['', '#/', '#/administrator', '#/keys', '#/d/admin']) assert.equal(forwarded(hash), null, hash)
 })
 
 test('signing in comes back to the same place', () => {

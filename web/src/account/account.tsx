@@ -1,22 +1,20 @@
 'use client'
-// /app: the devices, services and keys of one account.
-import { useEffect } from 'react'
+// /app: personal account workspace (devices, services, and API keys).
+// Contains zero operator/admin code, endpoints, or dictionaries.
+import { ACCOUNT_MESSAGES } from '@/i18n/account'
+import { useMessages, useSharedI18n } from '@/i18n/use-i18n'
 import { useHash } from '@/lib/browser'
-import { accountRoute, forwarded } from '@/lib/routes'
+import { accountRoute } from '@/lib/routes'
 import { Frame } from '@/hub/frame'
 import { DEVICES, useDevices } from '@/hub/store'
 import { DeviceView, ListView } from './devices'
 import { KEYS, KeysView } from './keys'
 import { ServiceView } from './service'
 
-const TITLE = { list: '设备与服务', device: '设备', service: '服务', keys: 'API 密钥' }
-
 export function Account() {
+  const { t } = useMessages(ACCOUNT_MESSAGES)
+  const { t: shared } = useSharedI18n()
   const hash = useHash() ?? ''
-  const elsewhere = forwarded(hash)
-  useEffect(() => {
-    if (elsewhere) location.replace(elsewhere)
-  }, [elsewhere])
   const route = accountRoute(hash)
   const devices = useDevices()
   const item =
@@ -29,19 +27,19 @@ export function Account() {
 
   return (
     <Frame
-      here={elsewhere ?? '/app' + hash}
-      title={() => (item ? item.name + ' · ' : '') + TITLE[route.view]}
-      needs={() => (elsewhere ? [] : keys ? [KEYS] : [DEVICES])}
-      tabs={(me) => [
-        { href: '#/', text: '设备与服务', current: !keys },
-        { href: '#/keys', text: 'API 密钥', current: keys },
-        ...(me.admin ? [{ href: '/admin', text: '中继管理', current: false }] : []),
+      surface="account"
+      here={'/app' + hash}
+      defaultTitle={shared.frame.consoleTitle}
+      title={() => (item ? item.name + ' · ' : '') + t.titles[route.view]}
+      needs={() => (keys ? [KEYS] : [DEVICES])}
+      tabs={() => [
+        { href: '#/', text: t.tabDevices, current: !keys },
+        { href: '#/keys', text: t.tabKeys, current: keys },
       ]}
+      switchLink={(me) => (me.admin ? { href: '/admin', text: t.adminPortalLink, kind: 'admin' } : null)}
     >
       {() =>
-        elsewhere ? (
-          <p role="status">正在打开中继管理…</p>
-        ) : route.view === 'device' ? (
+        route.view === 'device' ? (
           <DeviceView key={route.id} id={route.id} />
         ) : route.view === 'service' ? (
           <ServiceView key={route.id} id={route.id} />
