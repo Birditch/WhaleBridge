@@ -281,18 +281,23 @@ type directLink struct {
 // is given up all the same when it has done so several times more.
 type strikes struct {
 	sync.Mutex
-	n     int       // one after the other, since the last stream that was heard
-	at    time.Time // when the latest of them was given up
-	heard uint64    // packets the connection had received by then
+	n     int    // one after the other, since the last stream that was heard
+	at    int64  // when the latest of them was given up
+	heard uint64 // packets the connection had received by then
 }
 
 // unheard notes a stream that was begun at began and given up at now, heard
 // being the packets that have arrived on the connection so far. It reports
 // whether the path is to be given up.
-func (s *strikes) unheard(began, now time.Time, heard uint64) (gone bool) {
+//
+// The two times are readings of the engine's clock, see Engine.now, of which
+// no two are the same. The system's clock may stand still for longer than it
+// takes to give one stream up and begin the next, and the second would then
+// pass for one begun together with the first.
+func (s *strikes) unheard(began, now int64, heard uint64) (gone bool) {
 	s.Lock()
 	defer s.Unlock()
-	if s.n > 0 && !began.After(s.at) {
+	if s.n > 0 && began <= s.at {
 		return false
 	}
 	silent := s.n > 0 && heard == s.heard
@@ -1145,12 +1150,12 @@ func (g *Engine) openDirect(ctx context.Context, t *Tunnel, l *directLink) (c ne
 	// The device says at once that it heard. Six round trips leave a lost
 	// packet the time to be sent again.
 	limit := min(g.Pong, max(6*l.s.RTT(), 500*time.Millisecond))
-	began := time.Now()
+	began := g.now()
 	unheard := func() {
 		t.note("info", "", "direct_unheard", "直连没有应答，这个连接改走中继，未发送任何业务数据")
 		// A path that is gone is given up, so that the next connection need
 		// not wait to find out.
-		if l.strikes.unheard(began, time.Now(), l.s.Heard()) {
+		if l.strikes.unheard(began, g.now(), l.s.Heard()) {
 			go l.s.GiveUp()
 		}
 	}

@@ -458,8 +458,8 @@ func TestStreamsUnheardTogetherAreOneFinding(t *testing.T) {
 // What gives a direct connection up is streams that go unheard one after the
 // other with nothing arriving in between.
 func TestStrikes(t *testing.T) {
-	at := time.Now()
-	later := func(d time.Duration) time.Time { return at.Add(d) }
+	const at = int64(time.Hour)
+	later := func(d time.Duration) int64 { return at + int64(d) }
 	var s strikes
 	if s.unheard(at, later(time.Second), 10) {
 		t.Fatal("一条没有应答的流不足以放弃直连")
@@ -486,7 +486,7 @@ func TestStrikes(t *testing.T) {
 	s = strikes{}
 	for i := range 2 * directStrikes {
 		began := later(time.Duration(i) * time.Second)
-		gone := s.unheard(began, began.Add(500*time.Millisecond), uint64(10+i))
+		gone := s.unheard(began, began+int64(500*time.Millisecond), uint64(10+i))
 		if want := i == 2*directStrikes-1; gone != want {
 			t.Fatalf("对方还在确认时，第 %d 条没有应答：放弃=%v，应当是 %v", i+1, gone, want)
 		}
