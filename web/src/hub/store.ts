@@ -17,6 +17,8 @@ export interface Slot<T> {
   /** When data was read, by this computer's clock. */
   at: number
   error: string | null
+  /** The hub says that there is no such thing, or no longer. */
+  missing: boolean
 }
 
 export interface SheetSpec {
@@ -59,7 +61,7 @@ const subscribe = (f: () => void) => {
 
 export const useHub = (): State => useSyncExternalStore(subscribe, () => state, () => first)
 
-const EMPTY: Slot<never> = { data: null, at: 0, error: null }
+const EMPTY: Slot<never> = { data: null, at: 0, error: null, missing: false }
 const slotOf = (s: State, path: string) => s.slots[path] ?? EMPTY
 export const useSlot = <T>(path: string): Slot<T> => slotOf(useHub(), path) as Slot<T>
 
@@ -103,14 +105,21 @@ export async function load(path: string): Promise<void> {
   turns.set(path, mine)
   let next: Slot<unknown>
   try {
-    next = { data: await call<unknown>('GET', path), at: Date.now(), error: null }
+    next = { data: await call<unknown>('GET', path), at: Date.now(), error: null, missing: false }
   } catch (e) {
-    next = { ...slotOf(state, path), error: messageOf(e) }
+    next = { ...slotOf(state, path), error: messageOf(e), missing: e instanceof HubError && e.status === 404 }
   }
   if (mine === turns.get(path) && !state.out) set({ slots: { ...state.slots, [path]: next } })
 }
 
 const EVERY = 10000
+/** What is added up by the hour, or only grows at one end, is not read again at every turn. */
+const CALM = /\/(traffic|events|timeline)\?/
+const CALM_MS = 30000
+const fresh = (path: string): boolean => {
+  const s = slotOf(state, path)
+  return CALM.test(path) && !s.error && Date.now() - s.at < CALM_MS
+}
 const ME_FRESH_MS = 4500
 let timer: ReturnType<typeof setTimeout> | undefined
 let turn = 0
@@ -132,7 +141,7 @@ export async function poll(): Promise<void> {
   if (paths.length === 0) return
   if (document.hidden && paths.every(hasData)) return
   const mine = ++turn
-  const tasks: Promise<unknown>[] = paths.map(load)
+  const tasks: Promise<unknown>[] = paths.filter((p) => !fresh(p)).map(load)
   if (Date.now() - meAt >= ME_FRESH_MS) {
     tasks.push(
       call<Me>('GET', ME).then(
