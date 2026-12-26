@@ -13,6 +13,7 @@ import (
 	"whalebridge/internal/exit"
 	"whalebridge/internal/hubapi"
 	"whalebridge/internal/platform"
+	"whalebridge/internal/term"
 )
 
 // cmdFacts shows what this computer tells the hub about itself. It asks
@@ -53,13 +54,14 @@ func word(v string, words map[string]string) string {
 }
 
 func printFacts(w io.Writer, f hubapi.Facts) {
+	p := term.For(w)
 	line := func(k, v string) {
-		if v == "" {
-			v = "看不出来"
+		if v = platform.Plain(v); v == "" {
+			v = p.Dim("看不出来")
 		}
-		_, _ = fmt.Fprintf(w, "  %s  %s\n", k, platform.Plain(v))
+		_, _ = fmt.Fprintf(w, "  %s  %s\n", p.Dim(k), v)
 	}
-	_, _ = fmt.Fprintln(w, "这台电脑会告诉门户的全部情况：")
+	_, _ = fmt.Fprintln(w, p.Bold("这台电脑会告诉门户的全部情况")+"：")
 	line("系统      ", f.Release)
 	line("系统类型  ", f.System)
 	line("内核      ", f.Kernel)
