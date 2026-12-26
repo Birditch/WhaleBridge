@@ -92,7 +92,7 @@ func tell(printed []byte, address string, mobile, failed bool) error {
 		}
 		fmt.Printf("%s\n\n手机不需要安装鲸桥。\n", link)
 	} else {
-		fmt.Printf("到另一台电脑的 Orca 里粘贴下面这条链接：Settings → Remote Orca Servers → Add Server。\n要粘贴，不要点开：在电脑上点它不会有反应。\n\n%s\n\n另一台电脑不需要安装鲸桥。\n", link)
+		fmt.Printf("在另一台电脑的 Orca 里打开 Settings → Remote Orca Servers → Add Server，粘贴下面这条链接。\n要粘贴，不要点它：在电脑上点了不会有反应。\n\n%s\n\n另一台电脑不需要安装鲸桥。\n", link)
 	}
 	if o.Endpoint != "" && !sameAddress(o.Endpoint, address) {
 		fmt.Printf("\n注意：这条链接指向别的地址，不是这台电脑的鲸桥地址，用它连接不会经过鲸桥。\n  链接指向  %s\n  鲸桥地址  %s\n", platform.Plain(o.Endpoint), platform.Plain(address))
