@@ -188,7 +188,7 @@ func (h *Hub) enrol(u *hubUser, ask enrolAsk, origin string) (*Device, []byte, *
 	}
 	switch {
 	case held:
-		h.happened(d, eventReplaced, "另一台机器接替了它，原来的密钥失效", origin)
+		h.happened(d, eventReplaced, "新的登录接替了它，原来的密钥失效", origin)
 	case fresh:
 		h.happened(d, eventEnrolled, "新设备", origin)
 	default:

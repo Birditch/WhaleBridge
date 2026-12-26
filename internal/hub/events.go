@@ -24,7 +24,7 @@ import (
 // The kinds of events.
 const (
 	eventEnrolled = "enrolled"       // a machine took a place that was free
-	eventReplaced = "replaced"       // a machine took the place of another
+	eventReplaced = "replaced"       // a new login took the place of a machine that had it
 	eventOnline   = "online"         // its presence connection was made
 	eventOffline  = "offline"        // and lost
 	eventVersion  = "version"        // it runs another version of whale
@@ -108,11 +108,16 @@ func (h *Hub) note(e event) {
 	// The clock may stand still between two events, or be set back.
 	d.last = max(now.UnixMilli(), d.last+1)
 	e.at = d.last
-	if i := slices.IndexFunc(d.queue, func(q event) bool { return q.id == e.id }); e.kind == eventDropped && i >= 0 {
-		d.queue[i] = e
-	} else if len(d.queue) >= eventQueue {
+	waiting := -1
+	if e.kind == eventDropped {
+		waiting = slices.IndexFunc(d.queue, func(q event) bool { return q.id == e.id })
+	}
+	switch {
+	case waiting >= 0:
+		d.queue[waiting] = e
+	case len(d.queue) >= eventQueue:
 		d.lost++
-	} else {
+	default:
 		d.queue = append(d.queue, e)
 	}
 	select {
