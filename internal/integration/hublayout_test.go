@@ -2,11 +2,14 @@ package integration
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"whalebridge/internal/hub"
 	"whalebridge/internal/tunnel"
 )
 
@@ -74,6 +77,39 @@ func (d records) rows(table string) (out []row) {
 	}
 	must(d.t, list.Err())
 	return out
+}
+
+// TestSaysWhatTheUpgradeWaitsFor: a backup that is reading the audit records
+// keeps the one column from being added to them. Whoever starts the hub is
+// told so, and it starts once the backup is done.
+func TestSaysWhatTheUpgradeWaitsFor(t *testing.T) {
+	if os.Getenv("WHALEBRIDGE_TEST_POSTGRES") == "" {
+		t.Skip("要一台 PostgreSQL：SQLite 的备份挡不住加列")
+	}
+	r := hubStage(t, nil)
+	r.relay.Close()
+	r.relay = nil
+	r.relaid(schemaUntraced, func(records) {})
+	d := r.records()
+	defer d.db.Close()
+	backup, e := d.db.Begin()
+	must(t, e)
+	_, e = backup.Exec("LOCK TABLE wb_audit IN ACCESS SHARE MODE") // as pg_dump does
+	must(t, e)
+	path := filepath.Join(r.root, "kit", "relay", "bridge.yaml")
+	if s, e := tunnel.Serve(loadTest(t, path), false); e == nil || !strings.Contains(e.Error(), "wb_audit") || !strings.Contains(e.Error(), "备份") {
+		if e == nil {
+			s.Close()
+		}
+		t.Fatalf("应当说明在等备份：%v", e)
+	}
+	must(t, backup.Rollback())
+	r.relay = launch(t, path)
+	r.hub = hub.Of(r.relay)
+	r.hub.Audit(2001, "test", "", "名字", "")
+	if list := d.rows("wb_audit"); len(list) != 1 || list[0].cells[len(list[0].cells)-1] != "名字" {
+		t.Fatalf("加上之后应当照常记录：%v", list)
+	}
 }
 
 // TestStartsOnADatabaseOfBefore: a hub that is replaced by this one keeps

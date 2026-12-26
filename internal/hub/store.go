@@ -163,9 +163,9 @@ func OpenStore(dsn, dir string) (*hubStore, error) {
 		s.DB.Close()
 		return nil, errors.New("门户数据库来自更新的版本，请使用对应版本的程序")
 	}
-	if s.widen() != nil {
+	if e = s.widen(); e != nil {
 		s.DB.Close()
-		return nil, errHubStore
+		return nil, e
 	}
 	return s, nil
 }
@@ -173,16 +173,20 @@ func OpenStore(dsn, dir string) (*hubStore, error) {
 // widen gives the audit records of an older hub the column that names what each
 // is about. It looks first whether that is there: PostgreSQL would wait for
 // everybody who reads the table, a backup for one, even with nothing to add.
+// Where it does have to wait, whoever starts the hub is told for what.
 func (s *hubStore) widen() error {
 	have := "SELECT COUNT(*) FROM pragma_table_info('wb_audit') WHERE name = 'name'"
 	if s.pg {
 		have = "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'wb_audit' AND column_name = 'name'"
 	}
 	var n int
-	if e := s.Row([]any{&n}, have); e != nil || n > 0 {
-		return e
+	if s.Row([]any{&n}, have) != nil {
+		return errHubStore
 	}
-	return s.Exec("ALTER TABLE wb_audit ADD COLUMN name TEXT NOT NULL DEFAULT ''")
+	if n == 0 && s.Exec("ALTER TABLE wb_audit ADD COLUMN name TEXT NOT NULL DEFAULT ''") != nil {
+		return errors.New("门户数据库没能升级：操作记录表 wb_audit 要加一列，5 秒之内没有等到。多半是有备份（pg_dump）或别的程序正在读这张表，请等它结束再启动一次；如果没有，请检查数据库账号能不能改表。原来的数据没有改动")
+	}
+	return nil
 }
 
 // q turns the ? placeholders into the numbered ones PostgreSQL wants.
