@@ -519,6 +519,9 @@ func TestBillingConfig(t *testing.T) {
 	if len(s.Billing.Plans) != 1 || *s.Billing.Plans[0].Limits.Devices != 10 || s.Billing.Plans[0].Price != "9.90" || s.Billing.Packs[0].Days != 90 {
 		t.Fatalf("套餐没有读对：%+v", s.Billing)
 	}
+	if open, plans, packs := s.Shop(); open || plans != 1 || packs != 1 {
+		t.Fatalf("没有网关时不应当算作可以购买：%v %d %d", open, plans, packs)
+	}
 	for name, text := range map[string]string{
 		"套餐 id 重复":   plans + "    - id: plus\n      name: 另一个\n      price: 1\n      bytes: 2097152\n      days: 1\n",
 		"id 有大写":     strings.Replace(plans, "id: plus", "id: Plus", 1),
@@ -547,8 +550,10 @@ func TestBillingConfig(t *testing.T) {
 	must(t, os.WriteFile(filepath.Join(dir, "epay.key"), []byte(base64.StdEncoding.EncodeToString(private)), 0600))
 	must(t, os.WriteFile(filepath.Join(dir, "epay.pub"), []byte(base64.StdEncoding.EncodeToString(public)), 0600))
 	write(plans + "  epay:\n    url: https://pay.example.com/\n    pid: \"1001\"\n    channels: [alipay]\n")
-	if _, e := hub.Load(dir); e != nil {
+	if s, e := hub.Load(dir); e != nil {
 		t.Fatalf("密钥齐了应当可以用：%v", e)
+	} else if open, _, _ := s.Shop(); !open {
+		t.Fatal("密钥齐了应当算作可以购买")
 	}
 	must(t, os.WriteFile(filepath.Join(dir, "epay.key"), []byte("这不是密钥"), 0600))
 	if _, e := hub.Load(dir); e == nil || strings.Contains(e.Error(), "这不是密钥") {

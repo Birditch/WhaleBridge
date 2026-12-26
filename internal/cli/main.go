@@ -209,6 +209,13 @@ func byHand(args []string) error {
 				store = "PostgreSQL"
 			}
 			fmt.Printf("门户 %s，监听 %s，GitHub 登录%s，数据库 %s\n", p.Origin, p.Listen, sign, store)
+			if open, plans, packs := p.Shop(); open || plans+packs > 0 {
+				how := "没有接入支付平台：只能由管理员发给账号"
+				if open {
+					how = "已接入易支付：账号可以在网页上购买"
+				}
+				fmt.Printf("套餐 %d 个，流量包 %d 个，%s\n", plans, packs, how)
+			}
 		}
 		return nil
 	case "health", "diagnose":

@@ -163,6 +163,12 @@ func (b *BillingConfig) check() error {
 	return nil
 }
 
+// Shop says what this hub has on offer: how many plans and packs hub.yaml
+// lists, and whether they can be paid for here.
+func (s *hubSettings) Shop() (open bool, plans, packs int) {
+	return s.pay != nil, len(s.Billing.Plans), len(s.Billing.Packs)
+}
+
 func (s *hubSettings) plan(id string) *Plan {
 	for i := range s.Billing.Plans {
 		if s.Billing.Plans[i].ID == id {
