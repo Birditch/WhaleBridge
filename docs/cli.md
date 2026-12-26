@@ -93,7 +93,7 @@ whale login [选项]
 | `--hub 地址` | 门户地址，默认 `https://bridge.birditch.net`。必须是 `https://`，只有回环地址可以用 `http://` |
 | `--replace` | 接替账号里同名的那台设备：它原来的密钥立刻失效，服务和地址不变 |
 | `--no-service` | 只登录，不安装后台服务，之后自己运行 `whale daemon` |
-| `--allow-sleep` | macOS：接着电源时也允许闲置睡眠。改回来用 `--allow-sleep=false`，登录后随时可以改 |
+| `--allow-sleep` | macOS：接着电源时也允许闲置睡眠。改回来用 `--allow-sleep=false`，登录后随时可以改。用电池并且合上盖子时，无论这个选项怎样，程序都不拦着电脑睡眠 |
 | `--json` | 输出结果 JSON，字段同 [`whale status --json`](#whale-status)；进度提示写到标准错误 |
 
 不用 API 密钥时，终端显示一个地址和验证码：
@@ -484,7 +484,7 @@ $ whale status
   服务      ssh（tcp，私有（同账号设备用 whale connect））
             状态  可以访问
             目标  127.0.0.1:22
-  睡眠      接着电源时不闲置睡眠，有人连接时用电池也保持唤醒。要允许睡眠：whale login --allow-sleep
+  睡眠      接着电源时不闲置睡眠；用电池时只在开着盖子、有人连接的时候保持唤醒。用电池并且合上盖子，或者电量不到 20% 时，这个程序不拦着电脑睡眠。接着电源时也允许睡眠：whale login --allow-sleep
   证书      2027-12-24 到期，到期前自动续期
 ```
 

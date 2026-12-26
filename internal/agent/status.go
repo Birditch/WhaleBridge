@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"whalebridge/internal/platform"
+	"whalebridge/internal/power"
 	"whalebridge/internal/term"
 	"whalebridge/internal/tunnel"
 	"whalebridge/internal/version"
@@ -395,7 +396,7 @@ func (o *Standing) Print(w io.Writer) {
 	}
 	switch o.Awake {
 	case "mains":
-		styled(term.Plain, "睡眠    ", "接着电源时不闲置睡眠，有人连接时用电池也保持唤醒。要允许睡眠：whale login --allow-sleep")
+		styled(term.Plain, "睡眠    ", "接着电源时不闲置睡眠；用电池时只在开着盖子、有人连接的时候保持唤醒。用电池并且合上盖子，或者电量不到 "+strconv.Itoa(power.LowBattery)+"% 时，这个程序不拦着电脑睡眠。接着电源时也允许睡眠：whale login --allow-sleep")
 	case "never":
 		styled(term.Plain, "睡眠    ", "允许闲置睡眠（睡着后连不上，唤醒后自动接上）。要保持唤醒：whale login --allow-sleep=false")
 	}

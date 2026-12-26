@@ -97,7 +97,7 @@ Only one command logs this computer in at a time. While another `whale login` or
 | `--hub 地址` (address) | The hub's address, by default `https://bridge.birditch.net`. It must be `https://`; only loopback addresses can use `http://` |
 | `--replace` | Take over from the device of the same name in the account: its old key stops working immediately, its services and addresses do not change |
 | `--no-service` | Only log in, do not install the background service; run `whale daemon` yourself afterwards |
-| `--allow-sleep` | macOS: allow idle sleep even while on mains power. To change it back use `--allow-sleep=false`; it can be changed at any time after login |
+| `--allow-sleep` | macOS: allow idle sleep even while on mains power. To change it back use `--allow-sleep=false`; it can be changed at any time after login. On battery with the lid closed the program does not keep the computer from sleeping, whatever this option says |
 | `--json` | Print the result as JSON, with the same fields as [`whale status --json`](#whale-status); progress messages go to standard error |
 
 Without an API key, the terminal shows an address and a code:
@@ -530,11 +530,11 @@ $ whale status
   服务      ssh（tcp，私有（同账号设备用 whale connect））
             状态  可以访问
             目标  127.0.0.1:22
-  睡眠      接着电源时不闲置睡眠，有人连接时用电池也保持唤醒。要允许睡眠：whale login --allow-sleep
+  睡眠      接着电源时不闲置睡眠；用电池时只在开着盖子、有人连接的时候保持唤醒。用电池并且合上盖子，或者电量不到 20% 时，这个程序不拦着电脑睡眠。接着电源时也允许睡眠：whale login --allow-sleep
   证书      2027-12-24 到期，到期前自动续期
 ```
 
-(In English, line by line: "WhaleBridge 0.5.0"; "This device: mini (account alice)"; "State: connected to relay relay.example.com:24443"; "Background service: running (process 4242), starts automatically after login"; "Log"; "Services: ssh (tcp, private (devices of the same account use whale connect))"; "State: reachable"; "Target: 127.0.0.1:22"; "Sleep: no idle sleep while on mains power, and kept awake on battery too while someone is connected. To allow sleep: whale login --allow-sleep"; "Certificate: expires 2027-12-24, renewed automatically before that".)
+(In English, line by line: "WhaleBridge 0.5.0"; "This device: mini (account alice)"; "State: connected to relay relay.example.com:24443"; "Background service: running (process 4242), starts automatically after login"; "Log"; "Services: ssh (tcp, private (devices of the same account use whale connect))"; "State: reachable"; "Target: 127.0.0.1:22"; "Sleep: no idle sleep while on mains power; on battery kept awake only while the lid is open and someone is connected. On battery with the lid closed, or with the battery below 20%, this program does not keep the computer from sleeping. To allow sleep on mains power too: whale login --allow-sleep"; "Certificate: expires 2027-12-24, renewed automatically before that".)
 
 The main JSON fields:
 

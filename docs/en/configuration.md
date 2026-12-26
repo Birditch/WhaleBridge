@@ -78,7 +78,7 @@ services:
 | `pool` | The hub | The number of idle channels the relay keeps for each service; it is the upper limit of `services[].pool` below |
 | `at` | The program | Time of enrolment |
 | `update` | This machine | `off` turns automatic updates off (`whale update --auto off`). Without this key they are on. On Windows, where the program is not run by the system service, there are no automatic updates whatever this says |
-| `allow_sleep` | This machine | macOS: allow idle sleep even when connected to power |
+| `allow_sleep` | This machine | macOS: allow idle sleep even when connected to power. Without it, a computer on battery with its lid closed, or with its battery below 20%, is still free to sleep |
 | `direct` | This machine | Since 0.5.0. With `off`, all data between this computer and other computers goes through the relay and there are no [direct connections](guide.md#direct-connections), whether this computer is the side that provides a service or the side that accesses one. Without this key, it connects directly whenever that is possible. After changing it, run `whale restart` |
 | `services[].id` | The hub | The service id, which is also the route name |
 | `services[].name`, `proto` | The hub | Updated at reconciliation. `proto` is `tcp`, `http`, `ws`, or, since 0.5.0, `udp` |
@@ -422,7 +422,7 @@ Keys that a role does not use must also pass the range check.
 |---|---|---|---|---|
 | `keepalive` | 30s | 0, or 3s to 10m | All | How long a peer can be out of contact before the connection counts as broken. Idle connections: the first probe after half the time, 3 probes in total, at intervals of one sixth of the budget. Streams with data in flight: on Linux they are inspected every `max(keepalive ÷ 6, 1 second)`, and are cut (`stream_stranded`) when data has been retransmitted repeatedly without acknowledgement and the silence has lasted this long; on macOS the system cuts them with the same time limit; Windows keeps the system's retransmission limit. The device side's monitoring connection and the access side's presence connection are probed more densely: starting after `keepalive ÷ 15` of silence, every `keepalive ÷ 30` (not less than 1 second), and rebuilt after 5 probes in a row without a response, 7 seconds in total by default. 0 means the system defaults are used, and the inspection, the re-check and this denser probing are turned off as well. See [architecture.md (in Chinese)](../architecture.md#失联的流怎样发现) |
 | `selftest` | 1m | 0, or 5s to 24h | Relay | Interval at which the device is made to dial the fixed target without using it; no application data is sent. Skipped when there was a successful stream recently. 0 turns it off |
-| `allow_sleep` | false | Boolean | Device side | macOS: allow the computer to go to idle sleep as usual. Logged-in devices have a key of the same name in `whale.yaml`. Refused when written for another role |
+| `allow_sleep` | false | Boolean | Device side | macOS: allow the computer to go to idle sleep as usual. Without it the program prevents idle sleep, except on battery with the lid closed or with the battery below 20%. Logged-in devices have a key of the same name in `whale.yaml`. Refused when written for another role |
 
 ### Keys added in 0.5.0
 

@@ -343,7 +343,7 @@ In the first two cases, running `whale login` restores it. In the third, this pl
 
 - **After a macOS restart** that stops at the login screen, the background service is not running; somebody has to log in once. With FileVault on, the system does not offer automatic login.
 - **After logging out on Linux** it stops: `sudo loginctl enable-linger "$USER"`, or use the system service provided by the package instead.
-- **Asleep**: not being able to connect is normal, and it recovers by itself after waking. On macOS the background service prevents idle sleep while on mains power; closing the lid still puts it to sleep. The `“睡眠”` (Sleep) line of `whale status` shows the current setting; to go back to staying awake use `whale login --allow-sleep=false`.
+- **Asleep**: not being able to connect is normal, and it recovers by itself after waking. On macOS the background service prevents idle sleep while on mains power; on battery it keeps the computer awake only while the lid is open and someone is connected, and with the lid closed on battery it always lets it sleep, whoever is connected. The `“睡眠”` (Sleep) line of `whale status` shows the current setting; to go back to staying awake use `whale login --allow-sleep=false`.
 - **Linux, Windows**: turn automatic sleep off in the system.
 
 ## Certificates
