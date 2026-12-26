@@ -685,3 +685,41 @@ func TestFlowsAreHandedBackToTheRelay(t *testing.T) {
 	link.s.Close()
 	within(t, 5*time.Second, "接入端自己经中继接上了流", func() bool { return l.status().Active == 1 })
 }
+
+// The stream that carries packets through the relay is the way that is
+// always there. It does not wait for a meeting that is under way, and it is
+// not tried on a direct connection that is there: the packets choose their
+// way one by one, and the device answers no stream on the direct connection
+// of a route that carries datagrams.
+func TestPacketStreamIsNeverTakenDirect(t *testing.T) {
+	l := packets(t, datagram.Ages{Young: 2 * time.Second, Settled: 10 * time.Second}, meeting)
+	access := l.access.Engine().ByRoute["game"]
+	directly(t, access)
+	within(t, 5*time.Second, "经中继的流空闲收回或从未打开", func() bool { return l.status().Active == 0 })
+	link := access.direct.Load()
+	access.viaRelay(nil)
+	within(t, 5*time.Second, "经中继的流接上", func() bool { return l.status().Active == 1 })
+	if logged(l.access, "direct_unheard") {
+		t.Fatal("承载数据报的流不应当先到直连上试一次")
+	}
+	if access.direct.Load() != link {
+		t.Fatal("打开经中继的流不应当动到直连")
+	}
+	// A meeting under way: a connection of a stream route would wait for it,
+	// this one does not.
+	cfg := loadTest(t, l.path("access"))
+	cfg.Direct, cfg.DirectGrace = "", 3*time.Second
+	g := NewEngine(cfg)
+	defer g.Stop(false)
+	rt := g.ByRoute["game"]
+	here, there := net.Pipe()
+	defer here.Close()
+	defer there.Close()
+	began := time.Now()
+	if g.localDirect(context.Background(), rt, here) {
+		t.Fatal("承载数据报的流应当交给中继")
+	}
+	if took := time.Since(began); took > time.Second {
+		t.Fatalf("承载数据报的流不应当等约见，等了 %s", took)
+	}
+}

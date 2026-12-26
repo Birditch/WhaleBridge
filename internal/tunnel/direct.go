@@ -868,6 +868,13 @@ func (g *Engine) openDirect(ctx context.Context, t *Tunnel, l *directLink) (c ne
 // reason. When it reports false nothing has been sent and the connection
 // goes through the relay.
 func (g *Engine) localDirect(ctx context.Context, t *Tunnel, c net.Conn) bool {
+	if t.Datagrams() {
+		// What arrives here is the stream that carries packets through the
+		// relay. The packets choose their way one by one, see Engine.Packet,
+		// and the stream is the way that is always there: it waits for no
+		// meeting and is never put on a direct connection.
+		return false
+	}
 	only := g.Direct == "only"
 	if !g.meeting() {
 		if only {
