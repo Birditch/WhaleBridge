@@ -24,7 +24,7 @@ What the statuses mean:
 | Target range protection (loopback / explicitly allowed private networks) | Done | |
 | Service templates: ssh, web, api, ws, nas, rdp, vnc, tcp, orca | Done | A template is only a set of defaults. Against real applications only the private access of the `ssh`, `web` and `tcp` templates has been verified (OpenSSH, nginx, PostgreSQL; [record, in Chinese](../results/v0.4.0/apps/README.md)); **the others have not been verified one by one against real applications** |
 | UDP services | Done, not released yet | On `main`; 0.4.0 does not have it. Only one way of access, `private`. Through the relay, the datagrams are carried inside TCP, see below |
-| Direct connections between two computers (not through the relay) | Experimental, not released yet | On `main`; 0.4.0 does not have it. There are automated tests, and the combinations have been run one by one in a NAT lab environment built from containers ([record, in Chinese](../results/direct/README.md)); **it has not been verified on real home routers and carrier networks**, and the official hub's relay has not opened its UDP port. See below |
+| Direct connections between two computers (not through the relay) | Experimental, not released yet | On `main`; 0.4.0 does not have it. There are automated tests, and the combinations have been run one by one in a NAT lab environment built from containers ([record, in Chinese](../results/direct/README.md)); **it has not been verified on real home routers and carrier networks**, and the official hub's relay still runs 0.4.0, which cannot arrange direct connections and has not opened its UDP port. See below |
 | Several relays under one hub | Planned | The API already has a place for “which relay the device should use”; it only ever returns one |
 
 ### Control plane
@@ -117,7 +117,7 @@ whether the data goes through the relay as usual when it cannot, and how long re
 - When both sides are hard to get through to (one side is behind a symmetric NAT and the other one is behind a router too), nothing further such as guessing ports is attempted; the data simply goes through the relay.
 - UPnP, NAT-PMP and PCP are not used to ask the router to open a port.
 - There is no TURN-like UDP relay: what is used when the two cannot reach each other directly is the TCP relay.
-- The official hub's relay has not opened its UDP port. Until it does, computers that use the official hub only connect directly when they are on the same local network.
+- The official hub's relay still runs 0.4.0 and cannot arrange direct connections, so computers that use the official hub do not connect directly for now. After it has been upgraded its UDP port is still not open: until it is, they only connect directly when they are on the same local network.
 
 ### 4. Relays in several regions and choosing a node
 

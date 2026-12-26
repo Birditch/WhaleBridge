@@ -639,7 +639,7 @@ pg_dump -h 127.0.0.1 -U whalebridge -Fc whalebridge > whalebridge-$(date +%F).du
 - 打不开这个端口时中继照常启动，日志里有一行 `reflect_unavailable`。
 - 设备上运行 `whale netcheck`，“直连”一项会说中继的 UDP 有没有回应。
 
-官方门户的中继目前没有开放 UDP 端口。
+官方门户的中继现在运行的是 0.4.0，不会安排直连，也没有开放 UDP 端口。
 
 ### 流量
 
