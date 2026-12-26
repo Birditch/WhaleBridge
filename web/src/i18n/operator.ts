@@ -467,7 +467,7 @@ export const OPERATOR_MESSAGES: Record<Locale, OperatorMessages> = {
     notAllowedDocTitle: 'Access denied',
     bannerNote: 'Privileged administrator view affecting all accounts. Service access URLs remain hidden from operators.',
     navAria: 'Admin navigation',
-    tabs: { overview: 'Overview', traffic: 'Traffic', users: 'Users', orders: 'Orders', devices: 'All Devices', audit: 'Audit Log' },
+    tabs: { overview: 'Overview', traffic: 'Traffic', users: 'Users', orders: 'Orders', devices: 'Devices', audit: 'Audit' },
     gateTitle: 'Administrator access required',
     gateBody: 'Your account does not have administrator privileges. Return to your personal console to manage your devices and services.',
     overviewSub: (since) => `Counters since ${since}. Operational relay telemetry only.`,

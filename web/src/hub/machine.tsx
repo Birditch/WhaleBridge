@@ -86,7 +86,7 @@ export function Happened({ path, depth, deepen, lines }: {
 
 /** An event in words. An administrator also gets the words of the relay's log, to find it there. */
 export function useTold() {
-  const { locale } = useMessages(INSIGHT_MESSAGES)
+  const { locale, t } = useMessages(INSIGHT_MESSAGES)
   return (e: Pick<Happening, 'kind' | 'detail'>, exact: boolean): [what: ReactNode, detail: ReactNode] => {
     const told = eventOf(e.kind, e.detail, locale)
     return [
@@ -95,7 +95,7 @@ export function useTold() {
       </On>,
       <>
         {told.text || '–'}
-        {exact && told.raw && <small>{told.raw}</small>}
+        {exact && told.raw && <small>{t.inLog(told.raw)}</small>}
       </>,
     ]
   }

@@ -1,6 +1,6 @@
 'use client'
 // Hub Administrator views: operational relay overview (zero host OS/Go/RAM/CPU/FD internals),
-// searchable & filterable Users, All Devices, and Audit Log.
+// searchable & filterable users, devices, and audit log.
 import { useMemo, useState, type ReactNode } from 'react'
 import { OPERATOR_MESSAGES } from '@/i18n/operator'
 import { useMessages, useSharedI18n } from '@/i18n/use-i18n'

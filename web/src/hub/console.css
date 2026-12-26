@@ -78,6 +78,16 @@ main:focus {
   box-shadow: inset 0 0 0 1px var(--warn-border);
 }
 
+/* It has more tabs, which are to stay on one line. */
+@media (min-width: 721px) {
+  .shell-admin #nav {
+    gap: 2px;
+  }
+  .shell-admin #nav a {
+    padding-inline: 10px;
+  }
+}
+
 /* Workspace Switcher Pill (Admin <-> Personal) */
 .ws-switch {
   display: inline-flex;
@@ -783,6 +793,10 @@ td.n {
 
 .sect > .note {
   margin-bottom: 12px;
+}
+
+.card + .lead {
+  margin-top: 14px;
 }
 
 .sect + .note {

@@ -14,7 +14,7 @@ export function MeView() {
   return (
     <div>
       <Title sub={me.name && me.name !== me.login ? `${me.login} · ${me.name}` : me.login}>{t.titles.me}</Title>
-      <section>
+      <section className="sect">
         <h2>{insight.person}</h2>
         <p className="lead dim">{t.meLead}</p>
         <Person of={me} />
