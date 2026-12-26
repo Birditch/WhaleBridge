@@ -48,8 +48,10 @@ type Params struct {
 	// certificate and the pin of its key. Nobody else is accepted.
 	Name, Key string
 	// Quiet is how long a path that carries nothing either way is kept, half
-	// a minute when zero. A third of it apart, each end sends something of its
-	// own accord, so a working path never falls quiet.
+	// a minute when zero. A third of it apart, and never more than a quarter
+	// of a minute, each end sends something of its own accord. A working path
+	// never falls quiet for longer than that, the routers on it do not forget
+	// it, and it is known to within that when it last carried, see Worked.
 	Quiet time.Duration
 	// Streams is how many streams the other end may have open at once. Zero
 	// lets it open none.
@@ -127,7 +129,7 @@ func (w Params) quic() *quic.Config {
 	return &quic.Config{
 		HandshakeIdleTimeout:  handshakeLimit,
 		MaxIdleTimeout:        quiet,
-		KeepAlivePeriod:       quiet / 3,
+		KeepAlivePeriod:       min(quiet/3, keepAliveMost),
 		EnableDatagrams:       true,
 		MaxIncomingStreams:    streams,
 		MaxIncomingUniStreams: 1, // the one that says goodbye, see Leave
@@ -222,9 +224,14 @@ func (w *silence) over(now time.Time, sent, received uint64, limit time.Duration
 	return false
 }
 
+// keepAliveMost is the longest either end goes without sending anything.
+const keepAliveMost = 15 * time.Second
+
 // Worked is for how long the path carried: from the beginning of the session
-// to the last time anything arrived from the other end, to within a second.
-// It is not how long the session lasted. One that ends because nothing came
+// to the last time anything arrived from the other end. On a path that is
+// idle that is what the other end sends of its own accord, so the answer may
+// fall short by as much as those are apart, keepAliveMost at the most. It is
+// not how long the session lasted. One that ends because nothing came
 // for as long as Quiet lasted that much longer than its path did, and where
 // Quiet is long, a path that died in its first seconds would pass for one
 // that held a while.
