@@ -7,16 +7,14 @@ import { useMessages, useSharedI18n } from '@/i18n/use-i18n'
 import { now } from '@/lib/api'
 import { currentLocale } from '@/lib/browser'
 import { ago, day, ms, num, size, time } from '@/lib/format'
+import { limitName, limitValue, LIMITS } from '@/lib/billing'
 import { presence } from '@/lib/meaning'
 import type { Device } from '@/lib/types'
 import { Act, Blank, Fact, On, Pending, Points, Stale, Table, Title } from '@/hub/pieces'
 import { ask, call, done, hasData, load, toast, useMe, useSlot } from '@/hub/store'
+import { adjust, givePack } from './adjust'
 import { auditActionOf } from './audit'
-
-export const OVERVIEW = '/api/v1/admin/overview'
-export const USERS = '/api/v1/admin/users'
-export const ALL = '/api/v1/admin/devices'
-export const AUDIT = '/api/v1/admin/audit?limit='
+import { ALL, AUDIT, MOST, OVERVIEW, toUser, USERS, type User, type Users } from './data'
 
 interface Overview {
   since: string
@@ -40,24 +38,6 @@ interface Overview {
   failoversTotal: number
   handshakesTotal: number
   handshakesResumed: number
-}
-
-interface User {
-  id: number
-  login: string
-  name: string
-  disabled: boolean
-  devices: number
-  services: number
-  keys: number
-  bytes: number
-  created: string
-  seen: string
-}
-interface Users {
-  users: User[]
-  period: string
-  quota: number
 }
 
 const Waiting = ({ title, path }: { title: string; path: string }) => (
@@ -205,7 +185,7 @@ export function OverviewView() {
 }
 
 const setUser = (u: User, disabled: boolean) => async () => {
-  await call('PATCH', USERS + '/' + encodeURIComponent(u.id), { disabled })
+  await call('PATCH', toUser(u), { disabled })
   const m = OPERATOR_MESSAGES[currentLocale()]
   await done(disabled ? m.toastUserDisabled(u.login) : m.toastUserEnabled(u.login), USERS)
 }
@@ -231,6 +211,44 @@ function toggle(u: User) {
   }
 }
 
+/** Whether an account has used up its month and has no pack to go on with. */
+const over = (u: User) => u.limits.quota > 0 && u.bytes >= u.limits.quota && !u.spare
+
+function PlanCell({ u, plans }: { u: User; plans: Users['plans'] }) {
+  const { locale, t } = useMessages(OPERATOR_MESSAGES)
+  const own = LIMITS.filter((k) => u.own?.[k] !== undefined)
+  const sep = locale === 'en' ? ', ' : '、'
+  return (
+    <>
+      {u.plan ? u.plan.name : <span className="dim">{t.usersNoPlan}</span>}
+      {u.plan && <small>{u.plan.until ? t.usersPlanUntil(day(u.plan.until)) : t.usersPlanForGood}</small>}
+      {u.lapsed && <On tone="warn">{t.usersLapsed(u.lapsed, plans.find((p) => p.id === u.lapsed)?.name)}</On>}
+      {own.length > 0 && (
+        <>
+          <span className="pill acc">{t.usersOwn}</span>
+          <small>{own.map((k) => `${limitName(k, locale)} ${limitValue(k, u.own?.[k] ?? 0, locale)}`).join(sep)}</small>
+        </>
+      )}
+    </>
+  )
+}
+
+function TrafficCell({ u }: { u: User }) {
+  const { t } = useMessages(OPERATOR_MESSAGES)
+  const quota = u.limits.quota
+  return (
+    <>
+      {size(u.bytes)}
+      {over(u) ? (
+        <On tone="err">{t.usersQuotaExhausted}</On>
+      ) : (
+        <small>{!quota ? t.usersQuotaNone : u.bytes >= quota ? t.usersOnPacks(size(quota)) : t.usersQuotaLimit(size(quota))}</small>
+      )}
+      {u.spare > 0 && <small>{t.usersSpare(size(u.spare))}</small>}
+    </>
+  )
+}
+
 export function UsersView() {
   const { locale, t } = useMessages(OPERATOR_MESSAGES)
   const me = useMe()
@@ -244,9 +262,9 @@ export function UsersView() {
     return j.users.filter((u) => {
       if (filter === 'active' && u.disabled) return false
       if (filter === 'disabled' && !u.disabled) return false
-      if (filter === 'quota' && !(j.quota > 0 && u.bytes >= j.quota)) return false
+      if (filter === 'quota' && !over(u)) return false
       if (!q) return true
-      return u.login.toLowerCase().includes(q) || u.name.toLowerCase().includes(q) || String(u.id).includes(q)
+      return [u.login, u.name, u.note, String(u.id)].some((x) => x.toLowerCase().includes(q))
     })
   }, [j, query, filter])
 
@@ -256,7 +274,7 @@ export function UsersView() {
     ['all', t.filterAll],
     ['active', t.filterActive],
     ['disabled', t.filterDisabled],
-    ...(j.quota > 0 ? ([['quota', t.filterOverQuota]] as [string, string][]) : []),
+    ...(j.users.some((u) => u.limits.quota > 0) ? ([['quota', t.filterOverQuota]] as [string, string][]) : []),
   ]
 
   return (
@@ -275,7 +293,14 @@ export function UsersView() {
         <div className="card">
           <Table
             name="users"
-            heads={[t.usersColUser, t.usersColResources, t.usersColTraffic(j.period), t.usersColActivity, t.usersColActions]}
+            heads={[
+              t.usersColUser,
+              t.usersColPlan,
+              t.usersColResources,
+              t.usersColTraffic(j.period),
+              t.usersColActivity,
+              t.usersColActions,
+            ]}
             rows={filtered.map((u) => ({
               key: u.id,
               cells: [
@@ -284,40 +309,39 @@ export function UsersView() {
                   <small>
                     {u.name !== u.login && u.name + ' · '}ID {u.id}
                   </small>
+                  {u.note && <small>{t.usersNote(u.note)}</small>}
                   {u.disabled && <On tone="pause">{t.usersDisabledTag}</On>}
                 </>,
+                <PlanCell key="plan" u={u} plans={j.plans} />,
                 <>
                   {t.usersResources(num(u.devices, locale), num(u.services, locale))}
                   <small>{t.usersKeysCount(num(u.keys, locale))}</small>
                 </>,
-                <>
-                  {size(u.bytes)}
-                  {j.quota > 0 && (
-                    <small>
-                      {u.bytes >= j.quota ? (
-                        <On tone="err">{t.usersQuotaExhausted}</On>
-                      ) : (
-                        t.usersQuotaLimit(size(j.quota))
-                      )}
-                    </small>
-                  )}
-                </>,
+                <TrafficCell key="traffic" u={u} />,
                 <>
                   {ago(u.seen, now(), locale)}
                   <small>{t.usersFirstLogin(day(u.created))}</small>
                 </>,
-                u.id === me.id ? (
-                  <span className="dim">{t.usersSelf}</span>
-                ) : (
-                  <button
-                    type="button"
-                    className={u.disabled ? undefined : 'risky'}
-                    aria-label={u.disabled ? t.usersEnableAria(u.login) : t.usersDisableAria(u.login)}
-                    onClick={() => toggle(u)}
-                  >
-                    {u.disabled ? t.usersEnableBtn : t.usersDisableBtn}
+                <div key="acts" className="acts">
+                  <button type="button" aria-label={t.usersAdjustAria(u.login)} onClick={() => adjust(u, j)}>
+                    {t.usersAdjustBtn}
                   </button>
-                ),
+                  <button type="button" aria-label={t.usersPacksAria(u.login)} onClick={() => givePack(u)}>
+                    {t.usersPacksBtn}
+                  </button>
+                  {u.id === me.id ? (
+                    <span className="dim">{t.usersSelf}</span>
+                  ) : (
+                    <button
+                      type="button"
+                      className={u.disabled ? undefined : 'risky'}
+                      aria-label={u.disabled ? t.usersEnableAria(u.login) : t.usersDisableAria(u.login)}
+                      onClick={() => toggle(u)}
+                    >
+                      {u.disabled ? t.usersEnableBtn : t.usersDisableBtn}
+                    </button>
+                  )}
+                </div>,
               ],
             }))}
           />
@@ -430,8 +454,6 @@ interface Entry {
   origin: string
   at: string
 }
-const MOST = 500
-
 function auditCategory(action: string): string {
   if (action === 'login' || action === 'logout' || action.startsWith('login.') || action.startsWith('cli.')) return 'auth'
   if (action.startsWith('device.')) return 'device'

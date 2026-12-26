@@ -9,7 +9,8 @@ import { operatorRoute, type OperatorView } from '@/lib/routes'
 import { Frame } from '@/hub/frame'
 import { useMe } from '@/hub/store'
 import { ShieldIcon } from '@/parts/icons'
-import { ALL, AUDIT, AuditView, DevicesView, OVERVIEW, OverviewView, USERS, UsersView } from './views'
+import { ALL, AUDIT, FEW, OVERVIEW, USERS } from './data'
+import { AuditView, DevicesView, OverviewView, UsersView } from './views'
 
 const TAB_DEFS: [view: OperatorView, href: string][] = [
   ['overview', '#/'],
@@ -22,7 +23,7 @@ export function Operator() {
   const { t } = useMessages(OPERATOR_MESSAGES)
   const hash = useHash() ?? ''
   const view = operatorRoute(hash)
-  const [depth, setDepth] = useState(100)
+  const [depth, setDepth] = useState(FEW)
   const needs = { overview: [OVERVIEW], users: [USERS], devices: [ALL], audit: [AUDIT + depth, USERS] }[view]
 
   return (

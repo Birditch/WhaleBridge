@@ -537,6 +537,14 @@ th small {
   margin-top: 2px;
 }
 
+.users .on,
+.users .pill {
+  display: flex;
+  width: max-content;
+  max-width: 100%;
+  margin-top: 4px;
+}
+
 td.n {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -557,6 +565,20 @@ td.n {
   }
   .svc th:nth-child(5) {
     width: 14%;
+  }
+}
+
+@media (min-width: 1100px) {
+  .users .acts {
+    flex-wrap: nowrap;
+    gap: 6px;
+    white-space: nowrap;
+  }
+  .users .acts button {
+    padding-inline: 11px;
+  }
+  .users td:nth-child(5) {
+    white-space: nowrap;
   }
 }
 
@@ -963,7 +985,7 @@ dialog .cmd {
 .f {
   display: block;
   font-weight: 600;
-  margin-top: 16px;
+  margin: 16px 0 0;
   border: 0;
   padding: 0;
 }
@@ -1020,6 +1042,53 @@ dialog .cmd {
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
   padding: 4px;
+}
+
+.f input:disabled {
+  background: var(--sunk);
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
+/* Two fields side by side */
+.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 16px;
+}
+
+.pair .check {
+  margin-top: 2px;
+  font-size: 13.5px;
+}
+
+.f .f {
+  font-size: 14px;
+  margin-top: 12px;
+}
+
+.packs li {
+  padding: 10px 0;
+}
+
+dialog .packs {
+  list-style: none;
+  padding: 0;
+  color: inherit;
+}
+
+dialog .packs li + li {
+  margin-top: 0;
+  border-top: 1px solid var(--line);
+}
+
+.packs small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.packs .line > :first-child {
+  flex-basis: 200px;
 }
 
 dialog .total {
@@ -1203,7 +1272,8 @@ dialog .foot {
 }
 
 @media (max-width: 520px) {
-  .kpi-grid {
+  .kpi-grid,
+  .pair {
     grid-template-columns: minmax(0, 1fr);
   }
 }
