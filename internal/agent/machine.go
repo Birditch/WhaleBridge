@@ -196,6 +196,30 @@ func (m *Machine) Reaches(ctx context.Context, address string) bool {
 	return e == nil && v.Device.ID == m.State.Device.ID && v.Hub == address
 }
 
+// Follow goes with the hub when it has moved to the address given: the hub
+// this computer knows has to say so, and the computer has to be found there.
+// The enrolment stays the one it was. It reports whether the computer now
+// asks at that address.
+func (m *Machine) Follow(ctx context.Context, address string) bool {
+	if v, e := m.Status(ctx); e != nil || v.Hub != address || !m.Reaches(ctx, address) {
+		return false
+	}
+	was, moved := m.State, false
+	if e := Amend(m.Dir, func(s *LocalState) (bool, error) {
+		moved = s.Device.ID == was.Device.ID && s.Hub == was.Hub
+		if moved {
+			s.Hub = address
+		}
+		return moved, nil
+	}); e != nil || !moved {
+		return false
+	}
+	s := *m.State
+	s.Hub = address
+	m.Hub, m.State = &Portal{Base: address, Client: m.Hub.Client}, &s
+	return true
+}
+
 // Forgotten reports whether the hub says it has removed this computer from
 // its owner's account. It is the one answer that ends an enrolment. An
 // account that is switched off, a request the hub could not check and every

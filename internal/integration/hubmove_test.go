@@ -16,6 +16,7 @@ import (
 
 	"whalebridge/internal/agent"
 	"whalebridge/internal/hub"
+	"whalebridge/internal/platform"
 )
 
 // moved takes the hub to another address, as its operator would: hub.yaml
@@ -261,5 +262,62 @@ func TestComputerStaysWhenTheNewAddressIsNotItsHub(t *testing.T) {
 	}
 	if now, e := agent.ReadState(m.Dir); e != nil || now.Hub != other.URL || k.Machine.Hub.Base != other.URL {
 		t.Fatalf("新地址认这台电脑时应当跟过去：%v %+v", e, now)
+	}
+}
+
+// A program from before the move signs in at the old address from start to
+// finish; the person approves it in a browser that the old address sent to
+// the new one. Told the new address afterwards, the same enrolment goes
+// there instead of being refused as another hub's.
+func TestSigningInAtTheFormerAddress(t *testing.T) {
+	r := hubStage(t, nil)
+	before, after := r.base, r.elsewhere()
+	r.moved(after, before)
+	r.base = after // where the browser is from now on
+	alice := browser()
+	r.signIn(alice, 2001, "alice", "")
+	d := sit(t, "mini")
+	var opened atomic.Value
+	agent.Browse = func(link string) bool {
+		opened.Store(link)
+		go r.approve(alice, true, nil)(link)
+		return true
+	}
+	if _, e := agent.Login(context.Background(), agent.LoginOptions{Hub: before, Foreground: true, Say: d.say}); e != nil {
+		t.Fatal("在老地址上登录：", e)
+	}
+	if link, _ := opened.Load().(string); !strings.HasPrefix(link, before+"/link?code=") {
+		t.Fatalf("程序打开的应当是它登录的那个地址：%s", link)
+	}
+	dir, e := platform.StateDir()
+	must(t, e)
+	if m := mustOpen(t, dir); m.State.Hub != before || m.State.Account != "alice" {
+		t.Fatalf("登录之后记下的应当是老地址：%+v", m.State)
+	}
+	id := mustOpen(t, dir).State.Device.ID
+
+	// Another hub is still another hub, also one that claims this computer:
+	// only the hub it belongs to can say that it has moved.
+	claims := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{"device": map[string]any{"id": id, "name": "mini"}, "account": "alice", "hub": "http://" + q.Host})
+	}))
+	defer claims.Close()
+	for _, other := range []string{"http://localhost:9", claims.URL} {
+		if _, e := agent.Login(context.Background(), agent.LoginOptions{Hub: other, Foreground: true, Say: d.say}); e == nil || !strings.Contains(e.Error(), "已经登记在 "+before) {
+			t.Fatalf("别的门户 %s 应当被拒绝：%v", other, e)
+		}
+		if m := mustOpen(t, dir); m.State.Hub != before {
+			t.Fatalf("被拒绝之后不应改动：%s", m.State.Hub)
+		}
+	}
+	// The hub's new address is the same hub.
+	if _, e := agent.Login(context.Background(), agent.LoginOptions{Hub: after, Foreground: true, Say: d.say}); e != nil {
+		t.Fatal("用新地址再登录一次：", e)
+	}
+	if m := mustOpen(t, dir); m.State.Hub != after || m.State.Device.ID != id {
+		t.Fatalf("应当是同一台设备，换到了新地址：%+v", m.State)
+	}
+	if n := len(r.devicesOf(alice)); n != 1 {
+		t.Fatalf("账号里应当还是一台设备，有 %d 台", n)
 	}
 }
