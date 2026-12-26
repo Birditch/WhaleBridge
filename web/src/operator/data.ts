@@ -9,7 +9,7 @@ export const ALL = '/api/v1/admin/devices'
 export const devicesOf = (user: string): string => `${ALL}?account=${encodeURIComponent(user)}`
 export const AUDIT = '/api/v1/admin/audit?limit='
 export const TRAFFIC = '/api/v1/admin/traffic'
-export const LOOKUP = '/api/v1/admin/lookup?q='
+export const LOOKUP = '/api/v1/admin/lookup'
 
 /** What happened to a device, and around an account. How many follows. */
 export const eventsOf = (device: string): string => `${ALL}/${encodeURIComponent(device)}/events?limit=`

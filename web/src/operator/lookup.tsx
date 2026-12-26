@@ -18,8 +18,8 @@ interface Match {
 
 /**
  * What is typed here may be an address that lets in whoever has it. It stays in
- * the field and goes into the one question, not into the store, the address of
- * the page or what the browser remembers of forms.
+ * the field and goes into the body of the one question: not into an address,
+ * the store or what the browser remembers of forms.
  */
 export function Lookup() {
   const { locale, t } = useMessages(OPERATOR_MESSAGES)
@@ -35,7 +35,7 @@ export function Lookup() {
     setError('')
     setFound(null)
     try {
-      setFound((await call<{ matches: Match[] }>('GET', LOOKUP + encodeURIComponent(q.trim()))).matches)
+      setFound((await call<{ matches: Match[] }>('POST', LOOKUP, { q: q.trim() })).matches)
     } catch (e) {
       setError(messageOf(e))
     } finally {
