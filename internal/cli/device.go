@@ -13,6 +13,7 @@ import (
 	"whalebridge/internal/exit"
 	"whalebridge/internal/hubapi"
 	"whalebridge/internal/platform"
+	"whalebridge/internal/term"
 )
 
 func ago(t time.Time) string {
@@ -28,31 +29,32 @@ func ago(t time.Time) string {
 	}
 }
 
-func deviceLine(d agent.DeviceSeen) string {
+func deviceLine(p term.Paint, d agent.DeviceSeen) string {
 	var state string
 	switch {
 	case d.Vacant:
-		state = "已退出登录，等待重新登录"
+		state = p.Warn("已退出登录") + "，等待重新登录"
 	case d.Online:
-		state = "在线"
+		state = p.OK("在线")
 	case d.Seen == nil || d.Seen.IsZero():
 		// Signed in, and its service has not reached the relay once.
-		state = "离线，还没有上线过"
+		state = p.Warn("离线") + "，还没有上线过"
 	default:
-		state = "离线，最后在线 " + ago(*d.Seen)
+		state = p.Warn("离线") + "，最后在线 " + ago(*d.Seen)
 	}
-	line := d.Name
+	line := p.Bold(d.Name)
 	if d.Self {
 		line += "（这一台）"
 	}
 	line += "  " + state
+	about := ""
 	if d.Version != "" {
-		line += "  whale " + platform.Plain(d.Version)
+		about = "  whale " + platform.Plain(d.Version)
 	}
 	if d.Platform != "" {
-		line += " " + platform.Plain(d.Platform)
+		about += " " + platform.Plain(d.Platform)
 	}
-	return line
+	return line + p.Dim(about)
 }
 
 func cmdDeviceList(ctx context.Context, args []string) error {
@@ -77,8 +79,9 @@ func cmdDeviceList(ctx context.Context, args []string) error {
 	if *asJSON {
 		return emit(map[string]any{"devices": list})
 	}
+	p := term.For(os.Stdout)
 	for _, d := range list {
-		fmt.Printf("%s  %d 个服务\n", deviceLine(d), len(d.Services))
+		fmt.Printf("%s  %d 个服务\n", deviceLine(p, d), len(d.Services))
 	}
 	return nil
 }
@@ -120,22 +123,24 @@ func cmdDeviceInfo(ctx context.Context, args []string) error {
 	if *asJSON {
 		return emit(d)
 	}
-	fmt.Println(deviceLine(*d))
-	fmt.Println("  ID    " + d.ID)
+	p := term.For(os.Stdout)
+	line := func(k, v string) { fmt.Printf("  %s  %s\n", p.Dim(k), v) }
+	fmt.Println(deviceLine(p, *d))
+	line("ID  ", d.ID)
 	if d.Created != nil {
-		fmt.Println("  登记  " + d.Created.Local().Format("2006-01-02"))
+		line("登记", d.Created.Local().Format("2006-01-02"))
 	}
 	if d.Expires != nil && !d.Vacant {
-		fmt.Println("  证书  " + d.Expires.UTC().Format("2006-01-02") + " 到期，到期前自动续期")
+		line("证书", d.Expires.UTC().Format("2006-01-02")+" 到期，到期前自动续期")
 	}
 	if d.RTT != nil {
-		fmt.Printf("  延迟  到中继往返 %.0f ms\n", *d.RTT)
+		line("延迟", fmt.Sprintf("到中继往返 %.0f ms", *d.RTT))
 	}
 	for _, s := range d.Services {
-		fmt.Printf("  服务  %s（%s，%s）%s\n", s.Name, s.Proto, modeWord(s.Mode), stateWord(s.State))
+		line("服务", p.Bold(s.Name)+"（"+s.Proto+"，"+modeWord(s.Mode)+"）"+stateSeen(p, s.State))
 	}
 	if len(d.Services) == 0 {
-		fmt.Println("  服务  没有")
+		line("服务", "没有")
 	}
 	return nil
 }
@@ -165,7 +170,7 @@ func cmdDeviceRename(ctx context.Context, args []string) error {
 	}); e != nil {
 		return e
 	}
-	fmt.Printf("这台设备现在叫 %s。\n", platform.Plain(seen.Name))
+	say(term.OK, "这台设备现在叫 %s。", platform.Plain(seen.Name))
 	return nil
 }
 
@@ -203,7 +208,7 @@ func cmdDeviceRevoke(ctx context.Context, args []string) error {
 	if d.Self {
 		done, e := agent.Logout(ctx, false)
 		for _, line := range done {
-			fmt.Println(line)
+			say(term.Plain, "%s", line)
 		}
 		return e
 	}
@@ -216,6 +221,6 @@ func cmdDeviceRevoke(ctx context.Context, args []string) error {
 	if e = m.Hub.Do(ctx, "DELETE", "/api/v1/devices/"+d.ID+"/key", map[string]string{"Authorization": "Bearer " + key}, nil, nil); e != nil {
 		return e
 	}
-	fmt.Printf("已吊销设备 %s 的密钥。它和它的服务留在账号里，在那台电脑上运行 whale login 即可重新接上。\n", platform.Plain(d.Name))
+	say(term.OK, "已吊销设备 %s 的密钥。它和它的服务留在账号里，在那台电脑上运行 whale login 即可重新接上。", platform.Plain(d.Name))
 	return nil
 }

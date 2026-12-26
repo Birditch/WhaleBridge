@@ -53,6 +53,12 @@ func scan(f *flag.FlagSet, args []string) ([]string, error) {
 	return rest, nil
 }
 
+// say tells the person something on standard output: what it says first in a
+// style, and the commands it goes on to name as what there is to type.
+func say(s term.Style, format string, a ...any) {
+	fmt.Println(term.For(os.Stdout).Lead(s, fmt.Sprintf(format, a...)))
+}
+
 // emit prints one JSON document.
 func emit(v any) error { return json.NewEncoder(os.Stdout).Encode(v) }
 
@@ -63,7 +69,8 @@ func confirm(question string) bool {
 	if !agent.Interactive() {
 		return false
 	}
-	fmt.Print(question + " [y/N] ")
+	p := term.For(os.Stdout)
+	fmt.Print(p.Bold(question) + " " + p.Accent("[y/N]") + " ")
 	answer, _ := bufio.NewReader(os.Stdin).ReadString('\n')
 	a := strings.ToLower(strings.TrimSpace(answer))
 	return a == "y" || a == "yes"

@@ -208,3 +208,43 @@ func TestDiagnosesInColour(t *testing.T) {
 	out, _ = inColour(t, "doctor")
 	styled(t, "doctor", out, "\x1b[31m✗\x1b[0m \x1b[1m服务 orca\x1b[0m：", "\x1b[36mwhale service update orca --target\x1b[0m 改到")
 }
+
+// Names stand out in a list, and the state of each thing in it by how it is
+// doing. Columns are where they were: they are padded before they are styled.
+func TestListsInColour(t *testing.T) {
+	r := hubStage(t, nil)
+	_, _, m := enrolDesk(t, r, "mini")
+	alice := browser()
+	r.signIn(alice, 2001, "alice", "")
+	laptop, e := r.device(r.newKey(alice, "enroll"), "laptop", false)
+	must(t, e)
+	t.Setenv("WHALE_KEY", "")
+	_, e = r.offer(laptop, "tcp", "db", "")
+	must(t, e)
+	r.run(m)
+	address := r.ready(m, "orca").Address
+	out, _ := inColour(t, "service", "list")
+	styled(t, "service list", out, "\x1b[1morca\x1b[0m（ws，", "  \x1b[2m状态\x1b[0m  \x1b[32m可以访问\x1b[0m\n", "  \x1b[2m地址\x1b[0m  \x1b[36m"+address+"\x1b[0m\n")
+	out, _ = inColour(t, "service", "list", "--all")
+	styled(t, "service list --all", out, "\x1b[1mmini\x1b[0m（这一台）  \x1b[32m在线\x1b[0m", "\x1b[1mlaptop\x1b[0m  \x1b[33m离线\x1b[0m，",
+		"    \x1b[1mdb            \x1b[0m tcp   私有，\x1b[33m设备不在线\x1b[0m\n", "    \x1b[1morca          \x1b[0m ws    凭地址访问，\x1b[32m可以访问\x1b[0m\n")
+	out, _ = inColour(t, "service", "info", "laptop/db")
+	styled(t, "service info", out, "\x1b[1mlaptop/db\x1b[0m（tcp，", "\x1b[36mwhale connect laptop/db\x1b[0m\n")
+	out, _ = inColour(t, "device", "list")
+	styled(t, "device list", out, "\x1b[1mmini\x1b[0m（这一台）  \x1b[32m在线\x1b[0m\x1b[2m  whale "+version.Current)
+	out, _ = inColour(t, "device", "info", "laptop")
+	styled(t, "device info", out, "  \x1b[2mID  \x1b[0m  d-", "  \x1b[2m服务\x1b[0m  \x1b[1mdb\x1b[0m（tcp，私有）\x1b[33m设备不在线\x1b[0m\n")
+	out, _ = inColour(t, "service", "templates")
+	styled(t, "service templates", out, "  \x1b[1mssh   \x1b[0m SSH 登录（端口 22）\n         \x1b[2mtcp，私有，默认 127.0.0.1:22\x1b[0m\n")
+	// Scripts take the address as it is printed.
+	if _, out, _ = typed(t, "--color=always", "service", "address", "orca"); out != address+"\n" {
+		t.Fatalf("地址要能被脚本原样拿去用：%q", out)
+	}
+	// What was done is said in green, what to mind in yellow.
+	_, out, _ = typed(t, "--color=always", "service", "add", "tcp", "5999", "--name", "extra")
+	styled(t, "service add", out, "\x1b[32m已接出服务 extra\x1b[0m（tcp，", "\n  \x1b[36mwhale connect mini/extra --listen 127.0.0.1:<端口>\x1b[0m\n", "\x1b[33m注意\x1b[0m：后台服务没有在运行")
+	_, out, _ = typed(t, "--color=always", "service", "disable", "extra")
+	styled(t, "service disable", out, "\x1b[32m已暂停服务 extra\x1b[0m：", "恢复：\x1b[36mwhale service enable extra\x1b[0m\n")
+	_, out, _ = typed(t, "--color=always", "service", "remove", "extra", "--yes")
+	styled(t, "service remove", out, "\x1b[32m已移除服务 extra\x1b[0m。\n")
+}
