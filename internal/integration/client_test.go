@@ -738,6 +738,34 @@ func TestMachineSpeaksForItself(t *testing.T) {
 	if code := send(nil); code != 200 {
 		t.Fatalf("腾出地方后应当恢复：%d", code)
 	}
+	// A request from a clock that runs ahead stays good for longer than one
+	// stamped now: until its own time is too far behind. It is remembered for
+	// all of that time, or it could be sent again in the minutes between.
+	known := map[string]bool{}
+	r.hub.Fmu.Lock()
+	for mark := range r.hub.Replays {
+		known[mark] = true
+	}
+	r.hub.Fmu.Unlock()
+	ahead := time.Now().Add(5 * time.Minute).Unix()
+	if code := send(func(head map[string]string) {
+		head["X-Whale-Time"] = itoa(ahead)
+		head["X-Whale-Signature"] = base64.StdEncoding.EncodeToString(ed25519.Sign(m.Key, hubapi.MachineMessage(r.base, "POST", "/api/v1/device/status", head["X-Whale-Time"], head["X-Whale-Nonce"], []byte("{}"))))
+	}); code != 200 {
+		t.Fatalf("时钟快几分钟的机器应当被接受：%d", code)
+	}
+	var until time.Time
+	r.hub.Fmu.Lock()
+	for mark, end := range r.hub.Replays {
+		if !known[mark] {
+			until = end
+		}
+	}
+	r.hub.Fmu.Unlock()
+	// Ten minutes is how far a machine's clock may be off.
+	if good := time.Unix(ahead, 0).Add(10 * time.Minute); until.Before(good) {
+		t.Fatalf("这个请求到 %s 之前都会被接受，却只记到 %s", good.Format(time.TimeOnly), until.Format(time.TimeOnly))
+	}
 	_, stranger, _ := ed25519.GenerateKey(rand.Reader)
 	for name, change := range map[string]func(map[string]string){
 		"别人的签名": func(h map[string]string) {

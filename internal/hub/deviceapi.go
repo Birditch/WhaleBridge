@@ -140,16 +140,15 @@ func (h *Hub) signed(f func(*deviceCall)) http.HandlerFunc {
 		}
 		// A request is good once. Whoever recorded it cannot send it again.
 		// When no more can be remembered, none is let through.
+		// It is remembered for as long as its own time would still be taken:
+		// one from a clock that runs ahead stays good for longer than one
+		// stamped now, and is remembered for that much longer.
 		mark := Digest(string(sig))
-		stamp := time.Unix(sec, 0)
-		if stamp.After(now) {
-			stamp = now
-		}
 		h.Fmu.Lock()
 		_, again := h.Replays[mark]
 		full := !again && len(h.Replays) >= ReplayLimit
 		if !again && !full {
-			h.Replays[mark] = stamp.Add(clockSkew + time.Minute)
+			h.Replays[mark] = time.Unix(sec, 0).Add(clockSkew + time.Minute)
 		}
 		h.Fmu.Unlock()
 		if full {
