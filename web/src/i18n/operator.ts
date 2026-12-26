@@ -278,7 +278,7 @@ export const OPERATOR_MESSAGES: Record<Locale, OperatorMessages> = {
     adjustUntilMissing: '请选套餐的最后一天，或者改成长期。',
     adjustUntilPast: '套餐的最后一天不能在今天之前。',
     adjustLimits: '只给这个账号设的额度',
-    adjustLimitsNote: '留空就是不单独设，按灰字的来（套餐或 hub.yaml 给的）。这里填了的，买套餐也改变不了。',
+    adjustLimitsNote: '留空就是不单独设，按灰字的来（套餐或 hub.yaml 给的）。填了的，用户买了套餐也不会变。',
     adjustByPlan: '按套餐来',
     adjustInGib: (name) => `${name}（GiB）`,
     adjustInMibs: (name) => `${name}（MiB/秒）`,
