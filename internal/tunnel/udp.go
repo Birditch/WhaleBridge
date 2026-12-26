@@ -227,7 +227,10 @@ func (t *Tunnel) seat(session [datagram.SessionSize]byte, c datagram.Carrier, ra
 		if t.tables == nil {
 			t.tables = map[[datagram.SessionSize]byte]*datagram.Table{}
 		}
-		tb = datagram.NewTable(func() (net.Conn, error) { return t.Reach(t.g.life, t.g.Dial) }, t.g.Ages)
+		if t.room == nil {
+			t.room = datagram.NewRoom(datagram.FlowLimit)
+		}
+		tb = datagram.NewTable(func() (net.Conn, error) { return t.Reach(t.g.life, t.g.Dial) }, t.g.Ages, t.room)
 		t.tables[session] = tb
 	}
 	return tb, tb.Join(c, rank)

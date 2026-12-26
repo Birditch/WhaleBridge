@@ -35,6 +35,42 @@ func (a Ages) filled() Ages {
 // place of the one that has been quiet the longest.
 const FlowLimit = 1024
 
+// Room is how many flows several tables may have between them: those of one
+// service, which all its sessions share. A flow is a socket and a goroutine
+// on the machine the service is on. Without a bound that holds across
+// sessions, whoever may begin sessions could have as many flows as it took
+// to leave that machine without sockets for anything else.
+type Room struct{ left atomic.Int64 }
+
+// NewRoom makes room for that many flows.
+func NewRoom(flows int) *Room {
+	r := &Room{}
+	r.left.Store(int64(flows))
+	return r
+}
+
+func (r *Room) take() bool {
+	if r == nil {
+		return true
+	}
+	if r.left.Add(-1) >= 0 {
+		return true
+	}
+	r.left.Add(1)
+	return false
+}
+
+func (r *Room) give() {
+	if r != nil {
+		r.left.Add(1)
+	}
+}
+
+func (r *Room) full() bool { return r != nil && r.left.Load() <= 0 }
+
+// Left is how many flows more there is room for.
+func (r *Room) Left() int { return int(max(r.left.Load(), 0)) }
+
 // pulse is when a flow last carried something, and how much it has carried.
 type pulse struct {
 	last      atomic.Int64 // unix nanoseconds
@@ -82,6 +118,7 @@ type Carrier interface {
 type Table struct {
 	dial func() (net.Conn, error)
 	ages Ages
+	room *Room
 
 	mu       sync.Mutex
 	flows    map[uint32]*served
@@ -103,9 +140,10 @@ type served struct {
 	conn net.Conn
 }
 
-// NewTable makes a table. dial opens one more socket to the service.
-func NewTable(dial func() (net.Conn, error), ages Ages) *Table {
-	t := &Table{dial: dial, ages: ages.filled(), flows: map[uint32]*served{}, vacant: time.Now(), stop: make(chan struct{})}
+// NewTable makes a table. dial opens one more socket to the service. room,
+// when there is one, is shared with the other tables of the same service.
+func NewTable(dial func() (net.Conn, error), ages Ages, room *Room) *Table {
+	t := &Table{dial: dial, ages: ages.filled(), room: room, flows: map[uint32]*served{}, vacant: time.Now(), stop: make(chan struct{})}
 	go t.age()
 	return t
 }
@@ -186,14 +224,18 @@ func (t *Table) Receive(p []byte) {
 }
 
 // flow returns the flow with that number and begins it when it is new. It is
-// nil when the table is closed and when no socket to the service can be
-// opened.
+// nil when the table is closed, when no socket to the service can be opened,
+// and when there is no room that this table could make.
 func (t *Table) flow(id uint32) *served {
 	t.mu.Lock()
-	f, closed := t.flows[id], t.closed
+	f, closed, none := t.flows[id], t.closed, len(t.flows) == 0
 	t.mu.Unlock()
 	if f != nil || closed {
 		return f
+	}
+	if none && t.room.full() {
+		t.failures.Add(1)
+		return nil
 	}
 	// The socket is opened with the lock let go. Where the target is a name
 	// that is a question to a resolver, and everything else the table does,
@@ -209,13 +251,26 @@ func (t *Table) flow(id uint32) *served {
 		_ = conn.Close() // begun meanwhile by a packet that came another way
 		return f
 	}
-	if len(t.flows) >= FlowLimit {
-		t.evict()
+	// One flow more takes the place of the one that has been quiet the
+	// longest, in this table: what the others hold is theirs.
+	for len(t.flows) >= FlowLimit || !t.room.take() {
+		if !t.evict() {
+			_ = conn.Close()
+			t.failures.Add(1)
+			return nil
+		}
 	}
 	f = &served{id: id, conn: conn}
 	t.flows[id] = f
 	go t.answer(f)
 	return f
+}
+
+// drop ends a flow of the table. The caller holds the lock.
+func (t *Table) drop(f *served) {
+	delete(t.flows, f.id)
+	_ = f.conn.Close()
+	t.room.give()
 }
 
 // answer passes on what the service sends back on one flow.
@@ -243,26 +298,26 @@ func (t *Table) answer(f *served) {
 
 func (t *Table) forget(f *served) {
 	t.mu.Lock()
+	defer t.mu.Unlock()
 	if t.flows[f.id] == f {
-		delete(t.flows, f.id)
+		t.drop(f)
 	}
-	t.mu.Unlock()
-	f.conn.Close()
 }
 
-// evict closes the flow that has been quiet the longest. The caller holds
-// the lock.
-func (t *Table) evict() {
+// evict closes the flow that has been quiet the longest and reports whether
+// there was one. The caller holds the lock.
+func (t *Table) evict() bool {
 	var oldest *served
 	for _, f := range t.flows {
 		if oldest == nil || f.last.Load() < oldest.last.Load() {
 			oldest = f
 		}
 	}
-	if oldest != nil {
-		delete(t.flows, oldest.id)
-		oldest.conn.Close()
+	if oldest == nil {
+		return false
 	}
+	t.drop(oldest)
+	return true
 }
 
 func (t *Table) age() {
@@ -274,10 +329,9 @@ func (t *Table) age() {
 			return
 		case now := <-tick.C:
 			t.mu.Lock()
-			for id, f := range t.flows {
+			for _, f := range t.flows {
 				if f.stale(now, t.ages) {
-					delete(t.flows, id)
-					f.conn.Close()
+					t.drop(f)
 				}
 			}
 			t.mu.Unlock()
@@ -294,9 +348,8 @@ func (t *Table) Close() {
 	}
 	t.closed = true
 	close(t.stop)
-	for id, f := range t.flows {
-		delete(t.flows, id)
-		f.conn.Close()
+	for _, f := range t.flows {
+		t.drop(f)
 	}
 }
 

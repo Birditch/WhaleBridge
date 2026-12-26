@@ -259,7 +259,7 @@ func (c *collector) take() [][]byte {
 
 func tableFor(t *testing.T, target net.Addr, ages Ages) *Table {
 	t.Helper()
-	tb := NewTable(func() (net.Conn, error) { return net.Dial("udp", target.String()) }, ages)
+	tb := NewTable(func() (net.Conn, error) { return net.Dial("udp", target.String()) }, ages, nil)
 	t.Cleanup(tb.Close)
 	return tb
 }
@@ -384,7 +384,7 @@ func TestQuietFlowsEnd(t *testing.T) {
 
 // A service that cannot be opened to loses the datagram, and says so.
 func TestNoSocketNoFlow(t *testing.T) {
-	tb := NewTable(func() (net.Conn, error) { return nil, errors.New("out of scope") }, Ages{})
+	tb := NewTable(func() (net.Conn, error) { return nil, errors.New("out of scope") }, Ages{}, nil)
 	defer tb.Close()
 	tb.Receive(Data(1, []byte("x")))
 	if tb.Flows() != 0 || tb.Failures() != 1 {
@@ -456,12 +456,60 @@ func TestQuietSendersAreForgotten(t *testing.T) {
 	}
 }
 
+// The tables of one service share the room for flows. A table that needs one
+// more makes it among its own, and what the others hold stays theirs. Flows
+// that end give their room back.
+func TestTablesOfOneServiceShareTheirRoom(t *testing.T) {
+	svc := service(t)
+	room := NewRoom(3)
+	ages := Ages{Young: 300 * time.Millisecond, Settled: 300 * time.Millisecond}
+	table := func(ages Ages) *Table {
+		tb := NewTable(func() (net.Conn, error) { return net.Dial("udp", svc.LocalAddr().String()) }, ages, room)
+		t.Cleanup(tb.Close)
+		tb.Join(&collector{}, 0)
+		return tb
+	}
+	a, b, c := table(Ages{}), table(ages), table(Ages{})
+	a.Receive(Data(1, []byte("a1")))
+	a.Receive(Data(2, []byte("a2")))
+	b.Receive(Data(1, []byte("b1")))
+	if a.Flows() != 2 || b.Flows() != 1 || room.Left() != 0 {
+		t.Fatalf("三条流应当正好用完余量：%d + %d 条，还剩 %d", a.Flows(), b.Flows(), room.Left())
+	}
+	// One more for b takes the place of b's own.
+	b.Receive(Data(2, []byte("b2")))
+	if a.Flows() != 2 || b.Flows() != 1 || b.Failures() != 0 || room.Left() != 0 {
+		t.Fatalf("再来一条应当顶掉自己最久没动的那条：%d + %d 条，失败 %d 次，还剩 %d", a.Flows(), b.Flows(), b.Failures(), room.Left())
+	}
+	// A table with nothing of its own to give up gets nothing.
+	c.Receive(Data(1, []byte("c1")))
+	if c.Flows() != 0 || c.Failures() != 1 || a.Flows() != 2 || b.Flows() != 1 {
+		t.Fatalf("没有余量、自己也没有流可让时，这个数据报应当丢掉：%d 条，失败 %d 次", c.Flows(), c.Failures())
+	}
+	// b's flow falls quiet and ends, and its room is there for c.
+	eventually(t, func() bool { return b.Flows() == 0 })
+	if room.Left() != 1 {
+		t.Fatalf("流结束之后应当还回余量，还剩 %d", room.Left())
+	}
+	c.Receive(Data(1, []byte("c1")))
+	if c.Flows() != 1 || room.Left() != 0 {
+		t.Fatalf("有了余量应当能开流：%d 条，还剩 %d", c.Flows(), room.Left())
+	}
+	// A table that is closed gives back all it had.
+	a.Close()
+	c.Close()
+	if room.Left() != 3 {
+		t.Fatalf("表关闭之后余量应当全部还回，还剩 %d", room.Left())
+	}
+}
+
 // The socket of a new flow is opened without holding up anything else the
 // table does: the flows there are go on, and whoever asks the table a
 // question gets the answer. A flow that two packets begin at once is one
-// flow.
+// flow, and takes the room of one.
 func TestOpeningAFlowHoldsNothingUp(t *testing.T) {
 	svc := service(t)
+	room := NewRoom(8)
 	var dials, open atomic.Int32
 	hold := make(chan struct{})
 	var held atomic.Bool
@@ -476,7 +524,7 @@ func TestOpeningAFlowHoldsNothingUp(t *testing.T) {
 			c = closing{c, &open}
 		}
 		return c, e
-	}, Ages{})
+	}, Ages{}, room)
 	defer tb.Close()
 	out := &collector{}
 	tb.Join(out, 0)
@@ -506,8 +554,8 @@ func TestOpeningAFlowHoldsNothingUp(t *testing.T) {
 	close(hold)
 	<-done
 	<-done
-	if tb.Flows() != 2 {
-		t.Fatalf("同时开的同一条流应当只算一条，现在有 %d 条", tb.Flows())
+	if tb.Flows() != 2 || room.Left() != 6 {
+		t.Fatalf("同时开的同一条流应当只算一条：%d 条流，余量还剩 %d", tb.Flows(), room.Left())
 	}
 	eventually(t, func() bool { return open.Load() == 2 })
 }

@@ -132,6 +132,7 @@ type Tunnel struct {
 	uplink      *uplink                                        // access: the stream through the relay that carries packets, nil when there is none
 	uplinkAfter int64                                          // access: engine clock before which no further such stream is asked for
 	tables      map[[datagram.SessionSize]byte]*datagram.Table // device: the flows of each access side, by its session
+	room        *datagram.Room                                 // device: how many flows all of them may have together
 
 	// Every role: meetings. See direct.go.
 	meets                atomic.Bool                // relay: the device said it answers a request to meet
