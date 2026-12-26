@@ -28,9 +28,10 @@ type hubStore struct {
 // The tables of plans, packs and orders (wb_accounts, wb_packs, wb_orders) and
 // those that help to trace a problem (wb_traffic_hours, wb_traffic_days,
 // wb_direct, wb_facts, wb_events, wb_logins) came after layout 2 and did not
-// change its number: they stand beside the older tables and change none of them, so a
-// program from before them starts on the same database and simply does not
-// look at them.
+// change its number: they stand beside the older tables, so a program from
+// before them starts on the same database and simply does not look at them.
+// The same goes for the one column that was added to an older table, see
+// widen: every statement names its columns, and this one may be left out.
 const hubSchemaVersion = "2"
 
 const Schema = `
@@ -48,7 +49,8 @@ CREATE TABLE IF NOT EXISTS wb_services (id TEXT PRIMARY KEY, uid BIGINT NOT NULL
  created BIGINT NOT NULL, UNIQUE (device, name));
 CREATE TABLE IF NOT EXISTS wb_totals (route TEXT PRIMARY KEY, up BIGINT NOT NULL, down BIGINT NOT NULL, streams BIGINT NOT NULL);
 CREATE TABLE IF NOT EXISTS wb_usage (uid BIGINT NOT NULL, period TEXT NOT NULL, bytes BIGINT NOT NULL, PRIMARY KEY (uid, period));
-CREATE TABLE IF NOT EXISTS wb_audit (at BIGINT NOT NULL, uid BIGINT NOT NULL, action TEXT NOT NULL, subject TEXT NOT NULL, origin TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS wb_audit (at BIGINT NOT NULL, uid BIGINT NOT NULL, action TEXT NOT NULL, subject TEXT NOT NULL, origin TEXT NOT NULL,
+ name TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS wb_accounts (uid BIGINT PRIMARY KEY, plan TEXT NOT NULL DEFAULT '', plan_until BIGINT NOT NULL DEFAULT 0,
  own TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS wb_packs (id TEXT PRIMARY KEY, uid BIGINT NOT NULL, bytes BIGINT NOT NULL, used BIGINT NOT NULL DEFAULT 0,
@@ -160,7 +162,26 @@ func OpenStore(dsn, dir string) (*hubStore, error) {
 		s.DB.Close()
 		return nil, errors.New("门户数据库来自更新的版本，请使用对应版本的程序")
 	}
+	if s.widen() != nil {
+		s.DB.Close()
+		return nil, errHubStore
+	}
 	return s, nil
+}
+
+// widen adds to the audit records of a hub from before them the names of what
+// the records are about. It looks first: PostgreSQL would wait for everybody
+// who reads the table, a backup for one, even with nothing left to add.
+func (s *hubStore) widen() error {
+	have := "SELECT COUNT(*) FROM pragma_table_info('wb_audit') WHERE name = 'name'"
+	if s.pg {
+		have = "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'wb_audit' AND column_name = 'name'"
+	}
+	var n int
+	if e := s.Row([]any{&n}, have); e != nil || n > 0 {
+		return e
+	}
+	return s.Exec("ALTER TABLE wb_audit ADD COLUMN name TEXT NOT NULL DEFAULT ''")
 }
 
 // q turns the ? placeholders into the numbered ones PostgreSQL wants.

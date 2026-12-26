@@ -1024,7 +1024,7 @@ func TestHubStoreOutage(t *testing.T) {
 	}
 	// A record that could not be written is pointed out.
 	lost := r.relay.Journal.Count("audit_lost")
-	r.hub.Audit(2001, "test.action", "", "192.0.2.1")
+	r.hub.Audit(2001, "test.action", "", "", "192.0.2.1")
 	if n := r.relay.Journal.Count("audit_lost"); n != lost+1 {
 		t.Fatalf("没写进去的操作记录应有一条提醒，多了 %d 条", n-lost)
 	}

@@ -494,11 +494,13 @@ func (h *Hub) caution(cfg *hubSettings) {
 	}
 }
 
-// Audit records who did what. The action itself has already happened and is
-// not undone when the record cannot be written; that it is missing is said
-// where whoever runs the hub will see it.
-func (h *Hub) Audit(uid int64, action, subject, origin string) {
-	if h.Store.Exec("INSERT INTO wb_audit (at, uid, action, subject, origin) VALUES (?, ?, ?, ?, ?)", time.Now().UnixMilli(), uid, action, subject, origin) != nil && h.svc != nil {
+// Audit records who did what. subject is what it was done to, by an id where
+// there is one, and name what that was called just then: what is gone later is
+// not there to ask. It is empty where the subject is a name itself. The action
+// has already happened and is not undone when the record cannot be written;
+// that it is missing is said where whoever runs the hub will see it.
+func (h *Hub) Audit(uid int64, action, subject, name, origin string) {
+	if h.Store.Exec("INSERT INTO wb_audit (at, uid, action, subject, name, origin) VALUES (?, ?, ?, ?, ?, ?)", time.Now().UnixMilli(), uid, action, subject, name, origin) != nil && h.svc != nil {
 		h.svc.Journal.Add("warn", "", "", "audit_lost", "操作记录没有写进数据库："+action+"。请检查数据库是否可用")
 	}
 }

@@ -189,7 +189,7 @@ func (c *hubCall) buy() {
 		c.fail(errUnavailable)
 		return
 	}
-	h.Audit(c.user.ID, "order.create", o.ID+" "+o.Product, c.from)
+	h.Audit(c.user.ID, "order.create", o.ID+" "+o.Product, o.Title, c.from)
 	c.json(201, map[string]any{"order": o.view(), "pay": link})
 }
 
@@ -294,7 +294,7 @@ func (h *Hub) settle(n epay.Notice, origin string) error {
 	}
 	delete(h.capped, o.User)
 	h.Mu.Unlock()
-	h.Audit(o.User, "order.paid", o.ID+" "+o.Product+" "+epay.Yuan(o.Amount), origin)
+	h.Audit(o.User, "order.paid", o.ID+" "+o.Product+" "+epay.Yuan(o.Amount), o.Title, origin)
 	if h.svc != nil {
 		h.svc.Journal.Add("info", "", "", "order_paid", "订单 "+o.ID+" 已付款："+o.Title)
 		// The plan is written on the account all the same. It gives nothing

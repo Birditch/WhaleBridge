@@ -150,7 +150,7 @@ func (c *hubCall) export() {
 		c.fail(errUnavailable)
 		return
 	}
-	c.h.Audit(c.user.ID, "user.export", strconv.FormatInt(uid, 10), c.from)
+	c.h.Audit(c.user.ID, "user.export", strconv.FormatInt(uid, 10), c.h.loginOf(uid), c.from)
 	c.w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	c.w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="whale-account-%d-%s.json"`, uid, time.Now().UTC().Format("20060102")))
 	_, _ = c.w.Write(append(raw, '\n'))

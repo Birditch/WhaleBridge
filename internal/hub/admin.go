@@ -243,7 +243,7 @@ func (h *Hub) adjust(admin *hubUser, uid int64, in accountEdit, origin string) *
 	delete(h.capped, uid)
 	h.Mu.Unlock()
 	for _, action := range did {
-		h.Audit(admin.ID, action, strconv.FormatInt(uid, 10), origin)
+		h.Audit(admin.ID, action, strconv.FormatInt(uid, 10), was.Login, origin)
 	}
 	return nil
 }
@@ -289,7 +289,7 @@ func (c *hubCall) grantPack() {
 	delete(h.capped, uid)
 	h.Mu.Unlock()
 	h.Wmu.Unlock()
-	h.Audit(c.user.ID, "user.pack", strconv.FormatInt(uid, 10)+" "+strconv.FormatInt(in.Bytes, 10), c.from)
+	h.Audit(c.user.ID, "user.pack", strconv.FormatInt(uid, 10)+" "+strconv.FormatInt(in.Bytes, 10), h.loginOf(uid), c.from)
 	c.showUser(uid)
 }
 
@@ -324,7 +324,7 @@ func (c *hubCall) takePack() {
 	h.packs[uid] = slices.DeleteFunc(h.packs[uid], func(p *trafficPack) bool { return p.ID == id })
 	h.Mu.Unlock()
 	h.Wmu.Unlock()
-	h.Audit(c.user.ID, "user.pack.delete", strconv.FormatInt(uid, 10)+" "+id, c.from)
+	h.Audit(c.user.ID, "user.pack.delete", strconv.FormatInt(uid, 10)+" "+id, h.loginOf(uid), c.from)
 	c.showUser(uid)
 }
 

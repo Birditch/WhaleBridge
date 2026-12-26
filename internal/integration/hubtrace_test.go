@@ -157,10 +157,95 @@ func TestAccountsOfBeforeHaveNoLogins(t *testing.T) {
 }
 
 type stepSeen struct {
-	Source, Kind, Detail, Origin string
-	At                           time.Time
-	By                           *ownerSeen
-	Device                       *struct{ ID, Name string }
+	Source, Kind, Code, Detail, Name, Origin string
+	Args                                     map[string]any
+	At                                       time.Time
+	By                                       *ownerSeen
+	Device                                   *struct{ ID, Name string }
+}
+
+// TestRecordsKeepNames: keys, devices and services are found in the records by
+// a number, and once they are gone there is nothing left to ask what they were
+// called. So each record keeps the name of then: also where it has another one
+// today, or belongs to somebody else.
+func TestRecordsKeepNames(t *testing.T) {
+	w := webStage(t, nil)
+	alice, captain := w.owner, browser()
+	w.signIn(captain, 1001, "captain", "")
+	id := w.home.State.Device.ID
+	do := func(who *http.Client, method, path string, body any, want int) {
+		t.Helper()
+		if code := w.do(who, method, path, body, nil); code != want {
+			t.Fatalf("%s %s 返回 %d", method, path, code)
+		}
+	}
+	site, e := w.offer(w.home, "web", "site", "public")
+	must(t, e)
+	service := "/api/v1/services/" + site.Seen.ID
+	do(alice, "PATCH", service, map[string]any{"name": "blog", "paused": true}, 200)
+	do(alice, "POST", service+"/address", nil, 200)
+	do(alice, "PATCH", "/api/v1/devices/"+id, map[string]any{"name": "旧电脑"}, 200)
+	do(alice, "PATCH", service, map[string]any{"mode": "private"}, 200)
+	do(alice, "DELETE", service, nil, 204)
+	do(alice, "DELETE", "/api/v1/devices/"+id+"/key", nil, 204)
+	do(alice, "DELETE", "/api/v1/devices/"+id, nil, 204)
+	do(alice, "DELETE", "/api/v1/keys/"+w.key[4:12], nil, 204)
+	do(captain, "PATCH", "/api/v1/admin/users/3001", map[string]any{"note": "常客"}, 200)
+	do(captain, "POST", "/api/v1/admin/users/3001/packs", map[string]any{"bytes": 1 << 30, "days": 3}, 200)
+	do(captain, "PATCH", "/api/v1/admin/users/3001", map[string]any{"disabled": true}, 200)
+	do(captain, "PATCH", "/api/v1/admin/users/3001", map[string]any{"disabled": false}, 200)
+	do(captain, "POST", "/api/v1/admin/lookup", map[string]any{"q": "3001"}, 200)
+	do(captain, "GET", "/api/v1/admin/users/3001/export", nil, 200)
+	do(captain, "DELETE", "/api/v1/keys/"+w.key[4:12], nil, 404)
+	// What it is called later does not change what was written down.
+	w.signIn(alice, 3001, "alice-renamed", "")
+
+	want := []string{"login=", "key.create=测试", "device.enrol=home", "login=",
+		"service.add=home/site", "service.public=home/site", "service.rename=home/blog", "service.pause=home/blog", "service.readdress=home/blog",
+		"device.rename=旧电脑", "service.mode.private=旧电脑/blog", "service.delete=旧电脑/blog", "device.revoke=旧电脑", "device.delete=旧电脑", "key.delete=测试",
+		"user.note=alice", "user.pack=alice", "user.disable=alice", "user.enable=alice", "admin.lookup=alice", "user.export=alice", "login="}
+	var audit struct{ Entries []recordSeen }
+	if code := w.do(captain, "GET", "/api/v1/admin/audit?limit=500", nil, &audit); code != 200 || !slices.Equal(entitled(audit.Entries), slices.Sorted(slices.Values(want))) {
+		t.Fatalf("操作记录里的名字应当是\n%q\n得到 %d\n%q", want, code, entitled(audit.Entries))
+	}
+	// The other two places that show the records have them as well. There the
+	// sign-in of the administrator is not, nor what they looked up.
+	own := slices.Delete(slices.Clone(want), 3, 4)
+	own = slices.DeleteFunc(own, func(s string) bool { return strings.HasPrefix(s, "admin.") })
+	slices.Sort(own)
+	var file struct{ Audit []recordSeen }
+	if code := w.do(captain, "GET", "/api/v1/admin/users/3001/export", nil, &file); code != 200 || !slices.Equal(entitled(file.Audit), own) {
+		t.Fatalf("导出的文件里的名字应当是\n%q\n得到 %d\n%q", own, code, entitled(file.Audit))
+	}
+	var line struct{ Entries []stepSeen }
+	if code := w.do(captain, "GET", "/api/v1/admin/users/3001/timeline?limit=500", nil, &line); code != 200 {
+		t.Fatalf("时间线返回 %d", code)
+	}
+	var got []recordSeen
+	for _, s := range line.Entries {
+		if s.Args == nil || (s.Source == "event") != (s.Code != "") {
+			t.Fatalf("时间线的每一项应当有同样的字段：%+v", s)
+		}
+		if s.Source == "audit" {
+			got = append(got, recordSeen{s.Kind, s.Detail, s.Name})
+		}
+	}
+	own = slices.Sorted(slices.Values(append(own, "user.export=alice-renamed")))
+	if !slices.Equal(entitled(got), own) {
+		t.Fatalf("时间线里的名字应当是\n%q\n得到\n%q", own, entitled(got))
+	}
+}
+
+type recordSeen struct{ Action, Subject, Name string }
+
+// entitled is what a list of records says was done to what by name, in the order
+// of the alphabet: two records of the same moment have no order.
+func entitled(list []recordSeen) (all []string) {
+	for _, a := range list {
+		all = append(all, a.Action+"="+a.Name)
+	}
+	slices.Sort(all)
+	return all
 }
 
 // TestTimelineTellsWhatHappenedAround an account: what its person did, what an
@@ -222,7 +307,7 @@ func TestTimelineTellsWhatHappenedAround(t *testing.T) {
 			t.Fatalf("应当从新到旧：%+v", list)
 		}
 	}
-	if s := list[0]; s.Detail != "心跳应答超时" || s.By != nil || s.Device == nil || s.Device.ID != id || s.Device.Name != "home" {
+	if s := list[0]; s.Detail != "心跳应答超时" || s.By != nil || s.Device == nil || s.Device.ID != id || s.Device.Name != "home" || s.Code != "offline.timeout" {
 		t.Fatalf("设备的事件不对：%+v", s)
 	}
 	if s := list[1]; s.By == nil || s.By.Login != "captain" || s.Device != nil || s.Origin != "127.0.0.1" {

@@ -184,7 +184,7 @@ func (h *Hub) enrol(u *hubUser, ask enrolAsk, origin string) (*Device, []byte, *
 		// The machine that had the place is out: its key is no longer the
 		// device's, and what it has connected is closed now.
 		h.cut(func(_, identity string) bool { return identity == d.ID })
-		h.Audit(u.ID, "device.replace", d.ID, origin)
+		h.Audit(u.ID, "device.replace", d.ID, d.Name, origin)
 	}
 	switch {
 	case held:
@@ -197,7 +197,7 @@ func (h *Hub) enrol(u *hubUser, ask enrolAsk, origin string) (*Device, []byte, *
 	if ran != "" && ask.version != "" && ran != ask.version {
 		h.happened(d, saidVersion(ran, ask.version), origin)
 	}
-	h.Audit(u.ID, "device.enrol", d.ID, origin)
+	h.Audit(u.ID, "device.enrol", d.ID, d.Name, origin)
 	return d, cert, nil
 }
 
@@ -235,7 +235,7 @@ func (h *Hub) renameDevice(u *hubUser, id, name, origin string) *hubError {
 	h.Mu.Lock()
 	d.Name = clean
 	h.Mu.Unlock()
-	h.Audit(u.ID, "device.rename", id, origin)
+	h.Audit(u.ID, "device.rename", id, clean, origin)
 	return nil
 }
 
@@ -257,7 +257,7 @@ func (h *Hub) revokeDevice(u *hubUser, id string, how means, origin string) *hub
 	d.Fingerprint = ""
 	h.Mu.Unlock()
 	h.cut(func(_, identity string) bool { return identity == id })
-	h.Audit(u.ID, "device.revoke", id, origin)
+	h.Audit(u.ID, "device.revoke", id, d.Name, origin)
 	return nil
 }
 
@@ -336,7 +336,7 @@ func (h *Hub) deleteDevice(u *hubUser, id string, how means, origin string) *hub
 		}
 		h.retire(who, route, t)
 	}
-	h.Audit(u.ID, "device.delete", id, origin)
+	h.Audit(u.ID, "device.delete", id, d.Name, origin)
 	return nil
 }
 
@@ -398,9 +398,9 @@ func (h *Hub) disable(admin *hubUser, uid int64, off bool, origin string) (*hubU
 	if off {
 		h.unpassUser(uid)
 		h.cut(func(route, _ string) bool { return routes[route] })
-		h.Audit(admin.ID, "user.disable", strconv.FormatInt(uid, 10), origin)
+		h.Audit(admin.ID, "user.disable", strconv.FormatInt(uid, 10), u.Login, origin)
 	} else {
-		h.Audit(admin.ID, "user.enable", strconv.FormatInt(uid, 10), origin)
+		h.Audit(admin.ID, "user.enable", strconv.FormatInt(uid, 10), u.Login, origin)
 	}
 	return u, nil
 }

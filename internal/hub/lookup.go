@@ -129,7 +129,7 @@ func (c *hubCall) lookup() {
 	}
 	matches, owners := c.h.whose(c.cfg, q)
 	for _, uid := range owners {
-		c.h.Audit(c.user.ID, "admin.lookup", strconv.FormatInt(uid, 10), c.from)
+		c.h.Audit(c.user.ID, "admin.lookup", strconv.FormatInt(uid, 10), c.h.loginOf(uid), c.from)
 	}
 	c.json(200, map[string]any{"matches": matches})
 }

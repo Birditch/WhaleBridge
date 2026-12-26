@@ -103,6 +103,16 @@ func (h *Hub) holds(s *Service) holder {
 	return who
 }
 
+// title is what a service is called where it stands beside those of other
+// devices, the way whale connect takes it.
+func (w holder) title() string { return w.deviceName + "/" + w.service }
+
+func (h *Hub) titled(s *Service) string {
+	h.Mu.RLock()
+	defer h.Mu.RUnlock()
+	return h.holds(s).title()
+}
+
 // book adds what a service moved to the hour and the day it is now. The caller
 // holds mu.
 func (h *Hub) book(service string, who holder, gain moved, now time.Time) {

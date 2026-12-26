@@ -79,12 +79,13 @@ func (d records) rows(table string) (out []row) {
 // TestStartsOnADatabaseOfBefore: a hub that is replaced by this one keeps
 // all it had. What is new begins empty, and is shown as not known rather than
 // as nothing. The rows go through tables of the old layout, column by column:
-// were one added, renamed or dropped, a program from before could not go back
-// to this database, and they would not fit.
+// were one renamed or dropped, or added without a word here, a program from
+// before could not go back to this database, and they would not fit.
 func TestStartsOnADatabaseOfBefore(t *testing.T) {
 	r := hubStage(t, nil)
-	alice := browser()
+	alice, captain := browser(), browser()
 	r.signIn(alice, 2001, "alice", "")
+	r.signIn(captain, 1001, "captain", "")
 	home, e := r.device(r.newKey(alice, "enroll"), "home", false)
 	must(t, e)
 	a, e := r.offer(home, "tcp", "echo", "")
@@ -119,7 +120,17 @@ func TestStartsOnADatabaseOfBefore(t *testing.T) {
 		must(t, d.db.Close())
 		// A program from before did not say since when it keeps such records.
 		held["wb_meta"] = slices.DeleteFunc(held["wb_meta"], func(l row) bool { return l.cells[0] == "recording" })
-		if len(held["wb_devices"]) != 1 || len(held["wb_services"]) != 1 || len(held["wb_usage"]) != 1 || len(held["wb_sessions"]) != 1 {
+		// Nor did it keep the names of what its records are about. That is the
+		// one column added to a table it knows; the last of it, as the rows go
+		// back column by column.
+		for i, l := range held["wb_audit"] {
+			last := len(l.names) - 1
+			if l.names[last] != "name" {
+				t.Fatalf("操作记录的列不对：%q", l.names)
+			}
+			held["wb_audit"][i] = row{l.names[:last], l.cells[:last]}
+		}
+		if len(held["wb_devices"]) != 1 || len(held["wb_services"]) != 1 || len(held["wb_usage"]) != 1 || len(held["wb_sessions"]) != 2 {
 			t.Fatalf("停下之前应当都已经写下：%v", held)
 		}
 		r.relaid(schemaUntraced, func(d records) {
@@ -171,6 +182,29 @@ func TestStartsOnADatabaseOfBefore(t *testing.T) {
 		t.Fatalf("以前发生的事无从知道：%+v", got)
 	}
 
+	records := func() []string {
+		t.Helper()
+		var v struct{ Audit []recordSeen }
+		if code := r.do(captain, "GET", "/api/v1/admin/users/2001/export", nil, &v); code != 200 {
+			t.Fatalf("导出返回 %d", code)
+		}
+		return entitled(slices.DeleteFunc(v.Audit, func(a recordSeen) bool { return a.Action == "user.export" }))
+	}
+	before := []string{"device.enrol=", "key.create=", "login=", "service.add="}
+	if got := records(); !slices.Equal(got, before) {
+		t.Fatalf("以前的操作记录应当都在，没有名字：%q", got)
+	}
+	// Going back is writing to the wider table without knowing of it, the way
+	// the program from before does.
+	r.restart(func(*tunnel.Config) {
+		d := r.records()
+		defer d.db.Close()
+		d.exec("INSERT INTO wb_audit (at, uid, action, subject, origin) VALUES (?, 2001, 'device.rename', ?, '127.0.0.1')", time.Now().UnixMilli(), home.State.Device.ID)
+	})
+	if got := records(); !slices.Equal(got, []string{"device.enrol=", "device.rename=", "key.create=", "login=", "service.add="}) {
+		t.Fatalf("以前的程序应当能接着往里写：%q", got)
+	}
+
 	// And from here on it is kept.
 	_, e = home.Status(context.Background())
 	must(t, e)
@@ -180,6 +214,9 @@ func TestStartsOnADatabaseOfBefore(t *testing.T) {
 	}
 	time.Sleep(1100 * time.Millisecond) // certificates carry whole seconds
 	must(t, home.Renew(context.Background()))
+	if got := records(); !slices.Contains(got, "device.renew=home") {
+		t.Fatalf("从现在起的操作记录应当有名字：%q", got)
+	}
 	if got := kinds(r.happened(alice, events)); got != "renewed" {
 		t.Fatalf("从现在起的事应当记下：%s", got)
 	}

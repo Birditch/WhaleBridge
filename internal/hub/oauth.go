@@ -131,7 +131,7 @@ func (h *Hub) callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !cfg.Welcome(account.Login, account.ID) {
-		h.Audit(account.ID, "login.denied", account.Login, from)
+		h.Audit(account.ID, "login.denied", account.Login, "", from)
 		back("denied")
 		return
 	}
@@ -143,7 +143,7 @@ func (h *Hub) callback(w http.ResponseWriter, r *http.Request) {
 	h.Mu.RUnlock()
 	if off {
 		h.Wmu.Unlock()
-		h.Audit(account.ID, "login.denied", account.Login, from)
+		h.Audit(account.ID, "login.denied", account.Login, "", from)
 		back("denied")
 		return
 	}
@@ -192,7 +192,7 @@ func (h *Hub) callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.Brief.Store(nil)
-	h.Audit(account.ID, "login", account.Login, from)
+	h.Audit(account.ID, "login", account.Login, "", from)
 	cfg.setCookie(w, "wb_oauth", "", 0)
 	cfg.setCookie(w, "wb_session", secret, sessionLife)
 	http.Redirect(w, r, flow.next, http.StatusFound)
@@ -283,6 +283,6 @@ func (c *hubCall) logout() {
 		c.h.unpass(Digest(ck.Value))
 	}
 	c.cfg.setCookie(c.w, "wb_session", "", 0)
-	c.h.Audit(c.user.ID, "logout", c.user.Login, c.from)
+	c.h.Audit(c.user.ID, "logout", c.user.Login, "", c.from)
 	c.w.WriteHeader(204)
 }

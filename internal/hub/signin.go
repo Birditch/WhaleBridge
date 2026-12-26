@@ -423,7 +423,7 @@ func (c *hubCall) cliApprove() {
 	if in.Allow {
 		action = "cli.approve"
 	}
-	h.Audit(c.user.ID, action, g.name, c.from)
+	h.Audit(c.user.ID, action, g.name, "", c.from)
 	c.w.WriteHeader(204)
 }
 

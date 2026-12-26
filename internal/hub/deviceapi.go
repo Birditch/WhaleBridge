@@ -308,7 +308,7 @@ func (m *deviceCall) renew() {
 	h.Mu.Lock()
 	d.Fingerprint, d.Expires = key, expires
 	h.Mu.Unlock()
-	h.Audit(m.owner.ID, "device.renew", d.ID, m.from)
+	h.Audit(m.owner.ID, "device.renew", d.ID, d.Name, m.from)
 	h.happened(d, saidRenewed(expires), m.from)
 	m.json(200, map[string]any{"certificate": string(cert), "expires": tunnel.Stamp(expires)})
 }
@@ -316,12 +316,18 @@ func (m *deviceCall) renew() {
 // leave removes the device from its owner's account for good, with what it
 // offers and the addresses of that.
 func (m *deviceCall) leave() {
+	m.h.Mu.RLock()
+	name := ""
+	if d := m.h.Devices[m.device]; d != nil {
+		name = d.Name
+	}
+	m.h.Mu.RUnlock()
 	if e := m.h.deleteDevice(m.owner, m.device, byDevice, m.from); e != nil && e.Status != 404 {
 		m.fail(e)
 		return
 	}
 	m.h.Brief.Store(nil)
-	m.h.Audit(m.owner.ID, "device.leave", m.device, m.from)
+	m.h.Audit(m.owner.ID, "device.leave", m.device, name, m.from)
 	m.w.WriteHeader(204)
 }
 

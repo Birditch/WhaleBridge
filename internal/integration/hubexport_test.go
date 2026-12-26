@@ -49,7 +49,7 @@ type exportSeen struct {
 			movedSeen
 		}
 	}
-	Audit []struct{ Action, Subject string }
+	Audit []recordSeen
 }
 
 // TestExportHoldsEverythingButSecrets: the file has all there is about one
@@ -132,11 +132,8 @@ func TestExportHoldsEverythingButSecrets(t *testing.T) {
 	if since := v.Traffic.Since; time.Since(since) > time.Hour || since.After(time.Now()) {
 		t.Fatalf("应当说明按天的流量从什么时候起才有记录：%v", since)
 	}
-	var did []string
-	for _, a := range v.Audit {
-		did = append(did, a.Action)
-	}
-	for _, want := range []string{"login", "key.create", "device.enrol", "service.add", "order.create", "order.paid", "device.delete", "user.note"} {
+	did := entitled(v.Audit)
+	for _, want := range []string{"login=", "key.create=测试", "device.enrol=home", "service.add=home/echo", "order.create=进阶版 2 个月", "order.paid=进阶版 2 个月", "device.delete=gone-laptop", "user.note=alice"} {
 		if !slices.Contains(did, want) {
 			t.Fatalf("操作记录里缺 %s：%v", want, did)
 		}

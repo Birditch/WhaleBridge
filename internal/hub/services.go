@@ -132,9 +132,9 @@ func (h *Hub) AddService(u *hubUser, device string, ask ServiceAsk, origin strin
 		h.hosts[s.Host] = s.ID
 	}
 	h.Mu.Unlock()
-	h.Audit(u.ID, "service.add", s.ID, origin)
+	h.Audit(u.ID, "service.add", s.ID, h.titled(s), origin)
 	if s.Mode == "public" {
-		h.Audit(u.ID, "service.public", s.ID, origin)
+		h.Audit(u.ID, "service.public", s.ID, h.titled(s), origin)
 	}
 	return s, nil
 }
@@ -301,7 +301,7 @@ func (h *Hub) editService(u *hubUser, id, device string, edit serviceEdit, origi
 	}{{old.Name != next.Name, "service.rename"}, {old.Mode != next.Mode, "service.mode." + next.Mode}, {edit.allow != nil, "service.allow"},
 		{next.Paused && !old.Paused, "service.pause"}, {!next.Paused && old.Paused, "service.resume"}} {
 		if change.did {
-			h.Audit(u.ID, change.action, id, origin)
+			h.Audit(u.ID, change.action, id, h.titled(s), origin)
 		}
 	}
 	return nil
@@ -344,7 +344,7 @@ func (h *Hub) deleteService(u *hubUser, id, device, origin string) *hubError {
 		t = g.Forget(id)
 	}
 	h.retire(who, id, t)
-	h.Audit(u.ID, "service.delete", id, origin)
+	h.Audit(u.ID, "service.delete", id, who.title(), origin)
 	return nil
 }
 
@@ -381,7 +381,7 @@ func (h *Hub) readdress(u *hubUser, id, device, origin string) *hubError {
 	}
 	h.Mu.Unlock()
 	h.cut(func(route, identity string) bool { return route == id && identity == tunnel.LinkPeer })
-	h.Audit(u.ID, "service.readdress", id, origin)
+	h.Audit(u.ID, "service.readdress", id, h.titled(s), origin)
 	return nil
 }
 
