@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -282,19 +283,62 @@ func (l *directLink) receive(in *atomic.Int64, deliver func([]byte)) {
 }
 
 // leaseGone reads the connection through the relay, which from now on
-// carries the other end's beat and nothing else, and reports when it is gone.
-func (g *Engine) leaseGone(c *tls.Conn) <-chan struct{} {
+// carries the other end's beat and little else, and reports when it is gone.
+// What the other end adds to the addresses it gave is handed to more.
+func (g *Engine) leaseGone(c *tls.Conn, more func([]string)) <-chan struct{} {
 	gone := make(chan struct{})
 	go func() {
 		defer close(gone)
-		for {
+		for told := 0; ; {
 			c.SetReadDeadline(time.Now().Add(g.leasePatience()))
-			if direct.Read(c, nil) != nil {
+			var late direct.More
+			message, e := direct.Next(c, &late)
+			if e != nil {
 				return
+			}
+			// Once is all either end has reason to. More than a few times is
+			// somebody having the other probe addresses of their choosing.
+			if message && told < 4 {
+				told++
+				more(late.At)
 			}
 		}
 	}()
 	return gone
+}
+
+// whereabouts says where an end's socket can be reached, for the message it
+// is about to send, and returns what to call once that is sent. The addresses
+// of its own machine are known at once. Where the relay saw its datagrams
+// come from is known when the relay has answered, which was asked the moment
+// the meeting was: in time for the message as a rule, and sent after it
+// otherwise. Nothing waits for it. Two computers on one network need no
+// relay to tell them where they are, and one that never answers costs them
+// nothing.
+func (g *Engine) whereabouts(c net.Conn, ep *direct.Endpoint, local netip.Addr, seen <-chan []netip.AddrPort) (at []string, after func()) {
+	known := ep.Local(local)
+	add := func(list []netip.AddrPort) (added []netip.AddrPort) {
+		for _, a := range list {
+			if !slices.Contains(known, a) {
+				known, added = append(known, a), append(added, a)
+			}
+		}
+		return added
+	}
+	select {
+	case list := <-seen:
+		add(list)
+		return direct.Addresses(known), func() {}
+	default:
+	}
+	return direct.Addresses(known), func() {
+		go func() {
+			if late := add(<-seen); len(late) > 0 {
+				c.SetWriteDeadline(time.Now().Add(g.Pong))
+				_ = direct.Write(c, direct.More{At: direct.Addresses(late)}) // an end that is gone by now needs none
+			}
+		}()
+	}
 }
 
 // keep holds a direct connection for as long as the relay stands by it and
@@ -376,19 +420,21 @@ func (g *Engine) meet(t *Tunnel, c *tls.Conn) {
 	ctx, cancel := context.WithCancel(g.ctx)
 	defer cancel()
 	arranging := context.AfterFunc(ctx, func() { c.NetConn().Close() })
-	// Where the socket can be reached is found out while the offer is on its way.
+	// Where the relay sees the socket is asked while the offer is on its way.
 	local, loopback := endsOf(c)
-	found := make(chan []netip.AddrPort, 1)
-	go func() { found <- ep.Candidates(ctx, g.reflector(), reflectWait, local) }()
+	seen := make(chan []netip.AddrPort, 1)
+	go func() { seen <- ep.Reflexive(ctx, g.reflector(), reflectWait) }()
 	c.SetDeadline(time.Now().Add(g.Wait + reflectWait + g.Pong))
 	var offer direct.Offer
 	if direct.Read(c, &offer) != nil || len(offer.Secret) != direct.SecretSize {
 		return
 	}
-	if direct.Write(c, direct.Answer{At: direct.Addresses(<-found)}) != nil {
+	at, after := g.whereabouts(c, ep, local, seen)
+	if direct.Write(c, direct.Answer{At: at}) != nil {
 		return
 	}
-	gone := g.leaseGone(c)
+	after()
+	gone := g.leaseGone(c, func(late []string) { ep.Aim(ep.Usable(late, loopback)) })
 	// The access side is the one to say that no way was found, and it began
 	// later than this side did. Were this side to give up first, the other
 	// would see a meeting taken back and ask for the next at once.
@@ -649,10 +695,10 @@ func (g *Engine) meetOnce(t *Tunnel) (meetEnd, byte) {
 	// Until there is a connection to keep, a stop of any kind ends the matter.
 	arranging := context.AfterFunc(g.ctx, func() { c.NetConn().Close() })
 	defer arranging()
-	// Where the socket can be reached is found out while the relay finds the device.
+	// Where the relay sees the socket is asked while the relay finds the device.
 	local, loopback := endsOf(c)
-	found := make(chan []netip.AddrPort, 1)
-	go func() { found <- ep.Candidates(ctx, g.reflector(), reflectWait, local) }()
+	seen := make(chan []netip.AddrPort, 1)
+	go func() { seen <- ep.Reflexive(ctx, g.reflector(), reflectWait) }()
 	c.SetDeadline(time.Now().Add(g.Wait + g.Dial + g.Pong))
 	b, e := One(c)
 	switch {
@@ -665,16 +711,21 @@ func (g *Engine) meetOnce(t *Tunnel) (meetEnd, byte) {
 	if e != nil {
 		return meetFailed, 0
 	}
-	offer := direct.Offer{Secret: direct.NewSecret(), At: direct.Addresses(<-found)}
+	at, after := g.whereabouts(c, ep, local, seen)
+	offer := direct.Offer{Secret: direct.NewSecret(), At: at}
 	if t.Datagrams() {
 		offer.Session = t.session[:]
 	}
 	c.SetDeadline(time.Now().Add(reflectWait + g.Dial + g.Pong))
 	var answer direct.Answer
-	if direct.Write(c, offer) != nil || direct.Read(c, &answer) != nil {
+	if direct.Write(c, offer) != nil {
 		return meetFailed, 0
 	}
-	gone := g.leaseGone(c)
+	after()
+	if direct.Read(c, &answer) != nil {
+		return meetFailed, 0
+	}
+	gone := g.leaseGone(c, func(late []string) { ep.Aim(ep.Usable(late, loopback)) })
 	punch, done := context.WithTimeout(g.ctx, punchLimit)
 	go func() {
 		select {

@@ -48,6 +48,7 @@ type Endpoint struct {
 	mu     sync.Mutex
 	asking map[[12]byte]chan netip.AddrPort
 	meet   *meeting
+	aimed  []netip.AddrPort // told of before the meeting began
 
 	once sync.Once
 }
@@ -240,7 +241,10 @@ func (ep *Endpoint) Reflexive(ctx context.Context, relay string, wait time.Durat
 
 // Local lists the addresses of this machine the socket can be reached at.
 // first, where given, is the address this machine reaches the relay from: it
-// is the one most likely to lead anywhere and is listed before the rest.
+// is the one most likely to lead anywhere and is listed before the rest. It
+// may be a loopback address, which no other is: the relay is then on this
+// very machine, and so may the other end be. An end that is elsewhere does
+// not take it, see Usable.
 func (ep *Endpoint) Local(first netip.Addr) []netip.AddrPort {
 	port := ep.local.Port()
 	if ep.fixed {
@@ -248,40 +252,44 @@ func (ep *Endpoint) Local(first netip.Addr) []netip.AddrPort {
 	}
 	v4only := ep.local.Addr().Is4()
 	var out []netip.AddrPort
-	add := func(a netip.Addr) {
+	add := func(a netip.Addr, loopback bool) {
 		a = a.Unmap().WithZone("")
-		if !a.IsValid() || a.IsLoopback() || a.IsUnspecified() || a.IsMulticast() || a.IsLinkLocalUnicast() || v4only && !a.Is4() {
+		if !a.IsValid() || a.IsLoopback() && !loopback || a.IsUnspecified() || a.IsMulticast() || a.IsLinkLocalUnicast() || v4only && !a.Is4() {
 			return
 		}
 		if at := netip.AddrPortFrom(a, port); !slices.Contains(out, at) && len(out) < candidatesMost-2 {
 			out = append(out, at)
 		}
 	}
-	add(first)
+	add(first, true)
 	addrs, _ := net.InterfaceAddrs()
 	for _, a := range addrs {
 		if n, ok := a.(*net.IPNet); ok {
 			if ip, ok := netip.AddrFromSlice(n.IP); ok {
-				add(ip)
+				add(ip, false)
 			}
 		}
 	}
 	return out
 }
 
-// Candidates is everything the other end may aim at: the machine's own
-// addresses and those the relay saw.
-func (ep *Endpoint) Candidates(ctx context.Context, relay string, wait time.Duration, first netip.Addr) []netip.AddrPort {
-	out := ep.Local(first)
-	if relay == "" {
-		return out
-	}
-	for _, at := range ep.Reflexive(ctx, relay, wait) {
-		if !slices.Contains(out, at) && len(out) < candidatesMost {
-			out = append(out, at)
+// Aim adds addresses to those a meeting probes: what the other end has
+// learnt about itself since it first said where it is. Told before the
+// meeting has begun, they are kept for it.
+func (ep *Endpoint) Aim(at []netip.AddrPort) {
+	ep.mu.Lock()
+	m := ep.meet
+	if m == nil {
+		for _, a := range at {
+			if len(ep.aimed) < candidatesMost && !slices.Contains(ep.aimed, a) {
+				ep.aimed = append(ep.aimed, a)
+			}
 		}
 	}
-	return out
+	ep.mu.Unlock()
+	if m != nil {
+		m.aim(at)
+	}
 }
 
 // Usable picks, from what the other end offered, the addresses worth a probe.
@@ -323,22 +331,41 @@ type meeting struct {
 	mu      sync.Mutex
 	targets []netip.AddrPort
 	proven  chan netip.AddrPort // addresses a probe went to and its answer came back from
+	fresh   chan struct{}       // a target was added that the other end told of late
 }
 
 func (ep *Endpoint) begin(with Params, me, peer byte) *meeting {
-	m := &meeting{ep: ep, secret: with.Secret, me: me, peer: peer, proven: make(chan netip.AddrPort, targetsMost)}
+	m := &meeting{ep: ep, secret: with.Secret, me: me, peer: peer, proven: make(chan netip.AddrPort, targetsMost), fresh: make(chan struct{}, 1)}
 	if _, e := rand.Read(m.nonce[:]); e != nil {
 		panic(e)
 	}
-	for _, at := range with.Remote {
+	ep.mu.Lock()
+	for _, at := range append(slices.Clone(with.Remote), ep.aimed...) {
 		if len(m.targets) < candidatesMost && !slices.Contains(m.targets, at) {
 			m.targets = append(m.targets, at)
 		}
 	}
-	ep.mu.Lock()
-	ep.meet = m
+	ep.meet, ep.aimed = m, nil
 	ep.mu.Unlock()
 	return m
+}
+
+// aim adds targets while the probing is under way.
+func (m *meeting) aim(at []netip.AddrPort) {
+	added := false
+	m.mu.Lock()
+	for _, a := range at {
+		if len(m.targets) < targetsMost && !slices.Contains(m.targets, a) {
+			m.targets, added = append(m.targets, a), true
+		}
+	}
+	m.mu.Unlock()
+	if added {
+		select {
+		case m.fresh <- struct{}{}:
+		default:
+		}
+	}
 }
 
 func (ep *Endpoint) end() {
@@ -377,7 +404,8 @@ func (m *meeting) heard(src netip.AddrPort, p []byte) {
 
 // run probes every target until told to stop: ten times in the first second,
 // when the routers on both sides have to see something leave before they let
-// the other's probes in, and four times a second after that.
+// the other's probes in, and four times a second after that. A target that
+// is added later is given that first second again.
 func (m *meeting) run(ctx context.Context) {
 	ping := seal(m.secret, m.me, kindPing, m.nonce)
 	timer := time.NewTimer(0)
@@ -387,6 +415,8 @@ func (m *meeting) run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-timer.C:
+		case <-m.fresh:
+			round = 0
 		}
 		m.mu.Lock()
 		targets := slices.Clone(m.targets)

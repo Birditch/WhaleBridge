@@ -189,6 +189,11 @@ func endpoints(c Config) map[string]string {
 // listens for datagrams.
 const udpPrefix = "udp:"
 
+// reflecting answers whoever asks the relay where their datagrams come from.
+// A variable, so that a test can have a relay that says nothing: one behind a
+// firewall that lets no datagram in.
+var reflecting = direct.Reflect
+
 // hear passes the datagrams that arrive at a route's local address to
 // whichever engine is serving at that moment.
 func (s *Service) hear(route string, pc *net.UDPConn) {
@@ -251,7 +256,7 @@ func Serve(cfg *Settings, container bool) (*Service, error) {
 			s.Journal.Add("warn", "", "", "reflect_unavailable", "打不开与 listen 同号的 UDP 端口：同一网络内的两端仍可直连，跨网络的直连需要这个端口")
 		} else {
 			s.reflector, s.current.reflects = pc, true
-			go direct.Reflect(pc)
+			go reflecting(pc)
 		}
 	}
 	for name, addr := range endpoints(cfg.Config) {

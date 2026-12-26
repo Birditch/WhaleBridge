@@ -6,6 +6,8 @@ import (
 	"crypto/rand"
 	"io"
 	"net"
+	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -447,6 +449,134 @@ func TestMeetingIsForTheAdmittedAndForNothingElse(t *testing.T) {
 	}
 	// And the route still carries streams meanwhile.
 	must(t, call(l.Local, []byte("still there")))
+}
+
+// Each end asks the relay where it sees their socket, and a relay behind a
+// firewall that lets no datagram in never answers. Two ends that reach each
+// other anyway, here on one machine, do not wait for it: each has said where
+// its own machine has it before the answer could be late.
+func TestSilentRelayDoesNotHoldUpAMeeting(t *testing.T) {
+	answering := reflecting
+	reflecting = func(*net.UDPConn) {}
+	t.Cleanup(func() { reflecting = answering })
+	l := setupWith(t, 16, meeting)
+	directly(t, l.route(l.access))
+	l.access.Close()
+	l.access = launch(t, l.path("access"))
+	began := time.Now()
+	must(t, call(l.Local, []byte("first")))
+	took := time.Since(began)
+	if st := l.status(); st.Streams != 0 {
+		t.Fatalf("中继的 UDP 不通时，同一台机器上的两端仍应当立刻直连，第一个连接却走了中继（%s）", took)
+	}
+	if took > reflectWait {
+		t.Fatalf("不应当等中继的回答，等了 %s", took)
+	}
+}
+
+// What an end learns of itself after it has spoken follows in a message of
+// its own, and only what is new.
+func TestWhatAnEndLearnsLateFollowsItsFirstWord(t *testing.T) {
+	l := setupWith(t, 16, nil)
+	g := NewEngine(loadTest(t, l.path("access")))
+	defer g.Stop(false)
+	ep, e := direct.Open("127.0.0.1")
+	must(t, e)
+	defer ep.Close()
+	public := netip.MustParseAddrPort("203.0.113.7:4321")
+	own := ep.Local(netip.Addr{})
+	if len(own) == 0 {
+		t.Fatal("本机上的端点应当有自己的地址")
+	}
+	near, far := net.Pipe()
+	defer near.Close()
+	defer far.Close()
+	nothing := func(what string) {
+		t.Helper()
+		far.SetReadDeadline(time.Now().Add(150 * time.Millisecond))
+		var late direct.More
+		if message, e := direct.Next(far, &late); e == nil {
+			t.Fatalf("%s：不应当再发什么，却发了 %v %+v", what, message, late)
+		}
+	}
+	// Known in time, it is all in the first message.
+	seen := make(chan []netip.AddrPort, 1)
+	seen <- append([]netip.AddrPort{public}, own...)
+	at, after := g.whereabouts(near, ep, netip.Addr{}, seen)
+	if len(at) != len(own)+1 || !slices.Contains(at, public.String()) {
+		t.Fatalf("中继已经答复时，第一条消息里应当有全部地址：%v", at)
+	}
+	after()
+	nothing("地址都说过了")
+	// Known late, it follows.
+	seen = make(chan []netip.AddrPort, 1)
+	at, after = g.whereabouts(near, ep, netip.Addr{}, seen)
+	if len(at) != len(own) || slices.Contains(at, public.String()) {
+		t.Fatalf("中继还没答复时，第一条消息里只有本机的地址：%v", at)
+	}
+	after()
+	seen <- append(slices.Clone(own), public)
+	far.SetReadDeadline(time.Now().Add(3 * time.Second))
+	var late direct.More
+	if message, e := direct.Next(far, &late); e != nil || !message || len(late.At) != 1 || late.At[0] != public.String() {
+		t.Fatalf("晚到的地址应当单独补发，且只发新的：%v %v %+v", message, e, late)
+	}
+	// Never known, or nothing new in it, nothing follows.
+	for _, answer := range [][]netip.AddrPort{nil, own} {
+		seen = make(chan []netip.AddrPort, 1)
+		_, after = g.whereabouts(near, ep, netip.Addr{}, seen)
+		after()
+		seen <- answer
+		nothing("没有新地址")
+	}
+}
+
+// The device probes what the access side adds to its offer.
+func TestDeviceProbesWhatItIsToldLate(t *testing.T) {
+	l := setupWith(t, 16, func(role string, c *Config) {
+		if role != "access" {
+			c.Direct = "" // the test plays the access side itself
+		}
+	})
+	acc := NewEngine(loadTest(t, l.path("access")))
+	defer acc.Stop(false)
+	var c net.Conn
+	within(t, 5*time.Second, "约见被受理", func() bool {
+		tc, e := acc.connect(acc.ByRoute[l.Route], wire.RoleMeet)
+		must(t, e)
+		Timeout(tc, 5*time.Second)
+		if b, e := One(tc); e != nil || b != wire.CtlReady {
+			tc.Close()
+			return false
+		}
+		c = tc
+		return true
+	})
+	defer c.Close()
+	_, _, e := wire.ReadVouch(c)
+	must(t, e)
+	here, e := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	must(t, e)
+	defer here.Close()
+	// The offer names no address at all: the device has nothing to probe.
+	must(t, direct.Write(c, direct.Offer{Secret: direct.NewSecret()}))
+	var answer direct.Answer
+	must(t, direct.Read(c, &answer))
+	here.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
+	buf := make([]byte, 1500)
+	if n, from, e := here.ReadFromUDPAddrPort(buf); e == nil {
+		t.Fatalf("还没说地址，不应当有探测包到来：%d 字节，来自 %v", n, from)
+	}
+	must(t, direct.Beat(c))
+	must(t, direct.Write(c, direct.More{At: []string{here.LocalAddr().String(), "not an address", "224.0.0.1:5"}}))
+	here.SetReadDeadline(time.Now().Add(3 * time.Second))
+	n, from, e := here.ReadFromUDPAddrPort(buf)
+	if e != nil || n == 0 {
+		t.Fatalf("设备应当探测补发的地址：%v", e)
+	}
+	if !slices.Contains(answer.At, from.String()) {
+		t.Fatalf("探测包应当来自设备说过的地址 %v，来自 %v", answer.At, from) // the first of them: where it reaches the relay from
+	}
 }
 
 // A graceful stop lets a stream on the direct connection finish.

@@ -283,6 +283,12 @@ func TestOfferedAddressesAreSifted(t *testing.T) {
 			t.Fatalf("本机候选地址里不应当有 %v", at)
 		}
 	}
+	// With one exception: the address this machine reaches the relay from,
+	// when the relay is on this machine. It is listed first.
+	loop := netip.MustParseAddr("127.0.0.1")
+	if got := ep.Local(loop); len(got) == 0 || got[0] != netip.AddrPortFrom(loop, ep.Port()) {
+		t.Fatalf("中继就在本机时，第一个候选地址应当是连中继用的回环地址，得到 %v", got)
+	}
 }
 
 func TestMessagesAndBeats(t *testing.T) {
@@ -292,25 +298,37 @@ func TestMessagesAndBeats(t *testing.T) {
 	must(t, Write(&b, offer))
 	must(t, Beat(&b))
 	must(t, Write(&b, Answer{At: []string{"198.51.100.2:7"}}))
+	must(t, Beat(&b))
+	must(t, Write(&b, More{At: []string{"203.0.113.9:8"}}))
 	var got Offer
 	must(t, Read(&b, &got))
 	if !bytes.Equal(got.Secret, offer.Secret) || !bytes.Equal(got.Session, offer.Session) || len(got.At) != 2 {
 		t.Fatalf("读回来的提议不一样：%+v", got)
 	}
-	must(t, Read(&b, nil)) // the beat
 	var answer Answer
-	must(t, Read(&b, &answer))
+	must(t, Read(&b, &answer)) // the beat before it is passed over
 	if len(answer.At) != 1 || answer.At[0] != "198.51.100.2:7" {
 		t.Fatalf("读回来的答复不一样：%+v", answer)
 	}
-	if e := Read(&b, nil); !errors.Is(e, io.EOF) {
+	// Next tells a beat from a message, which is how the wait afterwards is kept.
+	var late More
+	if message, e := Next(&b, &late); e != nil || message || late.At != nil {
+		t.Fatalf("这一条应当是心跳：%v %v %+v", message, e, late)
+	}
+	if message, e := Next(&b, &late); e != nil || !message || len(late.At) != 1 || late.At[0] != "203.0.113.9:8" {
+		t.Fatalf("这一条应当是补发的地址：%v %v %+v", message, e, late)
+	}
+	if _, e := Next(&b, &late); !errors.Is(e, io.EOF) {
 		t.Fatalf("读完之后应当是 EOF，得到 %v", e)
 	}
 	if e := Write(io.Discard, Offer{At: make([]string, 1000)}); e == nil {
 		t.Fatal("过长的消息应当发不出去")
 	}
-	if e := Read(bytes.NewReader([]byte{0xff, 0xff, 1, 2, 3}), nil); e == nil {
+	if _, e := Next(bytes.NewReader([]byte{0xff, 0xff, 1, 2, 3}), &late); e == nil {
 		t.Fatal("声称过长的消息应当被拒绝")
+	}
+	if e := Read(bytes.NewReader([]byte{0, 2, '{', '{'}), &late); e == nil {
+		t.Fatal("读不懂的消息应当算错误")
 	}
 }
 
@@ -464,6 +482,52 @@ func TestDeviceLearnsAnAddressItWasNotTold(t *testing.T) {
 	access, device := p.met(t)
 	if device.Remote().Port() != p.access.Port() || access.Remote().Port() != p.device.Port() {
 		t.Fatalf("两端应当在实际的地址上相遇：%v %v", access.Remote(), device.Remote())
+	}
+}
+
+// An end says at once where its own machine has its socket, and where the
+// relay sees it when the relay has answered. What comes late is probed as
+// soon as it is known, whether the probing has begun by then or not.
+func TestAddressToldLateIsProbed(t *testing.T) {
+	nowhere := []netip.AddrPort{netip.MustParseAddrPort("127.0.0.1:9")}
+	for name, tell := range map[string]func(p *pair, real []netip.AddrPort){
+		"探测开始之后": func(p *pair, real []netip.AddrPort) {
+			time.AfterFunc(400*time.Millisecond, func() { p.access.Aim(real) })
+		},
+		"探测开始之前": func(p *pair, real []netip.AddrPort) { p.access.Aim(real) },
+	} {
+		p := newPair(t)
+		real := p.toDevice.Remote
+		// Neither knows where the other is: no probe of either arrives.
+		p.toDevice.Remote, p.toAccess.Remote = nowhere, nowhere
+		began := time.Now()
+		tell(p, real)
+		access, device := p.met(t)
+		if access.Remote().Port() != p.device.Port() || device.Remote().Port() != p.access.Port() {
+			t.Fatalf("%s：两端应当在后来说的地址上相遇：%v %v", name, access.Remote(), device.Remote())
+		}
+		if took := time.Since(began); took > 5*time.Second {
+			t.Fatalf("%s：补发的地址应当立刻被探测，花了 %s", name, took)
+		}
+		access.Close()
+		device.Close()
+	}
+	// However many it is told of, an end probes no more than it would.
+	ep := endpoint(t)
+	var many []netip.AddrPort
+	for i := range 3 * targetsMost {
+		many = append(many, netip.AddrPortFrom(netip.MustParseAddr("192.0.2.1"), uint16(1000+i)))
+	}
+	ep.Aim(many)
+	m := ep.begin(Params{Secret: NewSecret(), Remote: many[targetsMost:]}, fromAccess, fromDevice)
+	defer ep.end()
+	ep.Aim(many)
+	ep.Aim(many[targetsMost:])
+	m.mu.Lock()
+	n := len(m.targets)
+	m.mu.Unlock()
+	if n != targetsMost {
+		t.Fatalf("探测的地址应当到 %d 个为止，有 %d 个", targetsMost, n)
 	}
 }
 

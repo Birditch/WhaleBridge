@@ -11,8 +11,9 @@ import (
 
 // What the two ends of a meeting say to each other goes through the relay,
 // on the connection the relay joined them with. It is two messages: the
-// access side's offer and the device's answer. After that the connection
-// carries nothing but a beat now and then. It is kept for as long as the
+// access side's offer and the device's answer. Either may add to its own
+// once, with an address it learnt a moment too late for it. After that the
+// connection carries nothing but a beat now and then. It is kept for as long as the
 // session is: the relay closes it when the access side loses the right to the
 // route, and each end ends the session when it closes. That is how a pause, a
 // revoked computer or a used-up month reach a connection the relay is no part
@@ -41,6 +42,15 @@ type Offer struct {
 // Answer is what the device replies.
 type Answer struct {
 	// At is where the device's socket can be reached.
+	At []string `json:"at"`
+}
+
+// More is what either end adds to its offer or its answer: addresses it has
+// learnt since. An end says where its own machine has it at once, and where
+// the relay saw its datagrams come from when the relay has told it. Two
+// computers on one network have found each other by then, whether the relay
+// ever answers or not.
+type More struct {
 	At []string `json:"at"`
 }
 
@@ -79,32 +89,34 @@ func Beat(w io.Writer) error {
 }
 
 // Read waits for the next message and reads it into v. Beats before it are
-// passed over. With a nil v it returns after one beat or one message of any
-// kind, which is how an end waits on a connection that has said all it had to
-// say.
+// passed over.
 func Read(r io.Reader, v any) error {
 	for {
-		var size [2]byte
-		if _, e := io.ReadFull(r, size[:]); e != nil {
+		if message, e := Next(r, v); message || e != nil {
 			return e
 		}
-		n := int(binary.BigEndian.Uint16(size[:]))
-		if n > messageMost {
-			return errors.New("message too long")
-		}
-		if n == 0 {
-			if v == nil {
-				return nil
-			}
-			continue
-		}
-		b := make([]byte, n)
-		if _, e := io.ReadFull(r, b); e != nil {
-			return e
-		}
-		if v == nil {
-			return nil
-		}
-		return json.Unmarshal(b, v)
 	}
+}
+
+// Next reads what comes next, a beat or a message, and reports which. A
+// message is read into v. It is how an end waits on a connection that has
+// said nearly all it had to say: every beat shows that the other end and the
+// relay are still there.
+func Next(r io.Reader, v any) (message bool, err error) {
+	var size [2]byte
+	if _, e := io.ReadFull(r, size[:]); e != nil {
+		return false, e
+	}
+	n := int(binary.BigEndian.Uint16(size[:]))
+	if n > messageMost {
+		return false, errors.New("message too long")
+	}
+	if n == 0 {
+		return false, nil
+	}
+	b := make([]byte, n)
+	if _, e := io.ReadFull(r, b); e != nil {
+		return false, e
+	}
+	return true, json.Unmarshal(b, v)
 }
