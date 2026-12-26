@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"os"
 	"regexp"
 	"strings"
 	"unicode"
@@ -68,6 +69,7 @@ func read(printed []byte) (o offer, ok bool) {
 // is a credential: it goes to the terminal and nowhere else. A link that does
 // not lead to the address Orca was given is shown with a warning.
 func tell(printed []byte, address string, mobile, failed bool) error {
+	defer inColour(os.Stdout)()
 	o, ok := read(printed)
 	if !ok {
 		return repeat(string(printed), failed)
