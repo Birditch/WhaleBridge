@@ -15,7 +15,7 @@ import (
 // stateFiles are the names this program writes into its state directory.
 // Only these, and what it leaves beside them while writing, are ever deleted
 // from it.
-var stateFiles = []string{"whale.yaml", "state.lock", "bridge.yaml", "identity.key", "identity.crt", "ca.crt", "issuer.crt", "join.json", "update.json", "direct.json", "no-service", "daemon.lock", loginLock}
+var stateFiles = []string{"whale.yaml", "state.lock", "bridge.yaml", "identity.key", "identity.crt", "ca.crt", "issuer.crt", "join.json", "update.json", "direct.json", "no-service", "daemon.lock", loginLock, updateLock}
 
 // logFiles are the service's log and the cut-off end kept beside it.
 var logFiles = []string{"whale.log", "whale.log.1"}
