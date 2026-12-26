@@ -210,6 +210,68 @@ func TestDeviceEventsAreKept(t *testing.T) {
 	}
 }
 
+// TestAccountSeesItsEvents: an account finds everything that is kept of it in
+// one list, also of a device it removed and does not know the number of any
+// more, and what concerned the account alone. Nobody finds anything of
+// another account there.
+func TestAccountSeesItsEvents(t *testing.T) {
+	const quota, path = 1 << 20, "/api/v1/events"
+	r := hubStage(t, func(c *hub.Config) { c.Limits.Quota = quota })
+	alice, bob, captain := browser(), browser(), browser()
+	r.signIn(alice, 2001, "alice", "")
+	r.signIn(bob, 3002, "bob", "")
+	r.signIn(captain, 1001, "captain", "")
+	key := r.newKey(alice, "enroll")
+	old, e := r.device(key, "old", false)
+	must(t, e)
+	must(t, old.Call(context.Background(), "/api/v1/device/leave", nil, nil))
+	r.hub.Mu.Lock()
+	r.hub.Usage[2001], r.hub.Owed[2001] = quota, true
+	r.hub.Mu.Unlock()
+	r.hub.Settle(r.relay.Engine(), false)
+	_, e = r.device(key, "home", false)
+	must(t, e)
+	_, e = r.device(r.newKey(bob, "enroll"), "bobs", false)
+	must(t, e)
+
+	const all = "enrolled removed quota_used enrolled"
+	list := r.happened(alice, path)
+	if kinds(list) != all || list[3].Device == nil || list[3].Device.Name != "old" || list[1].Device != nil || list[1].Args["period"] != time.Now().UTC().Format("2006-01") || list[0].Owner != nil {
+		t.Fatalf("自己的事件应当都在，包括移除了的设备和整个账号的：%s %+v", kinds(list), list)
+	}
+	if got := r.happened(alice, path+"?scope=account"); kinds(got) != "quota_used" {
+		t.Fatalf("scope=account 应当只有整个账号的：%s", kinds(got))
+	}
+	if got := r.happened(alice, path+"?limit=2"); kinds(got) != "quota_used enrolled" {
+		t.Fatalf("limit 应当只取最近的：%s", kinds(got))
+	}
+	if got := r.happened(r.newKey(alice, "read"), path); kinds(got) != all {
+		t.Fatalf("有查看权限的 API 密钥应当能看：%s", kinds(got))
+	}
+	// Whoever runs the hub sees their own here like everybody else, and
+	// naming another account changes nothing.
+	for who, want := range map[*http.Client]string{bob: "bobs", captain: ""} {
+		for _, q := range []string{"", "?user=2001", "?account=2001", "?uid=2001"} {
+			names := ""
+			for _, e := range r.happened(who, path+q) {
+				names += e.Device.Name
+			}
+			if names != want {
+				t.Fatalf("只应看到自己的事件 %q，%s 得到 %q", want, q, names)
+			}
+		}
+	}
+	for _, try := range []struct {
+		who  any
+		path string
+		want int
+	}{{browser(), path, 401}, {key, path, 403}, {alice, path + "?scope=device", 422}} {
+		if code := r.do(try.who, "GET", try.path, nil, nil); code != try.want {
+			t.Fatalf("%s 应当返回 %d，得到 %d", try.path, try.want, code)
+		}
+	}
+}
+
 // TestEventsTellByWhatMeans: the same thing done in the console, with an API
 // key or by the computer itself has a code for each, and a connection that
 // ended because the relay stopped is not one the device lost.

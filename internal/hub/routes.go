@@ -56,6 +56,7 @@ func (h *Hub) handler() http.Handler {
 	mux.HandleFunc("DELETE /api/v1/services/{id}", h.wrap(needManage, (*hubCall).deleteService))
 	mux.HandleFunc("POST /api/v1/services/{id}/probe", h.wrap(needRead, (*hubCall).probe))
 	mux.HandleFunc("POST /api/v1/services/{id}/address", h.wrap(needManage, (*hubCall).readdress))
+	mux.HandleFunc("GET /api/v1/events", h.wrap(needRead, (*hubCall).accountEvents))
 	mux.HandleFunc("GET /api/v1/traffic", h.wrap(needRead, (*hubCall).traffic))
 	mux.HandleFunc("GET /api/v1/relays", h.wrap(needRead, (*hubCall).relays))
 	mux.HandleFunc("/t/{link}", h.enter)

@@ -340,6 +340,27 @@ func (c *hubCall) showEvents(list []event, owned bool) {
 
 func (c *hubCall) listEvents() { c.deviceEvents(false) }
 
+// accountEvents shows an account all that is kept of it here: what happened to
+// the devices it has, to those it had, and to itself. The last can be asked
+// for alone, as a device that comes and goes all day leaves little room for it.
+func (c *hubCall) accountEvents() {
+	cond := "uid = ?"
+	switch c.r.URL.Query().Get("scope") {
+	case "":
+	case "account":
+		cond += " AND device = ''"
+	default:
+		c.fail(refusal(422, "invalid", "scope 只能是 account（只看整个账号的事件），或者不填。"))
+		return
+	}
+	list, e := c.h.events(c.limited(), cond, c.user.ID)
+	if e != nil {
+		c.fail(errUnavailable)
+		return
+	}
+	c.showEvents(list, false)
+}
+
 func (c *hubCall) listAnyEvents() {
 	if c.admin() {
 		c.deviceEvents(true)
