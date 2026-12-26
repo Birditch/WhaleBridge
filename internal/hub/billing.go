@@ -46,9 +46,12 @@ func planView(cfg *hubSettings, u *hubUser, now time.Time) any {
 	return view
 }
 
+// An order holds what was bought as it stood when the order was made: the
+// price, and for a pack how much traffic and for how long. What hub.yaml
+// says later does not change what somebody has already been sent to pay for.
 type order struct {
 	ID, Kind, Product, Title, Channel, Status, Trade string
-	User, Months, Amount                             int64
+	User, Months, Bytes, Days, Amount                int64
 	Created, Paid                                    time.Time
 }
 
@@ -58,15 +61,18 @@ func (o *order) view() map[string]any {
 	if !o.Paid.IsZero() {
 		v["paid"] = tunnel.Stamp(o.Paid)
 	}
+	if o.Kind == "pack" {
+		v["bytes"], v["days"] = o.Bytes, o.Days
+	}
 	return v
 }
 
-const orderColumns = "id, uid, kind, product, title, months, amount, channel, status, trade, created, paid"
+const orderColumns = "id, uid, kind, product, title, months, bytes, days, amount, channel, status, trade, created, paid"
 
 func scanOrder(scan func(...any) error) (*order, error) {
 	o := &order{}
 	var created, paid int64
-	if e := scan(&o.ID, &o.User, &o.Kind, &o.Product, &o.Title, &o.Months, &o.Amount, &o.Channel, &o.Status, &o.Trade, &created, &paid); e != nil {
+	if e := scan(&o.ID, &o.User, &o.Kind, &o.Product, &o.Title, &o.Months, &o.Bytes, &o.Days, &o.Amount, &o.Channel, &o.Status, &o.Trade, &created, &paid); e != nil {
 		return nil, e
 	}
 	o.Created = time.Unix(created, 0).UTC()
@@ -160,7 +166,7 @@ func (c *hubCall) buy() {
 		}
 		o.Kind, o.Months, o.Amount, o.Title = "plan", in.Months, plan.fen*in.Months, fmt.Sprintf("%s %d 个月", plan.Name, in.Months)
 	case pack != nil:
-		o.Kind, o.Amount, o.Title = "pack", pack.fen, pack.Name
+		o.Kind, o.Amount, o.Title, o.Bytes, o.Days = "pack", pack.fen, pack.Name, pack.Bytes, int64(pack.Days)
 	default:
 		c.fail(refusal(404, "not_found", "没有这个套餐或流量包，可能已经下架。请刷新页面。"))
 		return
@@ -169,15 +175,17 @@ func (c *hubCall) buy() {
 		c.fail(refusal(429, "rate_limited", "下单过于频繁，请稍后再试。"))
 		return
 	}
-	o.ID = "wb" + now.Format("20060102150405") + serial(5)
+	// The time to the millisecond comes first, so that orders sort by their
+	// number in the order they were made, also those of the same second.
+	o.ID = "wb" + now.Format("20060102150405") + fmt.Sprintf("%03d", now.Nanosecond()/1e6) + serial(3)
 	link, e := cfg.pay.PayURL(epay.Order{ID: o.ID, Channel: o.Channel, Title: o.Title, Fen: o.Amount,
 		Notify: cfg.Origin + "/api/v1/billing/epay/notify", Return: cfg.Origin + "/billing/return"}, now)
 	if e != nil {
 		c.fail(errUnavailable)
 		return
 	}
-	if h.Store.Exec("INSERT INTO wb_orders ("+orderColumns+") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, 0)",
-		o.ID, o.User, o.Kind, o.Product, o.Title, o.Months, o.Amount, o.Channel, o.Status, o.Created.Unix()) != nil {
+	if h.Store.Exec("INSERT INTO wb_orders ("+orderColumns+") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, 0)",
+		o.ID, o.User, o.Kind, o.Product, o.Title, o.Months, o.Bytes, o.Days, o.Amount, o.Channel, o.Status, o.Created.Unix()) != nil {
 		c.fail(errUnavailable)
 		return
 	}
@@ -259,16 +267,10 @@ func (h *Hub) settle(n epay.Notice, origin string) error {
 	case "plan":
 		until = extended(cfg, &was, o.Product, int(o.Months), now)
 	case "pack":
-		// What was sold is what hub.yaml says now. A pack that has been taken
-		// off the list since is still owed: the money has arrived.
-		bytes, days := int64(0), 0
-		if p := cfg.pack(o.Product); p != nil {
-			bytes, days = p.Bytes, p.Days
-		}
-		if bytes == 0 {
-			return fmt.Errorf("订单 %s 买的流量包 %s 已经不在 hub.yaml 里，请管理员手工补发", o.ID, o.Product)
-		}
-		pack = &trafficPack{ID: "pk" + serial(8), User: o.User, Bytes: bytes, Created: now, Expires: now.AddDate(0, 0, days), Source: o.ID}
+		// What the order says, not what hub.yaml says now: the pack may have
+		// been changed or taken off the list since, and the money has arrived
+		// for the one that was shown.
+		pack = &trafficPack{ID: "pk" + serial(8), User: o.User, Bytes: o.Bytes, Created: now, Expires: now.AddDate(0, 0, int(o.Days)), Source: o.ID}
 	default:
 		return errNoOrder
 	}
@@ -295,6 +297,11 @@ func (h *Hub) settle(n epay.Notice, origin string) error {
 	h.Audit(o.User, "order.paid", o.ID+" "+o.Product+" "+epay.Yuan(o.Amount), origin)
 	if h.svc != nil {
 		h.svc.Journal.Add("info", "", "", "order_paid", "订单 "+o.ID+" 已付款："+o.Title)
+		// The plan is written on the account all the same. It gives nothing
+		// until hub.yaml lists it again, and somebody has paid for it.
+		if pack == nil && cfg.plan(o.Product) == nil {
+			h.svc.Journal.Add("warn", "", "", "plan_missing", "订单 "+o.ID+" 买的套餐 "+o.Product+" 已经不在 hub.yaml 里：钱已收到，套餐记在了账号上，但要等 hub.yaml 里重新有它才起作用")
+		}
 	}
 	return nil
 }

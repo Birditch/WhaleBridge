@@ -319,6 +319,12 @@ func TestTrafficPackCarriesAnAccountPastItsMonth(t *testing.T) {
 	if pay.Get("money") != "5.00" {
 		t.Fatalf("流量包的价钱不对：%s", pay.Get("money"))
 	}
+	// What was ordered is what is given, whatever hub.yaml says by the time
+	// the money arrives: here the pack is no longer on the list at all.
+	s.reconfigure(func(c *hub.Config) { c.Billing.Packs = nil })
+	if got := s.holding(alice); len(got.Offers) != 0 {
+		t.Fatalf("下架的流量包不应当还在卖：%+v", got.Offers)
+	}
 	if code, body := s.reports(s.platform, paid(id, "5.00")); code != 200 || body != "success" {
 		t.Fatalf("流量包的付款通知返回 %d %s", code, body)
 	}
