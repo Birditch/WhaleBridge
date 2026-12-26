@@ -41,7 +41,7 @@ func cmdFacts(_ context.Context, args []string) error {
 	if *asJSON {
 		return emit(all)
 	}
-	printFacts(os.Stdout, all)
+	PrintFacts(os.Stdout, all)
 	return nil
 }
 
@@ -53,7 +53,10 @@ func word(v string, words map[string]string) string {
 	return v
 }
 
-func printFacts(w io.Writer, f hubapi.Facts) {
+// PrintFacts lists what a computer tells the hub about itself, for a person
+// to read. What it could not find out is said to be that, each on its own:
+// a time zone without a name still has its distance from UTC.
+func PrintFacts(w io.Writer, f hubapi.Facts) {
 	p := term.For(w)
 	line := func(k, v string) {
 		if v = platform.Plain(v); v == "" {
@@ -73,7 +76,11 @@ func printFacts(w io.Writer, f hubapi.Facts) {
 	line("内存      ", memory)
 	line("虚拟环境  ", word(f.Virtual, map[string]string{"none": "没有发现虚拟机或容器", "container": "在容器里", "vm": "在虚拟机里", "wsl": "在 WSL 里"}))
 	line("时区      ", f.Zone)
-	line("时差      ", "UTC"+f.Offset)
+	offset := ""
+	if f.Offset != "" {
+		offset = "UTC" + f.Offset
+	}
+	line("时差      ", offset)
 	line("语言      ", f.Locale)
 	line("鲸桥版本  ", f.Version)
 	line("安装方式  ", word(f.Package, map[string]string{"homebrew": "Homebrew", "scoop": "Scoop", "deb": "deb 包", "rpm": "rpm 包", "msi": "MSI 安装包", "script": "安装脚本", "file": "直接放在那里的程序文件"}))
