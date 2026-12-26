@@ -224,8 +224,8 @@ func TestOneAskerDoesNotUseUpTheRelaysAnswers(t *testing.T) {
 		}
 		return answered
 	}
-	if got := count("203.0.113.5", 100000, now); got != reflectEach {
-		t.Fatalf("一个地址一下子问了十万次，应当只回答 %d 次，回答了 %d 次", reflectEach, got)
+	if got := count("203.0.113.5", 100000, now); got != reflectBurst {
+		t.Fatalf("一个地址一下子问了十万次，应当只回答 %d 次，回答了 %d 次", reflectBurst, got)
 	}
 	if got := count("203.0.113.6", 3, now); got != 3 {
 		t.Fatalf("别的地址应当照常得到回答，3 次里回答了 %d 次", got)
@@ -234,15 +234,19 @@ func TestOneAskerDoesNotUseUpTheRelaysAnswers(t *testing.T) {
 	if got := count("::ffff:203.0.113.5", 5, now); got != 0 {
 		t.Fatalf("同一个地址换一种写法不应当另算，回答了 %d 次", got)
 	}
-	if got := count("2001:db8:1:2::1", reflectEach, now) + count("2001:db8:1:2:ffff::9", 5, now); got != reflectEach {
+	if got := count("2001:db8:1:2::1", reflectBurst, now) + count("2001:db8:1:2:ffff::9", 5, now); got != reflectBurst {
 		t.Fatalf("一个 /64 里的地址应当合在一起算，回答了 %d 次", got)
 	}
 	if got := count("2001:db8:1:3::1", 2, now); got != 2 {
 		t.Fatalf("另一个 /64 应当另算，2 次里回答了 %d 次", got)
 	}
-	// A second later it may ask again, and no more than before.
+	// A second later it may ask again, as often as it may in a second, and
+	// after a long while as often as it may at once.
 	if got := count("203.0.113.5", 1000, now.Add(time.Second)); got != reflectEach {
 		t.Fatalf("过了一秒应当又能回答 %d 次，回答了 %d 次", reflectEach, got)
+	}
+	if got := count("203.0.113.5", 1000, now.Add(time.Hour)); got != reflectBurst {
+		t.Fatalf("过了很久也只应当攒下 %d 次，回答了 %d 次", reflectBurst, got)
 	}
 	// Everybody together gets no more than the relay answers in all, and the
 	// relay does not remember askers without end.

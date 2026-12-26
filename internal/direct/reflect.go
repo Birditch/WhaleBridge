@@ -35,25 +35,34 @@ const (
 	// computer or one router with everybody behind it, or one /64 of IPv6.
 	// Two ends ask a few times when they are about to meet. With the first
 	// number alone, whoever sent that many a second would have the relay
-	// answer nobody else. reflectKnown is how many askers are told apart at a
-	// time: one more and all are forgotten, which costs nothing but what
-	// they had used up.
+	// answer nobody else. An asker may have reflectBurst saved up: after a
+	// restart of the relay every route of a computer, and every computer of
+	// an office behind one address, asks at the same moment. reflectKnown is
+	// how many askers are told apart at a time: one more and all are
+	// forgotten, which costs nothing but what they had used up.
+	//
+	// What this does not do. Whoever can send datagrams under somebody
+	// else's address can use up that address's allowance, and its owner then
+	// learns nothing here and goes through the relay. Whoever has many /64s
+	// to send from is held by the first number only. Neither is worth more
+	// than that to anybody: an answer is no longer than its question.
 	reflectRate  = 2000
 	reflectEach  = 20
+	reflectBurst = 100
 	reflectKnown = 4096
 )
 
-// allowance is so many a second, and no more saved up than that.
+// allowance is so many a second, and no more saved up than most.
 type allowance struct {
 	credit float64
 	last   time.Time
 }
 
-func (a *allowance) take(now time.Time, rate float64) bool {
+func (a *allowance) take(now time.Time, rate, most float64) bool {
 	if a.last.IsZero() {
-		a.credit = rate
+		a.credit = most
 	} else {
-		a.credit = min(rate, a.credit+now.Sub(a.last).Seconds()*rate)
+		a.credit = min(most, a.credit+now.Sub(a.last).Seconds()*rate)
 	}
 	a.last = now
 	if a.credit < 1 {
@@ -89,7 +98,7 @@ func (a *askers) allow(from netip.Addr, now time.Time) bool {
 		a.each[from] = one
 	}
 	// Its own allowance first: what is over that is not taken from everybody's.
-	return one.take(now, reflectEach) && a.all.take(now, reflectRate)
+	return one.take(now, reflectEach, reflectBurst) && a.all.take(now, reflectRate, reflectRate)
 }
 
 // request makes a binding request with a transaction number of its own.
