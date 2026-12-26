@@ -430,6 +430,21 @@ When a service cannot be reached, first run `whale ping` on the device you acces
 
 In `whale status`, a service is only ready when its “状态” (“Status”) line says “可以访问” (“Accessible”). “目标没有在运行” (“The target is not running”) means that WhaleBridge is fine, and that the program has not been started or the port is wrong.
 
+## Quotas, plans and traffic packs
+
+The hub's operator decides how much each account may use: how many devices, how many services per device, how much traffic may pass through the relay each month. The numbers differ from hub to hub, and the operator can set them for one account alone.
+
+| What you want to know | Where to look |
+|---|---|
+| How much was used this month and how much is left | The “额度” (quota) line of `whale status`, or the “Plan & Usage” page of the console. Traffic is counted by UTC month, up and down together |
+| Which plan you have and until when | The “套餐” (plan) line of `whale status`, and the same page |
+| What this hub sells | The “Plan & Usage” page. If nothing is listed, this hub sells nothing |
+
+- **Once the month's traffic is used up**, connections are closed, direct ones too, and new ones are refused until the next month (UTC). Devices and services stay registered. Only data that passes through the relay counts as traffic; data on direct connections does not, see [Direct connections](#direct-connections).
+- **A traffic pack** is used after the month's quota is used up. What is left of it carries over to the next month, until it expires.
+- **A plan** is counted by the month and replaces the limits with a larger set while you hold it. Nothing is charged automatically when it ends; after that the account is back to the limits everybody has, and the devices that are logged in stay.
+- **How to buy**: where the hub is connected to a payment platform, choose on the “Plan & Usage” page and pay; it takes effect as soon as the payment is confirmed. On a hub without one, the operator gives them to accounts.
+
 ## Updating
 
 Programs installed by the install script, placed by hand or compiled by yourself update automatically by default (except in an ordinary terminal on Windows, see [Windows](#windows)). The background service asks the hub about every 6 to 7 hours, checks the release signature and the SHA-256, first has the new program run a preflight check on the local machine, and then swaps it in when nobody is connected. If it is started 3 times after the swap and cannot connect to the relay in any of them, it automatically changes back to the old version and skips that version.
