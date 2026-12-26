@@ -83,8 +83,19 @@ function Get-Sha256([string]$Path) {
 function Get-WhaleFile([string]$Uri, [string]$OutFile) {
     for ($try = 1; ; $try++) {
         try {
-            return Invoke-WebRequest -Uri $Uri -OutFile $OutFile -UseBasicParsing -TimeoutSec 60 -PassThru
+            $resp = Invoke-WebRequest -Uri $Uri -OutFile $OutFile -UseBasicParsing -TimeoutSec 60 -PassThru
+            if ($Uri -cmatch '\Ahttps://' -and $resp.BaseResponse) {
+                if ($resp.BaseResponse.PSObject.Properties['ResponseUri']) { $final = $resp.BaseResponse.ResponseUri }
+                elseif ($resp.BaseResponse.PSObject.Properties['RequestMessage'] -and $resp.BaseResponse.RequestMessage) { $final = $resp.BaseResponse.RequestMessage.RequestUri }
+                else { $final = $null }
+                if ($final -and $final.Scheme -cne 'https') {
+                    Remove-Item -LiteralPath $OutFile -Force -ErrorAction SilentlyContinue
+                    throw "下载被重定向到非 HTTPS 地址（$($final.Scheme)），已拒绝"
+                }
+            }
+            return $resp
         } catch {
+            if ($_.Exception.Message -like '*非 HTTPS 地址*') { throw }
             $status = 0
             if ($_.Exception.PSObject.Properties['Response'] -and $_.Exception.Response) { $status = [int]$_.Exception.Response.StatusCode }
             if ($try -ge 4 -or ($status -ge 400 -and $status -lt 500 -and $status -ne 408 -and $status -ne 429)) {
@@ -229,6 +240,9 @@ function Install-WhaleBridge([string]$Wanted) {
         $number = $tag -replace '\Av', ''
         $tag = "v$number"
         if (-not (Test-WhaleVersion $number)) { throw "版本 $tag 不对，应当像 v0.4.0" }
+        if (-not $Wanted -and (Test-Older $number $signedSince)) {
+            throw "最新版本 $tag 早于首个签名版本 v${signedSince}，拒绝自动降级安装。如确需安装旧版本，请用 -Version $tag"
+        }
 
         if (-not $Wanted -and $have -and $have -ceq $number) {
             Write-Host "已经是最新的稳定版本 $number，没有重新下载。"

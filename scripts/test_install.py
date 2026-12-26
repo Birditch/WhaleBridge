@@ -197,7 +197,11 @@ class InstallTests(unittest.TestCase):
     def test_it_says_when_the_signature_was_not_checked(self):
         self.release("0.2.0", signed=False)
         self.server.latest = "v0.2.0"
-        out = self.run_script("up")
+        # Unpinned /latest must refuse downgrading below the first signed release.
+        self.assertIn("拒绝自动降级安装", self.run_script(ok=False))
+        self.assertFalse(self.default.exists())
+        # Explicitly asking for an older unsigned version still works with a clear notice.
+        out = self.run_script("--version", "v0.2.0", "up")
         self.assertIn("没有核对。v0.2.0 发布时还没有签名", out)
         self.assertIn("还没有 whale up", out)
         self.release("0.4.1")

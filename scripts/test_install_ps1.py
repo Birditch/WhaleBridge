@@ -132,6 +132,9 @@ class PowerShellTests(unittest.TestCase):
                 self.assertIn("版本0.4.0", self.run_script(shell, "-Version v0.4.0"))
                 self.assertIn("不对，应当像", self.run_script(shell, "-Version '1.2'", ok=False))
                 self.release("0.2.0", signed=False)
+                self.server.latest = "v0.2.0"
+                self.assertIn("拒绝自动降级安装", self.run_script(shell, ok=False))
+                self.server.latest = "v0.4.1"
                 self.assertIn("发布时还没有签名", self.run_script(shell, WHALE_VERSION="v0.2.0"))
                 # A candidate of the first signed version is held to its signature as well.
                 self.release("0.4.0-rc.1", self.program("0.4.0-rc.1"))

@@ -209,11 +209,20 @@ from_hub() {
         https://*) only='=https' ;;
         *) only='=http,https' ;;
     esac
-    fetch() { curl -fL --proto "$only" --proto-redir "$only" --retry 3 --retry-delay 2 --connect-timeout 15 "$@"; }
+    fetch() {
+        curl -fL --proto "$only" --proto-redir "$only" --retry 3 --retry-delay 2 --connect-timeout 15 \
+            --speed-limit 1024 --speed-time 60 --max-time 1800 "$@"
+    }
 
     mkdir -p "$dir" 2>/dev/null || die "不能创建目录 $dir"
     tmp=$(mktemp -d "$dir/.whale-install.XXXXXX" 2>/dev/null) || die "不能写入目录 $dir"
-    trap 'rm -rf "$tmp"' EXIT
+    kept=''
+    # shellcheck disable=SC2329  # called by the trap
+    hub_clean() {
+        rm -rf "$tmp"
+        if [ -n "$kept" ] && [ -e "$kept" ]; then rm -f "$kept"; fi
+    }
+    trap hub_clean EXIT
     trap 'exit 130' INT TERM
 
     say "正在下载 $file …"
@@ -222,7 +231,23 @@ from_hub() {
     intact "$tmp/whale" "$tmp/SHA256SUMS"
     chmod 755 "$tmp/whale"
     "$tmp/whale" version >/dev/null 2>&1 || die "下载的程序不能在这台电脑上运行"
+    if [ -f "$dir/whale" ]; then
+        kept=$(mktemp "$dir/.whale-old.XXXXXX" 2>/dev/null) || die "不能备份已有的程序，没有改动它"
+        cp -p "$dir/whale" "$kept" || die "不能备份已有的程序，没有改动它"
+    fi
     mv -f "$tmp/whale" "$dir/whale"
+    if ! "$dir/whale" version >/dev/null 2>&1; then
+        if [ -n "$kept" ] && [ -e "$kept" ]; then
+            mv -f "$kept" "$dir/whale"
+            die "新程序装好后不能运行，已经换回原来的版本"
+        fi
+        rm -f "$dir/whale"
+        die "新程序装好后不能运行，已经删除"
+    fi
+    if [ -n "$kept" ] && [ -e "$kept" ]; then
+        rm -f "$kept"
+        kept=''
+    fi
 
     say "已安装 $dir/whale"
     say "  $("$dir/whale" version)"
@@ -382,12 +407,13 @@ from_github() {
     fi
 
     tmp=$(mktemp -d 2>/dev/null) || die "不能创建临时目录"
-    fresh=$dir/.whale-new.$$
-    kept=$dir/.whale-old.$$
+    fresh=''
+    kept=''
     # shellcheck disable=SC2329  # called by the trap
     clean() {
         rm -rf "$tmp"
-        if [ -e "$fresh" ] || [ -e "$kept" ]; then $as rm -f "$fresh" "$kept"; fi
+        if [ -n "$fresh" ] && [ -e "$fresh" ]; then $as rm -f "$fresh"; fi
+        if [ -n "$kept" ] && [ -e "$kept" ]; then $as rm -f "$kept"; fi
     }
     trap clean EXIT
     trap 'exit 130' INT TERM
@@ -403,6 +429,9 @@ from_github() {
     version=${tag#v}
     printf '%s\n' "$version" | grep -Eqx '(0|[1-9][0-9]{0,5})(\.(0|[1-9][0-9]{0,5})){2}(-rc\.[1-9][0-9]{0,3})?' ||
         die "版本 $tag 不对，应当像 v0.4.0"
+    if [ -z "$asked" ] && older "$version" "$signed_since"; then
+        die "最新版本 $tag 早于首个签名版本 v${signed_since}，拒绝自动降级安装。如确需安装旧版本，请明确指定 --version $tag"
+    fi
 
     skip=''
     if [ -z "$asked" ] && [ -n "$have" ]; then
@@ -425,16 +454,22 @@ from_github() {
         # Written beside the old program and tried there, then renamed over it:
         # at every moment there is one whole program under the name.
         $as mkdir -p "$dir" || die "不能创建目录 $dir"
+        fresh=$($as mktemp "$dir/.whale-new.XXXXXX") || die "不能写入目录 $dir"
         $as cp "$tmp/whale" "$fresh" || die "不能写入目录 $dir"
         $as chmod 755 "$fresh"
         says=$("$fresh" version 2>/dev/null) || die "下载的程序不能在这台电脑上运行，没有改动已有的安装"
         [ "$(printf '%s\n' "$says" | awk '{ print $1, $2; exit }')" = "WhaleBridge $version" ] ||
             die "下载的程序说自己是「${says}」，不是 ${version}，没有安装"
-        if [ -f "$target" ]; then $as cp -p "$target" "$kept" || die "不能备份已有的程序，没有改动它"; fi
+        if [ -f "$target" ]; then
+            kept=$($as mktemp "$dir/.whale-old.XXXXXX") || die "不能备份已有的程序，没有改动它"
+            $as cp -p "$target" "$kept" || die "不能备份已有的程序，没有改动它"
+        fi
         $as mv -f "$fresh" "$target" || die "不能写入 $target"
+        fresh=''
         if ! "$target" version >/dev/null 2>&1; then
-            if [ -e "$kept" ]; then
+            if [ -n "$kept" ] && [ -e "$kept" ]; then
                 $as mv -f "$kept" "$target"
+                kept=''
                 die "新程序装好后不能运行，已经换回原来的 ${have:-版本}"
             fi
             $as rm -f "$target"
