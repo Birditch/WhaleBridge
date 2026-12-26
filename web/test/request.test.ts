@@ -32,7 +32,7 @@ test('a reason the request itself gives is not said a second time above it', () 
 })
 
 test('only another hub has to be named when signing in', () => {
-  assert.equal(loginCommand('https://bridge.birditch.net'), 'whale login')
+  assert.equal(loginCommand('https://whalebridge.dev'), 'whale login')
   assert.equal(loginCommand('https://hub.example'), 'whale login --hub https://hub.example')
   assert.equal(installCommand('https://hub.example'), 'curl -fsSL https://hub.example/install.sh | sh')
 })
