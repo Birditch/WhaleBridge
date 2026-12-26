@@ -256,6 +256,9 @@ func byHand(args []string) error {
 				store = "PostgreSQL"
 			}
 			fmt.Printf("门户 %s，监听 %s，GitHub 登录%s，数据库 %s\n", p.Origin, p.Listen, sign, store)
+			if len(p.Aliases) > 0 {
+				fmt.Printf("以前的地址 %s：登录过的电脑在这些地址上照常被认可，页面转到现在的地址\n", strings.Join(p.Aliases, "、"))
+			}
 		}
 		return nil
 	case "health", "diagnose":

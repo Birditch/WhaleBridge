@@ -339,6 +339,8 @@ curl -fsS https://old.example.com/healthz                       # ok：老地址
 curl -fsS https://old.example.com/install.sh | grep -c new.example.com   # 安装脚本里已经是新地址
 ```
 
+服务器上 `whale check` 在门户那一行下面列出「以前的地址」，写错了在这里看得出来。
+
 再在浏览器里用新域名登录一次，在一台已经登录的电脑上运行 `whale status`：它应当照常回答；程序够新的话，过一会儿 `whale.yaml` 里的 `hub` 变成新地址。
 
 ### 什么时候可以撤掉老域名
