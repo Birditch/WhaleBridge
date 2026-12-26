@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"net"
+	"sync/atomic"
 	"time"
 
 	"whalebridge/internal/wire"
@@ -243,13 +244,21 @@ func (g *Engine) slot(t *Tunnel, kind byte, vacate func()) {
 		began := time.Now()
 		verdict, e := g.hold(t, c)
 		t.gate.left()
+		if verdict == wire.CtlMeet {
+			// Not a request: nothing is asked of the target, and no demand
+			// is read from it.
+			vacate()
+			g.meet(t, c)
+			c.Close()
+			return
+		}
 		if verdict == wire.CtlOpen {
 			t.claim(time.Now(), max(2, g.Pool), g.BurstHold)
 			vacate()
 			if t.Datagrams() {
 				g.openFlows(t, c)
 			} else {
-				g.openTarget(t, c)
+				g.openTarget(t, c, &t.Up, &t.Down)
 			}
 			c.Close()
 			return
@@ -271,8 +280,8 @@ func (g *Engine) slot(t *Tunnel, kind byte, vacate func()) {
 }
 
 // hold serves one registered idle slot: it answers pings until the relay
-// claims the slot (ctlOpen) or retires it (ctlRetire). Any other outcome is a
-// failure with verdict 0.
+// claims the slot, for a stream (ctlOpen) or for a meeting (ctlMeet), or
+// retires it (ctlRetire). Any other outcome is a failure with verdict 0.
 func (g *Engine) hold(t *Tunnel, c *tls.Conn) (verdict byte, err error) {
 	stop := context.AfterFunc(g.ctx, func() { c.NetConn().Close() })
 	t.Mu.Lock()
@@ -284,7 +293,7 @@ func (g *Engine) hold(t *Tunnel, c *tls.Conn) (verdict byte, err error) {
 		t.Mu.Unlock()
 		// A stopping engine has closed the connection under us. A claim that
 		// arrived first is not honoured: nothing was sent on it yet.
-		if !stop() && verdict == wire.CtlOpen {
+		if !stop() && (verdict == wire.CtlOpen || verdict == wire.CtlMeet) {
 			verdict, err = 0, errStopping
 		}
 	}()
@@ -295,7 +304,7 @@ func (g *Engine) hold(t *Tunnel, c *tls.Conn) (verdict byte, err error) {
 			return 0, e
 		}
 		switch v {
-		case wire.CtlOpen, wire.CtlRetire:
+		case wire.CtlOpen, wire.CtlRetire, wire.CtlMeet:
 			return v, nil
 		case wire.CtlPing:
 			heard, now := g.now(), time.Now()
@@ -315,8 +324,10 @@ func (g *Engine) hold(t *Tunnel, c *tls.Conn) (verdict byte, err error) {
 
 // openTarget connects a claimed slot to the route's fixed target and reports
 // the outcome before a single business byte flows. The claim outlives a
-// graceful stop: the relay has already promised this slot to a client.
-func (g *Engine) openTarget(t *Tunnel, c *tls.Conn) {
+// graceful stop: the relay has already promised this slot to a client. A
+// stream on a direct connection is served the same way, see direct.go: up and
+// down are where its bytes are counted.
+func (g *Engine) openTarget(t *Tunnel, c net.Conn, up, down *atomic.Int64) {
 	c.SetDeadline(time.Now().Add(g.Dial + g.Pong))
 	target, e := t.Reach(g.life, g.Dial)
 	now := time.Now().UTC()
@@ -336,8 +347,8 @@ func (g *Engine) openTarget(t *Tunnel, c *tls.Conn) {
 	}
 	t.Streams.Add(1)
 	t.update(func(s *Status) { s.Active++ })
-	g.wg.Go(func() { sess.pump(c, target, &t.Down) })
-	sess.pump(target, c, &t.Up)
+	g.wg.Go(func() { sess.pump(c, target, down) })
+	sess.pump(target, c, up)
 	err := sess.wait()
 	t.update(func(s *Status) { s.Active-- })
 	t.closed(sess, err)

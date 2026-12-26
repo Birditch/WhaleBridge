@@ -51,6 +51,9 @@ func (g *Engine) startAccess() {
 			g.wg.Go(func() { g.keepWarm(t) })
 		}
 		g.wg.Go(func() { g.keepLink(t) })
+		if g.meeting() {
+			g.wg.Go(func() { g.keepDirect(t) })
+		}
 	}
 }
 
@@ -526,6 +529,10 @@ func (g *Engine) serveLocal(t *Tunnel, c net.Conn) {
 	// with a definite close instead of leaving the client to give up first.
 	ctx, cancel := context.WithTimeout(g.ctx, g.Wait)
 	defer cancel()
+	// A direct connection to the device comes first where there is one.
+	if g.localDirect(ctx, t, c) {
+		return
+	}
 	var remote *tls.Conn
 	for attempt := 0; remote == nil; attempt++ {
 		conn, refused := g.reach(ctx, t)

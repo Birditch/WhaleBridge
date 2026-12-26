@@ -1,0 +1,557 @@
+package tunnel
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"io"
+	"net"
+	"strings"
+	"testing"
+	"time"
+
+	"whalebridge/internal/datagram"
+	"whalebridge/internal/direct"
+	"whalebridge/internal/wire"
+)
+
+// direct turns the meetings on that the other tests of this package keep off.
+func meeting(role string, c *Config) { c.Direct = "" }
+
+func (l *lab) route(s *Service) *Tunnel { return s.Engine().ByRoute[l.Route] }
+
+// directly waits until the access side has its direct connection.
+func directly(t *testing.T, access *Tunnel) {
+	t.Helper()
+	within(t, 10*time.Second, "直连建立", func() bool { return access.Snapshot().DirectState == "up" && access.direct.Load() != nil })
+}
+
+func logged(s *Service, code string) bool {
+	for _, ev := range s.Journal.Recent(512) {
+		if ev.Code == code {
+			return true
+		}
+	}
+	return false
+}
+
+// A connection made while the two ends are connected directly does not touch
+// the relay: it carries nothing and counts nothing. The ends count it, and
+// say which part of what they carried went that way.
+func TestConnectionsGoDirect(t *testing.T) {
+	l := setupWith(t, 16, meeting)
+	access, device := l.route(l.access), l.route(l.device)
+	directly(t, access)
+	big := make([]byte, 2<<20)
+	rand.Read(big)
+	for _, payload := range [][]byte{[]byte("hello"), big, []byte("again")} {
+		must(t, call(l.Local, payload))
+	}
+	st := l.status()
+	if st.Streams != 0 || st.Up != 0 || st.Down != 0 || st.Active != 0 {
+		t.Fatalf("中继不应当经手直连上的连接：%d 条流，上行 %d，下行 %d", st.Streams, st.Up, st.Down)
+	}
+	if st.Direct != 1 {
+		t.Fatalf("中继应当记着这一次约见，记了 %d 次", st.Direct)
+	}
+	for name, side := range map[string]Status{"接入端": access.Snapshot(), "设备": device.Snapshot()} {
+		if side.Streams != 3 || side.DirectUp < int64(len(big)) || side.DirectDown < int64(len(big)) || side.Up != side.DirectUp || side.Down != side.DirectDown {
+			t.Fatalf("%s 应当数到 3 条直连上的流和它们的字节：%+v", name, side)
+		}
+		if side.Direct != 1 {
+			t.Fatalf("%s 应当有 1 条直连，有 %d 条", name, side.Direct)
+		}
+	}
+	if a := access.Snapshot(); !a.DirectNear || a.DirectRTTms <= 0 {
+		t.Fatalf("本机上的直连应当算在同一个网络内，并且量得出往返时间：%+v", a)
+	}
+	for name, svc := range map[string]*Service{"接入端": l.access, "设备": l.device} {
+		if !logged(svc, "direct_up") {
+			t.Fatalf("%s的日志里应当有直连建立的记录", name)
+		}
+	}
+	if !logged(l.relay, "meet") {
+		t.Fatal("中继的日志里应当有安排直连的记录")
+	}
+	// The relay still has its slots, and the way through it still works for
+	// whoever needs it: nothing of the pool was used up.
+	eventually(t, l.ready)
+}
+
+// The first connection after the access side starts waits a moment for the
+// meeting that is under way, rather than begin on the relay and stay there
+// for as long as it lives.
+func TestFirstConnectionWaitsForTheMeeting(t *testing.T) {
+	l := setupWith(t, 16, meeting)
+	l.access.Close()
+	l.access = launch(t, l.path("access"))
+	began := time.Now()
+	must(t, call(l.Local, []byte("first")))
+	if st := l.status(); st.Streams != 0 {
+		t.Fatalf("接入端刚启动时的第一个连接应当等到直连再走，中继却经手了 %d 条流", st.Streams)
+	}
+	if took := time.Since(began); took > 3*time.Second {
+		t.Fatalf("等直连不应当花 %s", took)
+	}
+}
+
+// A meeting that is not worth waiting for holds nobody up, and one that is
+// holds a connection only for as long as a meeting takes when all goes well.
+func TestWaitForAMeetingIsBounded(t *testing.T) {
+	l := setupWith(t, 16, nil) // the access side keeps no direct connection of its own here
+	cfg := loadTest(t, l.path("access"))
+	cfg.Direct, cfg.DirectGrace = "", 300*time.Millisecond
+	g := NewEngine(cfg)
+	defer g.Stop(false)
+	rt := g.ByRoute[l.Route]
+	ctx := context.Background()
+	// Hope was set when the route was made: a first connection waits, but
+	// only for the grace, however long it was willing to.
+	began := time.Now()
+	if rt.awaitDirect(ctx, time.Minute, false) != nil {
+		t.Fatal("没有直连时不应当等出一条来")
+	}
+	if took := time.Since(began); took < 150*time.Millisecond || took > 2*time.Second {
+		t.Fatalf("应当等大约 300ms，等了 %s", took)
+	}
+	// That meeting has taken longer than one does: the next connection does
+	// not wait at all.
+	began = time.Now()
+	rt.awaitDirect(ctx, time.Minute, false)
+	if took := time.Since(began); took > 100*time.Millisecond {
+		t.Fatalf("约见超时之后不应当再等，等了 %s", took)
+	}
+	// One that failed outright wakes whoever waits.
+	rt.hope()
+	began = time.Now()
+	go func() {
+		time.Sleep(50 * time.Millisecond)
+		rt.hopeUntil.Store(0)
+		rt.announce()
+	}()
+	rt.awaitDirect(ctx, time.Minute, false)
+	if took := time.Since(began); took > 250*time.Millisecond {
+		t.Fatalf("约见失败应当立刻放行等待的连接，等了 %s", took)
+	}
+	// Told to go directly or not at all, it waits for as long as it is given.
+	began = time.Now()
+	rt.awaitDirect(ctx, 400*time.Millisecond, true)
+	if took := time.Since(began); took < 300*time.Millisecond {
+		t.Fatalf("只走直连时应当等满时限，只等了 %s", took)
+	}
+}
+
+// Pausing the route in the console ends the direct connection as it ends
+// everything else on the route, and the stream that ran on it with it.
+func TestPauseReachesTheDirectConnection(t *testing.T) {
+	l := setupWith(t, 16, meeting)
+	access, device := l.route(l.access), l.route(l.device)
+	directly(t, access)
+	c, e := net.Dial("tcp", l.Local)
+	must(t, e)
+	defer c.Close()
+	_, e = c.Write([]byte("ping"))
+	must(t, e)
+	buf := make([]byte, 4)
+	Timeout(c, 5*time.Second)
+	_, e = io.ReadFull(c, buf)
+	must(t, e)
+	if l.status().Streams != 0 {
+		t.Fatal("这条流应当在直连上")
+	}
+	rule := Rule{Key: "route/" + l.Route, Paused: true}
+	if code := l.relay.management.edit(l.relay.current.Config, rule); code != 204 {
+		t.Fatalf("暂停隧道：%d", code)
+	}
+	within(t, 5*time.Second, "直连随暂停结束", func() bool {
+		return access.direct.Load() == nil && access.Snapshot().Direct == 0 && device.Snapshot().Direct == 0 && l.status().Direct == 0
+	})
+	Timeout(c, 5*time.Second)
+	if _, e := c.Read(buf); e == nil {
+		t.Fatal("暂停之后，直连上的流应当被切断")
+	}
+	if call(l.Local, []byte("paused")) == nil {
+		t.Fatal("暂停之后不应当还能连上")
+	}
+	within(t, 5*time.Second, "接入端说明直连为什么没有了", func() bool { return access.Snapshot().DirectState == "waiting" })
+	// Resumed, the route works at once through the relay, and directly again
+	// as soon as the access side asks, here without waiting out its pause.
+	rule.Paused, rule.Revision = false, 1
+	if code := l.relay.management.edit(l.relay.current.Config, rule); code != 204 {
+		t.Fatalf("恢复隧道：%d", code)
+	}
+	eventually(t, l.ready)
+	eventually(t, func() bool { return call(l.Local, []byte("resumed")) == nil })
+	access.remeet()
+	directly(t, access)
+}
+
+// A relay that restarts takes the direct connections with it, as it takes
+// the streams it carries. They are back once it is.
+func TestRelayRestartEndsAndRestoresDirect(t *testing.T) {
+	l := setupWith(t, 16, meeting)
+	access := l.route(l.access)
+	directly(t, access)
+	c, e := net.Dial("tcp", l.Local)
+	must(t, e)
+	defer c.Close()
+	_, e = c.Write([]byte("x"))
+	must(t, e)
+	Timeout(c, 5*time.Second)
+	_, e = io.ReadFull(c, make([]byte, 1))
+	must(t, e)
+	l.relay.Close()
+	l.relay = nil
+	within(t, 5*time.Second, "直连随中继结束", func() bool { return access.direct.Load() == nil })
+	Timeout(c, 5*time.Second)
+	if _, e := c.Read(make([]byte, 1)); e == nil {
+		t.Fatal("中继停止之后，直连上的流应当被切断")
+	}
+	l.relay = launch(t, l.path("relay"))
+	eventually(t, l.ready)
+	directly(t, access)
+	must(t, call(l.Local, []byte("back")))
+	if st := l.status(); st.Streams != 0 {
+		t.Fatalf("直连恢复之后的连接不应当经过中继，经过了 %d 条", st.Streams)
+	}
+}
+
+// Any of the three can say that it wants no meetings. The connections then
+// go through the relay as they always did, and the access side says why.
+func TestAnyEndCanDeclineMeetings(t *testing.T) {
+	for _, off := range []string{"relay", "device", "access"} {
+		t.Run(off, func(t *testing.T) {
+			l := setupWith(t, 16, func(role string, c *Config) {
+				if role != off {
+					c.Direct = ""
+				}
+			})
+			access := l.route(l.access)
+			if off != "access" {
+				within(t, 5*time.Second, "接入端得知没有直连", func() bool { return access.Snapshot().DirectState == "off" })
+			}
+			began := time.Now()
+			must(t, call(l.Local, []byte("through the relay")))
+			if st := l.status(); st.Streams != 1 || st.Direct != 0 {
+				t.Fatalf("应当经中继：%d 条流，%d 次约见", st.Streams, st.Direct)
+			}
+			if took := time.Since(began); took > time.Second {
+				t.Fatalf("没有直连可等，连接不应当被耽搁 %s", took)
+			}
+			if a := access.Snapshot(); a.Direct != 0 || a.DirectUp != 0 {
+				t.Fatalf("接入端不应当有直连：%+v", a)
+			}
+			if got := l.relay.Engine().caps(); (off == "relay") != (len(got) == 0) {
+				t.Fatalf("中继在问候里说的能力不对：%v", got)
+			}
+		})
+	}
+}
+
+// An access side told to go directly or not at all sends nothing through the
+// relay, whatever happens.
+func TestOnlyDirect(t *testing.T) {
+	only := func(role string, c *Config) {
+		c.Direct = ""
+		if role == "access" {
+			c.Direct = "only"
+			c.Wait = 600 * time.Millisecond
+		}
+	}
+	t.Run("直连可用", func(t *testing.T) {
+		l := setupWith(t, 16, only)
+		must(t, call(l.Local, []byte("direct")))
+		if st := l.status(); st.Streams != 0 {
+			t.Fatalf("不应当经过中继，经过了 %d 条", st.Streams)
+		}
+	})
+	t.Run("直连不可用", func(t *testing.T) {
+		l := setupWith(t, 16, func(role string, c *Config) {
+			only(role, c)
+			if role == "device" {
+				c.Direct = "off"
+			}
+		})
+		if call(l.Local, []byte("nowhere")) == nil {
+			t.Fatal("没有直连时不应当连上")
+		}
+		if st := l.status(); st.Streams != 0 {
+			t.Fatalf("不应当改走中继，却经过了 %d 条", st.Streams)
+		}
+		if !logged(l.access, "direct_only") {
+			t.Fatal("接入端应当说明连接为什么被关闭")
+		}
+	})
+	if (Config{Role: "device", Direct: "only"}).Meets() != true {
+		t.Fatal("Meets 只看是不是 off")
+	}
+	l := setupWith(t, 16, nil)
+	for _, role := range []string{"relay", "device"} {
+		c := loadTest(t, l.path(role)).Config
+		c.Direct = "only"
+		if c.Validate() == nil {
+			t.Fatalf("%s 不该能写 direct: only", role)
+		}
+	}
+	c := loadTest(t, l.path("access")).Config
+	c.Direct = "sometimes"
+	if c.Validate() == nil {
+		t.Fatal("direct 只该是 auto、off 或 only")
+	}
+}
+
+// A device that does not say it heard a stream is on a path that may be
+// gone. The connection goes through the relay instead, quickly and without
+// the client seeing more than the delay, and a second one in a row gives the
+// direct connection up.
+func TestUnheardStreamFallsBackToTheRelay(t *testing.T) {
+	l := setupWith(t, 16, meeting)
+	access := l.route(l.access)
+	directly(t, access)
+	must(t, call(l.Local, []byte("heard")))
+	directDeaf.Store(true)
+	defer directDeaf.Store(false)
+	for i := 1; i <= directStrikes; i++ {
+		began := time.Now()
+		must(t, call(l.Local, []byte("unheard")))
+		if took := time.Since(began); took > 2*time.Second {
+			t.Fatalf("改走中继花了 %s", took)
+		}
+		if st := l.status(); st.Streams != int64(i) {
+			t.Fatalf("第 %d 个没有应答的连接应当改走中继，中继经手了 %d 条", i, st.Streams)
+		}
+	}
+	if !logged(l.access, "direct_unheard") {
+		t.Fatal("接入端应当记下直连没有应答")
+	}
+	within(t, 5*time.Second, "连续没有应答的直连被放弃", func() bool { return logged(l.access, "direct_down") })
+	directDeaf.Store(false)
+	directly(t, access)
+	must(t, call(l.Local, []byte("heard again")))
+}
+
+// The target being down is the device's own word, on a direct connection as
+// on a slot. The connection is closed, and is not tried again through the
+// relay, where the answer would be the same.
+func TestTargetDownIsSaidDirectly(t *testing.T) {
+	l := setupWith(t, 16, meeting)
+	access := l.route(l.access)
+	directly(t, access)
+	l.echo.Close()
+	if call(l.Local, []byte("down")) == nil {
+		t.Fatal("目标不在时不应当连上")
+	}
+	if st := l.status(); st.Streams != 0 {
+		t.Fatalf("目标不在是设备自己说的，不应当再经中继试一次：%d 条", st.Streams)
+	}
+	if got := l.route(l.device).Snapshot().Target; got != "不可达" {
+		t.Fatalf("设备应当记下目标不可达，记的是 %q", got)
+	}
+	var e error
+	l.echo, e = net.Listen("tcp", l.Target)
+	must(t, e)
+	go echoServer(l.echo)
+	eventually(t, func() bool { return call(l.Local, []byte("up")) == nil })
+	if access.direct.Load() == nil {
+		t.Fatal("目标不在不应当让直连断开")
+	}
+}
+
+// Only an identity the route admits is given a meeting, and the connection
+// the relay joins the two ends with is good for arranging one and nothing
+// else.
+func TestMeetingIsForTheAdmittedAndForNothingElse(t *testing.T) {
+	l := setupWith(t, 64, func(role string, c *Config) {
+		if role != "access" {
+			c.Direct = "" // the test plays the access side itself
+		}
+	})
+	// The device's own identity is no access identity of the route.
+	dev := NewEngine(loadTest(t, l.path("device")))
+	defer dev.Stop(false)
+	c, e := dev.connect(dev.ByRoute[l.Route], wire.RoleMeet)
+	must(t, e)
+	Timeout(c, 3*time.Second)
+	if b, e := One(c); e == nil {
+		t.Fatalf("没有被准入的身份不应当得到任何答复，得到 %q", b)
+	}
+	c.Close()
+
+	acc := NewEngine(loadTest(t, l.path("access")))
+	defer acc.Stop(false)
+	ask := func() net.Conn {
+		t.Helper()
+		var c net.Conn
+		// Nobody queues for a meeting: with every slot of the device taken
+		// for a moment it is declined, and asked for again.
+		within(t, 5*time.Second, "约见被受理", func() bool {
+			tc, e := acc.connect(acc.ByRoute[l.Route], wire.RoleMeet)
+			must(t, e)
+			Timeout(tc, 5*time.Second)
+			b, e := One(tc)
+			if e == nil && b == wire.WhyWait {
+				tc.Close()
+				return false
+			}
+			if e != nil || b != wire.CtlReady {
+				t.Fatalf("约见应当被受理，得到 %q（%v）", b, e)
+			}
+			c = tc
+			return true
+		})
+		t.Cleanup(func() { c.Close() })
+		name, key, e := wire.ReadVouch(c)
+		must(t, e)
+		if leaf := loadTest(t, l.path("device")).Leaf; name != leaf.Subject.CommonName || key != KeyPin(leaf) {
+			t.Fatalf("中继应当说明设备是谁：%q %q", name, key)
+		}
+		return c
+	}
+	// What is said through it is passed on: an offer gets its answer.
+	c1 := ask()
+	must(t, direct.Write(c1, direct.Offer{Secret: direct.NewSecret(), At: []string{"127.0.0.1:9"}}))
+	var answer direct.Answer
+	must(t, direct.Read(c1, &answer))
+	if len(answer.At) == 0 {
+		t.Fatal("设备应当说出它的地址")
+	}
+	within(t, 3*time.Second, "中继记着这次约见", func() bool { return l.status().Direct == 1 })
+	// Used for anything else it is closed, and what went through it is not
+	// counted as traffic of the route.
+	junk := make([]byte, 4096)
+	for i := 0; i < 64; i++ {
+		c1.SetWriteDeadline(time.Now().Add(2 * time.Second))
+		if _, e = c1.Write(junk); e != nil {
+			break
+		}
+	}
+	Timeout(c1, 3*time.Second)
+	if _, e := io.Copy(io.Discard, c1); e != nil && strings.Contains(e.Error(), "timeout") {
+		t.Fatal("被拿来传别的东西的约见连接应当被中继关闭")
+	}
+	within(t, 3*time.Second, "约见结束", func() bool { return l.status().Direct == 0 })
+	if st := l.status(); st.Streams != 0 || st.Up != 0 || st.Down != 0 {
+		t.Fatalf("约见连接上的字节不应当算作隧道的流量：%+v", st)
+	}
+	// No more are held at a time than the route allows.
+	for range leasesMost {
+		ask()
+	}
+	within(t, 5*time.Second, "约见数到达上限", func() bool { return l.status().Direct == leasesMost })
+	over, e := acc.connect(acc.ByRoute[l.Route], wire.RoleMeet)
+	must(t, e)
+	defer over.Close()
+	Timeout(over, 5*time.Second)
+	if b, e := One(over); e != nil || b != wire.WhyFull {
+		t.Fatalf("超出上限的约见应当被告知已满，得到 %q（%v）", b, e)
+	}
+	// And the route still carries streams meanwhile.
+	must(t, call(l.Local, []byte("still there")))
+}
+
+// A graceful stop lets a stream on the direct connection finish.
+func TestGracefulStopSparesDirectStreams(t *testing.T) {
+	l := setupWith(t, 16, func(role string, c *Config) {
+		c.Direct = ""
+		c.Drain = 3 * time.Second
+	})
+	directly(t, l.route(l.access))
+	c, e := net.Dial("tcp", l.Local)
+	must(t, e)
+	defer c.Close()
+	say := func(word string) {
+		t.Helper()
+		Timeout(c, 5*time.Second)
+		_, e := c.Write([]byte(word))
+		must(t, e)
+		buf := make([]byte, len(word))
+		if _, e = io.ReadFull(c, buf); e != nil || string(buf) != word {
+			t.Fatalf("%q 没有原样回来：%q（%v）", word, buf, e)
+		}
+	}
+	say("before")
+	device := l.device
+	l.device = nil
+	stopped := make(chan struct{})
+	go func() { device.Close(); close(stopped) }()
+	time.Sleep(300 * time.Millisecond)
+	say("during")
+	must(t, c.(*net.TCPConn).CloseWrite())
+	Timeout(c, 5*time.Second)
+	if _, e := io.Copy(io.Discard, c); e != nil {
+		t.Fatalf("流应当有序结束：%v", e)
+	}
+	select {
+	case <-stopped:
+	case <-time.After(2 * time.Second):
+		t.Fatal("流结束之后设备应当随即停下，不必等满 drain")
+	}
+}
+
+// Datagrams take the direct connection when there is one and the relay when
+// there is not, and the service sees the same peer throughout.
+func TestDatagramsChangeWaysUnseen(t *testing.T) {
+	ages := datagram.Ages{Young: 400 * time.Millisecond, Settled: time.Minute}
+	l := packets(t, ages, meeting)
+	access, device := l.access.Engine().ByRoute["game"], l.device.Engine().ByRoute["game"]
+	s := l.sender()
+	// The first datagram may leave before the meeting has come about. It
+	// goes through the relay then, and that is fine.
+	port := s.ask([]byte("first"))
+	directly(t, access)
+	before := l.status()
+	sizes := []int{1, 1200, 9000}
+	for _, size := range sizes {
+		payload := bytes.Repeat([]byte{byte(size)}, size)
+		if got := s.ask(payload); got != port {
+			t.Fatalf("%d 字节：直连建立之后，服务看到的发送方变了：%d → %d", size, port, got)
+		}
+	}
+	after := l.status()
+	if after.Up != before.Up || after.Down != before.Down {
+		t.Fatalf("有直连时数据报不应当再经过中继：上行 %d → %d，下行 %d → %d", before.Up, after.Up, before.Down, after.Down)
+	}
+	if a, d := access.Snapshot(), device.Snapshot(); a.DirectUp < 10000 || a.DirectDown < 10000 || d.DirectUp < 10000 || d.DirectDown < 10000 {
+		t.Fatalf("两端应当数到直连上的字节：接入端 %d/%d，设备 %d/%d", a.DirectUp, a.DirectDown, d.DirectUp, d.DirectDown)
+	}
+	// The stream through the relay, if the first datagram opened one, is
+	// given back: nothing uses it.
+	within(t, 5*time.Second, "经中继的那条流被收回", func() bool { return l.status().Active == 0 })
+	if got := s.ask([]byte("still direct")); got != port {
+		t.Fatalf("经中继的流收回之后，服务看到的发送方变了：%d → %d", port, got)
+	}
+	// The relay restarts and takes the direct connection with it. The flow
+	// goes on through the relay once that is back, and directly again after.
+	l.relay.Close()
+	l.relay = l.start("relay")
+	if got := s.ask([]byte("through whatever there is")); got != port {
+		t.Fatalf("中继重启之后，服务看到的发送方变了：%d → %d", port, got)
+	}
+	directly(t, access)
+	if got := s.ask([]byte("direct again")); got != port {
+		t.Fatalf("直连恢复之后，服务看到的发送方变了：%d → %d", port, got)
+	}
+	if n := device.Flows(); n != 1 {
+		t.Fatalf("设备上自始至终应当是同一条流，现在有 %d 条", n)
+	}
+}
+
+// When the direct connection ends while flows are under way, the access side
+// opens the way through the relay by itself, so the service's next datagram
+// has somewhere to go before the sender says anything.
+func TestFlowsAreHandedBackToTheRelay(t *testing.T) {
+	l := packets(t, datagram.Ages{Young: 2 * time.Second, Settled: 10 * time.Second}, meeting)
+	access := l.access.Engine().ByRoute["game"]
+	directly(t, access)
+	s := l.sender()
+	s.ask([]byte("direct"))
+	within(t, 5*time.Second, "经中继的流空闲收回或从未打开", func() bool { return l.status().Active == 0 })
+	// The direct connection goes, by the device's doing and without the
+	// relay being any the wiser about the flows.
+	link := access.direct.Load()
+	if link == nil {
+		t.Fatal("此时应当有直连")
+	}
+	link.s.Close()
+	within(t, 5*time.Second, "接入端自己经中继接上了流", func() bool { return l.status().Active == 1 })
+}

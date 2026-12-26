@@ -1,0 +1,839 @@
+package tunnel
+
+import (
+	"context"
+	"crypto/tls"
+	"fmt"
+	"net"
+	"net/netip"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"whalebridge/internal/datagram"
+	"whalebridge/internal/direct"
+	"whalebridge/internal/wire"
+)
+
+// Two ends that can reach each other need not send everything through the
+// relay. An access side asks the relay for a meeting on a route. The relay
+// admits it exactly as it admits a request for a stream, claims one of the
+// device's idle connections for it, tells each end who the other is, and
+// joins the two connections. Through them the ends agree where to try, and
+// internal/direct makes the connection.
+//
+// The relay stays in charge of it. The two joined connections are kept for
+// as long as the direct one is, and carry a beat and nothing else. Whatever
+// takes away the right to the route closes them, as it closes every other
+// connection of the route: a pause, a revoked computer, a month that is used
+// up, a service that was removed. Each end ends the direct connection the
+// moment its connection through the relay closes. So nothing that an
+// operator can do to a stream through the relay is out of reach for a
+// stream beside it, and the relay needs no way of its own to enforce that.
+// The price is that a relay which restarts takes the direct connections
+// with it, as it takes the streams it carries. The access side asks again a
+// moment later.
+//
+// What goes directly is not counted against a quota and not held to a rate:
+// neither the relay's line nor its processor carries it.
+//
+// A connection the access side opens while the direct one is up goes through
+// it. The device says at once that it heard, then connects to its target and
+// says so, as on a slot. Until that second answer no business byte has been
+// sent, and anything that goes wrong before it moves the connection to the
+// relay without the client noticing more than the time it took. After it,
+// nothing is retried, and a stream never changes its way while it runs.
+// Datagrams have no such order to keep: each goes the best way there is at
+// that moment, see udp.go.
+
+const (
+	// leasesMost is how many meetings a relay holds for one route.
+	leasesMost = 16
+	// leaseBurst and leaseRate bound what the two ends of a meeting may say to
+	// each other through the relay: an offer, an answer and a beat now and
+	// then. It is no way around the counters.
+	leaseBurst = 16 << 10
+	leaseRate  = 512 // bytes a second
+
+	// reflectWait is how long an end asks the relay where its datagrams come
+	// from before it goes on with the addresses of its own machine.
+	reflectWait = 1200 * time.Millisecond
+	// punchLimit is how long two ends probe each other. Routers that let a
+	// probe through at all do so within the first second.
+	punchLimit = 8 * time.Second
+	// directGrace is how long a local connection waits for a meeting under
+	// way, when Settings.DirectGrace does not say.
+	directGrace = 1200 * time.Millisecond
+	// directStrikes is how many streams in a row the device may leave
+	// unheard before the access side gives the direct connection up.
+	directStrikes = 2
+)
+
+// meeting reports whether this end takes part in meetings: it was not told
+// otherwise, and it knows who signs the certificates of its peers.
+func (g *Engine) meeting() bool {
+	return g.Meets() && (g.Role == "relay" || g.Peers != nil && g.TLS != nil && len(g.TLS.Certificates) > 0)
+}
+
+// caps is what this end announces in its hello.
+func (g *Engine) caps() []string {
+	if !g.meeting() || g.Role == "access" {
+		return nil
+	}
+	out := []string{wire.CapMeet}
+	if g.Role == "relay" && g.reflects {
+		out = append(out, wire.CapReflect)
+	}
+	return out
+}
+
+// reflector is where this end asks where its datagrams come from: the relay,
+// when it said that it answers.
+func (g *Engine) reflector() string {
+	if h := g.relayInfo.Load(); h != nil && h.Can(wire.CapReflect) {
+		return g.Server
+	}
+	return ""
+}
+
+// leasePatience is how long an end waits for the other's beat.
+func (g *Engine) leasePatience() time.Duration {
+	if d := time.Duration(g.relayBeat.Load()); d > 0 {
+		return d + g.Pong
+	}
+	return g.Heartbeat + g.Pong
+}
+
+func (g *Engine) grace() time.Duration {
+	switch {
+	case g.DirectGrace < 0:
+		return 0
+	case g.DirectGrace == 0:
+		return directGrace
+	}
+	return g.DirectGrace
+}
+
+// endsOf says where a connection to the relay leaves this machine, and
+// whether the relay is on this very machine.
+func endsOf(c net.Conn) (local netip.Addr, loopback bool) {
+	tc := tcpOf(c)
+	if tc == nil {
+		return local, false
+	}
+	if a, ok := tc.LocalAddr().(*net.TCPAddr); ok {
+		local = a.AddrPort().Addr().Unmap()
+	}
+	if a, ok := tc.RemoteAddr().(*net.TCPAddr); ok {
+		loopback = a.IP.IsLoopback()
+	}
+	return local, loopback
+}
+
+// --- relay -------------------------------------------------------------------
+
+// lease is the pair of connections a relay joins the two ends of a meeting
+// with. Either one closing ends both.
+type lease struct {
+	g              *Engine
+	access, device net.Conn
+	once           sync.Once
+	done           chan struct{}
+}
+
+func (l *lease) end() {
+	l.once.Do(func() {
+		close(l.done)
+		hardClose(l.access)
+		hardClose(l.device)
+	})
+}
+
+// pump passes on what one end says to the other until either is gone. It
+// runs in the goroutine that owns the reading side, like a stream's.
+func (l *lease) pump(dst, src net.Conn) {
+	defer l.end()
+	g := l.g
+	buf := make([]byte, 2048)
+	// A generous limit, as for a connection kept warm: an end that vanished
+	// is reaped by it and by the keep-alive of the connection.
+	quiet := max(3*g.Heartbeat, time.Minute) + g.Pong
+	credit, last := float64(leaseBurst), time.Now()
+	for {
+		src.SetReadDeadline(time.Now().Add(quiet))
+		n, e := src.Read(buf)
+		if n > 0 {
+			now := time.Now()
+			credit = min(leaseBurst, credit+now.Sub(last).Seconds()*leaseRate)
+			last = now
+			if credit -= float64(n); credit < 0 {
+				return // somebody is using it for what it is not for
+			}
+			dst.SetWriteDeadline(now.Add(g.Pong))
+			if _, e := dst.Write(buf[:n]); e != nil {
+				return
+			}
+		}
+		if e != nil {
+			return
+		}
+	}
+}
+
+// serveMeet arranges a meeting between an admitted access side and the
+// device of the route. It takes no place among the requests: it is not
+// queued, not counted as a stream and keeps no temporary slot alive.
+func (g *Engine) serveMeet(t *Tunnel, c *tls.Conn, name, key string) {
+	if !g.meeting() || t.Beacon {
+		refuse(c, wire.WhyNoMeet)
+		return
+	}
+	t.Mu.Lock()
+	online, room := t.Status.Online, t.leases < leasesMost
+	if online && room {
+		t.leases++
+	}
+	t.Mu.Unlock()
+	switch {
+	case !online:
+		// Whether it answers a request to meet is what it says when it is
+		// there. Until then the answer is that it is not, and the access
+		// side asks again soon rather than taking it for a no.
+		refuse(c, wire.WhyOffline)
+		return
+	case !room:
+		refuse(c, wire.WhyFull)
+		return
+	}
+	defer func() {
+		t.Mu.Lock()
+		t.leases--
+		t.Mu.Unlock()
+	}()
+	if !t.meets.Load() {
+		refuse(c, wire.WhyNoMeet)
+		return
+	}
+	w, cl, why := g.claimSlot(t, false, c, nil, append([]byte{wire.CtlMeet}, wire.Vouch(name, key)...))
+	if w == nil {
+		refuse(c, why)
+		return
+	}
+	defer cl.lease.end()
+	stop := context.AfterFunc(g.ctx, cl.lease.end)
+	defer stop()
+	state := w.c.ConnectionState()
+	if len(state.PeerCertificates) == 0 {
+		return
+	}
+	c.SetWriteDeadline(time.Now().Add(g.Pong))
+	if _, e := c.Write(append([]byte{wire.CtlReady}, wire.Vouch(w.peer, KeyPin(state.PeerCertificates[0]))...)); e != nil {
+		return
+	}
+	t.note("info", name, "meet", "已为这个接入身份和设备安排直连，之后两端之间的数据不经过中继")
+	cl.lease.pump(w.c, c)
+	t.note("info", name, "meet_over", "这次直连的安排已结束")
+}
+
+// --- both ends ---------------------------------------------------------------
+
+// directLink is a direct connection as a route uses it.
+type directLink struct {
+	t      *Tunnel
+	s      *direct.Session
+	peer   string        // device: the access side at the other end
+	out    *atomic.Int64 // what this end sends counts here
+	active atomic.Int32  // streams under way
+	// Access: streams in a row that the device did not say it heard.
+	strikes atomic.Int32
+}
+
+// Send sends one packet of a flow. It is what makes a direct connection one
+// of the ways a device answers an access side by, see datagram.Carrier.
+func (l *directLink) Send(p []byte) bool {
+	if !l.s.Send(p) {
+		return false
+	}
+	l.out.Add(int64(len(p)))
+	l.t.forwarded.Store(time.Now().UnixNano())
+	return true
+}
+
+// receive hands on the packets that arrive until the connection is over.
+func (l *directLink) receive(in *atomic.Int64, deliver func([]byte)) {
+	for {
+		p, e := l.s.Receive(context.Background())
+		if e != nil {
+			return
+		}
+		in.Add(int64(len(p)))
+		l.t.forwarded.Store(time.Now().UnixNano())
+		deliver(p)
+	}
+}
+
+// leaseGone reads the connection through the relay, which from now on
+// carries the other end's beat and nothing else, and reports when it is gone.
+func (g *Engine) leaseGone(c *tls.Conn) <-chan struct{} {
+	gone := make(chan struct{})
+	go func() {
+		defer close(gone)
+		for {
+			c.SetReadDeadline(time.Now().Add(g.leasePatience()))
+			if direct.Read(c, nil) != nil {
+				return
+			}
+		}
+	}()
+	return gone
+}
+
+// keep holds a direct connection for as long as the relay stands by it and
+// both ends are there, and says why it ended. A graceful stop lets the
+// streams under way finish and begins nothing new.
+func (l *directLink) keep(g *Engine, c *tls.Conn, gone <-chan struct{}) string {
+	beat := time.NewTicker(g.cadence())
+	defer beat.Stop()
+	stopping := g.ctx.Done()
+	var drained <-chan time.Time
+	for {
+		select {
+		case <-gone:
+			return "经中继的那条连接断了"
+		case <-l.s.Done():
+			return "两端之间的路径断了"
+		case <-g.life.Done():
+			return "正在停止"
+		case <-stopping:
+			stopping = nil
+			look := time.NewTicker(50 * time.Millisecond)
+			defer look.Stop()
+			drained = look.C
+		case <-drained:
+			if l.active.Load() == 0 {
+				return "正在停止"
+			}
+		case <-beat.C:
+			c.SetWriteDeadline(time.Now().Add(g.Pong))
+			if direct.Beat(c) != nil {
+				return "经中继的那条连接断了"
+			}
+		}
+	}
+}
+
+func (g *Engine) params(secret []byte, remote []netip.AddrPort, name, key string, streams int) direct.Params {
+	return direct.Params{
+		Secret: secret, Remote: remote, Certificate: g.TLS.Certificates[0], Roots: g.Peers,
+		Name: name, Key: key, Quiet: g.KeepAlive, Streams: streams,
+	}
+}
+
+func where(near bool) string {
+	if near {
+		return "同一个网络内"
+	}
+	return "跨公网"
+}
+
+// --- device ------------------------------------------------------------------
+
+// meet is what a slot turns into when the relay claims it for a meeting
+// instead of a stream. The relay has said who is asking. The device opens a
+// socket, tells where it can be reached, and waits for that one peer.
+func (g *Engine) meet(t *Tunnel, c *tls.Conn) {
+	c.SetDeadline(time.Now().Add(g.Pong))
+	name, key, e := wire.ReadVouch(c)
+	if e != nil {
+		return
+	}
+	var ep *direct.Endpoint
+	if g.meeting() && t.Target != "" && g.ctx.Err() == nil {
+		ep, _ = direct.Open("")
+	}
+	if ep == nil {
+		_ = send(c, wire.CtlFailed) // the relay passes that on as a meeting that is not to be
+		return
+	}
+	defer ep.Close()
+	if send(c, wire.CtlReady) != nil {
+		return
+	}
+	// Until there is a connection to keep, a stop of any kind ends the matter.
+	ctx, cancel := context.WithCancel(g.ctx)
+	defer cancel()
+	arranging := context.AfterFunc(ctx, func() { c.NetConn().Close() })
+	// Where the socket can be reached is found out while the offer is on its way.
+	local, loopback := endsOf(c)
+	found := make(chan []netip.AddrPort, 1)
+	go func() { found <- ep.Candidates(ctx, g.reflector(), reflectWait, local) }()
+	c.SetDeadline(time.Now().Add(g.Wait + reflectWait + g.Pong))
+	var offer direct.Offer
+	if direct.Read(c, &offer) != nil || len(offer.Secret) != direct.SecretSize {
+		return
+	}
+	if direct.Write(c, direct.Answer{At: direct.Addresses(<-found)}) != nil {
+		return
+	}
+	gone := g.leaseGone(c)
+	punch, done := context.WithTimeout(ctx, punchLimit)
+	go func() {
+		select {
+		case <-gone:
+			done()
+		case <-punch.Done():
+		}
+	}()
+	s, e := ep.Accept(punch, g.params(offer.Secret, ep.Usable(offer.At, loopback), name, key, g.Limit))
+	done()
+	if e != nil {
+		return // the access side goes on through the relay, and says so in its own log
+	}
+	defer s.Close()
+	if !arranging() {
+		return // stopped at the very moment it came about
+	}
+	l := &directLink{t: t, s: s, peer: name, out: &t.directDown}
+	t.Mu.Lock()
+	if t.directs == nil {
+		t.directs = map[*directLink]struct{}{}
+	}
+	t.directs[l] = struct{}{}
+	t.Status.Direct = len(t.directs)
+	t.Mu.Unlock()
+	defer func() {
+		t.Mu.Lock()
+		delete(t.directs, l)
+		t.Status.Direct = len(t.directs)
+		t.Mu.Unlock()
+	}()
+	t.note("info", name, "direct_up", fmt.Sprintf("已与这个接入身份直连（%s），它的连接不再经过中继", where(s.Near())))
+	if t.Datagrams() {
+		// The flows are the ones it has through the relay: the same session,
+		// one more way to and from them, and the better one.
+		var session [datagram.SessionSize]byte
+		if len(offer.Session) == datagram.SessionSize {
+			copy(session[:], offer.Session)
+			if tb := t.table(session); tb != nil {
+				leave := tb.Join(l, rankDirect)
+				defer leave()
+				go l.receive(&t.directUp, tb.Receive)
+			}
+		}
+	} else {
+		go g.answerDirect(l)
+	}
+	why := l.keep(g, c, gone)
+	t.note("info", name, "direct_down", "与这个接入身份的直连结束："+why)
+}
+
+// answerDirect serves the streams an access side opens on a direct
+// connection: each is a connection to the route's fixed target.
+func (g *Engine) answerDirect(l *directLink) {
+	t := l.t
+	for {
+		c, e := l.s.Accept(context.Background())
+		if e != nil {
+			return
+		}
+		l.active.Add(1)
+		g.wg.Go(func() {
+			defer l.active.Add(-1)
+			defer c.Close()
+			c.SetDeadline(time.Now().Add(g.Pong))
+			if b, e := One(c); e != nil || b != wire.CtlOpen {
+				return
+			}
+			// Heard. Said before the target is dialled, so the other end can
+			// tell a path that has gone from a target that is slow.
+			if directDeaf.Load() {
+				_, _ = One(c) // until the other end gives the stream up
+				return
+			}
+			if send(c, wire.CtlPing) != nil {
+				return
+			}
+			switch {
+			case g.ctx.Err() != nil:
+				_ = send(c, wire.WhyClosing) // it takes the stream through the relay, or learns the same there
+			case !acquire(g.limit):
+				_ = send(c, wire.WhyFull)
+				t.fail("device_limit", "本机并发连接达到 limit，一个直连上的连接改走中继")
+			default:
+				defer release(g.limit)
+				g.openTarget(t, c, &t.directUp, &t.directDown)
+			}
+		})
+	}
+}
+
+// directDeaf makes a device say nothing to the streams that reach it on a
+// direct connection, the way a path that has died says nothing. Tests set it.
+var directDeaf atomic.Bool
+
+// --- access ------------------------------------------------------------------
+
+type meetEnd int
+
+const (
+	meetOver    meetEnd = iota // a direct connection was up and has ended
+	meetNoPath                 // no probe got through
+	meetRefused                // the relay or the device declined
+	meetFailed                 // the relay could not be reached, or the exchange broke
+)
+
+// hope marks the meeting that is about to begin as one worth waiting for:
+// the first since this side started, or one that follows a connection which
+// was up a moment ago. It is worth that for as long as a meeting takes when
+// all goes well. One that takes longer has run into something, and the local
+// connections that arrive meanwhile are not held up for it.
+func (t *Tunnel) hope() { t.hopeUntil.Store(time.Now().Add(t.g.grace()).UnixNano()) }
+
+// announce wakes whoever waits for a meeting to come about or fail.
+func (t *Tunnel) announce() {
+	t.Mu.Lock()
+	close(t.news)
+	t.news = make(chan struct{})
+	t.Mu.Unlock()
+}
+
+// remeet has the access side try for a direct connection now rather than
+// when its pause is over: the network has changed, and what could not be
+// reached a minute ago may be reachable.
+func (t *Tunnel) remeet() {
+	if t.g.Role != "access" || !t.g.meeting() {
+		return
+	}
+	select {
+	case t.redial <- struct{}{}:
+	default:
+	}
+}
+
+// hearing returns what is closed the next time the relay says what it is:
+// when a presence connection is made anew.
+func (g *Engine) hearing() <-chan struct{} {
+	g.pmu.Lock()
+	defer g.pmu.Unlock()
+	if g.heard == nil {
+		g.heard = make(chan struct{})
+	}
+	return g.heard
+}
+
+// awaitRelay waits until the relay has said that it arranges meetings.
+func (g *Engine) awaitRelay(t *Tunnel) bool {
+	for {
+		heard := g.hearing()
+		h := g.relayInfo.Load()
+		if h != nil && h.Can(wire.CapMeet) {
+			return g.ctx.Err() == nil
+		}
+		if g.relaySeen.Load() && (h != nil || g.relayOld()) {
+			// It has said what it is, and this is not part of it.
+			t.update(func(s *Status) { s.DirectState, s.DirectNote = "off", "中继不安排直连" })
+			if t.hopeUntil.Swap(0) != 0 {
+				t.announce()
+			}
+		}
+		select {
+		case <-g.ctx.Done():
+			return false
+		case <-heard:
+		}
+	}
+}
+
+// keepDirect keeps the route's direct connection to the device: it asks for
+// a meeting, holds what comes of it, and asks again when that is over. How
+// soon depends on how the last one went. A path that was up a moment ago is
+// tried again at once. One that could not be made is left alone for longer
+// each time, because the routers in between are the same as before; a change
+// of network starts over.
+func (g *Engine) keepDirect(t *Tunnel) {
+	say := func(state, note string) { t.update(func(s *Status) { s.DirectState, s.DirectNote = state, note }) }
+	for misses := 0; ; {
+		if !g.awaitRelay(t) {
+			return
+		}
+		say("trying", "")
+		end, why := g.meetOnce(t)
+		t.hopeUntil.Store(0)
+		again := false
+		var rest time.Duration
+		switch end {
+		case meetOver:
+			misses, again = 0, true
+			rest = g.RetryMin
+			say("trying", "")
+		case meetNoPath:
+			rest = min(30*time.Second<<min(misses, 5), 15*time.Minute)
+			misses++
+			say("none", "两端之间打不通直连，数据照常经中继转发")
+		case meetRefused:
+			switch why {
+			case wire.WhyNoMeet:
+				rest = 5 * time.Minute
+				say("off", wire.Reason(why))
+			case wire.WhyOffline, wire.WhyWait, wire.WhyClosing:
+				// The device is not there, or busy: it may be back any moment.
+				rest = min(g.RetryMax<<min(misses, 4), max(time.Minute, g.RetryMax))
+				say("waiting", wire.Reason(why))
+			default:
+				rest = time.Minute
+				say("waiting", wire.Reason(why))
+			}
+			misses++
+		default:
+			rest = min(g.RetryMin<<min(misses, 8), time.Minute)
+			misses++
+			say("waiting", "还没能通过中继约到对方的电脑")
+		}
+		t.announce()
+		back := g.hearing()
+		timer := time.NewTimer(rest)
+		select {
+		case <-g.ctx.Done():
+			timer.Stop()
+			return
+		case <-timer.C:
+		case <-t.redial:
+			timer.Stop()
+			misses, again = 0, true
+		case <-back:
+			// The relay has just been reached anew: whatever stood in the
+			// way of the last attempt may have gone with the old connection.
+			timer.Stop()
+			misses = 0
+		}
+		if again {
+			t.hope()
+		}
+	}
+}
+
+// meetOnce asks for one meeting and, when a direct connection comes of it,
+// holds that until it is over.
+func (g *Engine) meetOnce(t *Tunnel) (meetEnd, byte) {
+	ep, e := direct.Open("")
+	if e != nil {
+		return meetFailed, 0
+	}
+	defer ep.Close()
+	ctx, cancel := context.WithTimeout(g.ctx, g.Handshake+g.Wait+g.Dial+g.Pong)
+	defer cancel()
+	if shut, _ := t.gate.state(); shut {
+		return meetFailed, 0 // the relay cannot be reached right now, and whoever finds out first says so
+	}
+	c, e := g.dial(ctx, t, wire.RoleMeet, false)
+	if e != nil {
+		return meetFailed, 0
+	}
+	defer c.Close()
+	// Until there is a connection to keep, a stop of any kind ends the matter.
+	arranging := context.AfterFunc(g.ctx, func() { c.NetConn().Close() })
+	defer arranging()
+	// Where the socket can be reached is found out while the relay finds the device.
+	local, loopback := endsOf(c)
+	found := make(chan []netip.AddrPort, 1)
+	go func() { found <- ep.Candidates(ctx, g.reflector(), reflectWait, local) }()
+	c.SetDeadline(time.Now().Add(g.Wait + g.Dial + g.Pong))
+	b, e := One(c)
+	switch {
+	case e != nil:
+		return meetFailed, 0
+	case b != wire.CtlReady:
+		return meetRefused, b
+	}
+	name, key, e := wire.ReadVouch(c)
+	if e != nil {
+		return meetFailed, 0
+	}
+	offer := direct.Offer{Secret: direct.NewSecret(), At: direct.Addresses(<-found)}
+	if t.Datagrams() {
+		offer.Session = t.session[:]
+	}
+	c.SetDeadline(time.Now().Add(reflectWait + g.Dial + g.Pong))
+	var answer direct.Answer
+	if direct.Write(c, offer) != nil || direct.Read(c, &answer) != nil {
+		return meetFailed, 0
+	}
+	gone := g.leaseGone(c)
+	punch, done := context.WithTimeout(g.ctx, punchLimit)
+	go func() {
+		select {
+		case <-gone:
+			done()
+		case <-punch.Done():
+		}
+	}()
+	s, e := ep.Dial(punch, g.params(offer.Secret, ep.Usable(answer.At, loopback), name, key, 0))
+	done()
+	if e != nil {
+		if g.ctx.Err() != nil {
+			return meetFailed, 0
+		}
+		select {
+		case <-gone:
+			return meetFailed, 0 // the relay took the meeting back while the two were still looking
+		default:
+		}
+		t.note("info", "", "direct_none", "没能与对方的电脑直连，数据照常经中继转发")
+		return meetNoPath, 0
+	}
+	defer s.Close()
+	if !arranging() {
+		return meetFailed, 0 // stopped at the very moment it came about
+	}
+	l := &directLink{t: t, s: s, out: &t.directUp}
+	t.direct.Store(l)
+	near := s.Near()
+	t.update(func(st *Status) { st.Direct, st.DirectState, st.DirectNote, st.DirectNear = 1, "up", "", near })
+	t.announce()
+	t.note("info", "", "direct_up", fmt.Sprintf("已与对方的电脑直连（%s），之后的连接不再经过中继", where(near)))
+	if t.senders != nil {
+		go l.receive(&t.directDown, t.inbound)
+	}
+	why := l.keep(g, c, gone)
+	t.direct.CompareAndSwap(l, nil)
+	t.update(func(st *Status) { st.Direct, st.DirectNear = 0, false })
+	t.note("info", "", "direct_down", "直连结束："+why+"。之后的连接经中继，能直连时再换回来")
+	// Flows that are under way go on through the relay. The device has to be
+	// told where to answer before it has anything to say itself.
+	if t.senders != nil && t.senders.Flows() > 0 && g.ctx.Err() == nil && g.Direct != "only" {
+		t.viaRelay(nil)
+	}
+	return meetOver, 0
+}
+
+// awaitDirect returns the route's direct connection. While a meeting is
+// under way that is likely to succeed it waits for the outcome, up to wait:
+// a connection that begins on the relay stays there for as long as it lives,
+// and that may be all day.
+func (t *Tunnel) awaitDirect(ctx context.Context, wait time.Duration, whatever bool) *directLink {
+	var timeout <-chan time.Time
+	for {
+		t.Mu.Lock()
+		news := t.news
+		t.Mu.Unlock()
+		if l := t.direct.Load(); l != nil {
+			return l
+		}
+		if !whatever {
+			until := t.hopeUntil.Load()
+			if until == 0 {
+				return nil
+			}
+			wait = min(wait, time.Until(time.Unix(0, until)))
+		}
+		if wait <= 0 {
+			return nil
+		}
+		if timeout == nil {
+			timer := time.NewTimer(wait)
+			defer timer.Stop()
+			timeout = timer.C
+		}
+		select {
+		case <-news:
+		case <-timeout:
+			return t.direct.Load()
+		case <-ctx.Done():
+			return nil
+		}
+	}
+}
+
+// openDirect opens a stream to the service on the direct connection. It
+// returns the stream once the device has connected to its target, or the
+// device's word that the target is not there. With neither, the caller takes
+// the connection through the relay: no business byte has been sent.
+func (g *Engine) openDirect(ctx context.Context, t *Tunnel, l *directLink) (c net.Conn, refused byte) {
+	// The device says at once that it heard. Six round trips leave a lost
+	// packet the time to be sent again.
+	limit := min(g.Pong, max(6*l.s.RTT(), 500*time.Millisecond))
+	opening, cancel := context.WithTimeout(ctx, limit)
+	c, e := l.s.Open(opening)
+	cancel()
+	if e == nil {
+		c.SetDeadline(time.Now().Add(limit))
+		if e = send(c, wire.CtlOpen); e == nil {
+			var b byte
+			if b, e = One(c); e == nil && b != wire.CtlPing {
+				e = errProtocol
+			}
+		}
+	}
+	if e != nil {
+		if c != nil {
+			c.Close()
+		}
+		if ctx.Err() == nil {
+			t.note("info", "", "direct_unheard", "直连没有应答，这个连接改走中继，未发送任何业务数据")
+			// Once may be a packet lost twice. Twice in a row is a path that
+			// is gone, and the next connection need not wait to find out.
+			if l.strikes.Add(1) >= directStrikes {
+				go l.s.Close()
+			}
+		}
+		return nil, 0
+	}
+	l.strikes.Store(0)
+	c.SetDeadline(time.Now().Add(g.Dial + g.Pong))
+	stop := context.AfterFunc(ctx, func() { c.Close() })
+	b, e := One(c)
+	if stop() && e == nil && b == wire.CtlReady {
+		clearDeadline(c)
+		return c, 0
+	}
+	c.Close()
+	if e == nil && b == wire.CtlFailed {
+		return nil, wire.CtlFailed
+	}
+	return nil, 0
+}
+
+// localDirect carries a local connection over the direct connection and
+// reports whether it did, or whether the matter is settled for another
+// reason. When it reports false nothing has been sent and the connection
+// goes through the relay.
+func (g *Engine) localDirect(ctx context.Context, t *Tunnel, c net.Conn) bool {
+	only := g.Direct == "only"
+	if !g.meeting() {
+		if only {
+			t.fail("direct_only", "这台电脑不能直连，而配置要求只走直连，本机连接已关闭")
+		}
+		return only
+	}
+	wait := g.grace()
+	if only {
+		wait = g.Wait
+	}
+	l := t.awaitDirect(ctx, wait, only)
+	var remote net.Conn
+	if l != nil {
+		var refused byte
+		if remote, refused = g.openDirect(ctx, t, l); refused != 0 {
+			t.fail("refused", "对方的电脑没有接通："+wire.Reason(refused))
+			return true
+		}
+	}
+	if remote == nil {
+		if only && g.ctx.Err() == nil {
+			t.fail("direct_only", "没有直连，而配置要求只走直连，本机连接已关闭")
+		}
+		return only
+	}
+	defer remote.Close()
+	l.active.Add(1)
+	defer l.active.Add(-1)
+	sess := g.newSession(t, remote, c)
+	t.Streams.Add(1)
+	t.update(func(s *Status) { s.Active++ })
+	g.wg.Go(func() { sess.pump(c, remote, &t.directDown) })
+	sess.pump(remote, c, &t.directUp)
+	err := sess.wait()
+	t.update(func(s *Status) { s.Active-- })
+	t.closed(sess, err)
+	return true
+}

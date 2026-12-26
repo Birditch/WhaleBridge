@@ -81,7 +81,7 @@ func (g *Engine) Packet(route string, from netip.AddrPort, payload []byte) {
 	if p == nil {
 		return
 	}
-	if t.viaDirect(p) {
+	if t.viaDirect(p) || g.Direct == "only" {
 		return
 	}
 	t.viaRelay(p)
@@ -89,7 +89,10 @@ func (g *Engine) Packet(route string, from netip.AddrPort, payload []byte) {
 
 // viaDirect sends a packet over the direct connection to the device and
 // reports whether there is one that took it.
-func (t *Tunnel) viaDirect([]byte) bool { return false }
+func (t *Tunnel) viaDirect(p []byte) bool {
+	l := t.direct.Load()
+	return l != nil && l.Send(p)
+}
 
 // inbound takes a packet the device sent, by whichever way it came.
 func (t *Tunnel) inbound(p []byte) {
@@ -100,7 +103,9 @@ func (t *Tunnel) inbound(p []byte) {
 
 // viaRelay sends a packet in the stream through the relay, opening that
 // stream when there is none. A stream the relay turned down is not asked for
-// again at once: the datagrams of that moment are lost instead.
+// again at once: the datagrams of that moment are lost instead. Without a
+// packet it only opens the stream, which tells the device where the flows
+// of this side are to be answered from now on.
 func (t *Tunnel) viaRelay(p []byte) {
 	g := t.g
 	now := g.now()
@@ -132,7 +137,9 @@ func (t *Tunnel) viaRelay(p []byte) {
 		t.Mu.Unlock()
 	}
 	u.used.Store(now)
-	u.port.Send(p)
+	if p != nil {
+		u.port.Send(p)
+	}
 }
 
 // tendUplink ends the stream through the relay once it has carried nothing

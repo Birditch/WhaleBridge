@@ -57,6 +57,18 @@ type Status struct {
 	Version       string // device release, empty for 0.2 peers
 	Platform      string
 	Probe         Probe
+
+	// Added in 0.5: what goes between the two ends without the relay.
+	// Direct counts, on a relay, the meetings it holds for the route; on a
+	// device, the access sides connected to it directly; on an access side
+	// it is 1 while its direct connection is up. The rest is the access
+	// side's view of that connection, and both ends' count of what it carried.
+	Direct               int
+	DirectState          string // trying, up, waiting, none, off, or empty before the first attempt
+	DirectNote           string // why it is not up, in the operator's words
+	DirectNear           bool   // the other end is on a network of one's own
+	DirectRTTms          float64
+	DirectUp, DirectDown int64 // of Up and Down, the bytes that did not pass the relay
 }
 
 // Probe is the outcome of the latest end-to-end dial through a device slot.
@@ -120,6 +132,16 @@ type Tunnel struct {
 	uplink      *uplink                                        // access: the stream through the relay that carries packets, nil when there is none
 	uplinkAfter int64                                          // access: engine clock before which no further such stream is asked for
 	tables      map[[datagram.SessionSize]byte]*datagram.Table // device: the flows of each access side, by its session
+
+	// Every role: meetings. See direct.go.
+	meets                atomic.Bool                // relay: the device said it answers a request to meet
+	leases               int                        // relay: meetings held
+	direct               atomic.Pointer[directLink] // access: the connection to the device that does not pass the relay
+	hopeUntil            atomic.Int64               // access: until when, in unix nanoseconds, a meeting under way is worth waiting for; 0 when none is
+	news                 chan struct{}              // access: closed when a meeting comes about or fails
+	redial               chan struct{}              // access: wakes the loop that keeps the direct connection
+	directs              map[*directLink]struct{}   // device: the access sides connected directly
+	directUp, directDown atomic.Int64               // device and access: bytes carried without the relay
 }
 
 func (t *Tunnel) update(f func(*Status)) { t.Mu.Lock(); defer t.Mu.Unlock(); f(&t.Status) }
@@ -164,8 +186,14 @@ func (t *Tunnel) Snapshot() Status {
 		s.Spare = s.Warm
 		s.RTTms = float64(t.srtt.Microseconds()) / 1000
 	}
-	s.Up, s.Down, s.Streams = t.Up.Load(), t.Down.Load(), t.Streams.Load()
+	s.DirectUp, s.DirectDown = t.directUp.Load(), t.directDown.Load()
+	s.Up, s.Down, s.Streams = t.Up.Load()+s.DirectUp, t.Down.Load()+s.DirectDown, t.Streams.Load()
 	s.Bytes = s.Up + s.Down
+	if t.g.Role == "relay" {
+		s.Direct = t.leases
+	} else if l := t.direct.Load(); l != nil {
+		s.DirectRTTms = float64(l.s.RTT().Microseconds()) / 1000
+	}
 	if at := t.forwarded.Load(); at != 0 {
 		s.LastOK = time.Unix(0, at).UTC()
 	}
@@ -210,6 +238,11 @@ type Engine struct {
 	pmu   sync.Mutex
 	peers map[string]*PeerState
 	v2    chan struct{} // closed once the relay is known to speak wb2
+	heard chan struct{} // closed when the relay has said what it is, each time anew
+
+	// Relay: the question where a datagram came from is answered on the UDP
+	// port beside the listener. See Service.
+	reflects bool
 
 	// Device and access: every connection dialled to the relay, so those whose
 	// local address has left the machine can be closed at once.
@@ -312,7 +345,13 @@ func NewEngine(s *Settings) *Engine {
 
 func (g *Engine) newTunnel(r Route) *Tunnel {
 	t := &Tunnel{Route: r, g: g, grow: make(chan struct{}, 1), pending: map[*claim]struct{}{}, holding: map[net.Conn]int64{},
+		news: make(chan struct{}), redial: make(chan struct{}, 1),
 		Status: Status{Name: r.Name, Device: r.Device, Access: r.Access, Target: "未知", Expires: map[string]time.Time{}}}
+	if g.Role == "access" && g.meeting() {
+		// The first local connection may arrive before the first meeting has
+		// begun: it waits for that one as it would for one under way.
+		t.hope()
+	}
 	t.gate = newGate(g, t, g.Role == "device")
 	t.late.Store(int64(min(g.Pong, time.Second)))
 	t.hedge.Store(int64(min(g.Pong, time.Second)))
@@ -739,6 +778,7 @@ func (g *Engine) reverify() {
 			t.doubtWarm()
 			t.relink()
 			t.gate.kick()
+			t.remeet()
 		default:
 			t.relink()
 			t.gate.kick()

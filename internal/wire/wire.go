@@ -177,3 +177,39 @@ func Printable(s string) string {
 }
 
 func SpeaksV2(c *tls.Conn) bool { return c.ConnectionState().NegotiatedProtocol == ALPN }
+
+// Vouch is what the relay tells each end of a meeting about the other: the
+// name in the certificate it showed, and the pin of the key that certificate
+// is for. Each end then accepts that one peer and nobody else.
+func Vouch(name, key string) []byte {
+	b := append([]byte{byte(len(name))}, name...) //nolint:gosec // G115: an identity is at most 40 bytes, a pin is 64
+	return append(append(b, byte(len(key))), key...)
+}
+
+// ReadVouch reads what Vouch wrote.
+func ReadVouch(c io.Reader) (name, key string, err error) {
+	part := func(most int) (string, error) {
+		var size [1]byte
+		if _, e := io.ReadFull(c, size[:]); e != nil {
+			return "", e
+		}
+		if size[0] == 0 || int(size[0]) > most {
+			return "", errors.New("invalid vouch")
+		}
+		b := make([]byte, size[0])
+		if _, e := io.ReadFull(c, b); e != nil {
+			return "", e
+		}
+		return string(b), nil
+	}
+	if name, err = part(40); err != nil {
+		return "", "", err
+	}
+	if key, err = part(64); err != nil {
+		return "", "", err
+	}
+	if len(key) != 64 || Printable(name) != name || Printable(key) != key {
+		return "", "", errors.New("invalid vouch")
+	}
+	return name, key, nil
+}

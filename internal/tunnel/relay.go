@@ -60,6 +60,11 @@ type claim struct {
 	probe   bool
 	visitor net.Conn
 	sess    *session
+	// A request to meet rather than for a stream, see direct.go: what the
+	// device is told in place of ctlOpen, and what joins the two ends once it
+	// has agreed.
+	meet  []byte
+	lease *lease
 }
 
 type waiter struct{ slot chan *worker }
@@ -124,7 +129,7 @@ func (g *Engine) incoming(raw net.Conn, from string) {
 	kind := header[3]
 	var device bool
 	switch kind {
-	case wire.RoleVisitor, wire.RoleStandby, wire.RoleProbe, wire.RolePresence:
+	case wire.RoleVisitor, wire.RoleStandby, wire.RoleProbe, wire.RolePresence, wire.RoleMeet:
 	case wire.RoleWorker, wire.RoleBurst, wire.RoleMonitor:
 		device = true
 	default:
@@ -152,7 +157,7 @@ func (g *Engine) incoming(raw net.Conn, from string) {
 		t.rate.Store(g.dir.Rate(route))
 	}
 	v2 := state.NegotiatedProtocol == wire.ALPN
-	if kind == wire.RolePresence && !v2 {
+	if (kind == wire.RolePresence || kind == wire.RoleMeet) && !v2 {
 		return
 	}
 	// The peer is authenticated and authorised for this route. From here on a
@@ -198,7 +203,7 @@ func (g *Engine) incoming(raw net.Conn, from string) {
 	if v2 && (kind == wire.RoleMonitor || kind == wire.RolePresence) {
 		var e error
 		var odd byte
-		if remote, odd, e = wire.ReadHello(c); e != nil || odd != 0 || wire.WriteHello(c, wire.LocalHello(g.Heartbeat)) != nil {
+		if remote, odd, e = wire.ReadHello(c); e != nil || odd != 0 || wire.WriteHello(c, wire.LocalHello(g.Heartbeat, g.caps()...)) != nil {
 			return
 		}
 	}
@@ -223,6 +228,8 @@ func (g *Engine) incoming(raw net.Conn, from string) {
 		g.serveWorker(t, c, raw, name, kind == wire.RoleBurst)
 	case wire.RoleVisitor, wire.RoleProbe:
 		g.serveVisitor(t, c, kind == wire.RoleProbe)
+	case wire.RoleMeet:
+		g.serveMeet(t, c, name, KeyPin(cert))
 	}
 }
 
@@ -516,7 +523,11 @@ func (g *Engine) serveWorker(t *Tunnel, c *tls.Conn, raw net.Conn, name string, 
 				w.lost(nil)
 				return
 			}
-			if b == wire.CtlReady && !cl.probe {
+			switch {
+			case b != wire.CtlReady || cl.probe:
+			case cl.lease != nil:
+				cl.lease.pump(cl.visitor, c)
+			default:
 				cl.sess.pump(cl.visitor, c, &t.Down)
 				_ = cl.sess.wait() // how the stream ended is reported by the side that carried the visitor
 			}
@@ -687,7 +698,11 @@ func (w *worker) open(cl *claim) bool {
 	}
 	w.ping.Stop()
 	w.c.SetWriteDeadline(time.Now().Add(w.g.Pong))
-	if send(w.c, wire.CtlOpen) != nil {
+	ask := cl.meet
+	if ask == nil {
+		ask = []byte{wire.CtlOpen}
+	}
+	if _, e := w.c.Write(ask); e != nil {
 		w.state = slotDead
 		w.gone.Store(true)
 		w.kill()
@@ -738,9 +753,18 @@ func (w *worker) cancel() bool {
 // is asked to open, and lets the caller release its own peer early; returning
 // false gives the slot back untouched. Until the confirmation arrives nothing
 // but control bytes has been written, so a slot that fails first is replaced.
-func (g *Engine) claimSlot(t *Tunnel, probe bool, visitor net.Conn, told func() bool) (*worker, *claim, byte) {
+//
+// With meet given, the slot is asked for a meeting instead, see direct.go: the
+// device confirms that it will take part, no target is connected, and nothing
+// about the outcome says anything of the target or counts as a request.
+func (g *Engine) claimSlot(t *Tunnel, probe bool, visitor net.Conn, told func() bool, meet []byte) (*worker, *claim, byte) {
 	began := time.Now()
 	deadline := began.Add(g.Wait)
+	if meet != nil {
+		// A meeting spares the relay work. It is not worth a place in the
+		// queue of those who wait for a slot: without one free it is declined.
+		deadline = began
+	}
 	why := byte(wire.WhyWait)
 	for attempt := 0; attempt < claimAttempts; attempt++ {
 		w, refused := t.acquire(deadline)
@@ -757,8 +781,10 @@ func (g *Engine) claimSlot(t *Tunnel, probe bool, visitor net.Conn, told func() 
 			}
 			told = nil
 		}
-		cl := &claim{result: make(chan byte, 1), abandon: make(chan struct{}), probe: probe, visitor: visitor}
-		if !probe {
+		cl := &claim{result: make(chan byte, 1), abandon: make(chan struct{}), probe: probe, visitor: visitor, meet: meet}
+		if meet != nil {
+			cl.lease = &lease{g: g, access: visitor, device: w.c, done: make(chan struct{})}
+		} else if !probe {
 			cl.sess = g.newSession(t, w.c, visitor)
 			// Real demand keeps temporary slots alive. A dial check does not.
 			t.Mu.Lock()
@@ -795,6 +821,12 @@ func (g *Engine) claimSlot(t *Tunnel, probe bool, visitor net.Conn, told func() 
 		delete(t.pending, cl)
 		t.Mu.Unlock()
 		switch {
+		case meet != nil && (r == wire.CtlReady || r == wire.CtlFailed):
+			// It agreed to meet, or declined. Neither says anything of the target.
+			if r == wire.CtlFailed {
+				return nil, nil, wire.WhyNoMeet
+			}
+			return w, cl, wire.CtlReady
 		case r == wire.CtlReady:
 			// The device has just connected to its target: that is the freshest
 			// proof there is, for the probe result and for the target state.
@@ -819,6 +851,9 @@ func (g *Engine) claimSlot(t *Tunnel, probe bool, visitor net.Conn, told func() 
 			return nil, nil, wire.WhyWait
 		}
 		t.failover("空闲通道在设备确认前失效")
+	}
+	if meet != nil {
+		return nil, nil, why // nobody waits for a meeting: the stream it would have spared goes through the relay
 	}
 	t.update(func(s *Status) { s.QueueTimeouts++ })
 	switch why {
@@ -857,7 +892,7 @@ func (g *Engine) serveVisitor(t *Tunnel, c *tls.Conn, probe bool) {
 			return told
 		}
 	}
-	w, cl, r := g.claimSlot(t, probe, c, early)
+	w, cl, r := g.claimSlot(t, probe, c, early, nil)
 	if w == nil {
 		if !told {
 			refuse(c, r)
@@ -916,7 +951,7 @@ func (g *Engine) Carry(t *Tunnel, c net.Conn, limit int, still func() bool, read
 		}
 		t.rate.Store(g.dir.Rate(t.Name))
 	}
-	w, cl, why := g.claimSlot(t, false, c, nil)
+	w, cl, why := g.claimSlot(t, false, c, nil, nil)
 	if w == nil {
 		return why
 	}
@@ -941,7 +976,7 @@ func (g *Engine) Carry(t *Tunnel, c net.Conn, limit int, still func() bool, read
 func (g *Engine) RunSelfTest(t *Tunnel) Probe {
 	begin := time.Now()
 	p := Probe{State: "ok"}
-	if _, _, r := g.claimSlot(t, true, nil, nil); r != wire.CtlReady {
+	if _, _, r := g.claimSlot(t, true, nil, nil, nil); r != wire.CtlReady {
 		p.State, p.Error = "fail", wire.Reason(r)
 	}
 	p.At, p.Ms = time.Now().UTC(), float64(time.Since(begin).Microseconds())/1000
@@ -1005,6 +1040,7 @@ func (g *Engine) serveMonitor(t *Tunnel, c *tls.Conn, raw net.Conn, name string,
 	t.Status.Online, t.Status.Since = true, time.Now().UTC()
 	t.Status.Version, t.Status.Platform = remote.Version, remote.Platform
 	t.Mu.Unlock()
+	t.meets.Store(remote.Can(wire.CapMeet))
 	if old != nil {
 		// The newest presence connection wins: the device only dials one when
 		// it believes the previous one is gone.
@@ -1035,6 +1071,7 @@ func (g *Engine) serveMonitor(t *Tunnel, c *tls.Conn, raw net.Conn, name string,
 	current := t.monitor == m
 	if current {
 		t.monitor = nil
+		t.meets.Store(false) // whatever registers next says for itself what it can do
 		t.Status.Online, t.Status.Since, t.Status.Target, t.Status.RTTms = false, time.Now().UTC(), "未知", 0
 		t.Status.ReconnectReason, t.Status.ReconnectAt = why, time.Now().UTC()
 	}

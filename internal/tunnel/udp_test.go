@@ -94,6 +94,7 @@ func packets(t *testing.T, ages datagram.Ages, adjust func(role string, c *Confi
 		if role != "relay" {
 			c.Routes[0].Proto = "udp"
 		}
+		c.Direct = "off" // through the relay, unless a test says otherwise
 		if adjust != nil {
 			adjust(role, &c)
 		}
