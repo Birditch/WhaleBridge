@@ -8,7 +8,7 @@ export interface Step {
   id: string
   title: string
   command: (origin: string) => string
-  /** What the copy button is called for a screen reader. */
+  /** What the button copies, as a screen reader says it after the word for copying. */
   copies: string
   note: ReactNode
 }
@@ -19,7 +19,7 @@ export const STEPS_BY_LOCALE: Record<Locale, Step[]> = {
       id: 'install',
       title: '安装 whale',
       command: installCommand,
-      copies: '复制安装命令',
+      copies: '安装命令',
       note: (
         <>
           适用于 macOS 和 Linux。装完后新开一个终端，让 <code>whale</code> 命令生效。
@@ -30,14 +30,14 @@ export const STEPS_BY_LOCALE: Record<Locale, Step[]> = {
       id: 'login',
       title: '登录这台设备',
       command: loginCommand,
-      copies: '复制登录命令',
+      copies: '登录命令',
       note: '用 GitHub 登录，核对验证码后批准。没有浏览器的服务器会显示一个地址，用别的设备打开即可。',
     },
     {
       id: 'expose',
       title: '接出一个服务',
       command: () => 'whale service add ssh',
-      copies: '复制 whale service add ssh',
+      copies: ' whale service add ssh',
       note: (
         <>
           接出本机 22 端口的 SSH（私有模式），或改为 <code>whale service add web 3000</code>、<code>whale up orca</code>。
@@ -50,7 +50,7 @@ export const STEPS_BY_LOCALE: Record<Locale, Step[]> = {
       id: 'install',
       title: 'Install whale',
       command: installCommand,
-      copies: 'Copy install command',
+      copies: 'install command',
       note: (
         <>
           For macOS and Linux. Open a new terminal afterwards so <code>whale</code> is in your PATH.
@@ -61,14 +61,14 @@ export const STEPS_BY_LOCALE: Record<Locale, Step[]> = {
       id: 'login',
       title: 'Sign in this device',
       command: loginCommand,
-      copies: 'Copy login command',
+      copies: 'login command',
       note: 'Sign in with GitHub, verify the code, and approve. Headless servers print a URL you can open on any device.',
     },
     {
       id: 'expose',
       title: 'Expose a service',
       command: () => 'whale service add ssh',
-      copies: 'Copy whale service add ssh',
+      copies: 'whale service add ssh',
       note: (
         <>
           Exposes local SSH on port 22 (private), or run <code>whale service add web 3000</code> / <code>whale up orca</code>.
