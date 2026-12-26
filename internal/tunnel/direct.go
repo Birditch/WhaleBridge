@@ -63,6 +63,13 @@ const (
 	punchLimit = 8 * time.Second
 	// punchSlack is how much longer than that the device waits: see meet.
 	punchSlack = 4 * time.Second
+	// directSilence is how long a direct connection that carries datagrams
+	// may go on sending without hearing anything before it is given up, on a
+	// path with a short round trip. A stream is held up by a path that has
+	// stopped carrying and goes on when it is back; a datagram sent into it
+	// is lost, and so is every one after it, until the flow goes through the
+	// relay instead. See direct.Params.Restless.
+	directSilence = 1500 * time.Millisecond
 	// directGrace is how long a local connection waits for a meeting under
 	// way, when Settings.DirectGrace does not say.
 	directGrace = 1200 * time.Millisecond
@@ -324,11 +331,15 @@ func (l *directLink) keep(g *Engine, c *tls.Conn, gone <-chan struct{}) string {
 	}
 }
 
-func (g *Engine) params(secret []byte, remote []netip.AddrPort, name, key string, streams int) direct.Params {
-	return direct.Params{
+func (g *Engine) params(t *Tunnel, secret []byte, remote []netip.AddrPort, name, key string, streams int) direct.Params {
+	with := direct.Params{
 		Secret: secret, Remote: remote, Certificate: g.TLS.Certificates[0], Roots: g.Peers,
 		Name: name, Key: key, Quiet: g.KeepAlive, Streams: streams,
 	}
+	if t.Datagrams() {
+		with.Restless = directSilence
+	}
+	return with
 }
 
 func where(near bool) string {
@@ -389,7 +400,7 @@ func (g *Engine) meet(t *Tunnel, c *tls.Conn) {
 		case <-punch.Done():
 		}
 	}()
-	s, e := ep.Accept(punch, g.params(offer.Secret, ep.Usable(offer.At, loopback), name, key, g.Limit))
+	s, e := ep.Accept(punch, g.params(t, offer.Secret, ep.Usable(offer.At, loopback), name, key, g.Limit))
 	done()
 	if e != nil {
 		return // the access side goes on through the relay, and says so in its own log
@@ -672,7 +683,7 @@ func (g *Engine) meetOnce(t *Tunnel) (meetEnd, byte) {
 		case <-punch.Done():
 		}
 	}()
-	s, e := ep.Dial(punch, g.params(offer.Secret, ep.Usable(answer.At, loopback), name, key, 0))
+	s, e := ep.Dial(punch, g.params(t, offer.Secret, ep.Usable(answer.At, loopback), name, key, 0))
 	done()
 	if e != nil {
 		if g.ctx.Err() != nil {

@@ -52,6 +52,10 @@ type Endpoint struct {
 	once sync.Once
 }
 
+// socket is what the connection is given to send and receive on: the socket
+// itself. Tests put something in between that loses packets.
+var socket = func(pc *net.UDPConn) net.PacketConn { return pc }
+
 // Open binds a socket to a port the system picks. bind is empty outside of
 // tests: the socket then takes datagrams on every address of the machine.
 func Open(bind string) (*Endpoint, error) {
@@ -68,7 +72,7 @@ func Open(bind string) (*Endpoint, error) {
 	local := pc.LocalAddr().(*net.UDPAddr).AddrPort()
 	ctx, stop := context.WithCancel(context.Background())
 	ep := &Endpoint{
-		pc: pc, tr: &quic.Transport{Conn: pc}, stop: stop, fixed: bind != "",
+		pc: pc, tr: &quic.Transport{Conn: socket(pc)}, stop: stop, fixed: bind != "",
 		local:  netip.AddrPortFrom(local.Addr().Unmap(), local.Port()),
 		asking: map[[12]byte]chan netip.AddrPort{},
 	}
@@ -452,7 +456,7 @@ func (ep *Endpoint) Dial(ctx context.Context, with Params) (*Session, error) {
 		}
 		cancel()
 		if e == nil {
-			return newSession(ep, conn, at), nil
+			return newSession(ep, conn, at, with.Restless), nil
 		}
 		// An answer that came from somewhere the other end is not: whoever
 		// sent it cannot show the certificate. Another address may still work.
@@ -529,5 +533,5 @@ func (ep *Endpoint) Accept(ctx context.Context, with Params) (*Session, error) {
 	if ua, ok := conn.RemoteAddr().(*net.UDPAddr); ok {
 		at = netip.AddrPortFrom(ua.AddrPort().Addr().Unmap(), ua.AddrPort().Port())
 	}
-	return newSession(ep, conn, at), nil
+	return newSession(ep, conn, at, with.Restless), nil
 }

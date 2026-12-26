@@ -15,6 +15,7 @@ import (
 	"net"
 	"net/netip"
 	"runtime"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -557,6 +558,115 @@ func TestPathThatFallsSilentEndsTheSession(t *testing.T) {
 	}
 	if took := time.Since(began); took < 300*time.Millisecond {
 		t.Fatalf("没有人告知的情况下不应当在 %s 内就结束", took)
+	}
+}
+
+// muted is a socket that can be told to lose everything it is given to send,
+// without a word to whoever sends: a path that has stopped carrying one way.
+type muted struct {
+	*net.UDPConn
+	on *atomic.Bool
+}
+
+func (m muted) WriteTo(p []byte, to net.Addr) (int, error) {
+	if m.on.Load() {
+		return len(p), nil
+	}
+	return m.UDPConn.WriteTo(p, to)
+}
+
+func (m muted) WriteMsgUDP(p, oob []byte, to *net.UDPAddr) (int, int, error) {
+	if m.on.Load() {
+		return len(p), len(oob), nil
+	}
+	return m.UDPConn.WriteMsgUDP(p, oob, to)
+}
+
+// A session whose datagrams matter does not go on sending them into a path
+// that carries nothing back: it ends within moments, long before the
+// connection itself would give the path up, and whoever sent them can send
+// the next ones another way. While both directions work, and while nothing is
+// being sent, it stays.
+func TestRestlessSessionGivesUpASilentPath(t *testing.T) {
+	var lost atomic.Bool
+	plain := socket
+	socket = func(pc *net.UDPConn) net.PacketConn { return muted{pc, &lost} }
+	p := newPair(t)
+	socket = plain
+	// Both ends send through such a socket. Once it is muted nothing arrives
+	// either way, and it is the device, which has something to send, that
+	// has to find out.
+	p.toDevice.Quiet, p.toAccess.Quiet = 30*time.Second, 30*time.Second
+	p.toAccess.Restless = 300 * time.Millisecond
+	access, device := p.met(t)
+	go func() {
+		for {
+			if _, e := access.Receive(context.Background()); e != nil {
+				return
+			}
+		}
+	}()
+	chatter := func(d time.Duration) bool {
+		for end := time.Now().Add(d); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+			if !device.Send([]byte("is anybody there")) {
+				return false
+			}
+		}
+		return true
+	}
+	if !chatter(1200 * time.Millisecond) {
+		t.Fatal("两个方向都通的时候，会话不该结束")
+	}
+	// Nothing is being sent: a path that is merely idle is not given up.
+	select {
+	case <-device.Done():
+		t.Fatal("没有在发东西的时候，会话不该结束")
+	case <-time.After(900 * time.Millisecond):
+	}
+	lost.Store(true)
+	// The first packets after that are still taken: nobody knows yet.
+	began := time.Now()
+	for chatter(50 * time.Millisecond) {
+		if time.Since(began) > 5*time.Second {
+			t.Fatal("发出去的东西没有任何回音，会话却一直没有结束")
+		}
+	}
+	if took := time.Since(began); took < 250*time.Millisecond {
+		t.Fatalf("只过了 %s 就放弃了这条路，太急", took)
+	}
+	select {
+	case <-device.Done():
+	case <-time.After(time.Second):
+		t.Fatal("不再接收数据报的会话应当已经结束")
+	}
+}
+
+// What the watching is made of, step by step: it takes several unanswered
+// packets and the whole of the time, and anything heard starts it anew.
+func TestSilenceTakesTimeAndSeveralPackets(t *testing.T) {
+	at := time.Now()
+	after := func(d time.Duration) time.Time { return at.Add(d) }
+	const limit = time.Second
+	var w silence
+	for _, step := range []struct {
+		after          time.Duration
+		sent, received uint64
+		over           bool
+		why            string
+	}{
+		{0, 10, 10, false, "刚开始"},
+		{100 * time.Millisecond, 10, 10, false, "什么都没发"},
+		{200 * time.Millisecond, 11, 10, false, "发了一个，才刚发"},
+		{1300 * time.Millisecond, 12, 10, false, "过了限期，但只有两个没回音"},
+		{1400 * time.Millisecond, 13, 10, true, "三个没回音，也过了限期"},
+		{1500 * time.Millisecond, 14, 11, false, "听到了一个，重新算"},
+		{1600 * time.Millisecond, 20, 11, false, "又发了很多，才刚发"},
+		{2500 * time.Millisecond, 30, 11, false, "还没到限期"},
+		{2700 * time.Millisecond, 31, 11, true, "到了"},
+	} {
+		if got := w.over(after(step.after), step.sent, step.received, limit); got != step.over {
+			t.Fatalf("%s：应当是 %v，得到 %v", step.why, step.over, got)
+		}
 	}
 }
 

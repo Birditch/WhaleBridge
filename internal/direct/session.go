@@ -54,6 +54,11 @@ type Params struct {
 	// Streams is how many streams the other end may have open at once. Zero
 	// lets it open none.
 	Streams int
+	// Restless is for a session whose datagrams matter: how long it may go
+	// on sending without hearing anything at all before it gives the path
+	// up, where the round trip is short. Zero leaves that to Quiet. See
+	// Session.watch.
+	Restless time.Duration
 }
 
 var errPeer = errors.New("not the peer the relay named")
@@ -137,8 +142,70 @@ type Session struct {
 	once   sync.Once
 }
 
-func newSession(ep *Endpoint, conn *quic.Conn, remote netip.AddrPort) *Session {
-	return &Session{ep: ep, conn: conn, remote: remote}
+func newSession(ep *Endpoint, conn *quic.Conn, remote netip.AddrPort, restless time.Duration) *Session {
+	s := &Session{ep: ep, conn: conn, remote: remote}
+	if restless > 0 {
+		go s.watch(restless)
+	}
+	return s
+}
+
+// silence finds a path that has stopped carrying while it is in use: packets
+// go out, and none comes back.
+type silence struct {
+	received uint64    // packets heard when last looked
+	answered uint64    // packets sent when something was last heard
+	since    time.Time // when it was first seen that more had gone out than that
+}
+
+// unanswered is how many packets must have gone out unanswered before a path
+// is given up, however long it has been.
+const unanswered = 3
+
+// over reports whether the path is to be given up.
+func (w *silence) over(now time.Time, sent, received uint64, limit time.Duration) bool {
+	switch {
+	case received != w.received:
+		w.received, w.answered, w.since = received, sent, time.Time{}
+	case sent == w.answered:
+	case w.since.IsZero():
+		w.since = now
+	default:
+		return sent-w.answered >= unanswered && now.Sub(w.since) >= limit
+	}
+	return false
+}
+
+// watch ends a session whose path has stopped carrying while it is in use.
+//
+// The connection finds that out by itself only after Quiet, which is as long
+// as a stream is given to outlast a short loss of the network. For a stream
+// that is right: it is held up for the moment and goes on. A datagram sent
+// into such a path is lost, and so is every one after it. Everything this end
+// sends that carries anything is acknowledged within a round trip. So when
+// packets have gone out for a while and nothing has come back, not even
+// that, the session is over: whoever sent the datagrams can send the next
+// ones another way.
+//
+// A path that is merely idle is not given up here. Nothing goes out on it
+// but the occasional sign of life, and a path that swallows those is found
+// out by them a few seconds later, or by Quiet.
+func (s *Session) watch(least time.Duration) {
+	look := time.NewTicker(max(least/6, 20*time.Millisecond))
+	defer look.Stop()
+	var w silence
+	for {
+		select {
+		case <-s.Done():
+			return
+		case now := <-look.C:
+			st := s.conn.ConnectionStats()
+			if w.over(now, st.PacketsSent, st.PacketsReceived, min(max(least, 8*st.SmoothedRTT), 4*least)) {
+				s.Close()
+				return
+			}
+		}
+	}
 }
 
 // Close ends the session and gives the socket back.
