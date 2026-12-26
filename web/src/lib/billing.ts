@@ -83,7 +83,7 @@ export const channelOf = (channel: string, locale: Locale = DEFAULT_LOCALE): str
 export function orderState(status: string, locale: Locale = DEFAULT_LOCALE): { tone: Tone; label: string } {
   const en = locale === 'en'
   if (status === 'paid') return { tone: 'ok', label: en ? 'Paid' : '已付款' }
-  if (status === 'pending') return { tone: 'off', label: en ? 'Not paid yet' : '等待付款' }
+  if (status === 'pending') return { tone: 'off', label: en ? 'Not paid yet' : '待付款' }
   return { tone: 'off', label: status }
 }
 
