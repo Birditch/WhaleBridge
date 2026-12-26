@@ -174,18 +174,12 @@ func (h *Hub) enrol(u *hubUser, ask enrolAsk, origin string) (*Device, []byte, *
 	}) != nil {
 		return nil, nil, errUnavailable
 	}
-	ran := d.Version
 	h.Mu.Lock()
+	ran := d.Version
 	d.Fingerprint, d.Expires, d.Platform, d.Version = fingerprint, expires, ask.platform, ask.version
 	h.Devices[d.ID] = d
 	h.known[d.ID] = &acquaintance{known: k, kept: k}
 	h.Mu.Unlock()
-	if held {
-		// The machine that had the place is out: its key is no longer the
-		// device's, and what it has connected is closed now.
-		h.cut(func(_, identity string) bool { return identity == d.ID })
-		h.Audit(u.ID, "device.replace", d.ID, d.Name, origin)
-	}
 	switch {
 	case held:
 		h.happened(d, saidReplaced, origin)
@@ -193,6 +187,13 @@ func (h *Hub) enrol(u *hubUser, ask enrolAsk, origin string) (*Device, []byte, *
 		h.happened(d, saidNew, origin)
 	default:
 		h.happened(d, saidBack, origin)
+	}
+	if held {
+		// The machine that had the place is out: its key is no longer the
+		// device's, and what it has connected is closed now. That it goes
+		// offline comes of what was noted above, and is noted after it.
+		h.cut(func(_, identity string) bool { return identity == d.ID })
+		h.Audit(u.ID, "device.replace", d.ID, d.Name, origin)
 	}
 	if ran != "" && ask.version != "" && ran != ask.version {
 		h.happened(d, saidVersion(ran, ask.version), origin)

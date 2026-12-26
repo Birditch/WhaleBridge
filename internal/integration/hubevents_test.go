@@ -210,6 +210,46 @@ func TestDeviceEventsAreKept(t *testing.T) {
 	}
 }
 
+// TestReplacedComesBeforeOffline: a machine whose place is taken while it is
+// connected goes offline because of that, and the list says so in this order.
+// Its hub counts all the while, and nothing of the device is read unguarded
+// (which only a run with -race can tell).
+func TestReplacedComesBeforeOffline(t *testing.T) {
+	r := hubStage(t, nil)
+	alice := browser()
+	r.signIn(alice, 2001, "alice", "")
+	key := r.newKey(alice, "enroll")
+	home, e := r.device(key, "home", false)
+	must(t, e)
+	id := home.State.Device.ID
+	r.run(home)
+	path := "/api/v1/devices/" + id + "/events"
+	eventually(t, func() bool { return kinds(r.happened(alice, path)) == "enrolled online" })
+	stop, counted := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(counted)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				r.hub.Mu.Lock()
+				r.hub.Devices[id].Platform, r.hub.Devices[id].Version = "test", version.Current
+				r.hub.Mu.Unlock()
+			}
+		}
+	}()
+	_, e = r.newcomer(key, filepath.Join(r.root, "second"), "home", true)
+	close(stop)
+	<-counted
+	must(t, e)
+	var list []eventSeen
+	eventually(t, func() bool { list = r.happened(alice, path); return len(list) >= 4 })
+	if got := codes(list); got != "enrolled.new\nonline\nreplaced\noffline.cut" {
+		t.Fatalf("应当先记下被顶替，再记下因此断开：\n%s", got)
+	}
+}
+
 // TestAccountSeesItsEvents: an account finds everything that is kept of it in
 // one list, also of a device it removed and does not know the number of any
 // more, and what concerned the account alone. Nobody finds anything of
