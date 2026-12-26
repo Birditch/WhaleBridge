@@ -23,7 +23,7 @@ type entrance struct {
 	agent string // the browser, as it calls itself
 }
 
-type signins struct {
+type logins struct {
 	first, latest entrance
 	count         int64
 }
@@ -68,48 +68,48 @@ func githubFactsOf(created, email, page string) (g githubFacts) {
 }
 
 // next is the sign-ins with one more. The first one stays.
-func (s signins) next(in entrance) signins {
+func (s logins) next(in entrance) logins {
 	if s.count == 0 {
 		s.first = in
 	}
-	return signins{s.first, in, s.count + 1}
+	return logins{s.first, in, s.count + 1}
 }
 
-const keepSignins = `INSERT INTO wb_signins (uid, first_at, first_from, first_agent, latest_at, latest_from, latest_agent, count, joined, email, page)
+const keepLogins = `INSERT INTO wb_logins (uid, first_at, first_from, first_agent, latest_at, latest_from, latest_agent, count, joined, email, page)
  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
  ON CONFLICT (uid) DO UPDATE SET latest_at = excluded.latest_at, latest_from = excluded.latest_from, latest_agent = excluded.latest_agent,
  count = excluded.count, joined = excluded.joined, email = excluded.email, page = excluded.page`
 
-func (s signins) values(uid int64, g githubFacts) []any {
+func (s logins) values(uid int64, g githubFacts) []any {
 	return []any{uid, s.first.at, s.first.from, s.first.agent, s.latest.at, s.latest.from, s.latest.agent, s.count, g.joined, g.email, g.page}
 }
 
-func (h *Hub) restoreSignins() error {
+func (h *Hub) restoreLogins() error {
 	return h.Store.rows(func(r *sql.Rows) error {
 		var uid int64
-		var s signins
+		var s logins
 		var g githubFacts
 		if e := r.Scan(&uid, &s.first.at, &s.first.from, &s.first.agent, &s.latest.at, &s.latest.from, &s.latest.agent, &s.count, &g.joined, &g.email, &g.page); e != nil {
 			return e
 		}
 		if u := h.Users[uid]; u != nil {
-			u.signins, u.github = s, g
+			u.logins, u.github = s, g
 		}
 		return nil
-	}, "SELECT uid, first_at, first_from, first_agent, latest_at, latest_from, latest_agent, count, joined, email, page FROM wb_signins")
+	}, "SELECT uid, first_at, first_from, first_agent, latest_at, latest_from, latest_agent, count, joined, email, page FROM wb_logins")
 }
 
 // origins adds to what is shown of an account how it signed in and what
 // GitHub says of it: null while it has not signed in since this is kept.
 func (u *hubUser) origins(v map[string]any) map[string]any {
-	v["signins"], v["github"] = nil, nil
-	if u.signins.count == 0 {
+	v["logins"], v["github"] = nil, nil
+	if u.logins.count == 0 {
 		return v
 	}
 	view := func(in entrance) map[string]any {
 		return map[string]any{"at": tunnel.Stamp(time.Unix(in.at, 0)), "origin": in.from, "agent": in.agent}
 	}
-	v["signins"] = map[string]any{"first": view(u.signins.first), "latest": view(u.signins.latest), "count": u.signins.count}
+	v["logins"] = map[string]any{"first": view(u.logins.first), "latest": view(u.logins.latest), "count": u.logins.count}
 	facts := map[string]any{"created": nil, "email": nil, "profile": nil}
 	if u.github.joined != 0 {
 		facts["created"] = tunnel.Stamp(time.Unix(u.github.joined, 0))

@@ -28,9 +28,9 @@ type entranceSeen struct {
 
 // personSeen is what the API shows of how somebody signs in.
 type personSeen struct {
-	ID      int64
-	Login   string
-	Signins *struct {
+	ID     int64
+	Login  string
+	Logins *struct {
 		First, Latest entranceSeen
 		Count         int
 	}
@@ -40,9 +40,9 @@ type personSeen struct {
 	}
 }
 
-// TestSigninsAreKept: the first sign-in stays beside the latest, and of what
+// TestLoginsAreKept: the first sign-in stays beside the latest, and of what
 // GitHub says of an account only three things are kept.
-func TestSigninsAreKept(t *testing.T) {
+func TestLoginsAreKept(t *testing.T) {
 	r := hubStage(t, func(c *hub.Config) { c.ProxyHeader, c.Proxies = "X-Forwarded-For", []string{"127.0.0.1/32"} })
 	says := func(v map[string]any) {
 		r.mu.Lock()
@@ -63,16 +63,16 @@ func TestSigninsAreKept(t *testing.T) {
 		return p
 	}
 	p := me(alice)
-	if p.Signins == nil || p.Signins.Count != 1 || p.Signins.First != p.Signins.Latest || p.Signins.First.Origin != "198.51.100.7" || time.Since(p.Signins.First.At) > time.Minute {
-		t.Fatalf("第一次登录没有记对：%+v", p.Signins)
+	if p.Logins == nil || p.Logins.Count != 1 || p.Logins.First != p.Logins.Latest || p.Logins.First.Origin != "198.51.100.7" || time.Since(p.Logins.First.At) > time.Minute {
+		t.Fatalf("第一次登录没有记对：%+v", p.Logins)
 	}
-	if agent := []rune(p.Signins.First.Agent); len(agent) != 200 || !strings.HasPrefix(string(agent), "Mozilla/5.0 (Macintosh) 第一个x") {
+	if agent := []rune(p.Logins.First.Agent); len(agent) != 200 || !strings.HasPrefix(string(agent), "Mozilla/5.0 (Macintosh) 第一个x") {
 		t.Fatalf("浏览器应当截到 200 个字：%d %s", len(agent), string(agent))
 	}
 	if g := p.Github; g == nil || g.Created == nil || g.Created.Year() != 2011 || g.Email == nil || *g.Email != "alice@example.com" || g.Profile == nil || *g.Profile != "https://github.com/alice" {
 		t.Fatalf("GitHub 的三项没有记对：%+v", p.Github)
 	}
-	first := p.Signins.First
+	first := p.Logins.First
 
 	// The second time from elsewhere, with a browser that calls itself
 	// something no database takes. The address is no longer shown there, and
@@ -83,8 +83,8 @@ func TestSigninsAreKept(t *testing.T) {
 	r.signIn(again, 2001, "alice", "")
 	check := func(when string, p personSeen) {
 		t.Helper()
-		if p.Signins == nil || p.Signins.Count != 2 || p.Signins.First != first || p.Signins.Latest.Origin != "2001:db8::9" || p.Signins.Latest.Agent != "坏的浏览器" {
-			t.Fatalf("%s：最初的应当不变，最近的应当是第二次：%+v", when, p.Signins)
+		if p.Logins == nil || p.Logins.Count != 2 || p.Logins.First != first || p.Logins.Latest.Origin != "2001:db8::9" || p.Logins.Latest.Agent != "坏的浏览器" {
+			t.Fatalf("%s：最初的应当不变，最近的应当是第二次：%+v", when, p.Logins)
 		}
 		if p.Github == nil || p.Github.Created != nil || p.Github.Email != nil || p.Github.Profile != nil {
 			t.Fatalf("%s：GitHub 不再给出的、不像样的都不应留着：%+v", when, p.Github)
@@ -120,38 +120,38 @@ func TestSigninsAreKept(t *testing.T) {
 	}
 	// A program with an API key is not told where the person was.
 	var bare map[string]json.RawMessage
-	if code := r.do(r.newKey(alice, "read"), "GET", "/api/v1/me", nil, &bare); code != 200 || bare["login"] == nil || bare["signins"] != nil || bare["github"] != nil {
+	if code := r.do(r.newKey(alice, "read"), "GET", "/api/v1/me", nil, &bare); code != 200 || bare["login"] == nil || bare["logins"] != nil || bare["github"] != nil {
 		t.Fatalf("API 密钥不应看到登录的来源和邮箱：%d %v", code, bare)
 	}
 
 	// Nothing else of what GitHub said is anywhere in the tables.
-	for _, table := range []string{"wb_users", "wb_signins", "wb_audit"} {
+	for _, table := range []string{"wb_users", "wb_logins", "wb_audit"} {
 		var n int
 		must(t, r.hub.Store.Row([]any{&n}, "SELECT COUNT(*) FROM "+table+" WHERE "+map[string]string{
-			"wb_users":   "name LIKE '%不该留下%' OR avatar LIKE '%secret%'",
-			"wb_signins": "email LIKE '%secret%' OR page LIKE '%secret%' OR latest_agent LIKE '%不该留下%'",
-			"wb_audit":   "subject LIKE '%不该留下%' OR subject LIKE '%example.com%'"}[table]))
+			"wb_users":  "name LIKE '%不该留下%' OR avatar LIKE '%secret%'",
+			"wb_logins": "email LIKE '%secret%' OR page LIKE '%secret%' OR latest_agent LIKE '%不该留下%'",
+			"wb_audit":  "subject LIKE '%不该留下%' OR subject LIKE '%example.com%'"}[table]))
 		if n != 0 {
 			t.Fatalf("%s 里有不该留下的东西", table)
 		}
 	}
 }
 
-// TestAccountsOfBeforeHaveNoSignins: an account from before this was kept is
+// TestAccountsOfBeforeHaveNoLogins: an account from before this was kept is
 // shown without it, and its next sign-in is the first that is known.
-func TestAccountsOfBeforeHaveNoSignins(t *testing.T) {
+func TestAccountsOfBeforeHaveNoLogins(t *testing.T) {
 	r := hubStage(t, nil)
 	alice := browser()
 	r.signIn(alice, 2001, "alice", "")
-	must(t, r.hub.Store.Exec("DELETE FROM wb_signins"))
+	must(t, r.hub.Store.Exec("DELETE FROM wb_logins"))
 	r.restart(nil)
 	var p personSeen
-	if code := r.do(alice, "GET", "/api/v1/me", nil, &p); code != 200 || p.Signins != nil || p.Github != nil {
+	if code := r.do(alice, "GET", "/api/v1/me", nil, &p); code != 200 || p.Logins != nil || p.Github != nil {
 		t.Fatalf("没有记录的账号应当是空的：%d %+v", code, p)
 	}
 	r.signIn(alice, 2001, "alice", "")
-	if code := r.do(alice, "GET", "/api/v1/me", nil, &p); code != 200 || p.Signins == nil || p.Signins.Count != 1 {
-		t.Fatalf("下一次登录应当开始记：%d %+v", code, p.Signins)
+	if code := r.do(alice, "GET", "/api/v1/me", nil, &p); code != 200 || p.Logins == nil || p.Logins.Count != 1 {
+		t.Fatalf("下一次登录应当开始记：%d %+v", code, p.Logins)
 	}
 }
 

@@ -5,7 +5,6 @@ import (
 	"context"
 	"fmt"
 	"math"
-	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -345,7 +344,7 @@ func TestTrafficIsShownToWhomItConcerns(t *testing.T) {
 			t.Fatalf("%s看全站流量应当返回 %d，得到 %d", name, want, code)
 		}
 	}
-	if code := r.do((*http.Client)(browser()), "GET", "/api/v1/traffic", nil, nil); code != 401 {
+	if code := r.do(browser(), "GET", "/api/v1/traffic", nil, nil); code != 401 {
 		t.Fatalf("没有登录时应当返回 401，得到 %d", code)
 	}
 }
@@ -496,7 +495,7 @@ func TestDirectBytesAreReported(t *testing.T) {
 	}
 	// Paused and resumed: another engine, and the same count.
 	k.Fleet.Apply(home.State.Services, map[string]bool{id: true})
-	was = moved("暂停之后", size)
+	moved("暂停之后", size)
 	k.Fleet.Apply(home.State.Services, nil)
 	eventually(t, func() bool { return directNow(way)() && call(local, payload) == nil })
 	moved("恢复之后", 2*size)

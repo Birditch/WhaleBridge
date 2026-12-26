@@ -33,7 +33,7 @@
 //	http.go        one request: who is asking, what they may do, the headers of every answer
 //	meter.go       counting requests per origin
 //	oauth.go       signing in with GitHub, sessions
-//	signins.go     what is kept of how a person signs in
+//	logins.go      what is kept of how a person signs in
 //	keys.go        API keys
 //	signin.go      a device signing in through somebody's browser
 //	deviceapi.go   the API a device uses with its own key

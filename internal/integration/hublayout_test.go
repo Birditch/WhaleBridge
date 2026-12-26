@@ -138,7 +138,7 @@ func TestStartsOnADatabaseOfBefore(t *testing.T) {
 	// The person is still signed in, the computer is still let in, and what
 	// they had is there.
 	var me personSeen
-	if code := r.do(alice, "GET", "/api/v1/me", nil, &me); code != 200 || me.Login != "alice" || me.Signins != nil || me.Github != nil {
+	if code := r.do(alice, "GET", "/api/v1/me", nil, &me); code != 200 || me.Login != "alice" || me.Logins != nil || me.Github != nil {
 		t.Fatalf("账号应当还在，登录情况还不知道：%d %+v", code, me)
 	}
 	var list struct {

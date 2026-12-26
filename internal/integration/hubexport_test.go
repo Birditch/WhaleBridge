@@ -110,7 +110,7 @@ func TestExportHoldsEverythingButSecrets(t *testing.T) {
 	}
 	var v exportSeen
 	must(t, json.Unmarshal(raw, &v))
-	if a := v.Account; a.Login != "alice" || a.Signins == nil || a.Github == nil || a.Bytes != 777 || a.Note != "常客" || a.Plan == nil || a.Plan.ID != "plus" || a.Limits.Devices != 3 || a.Packs == nil {
+	if a := v.Account; a.Login != "alice" || a.Logins == nil || a.Github == nil || a.Bytes != 777 || a.Note != "常客" || a.Plan == nil || a.Plan.ID != "plus" || a.Limits.Devices != 3 || a.Packs == nil {
 		t.Fatalf("账号的情况不全：%+v", a)
 	}
 	if len(v.Orders) != 1 || v.Orders[0].ID != id || v.Orders[0].Status != "paid" || v.Orders[0].Trade != "T"+id {

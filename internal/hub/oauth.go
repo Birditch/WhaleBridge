@@ -147,9 +147,9 @@ func (h *Hub) callback(w http.ResponseWriter, r *http.Request) {
 		back("denied")
 		return
 	}
-	created, trail := now, signins{}
+	created, trail := now, logins{}
 	if known != nil {
-		created, trail = known.Created, known.signins
+		created, trail = known.Created, known.logins
 	}
 	trail = trail.next(entrance{sighting{now.Unix(), from}, agentOf(r)})
 	var priorSession string
@@ -163,7 +163,7 @@ func (h *Hub) callback(w http.ResponseWriter, r *http.Request) {
 			account.ID, account.Login, account.Name, account.Avatar, created.Unix(), now.Unix()); e != nil {
 			return e
 		}
-		if e := run(keepSignins, trail.values(account.ID, account.github)...); e != nil {
+		if e := run(keepLogins, trail.values(account.ID, account.github)...); e != nil {
 			return e
 		}
 		if priorSession != "" {
@@ -183,7 +183,7 @@ func (h *Hub) callback(w http.ResponseWriter, r *http.Request) {
 			h.Users[account.ID] = known
 		}
 		known.Login, known.Name, known.Avatar, known.Seen = account.Login, account.Name, account.Avatar, now
-		known.signins, known.github = trail, account.github
+		known.logins, known.github = trail, account.github
 		h.Mu.Unlock()
 	}
 	h.Wmu.Unlock()

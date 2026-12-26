@@ -407,7 +407,7 @@ DELETE FROM wb_audit WHERE at < (extract(epoch from now() - interval '90 days') 
 
 `wb_audit` 和 `wb_events` 只被追加、读取和按时间删除，运行中手工清理是安全的。
 
-除了这两张表，来源 IP 还在两个地方：`wb_facts` 里每台设备登记时和最近一次查询的地址，移除设备时删掉；`wb_signins` 里每个账号第一次和最近一次网页登录的地址，账号在就在。
+除了这两张表，来源 IP 还在两个地方：`wb_facts` 里每台设备登记时和最近一次查询的地址，移除设备时删掉；`wb_logins` 里每个账号第一次和最近一次网页登录的地址，账号在就在。
 
 ## 健康检查与指标
 
@@ -978,7 +978,7 @@ sudo /opt/whalebridge/deploy-hub.sh --rollback
 
 - 只能回到**上一次**部署，镜像和下载文件一起换回。再执行一次会换回来。
 - 退回 0.5.0 或更早的版本之前，**先把 `hub.yaml` 里的 `billing` 一节拿掉**：旧程序不认识这个键，见到它不肯启动。数据库不用动：套餐、流量包和订单在另外三张表里（`wb_accounts`、`wb_packs`、`wb_orders`），旧程序不看它们，照常启动；这期间所有账号都按 `hub.yaml` 的 `limits` 算，流量包不计。再升回来时，套餐、流量包和订单都还在。这条路在 SQLite 上用发布的 0.5.0 程序试过，PostgreSQL 上没有。
-- 流量明细、设备的情况、设备事件和登录的情况也是这样：它们在另外六张表里（`wb_traffic_hours`、`wb_traffic_days`、`wb_direct`、`wb_facts`、`wb_events`、`wb_signins`），原有的表一列都没有动，旧程序不看它们，照常启动。退回去的那段时间不记，再升回来时以前记的还在，从那时起接着记。只是旧程序也不会清理它们，长期停在旧版本上又在意里面的来源 IP 时，可以整张删掉，新程序启动时会重建空的。在 SQLite 上用加这些表之前的程序试过一个来回，PostgreSQL 上没有。
+- 流量明细、设备的情况、设备事件和登录的情况也是这样：它们在另外六张表里（`wb_traffic_hours`、`wb_traffic_days`、`wb_direct`、`wb_facts`、`wb_events`、`wb_logins`），原有的表一列都没有动，旧程序不看它们，照常启动。退回去的那段时间不记，再升回来时以前记的还在，从那时起接着记。只是旧程序也不会清理它们，长期停在旧版本上又在意里面的来源 IP 时，可以整张删掉，新程序启动时会重建空的。在 SQLite 上用加这些表之前的程序试过一个来回，PostgreSQL 上没有。
 - 更早的镜像还在本机时，可以手工把 `.env` 的 `WB_IMAGE` 改成它再 `docker compose up -d`，下载文件自己对应处理。
 
 从 0.4 退回 0.3，旧程序见到更高的 `schema` 会拒绝启动，要先把它改回去：
