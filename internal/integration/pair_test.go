@@ -403,6 +403,39 @@ func TestPairShowsTheQRCode(t *testing.T) {
 	}
 }
 
+// When Orca makes no link, the person reads what Orca says about it and not a
+// guess of this program's.
+func TestPairSaysWhyThereIsNoLink(t *testing.T) {
+	d, _ := pairDesk(t)
+	for _, c := range []struct {
+		what   string
+		status int
+		want   string
+	}{
+		{envelope(map[string]any{"available": false, "reason": "network_exposure_failed", "guidance": "Could not listen on the network.\nRestart Orca \x1b[2Jand retry."}), 1, "它说的原因是：Could not listen on the network. Restart Orca [2Jand retry.\n"},
+		{envelope(map[string]any{"available": false, "reason": "network_exposure_failed", "pairingUrl": pairLink}), 0, "它说的原因是：network_exposure_failed\n"},
+		{`{"id":"local","ok":false,"error":{"code":"runtime_unavailable","message":"Could not reach Orca."}}`, 1, "它说的原因是：Could not reach Orca.\n"},
+		{`{"ok":false,"error":{"code":"runtime_unavailable"},"_meta":{}}`, 1, "它说的原因是：runtime_unavailable\n"},
+		{`{"ok":false,"error":"broken"}`, 1, "请确认 Orca 已经打开"},
+		{`{"ok":true,"result":{}}`, 0, "请确认 Orca 已经打开"},
+	} {
+		called := d.orcaSays(c.what, c.status)
+		code, out, said := typed(t, "pair")
+		if code != exit.Failed || !strings.HasPrefix(said, "Orca 没有生成链接。") || !strings.Contains(said, c.want) || strings.Count(called(), "pair\n") != 1 {
+			t.Fatalf("Orca 回答 %s 时应当说明 %q：%d %q", c.what, c.want, code, said)
+		}
+		if strings.Contains(out, "orca://") || strings.Contains(out, "{") || strings.ContainsAny(said, "\x1b{") {
+			t.Fatalf("没有链接时不应显示链接或 Orca 的原始输出：%q %q", out, said)
+		}
+	}
+	// A link Orca did make is not kept from the person, and neither is that
+	// Orca ended badly.
+	d.orcaSays(envelope(map[string]any{"available": true, "pairingUrl": pairLink}), 1)
+	if code, out, said := typed(t, "pair"); code != exit.Failed || !strings.Contains(out, "\n"+pairLink+"\n") || !strings.Contains(said, "结束时报告了错误") {
+		t.Fatalf("有链接但 Orca 以失败结束时两样都应当说：%d %q %q", code, out, said)
+	}
+}
+
 // An Orca that does not know --json answers in its own words. They are passed
 // on without the browser link, and Orca is not run a second time for it.
 func TestPairWithAnOrcaThatHasNoJSON(t *testing.T) {

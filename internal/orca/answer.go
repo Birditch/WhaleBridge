@@ -26,6 +26,8 @@ type offer struct {
 	Link      string `json:"pairingUrl"`
 	Endpoint  string `json:"endpoint"` // where the link leads
 	QR        string `json:"qr"`
+	Guidance  string `json:"guidance"` // why there is no link, and what to do about it
+	Reason    string `json:"reason"`   // the same in one word
 }
 
 // read takes Orca's answer out of what it printed. It reports false when
@@ -33,9 +35,12 @@ type offer struct {
 // unexpected kind counts as missing.
 func read(printed []byte) (o offer, ok bool) {
 	var a struct {
-		OK     *bool           `json:"ok"`
-		Result *offer          `json:"result"`
-		Error  json.RawMessage `json:"error"`
+		OK     *bool  `json:"ok"`
+		Result *offer `json:"result"`
+		Error  *struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
 		offer
 	}
 	start := bytes.IndexByte(printed, '{')
@@ -50,7 +55,10 @@ func read(printed []byte) (o offer, ok bool) {
 		o = *a.Result
 	}
 	known := a.OK != nil || a.Result != nil || a.Error != nil || o.Available != nil || o.Link != ""
-	if a.OK != nil && !*a.OK || o.Available != nil && !*o.Available {
+	if a.Error != nil {
+		o.Guidance, o.Reason = a.Error.Message, a.Error.Code
+	}
+	if a.Error != nil || a.OK != nil && !*a.OK || o.Available != nil && !*o.Available {
 		o.Link = ""
 	}
 	return o, known
@@ -66,6 +74,12 @@ func tell(printed []byte, address string, mobile, failed bool) error {
 	}
 	link := single(o.Link)
 	if link == "" {
+		// Orca knows best what is wrong. Its words may run over several lines.
+		for _, why := range []string{o.Guidance, o.Reason} {
+			if why = platform.Plain(strings.Join(strings.Fields(why), " ")); why != "" {
+				return fmt.Errorf("Orca 没有生成链接。它说的原因是：%s", why) //nolint:staticcheck // ST1005: the sentence begins with the name of a product
+			}
+		}
 		return errNoLink
 	}
 	if mobile || o.Scope == "mobile" {
