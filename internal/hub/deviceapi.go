@@ -26,6 +26,7 @@ import (
 type deviceCall struct {
 	*hubCall
 	device string // the id of the device that signed the request
+	asked  string // the address of the hub the request was signed for: its own, or one it had before
 	owner  *hubUser
 	body   []byte
 	cert   *x509.Certificate
@@ -105,9 +106,14 @@ func (h *Hub) signed(f func(*deviceCall)) http.HandlerFunc {
 		// another hub is of no use here. A computer that logged in before
 		// this hub moved still names the address it had then.
 		pub, ok := cert.PublicKey.(ed25519.PublicKey)
-		if ok = ok && slices.ContainsFunc(cfg.origins(), func(origin string) bool {
-			return ed25519.Verify(pub, hubapi.MachineMessage(origin, r.Method, r.URL.Path, at, nonce, body), sig)
-		}); !ok {
+		asked := ""
+		for _, origin := range cfg.origins() {
+			if ok && ed25519.Verify(pub, hubapi.MachineMessage(origin, r.Method, r.URL.Path, at, nonce, body), sig) {
+				asked = origin
+				break
+			}
+		}
+		if asked == "" {
 			c.fail(errUnproven)
 			return
 		}
@@ -170,7 +176,7 @@ func (h *Hub) signed(f func(*deviceCall)) http.HandlerFunc {
 			return
 		}
 		c.user = &owner
-		f(&deviceCall{hubCall: c, device: name, owner: &owner, body: body, cert: cert})
+		f(&deviceCall{hubCall: c, device: name, asked: asked, owner: &owner, body: body, cert: cert})
 	}
 }
 
@@ -187,16 +193,34 @@ func (m *deviceCall) decode(v any) bool {
 	return true
 }
 
+// homed gives a service the address the calling computer knows it by. One
+// that logged in before the hub moved asks at the address the hub had then,
+// and takes an address for the hub's only when it is under that one: it is
+// answered with those, which lead to the same services for as long as the
+// hub lists that address. Once it has gone after the hub it asks at the new
+// address and is given the new ones.
+func (m *deviceCall) homed(v *serviceCopy) {
+	if m.asked == m.cfg.Origin {
+		return
+	}
+	v.address = m.cfg.addressAt(m.asked, &v.Service)
+}
+
 // snapshot copies the calling device as it stands now.
 func (m *deviceCall) snapshot() (deviceCopy, bool) {
 	h, g := m.h, m.h.svc.Engine()
 	h.Mu.RLock()
-	defer h.Mu.RUnlock()
 	d := h.Devices[m.device]
 	if d == nil {
+		h.Mu.RUnlock()
 		return deviceCopy{}, false
 	}
-	return h.copyDevice(g, d), true
+	cp := h.copyDevice(g, d)
+	h.Mu.RUnlock()
+	for i := range cp.services {
+		m.homed(&cp.services[i])
+	}
+	return cp, true
 }
 
 // status tells a device what the hub knows about it and about what it offers.
@@ -377,6 +401,9 @@ func (m *deviceCall) devices() {
 	sortDevices(list)
 	views := []any{}
 	for i := range list {
+		for j := range list[i].services {
+			m.homed(&list[i].services[j])
+		}
 		v := list[i].view(false, list[i].ID == m.device)
 		v["self"] = list[i].ID == m.device
 		views = append(views, v)
@@ -419,6 +446,7 @@ func (m *deviceCall) service(id string, status int) {
 		m.fail(refusal(404, "not_found", "找不到这个服务。"))
 		return
 	}
+	m.homed(&cp)
 	m.json(status, cp.view(cp.Device == m.device))
 }
 
@@ -544,6 +572,7 @@ func (m *deviceCall) resolve() {
 		m.fail(refusal(409, "upgrade_required", "“"+cp.device+"/"+cp.Name+"”是 UDP 服务，这台电脑上的 whale 还不会连接它。请先运行 whale update。"))
 		return
 	}
+	m.homed(&cp)
 	view := cp.view(cp.Device == m.device)
 	view["route"], view["server"] = cp.ID, m.cfg.Relay
 	m.json(200, view)

@@ -20,6 +20,7 @@ import (
 
 	"whalebridge/internal/agent"
 	"whalebridge/internal/hub"
+	"whalebridge/internal/orca"
 	"whalebridge/internal/platform"
 )
 
@@ -298,6 +299,84 @@ func TestComputerStaysWhenTheNewAddressIsNotItsHub(t *testing.T) {
 	}
 	if now, e := agent.ReadState(m.Dir); e != nil || now.Hub != other.URL || k.Machine.Hub.Base != other.URL {
 		t.Fatalf("新地址认这台电脑时应当跟过去：%v %+v", e, now)
+	}
+}
+
+// under is the address of a service's link under another of the hub's
+// addresses.
+func under(origin, address string) string {
+	return "ws://" + strings.TrimPrefix(origin, "http://") + address[strings.LastIndex(address, "/t/"):]
+}
+
+// A computer is told the addresses of its services under the address it
+// knows the hub by. One that logged in before the hub moved asks at the old
+// address, and a program from before the move hands Orca nothing that is not
+// under it: it is answered with those. Asked at the new address the hub
+// gives the new ones. Both lead to the service for as long as the old
+// address is listed.
+func TestServiceAddressesAreUnderTheAddressAskedAt(t *testing.T) {
+	r := hubStage(t, nil)
+	target := newWebTarget(t)
+	r.target = target.l.Addr().String()
+	alice := browser()
+	r.signIn(alice, 2001, "alice", "")
+	m, s := r.linked(r.newKey(alice), "mini")
+	before, after := r.base, r.elsewhere()
+	if s.Address != under(before, s.Address) {
+		t.Fatalf("搬家之前的地址应当在门户自己的地址下面：%s", s.Address)
+	}
+
+	r.moved(after, before)
+	r.ready(m, "orca")
+	there := *m
+	there.Hub = &agent.Portal{Base: after, Client: m.Hub.Client}
+	ctx := context.Background()
+	address := s.Address
+	for i, c := range []struct {
+		who          *agent.Machine
+		asked, apart string
+	}{{m, before, after}, {&there, after, before}} {
+		mine, other := under(c.asked, address), under(c.apart, address)
+		v := r.seen(c.who)
+		if v.Hub != after || len(v.Device.Services) != 1 || v.Device.Services[0].Address != mine || !orca.OwnAddress(c.asked, mine) || orca.OwnAddress(c.asked, other) {
+			t.Fatalf("在 %s 上问，服务的地址应当在这个地址下面，门户现在的地址照样说：%+v", c.asked, v)
+		}
+		// Every answer that carries the address says the same.
+		for path, ask := range map[string]any{
+			"/api/v1/device/devices":      nil,
+			"/api/v1/device/resolve":      map[string]any{"service": s.ID},
+			"/api/v1/device/service/edit": map[string]any{"service": s.ID, "paused": false},
+			"/api/v1/device/rename":       map[string]any{"name": []string{"mini-a", "mini-b"}[i]},
+		} {
+			var told map[string]any
+			must(t, c.who.Call(ctx, path, ask, &told))
+			if text := jsonText(told); !strings.Contains(text, mine) || strings.Contains(text, other) {
+				t.Fatalf("在 %s 上问 %s，地址应当在这个地址下面：%s", c.asked, path, text)
+			}
+		}
+		// And it is an address that works.
+		conn, br, status := r.open(mine, "/pair")
+		if status != "HTTP/1.1 101 Switching Protocols" {
+			t.Fatalf("%s 应当连得上服务：%q", c.asked, status)
+		}
+		expectEcho(t, conn, br, "", "early")
+		expectEcho(t, conn, br, "ping", "ping")
+		conn.Close()
+	}
+	// The owner in the browser, who is at the new address, sees the new one.
+	r.base = after
+	r.signIn(alice, 2001, "alice", "")
+	if got, code := r.serviceOf(alice, s.ID); code != 200 || got.Address != under(after, address) {
+		t.Fatalf("控制台里显示的应当是新地址下面的：%d %+v", code, got)
+	}
+	// A new address for the service is told the same way.
+	var fresh agent.ServiceSeen
+	must(t, m.Call(ctx, "/api/v1/device/service/address", map[string]any{"service": s.ID}, &fresh))
+	if fresh.Address == address || fresh.Address != under(before, fresh.Address) || !orca.OwnAddress(before, fresh.Address) {
+		t.Fatalf("在老地址上换的新地址也应当在老地址下面：%+v", fresh)
+	}
+	if v := r.seen(&there); v.Device.Services[0].Address != under(after, fresh.Address) {
+		t.Fatalf("同一个新地址，在新地址上问应当在新地址下面：%+v", v.Device.Services[0])
 	}
 }
 

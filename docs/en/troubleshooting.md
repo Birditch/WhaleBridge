@@ -211,6 +211,20 @@ When a device has been offline for more than 30 seconds, new connections get 503
 | 服务 … 是另一台设备提供的，只有那台设备自己能改动它。… (Service … is provided by another device, and only that device itself can change it. …) | Run it on that device, or pause, rename or remove it in the console |
 | 注意：后台服务没有在运行，这个服务现在还接不上。运行 whale start (Note: the background service is not running, so this service cannot be connected yet. Run whale start) | Do as it says |
 
+### `whale pair` says the address is not this hub's
+
+`门户给出的地址不是 … 上的鲸桥地址，没有交给 Orca` (the address the hub gave is not a WhaleBridge address on …, and was not handed to Orca): the hub has moved to another domain, this computer still remembers the old address, and the hub gave an address under the new domain. A hub of 0.6.0 does this; from 0.6.1 on the hub answers under the address the computer asked at. The official hub has moved to `https://whalebridge.dev`.
+
+On this computer:
+
+```sh
+whale update      # 0.5.0 and earlier do not follow the hub to its new address; update first
+whale restart     # the background service asks the hub when it starts, learns the new address and moves there
+whale pair
+```
+
+Once `whale status` shows the service's address under the new domain, the computer has moved. You can also tell it the new address directly: `whale login --hub https://whalebridge.dev`; the enrolment and the services stay as they are.
+
 ## The background service does not start
 
 Run `whale start` first. It installs the service if it is not installed and starts it if it is not running; on macOS it also turns a disabled login item on again.

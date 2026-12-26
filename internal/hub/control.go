@@ -3,6 +3,8 @@ package hub
 import (
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"time"
 
 	"whalebridge/internal/tunnel"
@@ -164,15 +166,17 @@ func (h *Hub) Settle(g *tunnel.Engine, final bool) {
 	if g == nil {
 		return
 	}
-	now := time.Now().UTC()
-	cfg, at := h.Cfg.Load(), now
 	var closing []int64 // accounts that have just used up their month
 	type glimpse struct {
 		id, platform, version string
 	}
 	var online []glimpse
 	h.Mu.Lock()
-	period := h.turn(now)
+	// Read with the lock held, as everybody who counts does: a clock read
+	// before waiting for it could be of the month before.
+	now, cfg := time.Now().UTC(), h.Cfg.Load()
+	at := now
+	h.turn(now)
 	for _, t := range g.Tunnels() {
 		now, mark := counters(t), h.marks[t]
 		if now != mark {
@@ -224,22 +228,6 @@ func (h *Hub) Settle(g *tunnel.Engine, final bool) {
 		}
 	}
 	h.noteQuotas()
-	pending := map[string]hubCount{}
-	for route := range h.dirty {
-		pending[route] = h.totals[route]
-	}
-	used := map[int64]int64{}
-	for uid := range h.Owed {
-		used[uid] = h.Usage[uid]
-	}
-	drawn := map[string]int64{}
-	for _, list := range h.packs {
-		for _, p := range list {
-			if h.spent[p.ID] {
-				drawn[p.ID] = p.Used
-			}
-		}
-	}
 	shut := map[string]bool{}
 	for _, uid := range closing {
 		for _, s := range h.Services {
@@ -249,61 +237,105 @@ func (h *Hub) Settle(g *tunnel.Engine, final bool) {
 		}
 	}
 	h.Mu.Unlock()
-	for route, c := range pending {
-		if h.Store.Exec(`INSERT INTO wb_totals (route, up, down, streams) VALUES (?, ?, ?, ?)
- ON CONFLICT (route) DO UPDATE SET up = excluded.up, down = excluded.down, streams = excluded.streams`, route, c.up, c.down, c.streams) != nil {
-			continue // stays dirty and is written with the next round
-		}
-		h.Mu.Lock()
-		if h.totals[route] == c {
-			delete(h.dirty, route)
-		}
-		h.Mu.Unlock()
-	}
-	for uid, n := range used {
-		if h.Store.Exec(`INSERT INTO wb_usage (uid, period, bytes) VALUES (?, ?, ?)
- ON CONFLICT (uid, period) DO UPDATE SET bytes = excluded.bytes`, uid, period, n) != nil {
-			continue
-		}
-		h.Mu.Lock()
-		if h.Period == period && h.Usage[uid] == n {
-			delete(h.Owed, uid)
-		}
-		h.Mu.Unlock()
-	}
-	for id, n := range drawn {
-		if h.Store.Exec("UPDATE wb_packs SET used = ? WHERE id = ?", n, id) != nil {
-			continue // stays marked and is written with the next round
-		}
-		h.Mu.Lock()
-		delete(h.spent, id)
-		h.Mu.Unlock()
-	}
-	h.keepTraffic(now)
-	h.keepFacts()
-	h.keepEvents()
-	for _, d := range online {
-		// When a device was last seen is for display. A round that misses it
-		// is made up for by the next.
-		_ = h.Store.Exec("UPDATE wb_devices SET seen = ?, platform = ?, version = ? WHERE id = ?", now.Unix(), d.platform, d.version, d.id)
-	}
-	// Also after a reload, when the engine that is gone was the one to reach the
-	// limit: the one in its place already has streams.
+	// Before anything is written down: no limit waits for the database. Also
+	// after a reload, when the engine that is gone was the one to reach it:
+	// the one in its place already has streams.
 	if len(shut) > 0 {
 		h.cut(func(route, _ string) bool { return shut[route] })
 		if h.svc != nil {
 			h.svc.Journal.Add("warn", "", "", "quota_reached", fmt.Sprintf("有 %d 个账号用完了本月的流量额度：它们的服务到下个月之前不再转发，设备的登记保留", len(closing)))
 		}
 	}
+	r := h.writeDown(now)
+	for _, d := range online {
+		// When a device was last seen is for display. A round that misses it
+		// is made up for by the next.
+		_ = r.Exec("UPDATE wb_devices SET seen = ?, platform = ?, version = ? WHERE id = ?", now.Unix(), d.platform, d.version, d.id)
+	}
 }
 
-// turn begins a new month's count when one has begun, and returns the month it
-// is. The caller holds mu.
-func (h *Hub) turn(now time.Time) string {
-	if period := now.UTC().Format("2006-01"); period != h.Period {
+// writeDown writes down all that is owed to the database: totals, use, packs,
+// traffic over time, facts and events. What cannot be written stays owed. It
+// returns the round this was, for what else belongs to it.
+func (h *Hub) writeDown(now time.Time) *round {
+	// One at a time: an older value must not overwrite a newer one.
+	h.booking.Lock()
+	defer h.booking.Unlock()
+	r := h.Store.round()
+	h.Mu.RLock()
+	period := h.Period
+	pending, used, drawn := map[string]hubCount{}, map[int64]int64{}, map[*trafficPack]int64{}
+	for route := range h.dirty {
+		pending[route] = h.totals[route]
+	}
+	for uid := range h.Owed {
+		used[uid] = h.Usage[uid]
+	}
+	for _, list := range h.packs {
+		for _, p := range list {
+			if h.spent[p.ID] {
+				drawn[p] = p.Used
+			}
+		}
+	}
+	h.Mu.RUnlock()
+	keepRows(h, r, "wb_totals (route, up, down, streams)", "ON CONFLICT (route) DO UPDATE SET up = excluded.up, down = excluded.down, streams = excluded.streams",
+		pending, func(route string, c hubCount) []any { return []any{route, c.up, c.down, c.streams} },
+		func(route string, c hubCount) {
+			if h.totals[route] == c {
+				delete(h.dirty, route)
+			}
+		})
+	keepRows(h, r, "wb_usage (uid, period, bytes)", "ON CONFLICT (uid, period) DO UPDATE SET bytes = excluded.bytes",
+		used, func(uid, n int64) []any { return []any{uid, period, n} },
+		func(uid, n int64) {
+			if h.Period == period && h.Usage[uid] == n {
+				delete(h.Owed, uid)
+			}
+		})
+	for p, n := range drawn {
+		if r.Exec("UPDATE wb_packs SET used = ? WHERE id = ?", n, p.ID) != nil {
+			continue // stays marked and is written with the next round
+		}
+		h.Mu.Lock()
+		if p.Used == n {
+			delete(h.spent, p.ID)
+		}
+		h.Mu.Unlock()
+	}
+	h.keepTraffic(r, now)
+	h.keepFacts(r)
+	h.keepEvents(r)
+	return r
+}
+
+// keepRows writes down one row for each thing that is due, see put, and calls
+// kept, with mu held, for those that are written. The others stay owed.
+func keepRows[K comparable, V any](h *Hub, r *round, into, then string, due map[K]V, row func(K, V) []any, kept func(K, V)) {
+	for keys := range slices.Chunk(slices.Collect(maps.Keys(due)), rowsAtOnce) {
+		rows := make([][]any, len(keys))
+		for i, k := range keys {
+			rows[i] = row(k, due[k])
+		}
+		if put(r.Exec, into, then, rows) != nil {
+			continue
+		}
+		h.Mu.Lock()
+		for _, k := range keys {
+			kept(k, due[k])
+		}
+		h.Mu.Unlock()
+	}
+}
+
+// turn begins a new month's count when one has begun. It never goes back to a
+// month that is over, whatever the clock says: what that month had counted is
+// no longer in memory, and the next few bytes would be written down as all of
+// it. The caller holds mu.
+func (h *Hub) turn(now time.Time) {
+	if period := now.UTC().Format("2006-01"); period > h.Period {
 		h.Period, h.Usage, h.Owed, h.capped = period, map[int64]int64{}, map[int64]bool{}, map[int64]bool{}
 	}
-	return h.Period
 }
 
 // traffic is a route's total including what its live tunnel has not yet had

@@ -212,7 +212,7 @@ func TestRecordsKeepNames(t *testing.T) {
 	// sign-in of the administrator is not, nor what they looked up.
 	own := slices.Delete(slices.Clone(want), 3, 4)
 	own = slices.DeleteFunc(own, func(s string) bool { return strings.HasPrefix(s, "admin.") })
-	slices.Sort(own)
+	own = slices.Sorted(slices.Values(append(own, "user.export=alice-renamed"))) // the export that comes now is in its own file
 	var file struct{ Audit []recordSeen }
 	if code := w.do(captain, "GET", "/api/v1/admin/users/3001/export", nil, &file); code != 200 || !slices.Equal(entitled(file.Audit), own) {
 		t.Fatalf("导出的文件里的名字应当是\n%q\n得到 %d\n%q", own, code, entitled(file.Audit))
@@ -227,16 +227,18 @@ func TestRecordsKeepNames(t *testing.T) {
 			t.Fatalf("时间线的每一项应当有同样的字段：%+v", s)
 		}
 		if s.Source == "audit" {
-			got = append(got, recordSeen{s.Kind, s.Detail, s.Name})
+			got = append(got, recordSeen{Action: s.Kind, Subject: s.Detail, Name: s.Name})
 		}
 	}
-	own = slices.Sorted(slices.Values(append(own, "user.export=alice-renamed")))
 	if !slices.Equal(entitled(got), own) {
 		t.Fatalf("时间线里的名字应当是\n%q\n得到\n%q", own, entitled(got))
 	}
 }
 
-type recordSeen struct{ Action, Subject, Name string }
+type recordSeen struct {
+	User                          int64
+	Action, Subject, Name, Origin string
+}
 
 // entitled is what a list of records says was done to what by name, in the order
 // of the alphabet: two records of the same moment have no order.

@@ -3,6 +3,7 @@ package facts
 import (
 	"fmt"
 	"os"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -48,6 +49,7 @@ func probe() hubapi.Facts {
 	}
 	// The name of the zone that is the same in every language.
 	f.Zone = text(`SYSTEM\CurrentControlSet\Control\TimeZoneInformation`, "TimeZoneKeyName")
+	f.Offset = offset(time.Now())
 	if f.Locale == "" {
 		if list, e := windows.GetUserPreferredUILanguages(windows.MUI_LANGUAGE_NAME); e == nil && len(list) > 0 {
 			f.Locale = list[0]
@@ -58,6 +60,25 @@ func probe() hubapi.Facts {
 		f.Virtual = "vm"
 	}
 	return f
+}
+
+// offset is how far the zone is from UTC, asked of Windows each time: Go looks
+// once, when the program starts, and a laptop travels.
+func offset(now time.Time) string {
+	var z windows.Timezoneinformation
+	season, e := windows.GetTimeZoneInformation(&z)
+	if e != nil {
+		return ""
+	}
+	// Windows counts the minutes from local time to UTC.
+	bias := z.Bias
+	switch season {
+	case 1: // TIME_ZONE_ID_STANDARD
+		bias += z.StandardBias
+	case 2: // TIME_ZONE_ID_DAYLIGHT
+		bias += z.DaylightBias
+	}
+	return offsetIn(time.FixedZone("", -int(bias)*60), now)
 }
 
 // text reads one value of the machine's registry, "" when it is not there.

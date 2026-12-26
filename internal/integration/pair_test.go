@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -287,6 +288,54 @@ func TestPairChecksTheAddress(t *testing.T) {
 	}
 	if orca.OwnAddress("ftp://bridge.example", "wss://bridge.example/t/"+link) || orca.OwnAddress("", "ws:///t/"+link) {
 		t.Fatal("门户地址本身不对时什么都不应放行")
+	}
+}
+
+// The hub has moved, and the service of this computer has not gone after it
+// yet: whale pair goes by what the hub says where it is now, once the
+// computer is found there, and hands Orca the address under the new one. It
+// only asks, so whale.yaml still names the address the computer logged in
+// at. A place the hub points to that does not know the computer changes
+// nothing: Orca is handed the address under the old one, as before the move.
+func TestPairWhileTheHubMoves(t *testing.T) {
+	r := hubStage(t, nil)
+	d, dir, m := enrolDesk(t, r, "mini")
+	called := d.orcaStub()
+	before, after := r.base, r.elsewhere()
+	address := r.seen(m).Device.Services[0].Address
+	if !orca.OwnAddress(before, address) {
+		t.Fatalf("搬家之前的地址：%s", address)
+	}
+	knows := func() string {
+		t.Helper()
+		s, e := agent.ReadState(dir)
+		must(t, e)
+		return s.Hub
+	}
+
+	r.moved(after, before)
+	if code, out, said := typed(t, "pair"); code != 0 || said != "" || called() != "pair\n--address\n"+under(after, address)+"\n--json\n" {
+		t.Fatalf("门户搬家之后 whale pair 应当照常，交给 Orca 的是新地址下面的：%d %q %q", code, out, said)
+	}
+	if _, out, _ := typed(t, "status"); !strings.Contains(out, under(after, address)) || strings.Contains(out, under(before, address)) {
+		t.Fatalf("whale status 显示的也应当是新地址下面的：%q", out)
+	}
+	if knows() != before {
+		t.Fatalf("whale pair 和 whale status 只是问一问，不应改动本机记着的门户地址：%s", knows())
+	}
+
+	var asked atomic.Int32
+	nowhere := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		asked.Add(1)
+		w.WriteHeader(404)
+	}))
+	t.Cleanup(nowhere.Close)
+	r.moved(nowhere.URL, before)
+	if code, out, said := typed(t, "pair", "--mobile"); code != 0 || said != "" || called() != "pair\n--mobile\n--address\n"+address+"\n--json\n" || asked.Load() == 0 {
+		t.Fatalf("门户说的新地址不认这台电脑时，照原来的地址办：%d %q %q（去核对了 %d 次）", code, out, said, asked.Load())
+	}
+	if knows() != before {
+		t.Fatalf("本机记着的门户地址不应改动：%s", knows())
 	}
 }
 

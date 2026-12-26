@@ -2,6 +2,10 @@
 
 package facts
 
-import "whalebridge/internal/hubapi"
+import (
+	"time"
 
-func probe() hubapi.Facts { return hubapi.Facts{} }
+	"whalebridge/internal/hubapi"
+)
+
+func probe() hubapi.Facts { return hubapi.Facts{Offset: offsetIn(time.Local, time.Now())} }

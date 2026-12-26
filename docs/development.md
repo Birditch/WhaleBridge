@@ -1,6 +1,6 @@
 # 开发
 
-本文面向要读、改、测鲸桥代码的人，对应 0.6.0。安全红线、提交与 PR 的规矩在 [CONTRIBUTING.md](../CONTRIBUTING.md)，这里不重复；结构与线协议见 [architecture.md](architecture.md)，发布见 [releasing.md](releasing.md)。
+本文面向要读、改、测鲸桥代码的人，对应 0.6.1。安全红线、提交与 PR 的规矩在 [CONTRIBUTING.md](../CONTRIBUTING.md)，这里不重复；结构与线协议见 [architecture.md](architecture.md)，发布见 [releasing.md](releasing.md)。
 
 ## 环境
 
@@ -131,7 +131,7 @@ WHALEBRIDGE_TEST_POSTGRES_PASSWORD=wbtest-only go test -count=1 ./internal/integ
 docker compose -p wbtest-pg -f scripts/compose.test-postgres.yaml down
 ```
 
-**测试会删掉它连到的数据库里门户的表**（名字以 `wb_` 开头的那 20 张），不要指向别的库。端口冲突时设 `WBTEST_PG_PORT`，连接串里的端口一起改。所有测试共用这一个库，一个接一个地跑，所以不要给这个包里的测试加 `t.Parallel()`。模拟数据库写不进去的那几个测试用的是 SQLite 的只读开关，在 PostgreSQL 上会跳过；其余的，包括从 0.3 转换数据库的那几个，两种数据库上都跑。
+**测试会删掉它连到的数据库里门户的表**（名字以 `wb_` 开头的那 20 张），不要指向别的库。端口冲突时设 `WBTEST_PG_PORT`，连接串里的端口一起改。所有测试共用这一个库，一个接一个地跑，所以不要给这个包里的测试加 `t.Parallel()`。多数测试两种数据库上都跑，包括从 0.3 转换数据库的那几个。只在一种上跑的：模拟数据库写不进去的用的是 SQLite 的只读开关，查 SQLite 等不等锁的也只对它有意义，这几个在 PostgreSQL 上跳过；数据库没有回音（`TestSilentDatabaseIsGivenUp`）和升级撞上备份（`TestSaysWhatTheUpgradeWaitsFor`）只有 PostgreSQL 才会遇到，**不设上面的连接串就跳过**。
 
 只能在 Linux 上跑的测试，先交叉编译成一个程序再放进容器：
 

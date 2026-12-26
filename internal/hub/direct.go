@@ -3,6 +3,7 @@ package hub
 import (
 	"database/sql"
 	"slices"
+	"strings"
 	"time"
 
 	"whalebridge/internal/hubapi"
@@ -106,19 +107,20 @@ func (h *Hub) restoreReports() error {
 	}, "SELECT service, boot, up, down, since FROM wb_direct ORDER BY since, boot")
 }
 
-// keepMarks writes down how far a service's reports have been counted, nil
-// for no change.
-func keepMarks(run func(string, ...any) error, service string, marks []directMark) error {
-	if marks == nil {
+// keepMarks writes down how far the reports of some services have been counted.
+func keepMarks(run func(string, ...any) error, marks map[string][]directMark) error {
+	if len(marks) == 0 {
 		return nil
 	}
-	if e := run("DELETE FROM wb_direct WHERE service = ?", service); e != nil {
-		return e
-	}
-	for _, m := range marks {
-		if e := run("INSERT INTO wb_direct (service, boot, up, down, since) VALUES (?, ?, ?, ?, ?)", service, m.boot, m.up, m.down, m.since); e != nil {
-			return e
+	services, rows := []any{}, [][]any{}
+	for service, list := range marks {
+		services = append(services, service)
+		for _, m := range list {
+			rows = append(rows, []any{service, m.boot, m.up, m.down, m.since})
 		}
 	}
-	return nil
+	if e := run("DELETE FROM wb_direct WHERE service IN (?"+strings.Repeat(", ?", len(services)-1)+")", services...); e != nil {
+		return e
+	}
+	return put(run, "wb_direct (service, boot, up, down, since)", "", rows)
 }

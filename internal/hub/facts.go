@@ -27,7 +27,7 @@ type known struct {
 	firstAt, latestAt int64
 	enrolled          sighting // when it took the place it has
 	called            sighting // the last time it asked how it stands
-	linked            string   // where its presence connection last came from
+	linked            sighting // the last time it connected to the relay
 }
 
 // acquaintance is that and what the database holds of it.
@@ -62,11 +62,12 @@ func (h *Hub) acquainted(device string) *acquaintance {
 	return a
 }
 
-// keepKnown is the statement that writes one record down whole.
-const keepKnown = `INSERT INTO wb_facts (device, uid, first, first_at, latest, latest_at, enrolled_at, enrolled_from, called_at, called_from, linked_from)
- VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
- ON CONFLICT (device) DO UPDATE SET uid = excluded.uid, first = excluded.first, first_at = excluded.first_at, latest = excluded.latest, latest_at = excluded.latest_at,
- enrolled_at = excluded.enrolled_at, enrolled_from = excluded.enrolled_from, called_at = excluded.called_at, called_from = excluded.called_from, linked_from = excluded.linked_from`
+// A record is always written down whole, see put.
+const (
+	factsInto = "wb_facts (device, uid, first, first_at, latest, latest_at, enrolled_at, enrolled_from, called_at, called_from, linked_at, linked_from)"
+	factsThen = `ON CONFLICT (device) DO UPDATE SET uid = excluded.uid, first = excluded.first, first_at = excluded.first_at, latest = excluded.latest, latest_at = excluded.latest_at,
+ enrolled_at = excluded.enrolled_at, enrolled_from = excluded.enrolled_from, called_at = excluded.called_at, called_from = excluded.called_from, linked_at = excluded.linked_at, linked_from = excluded.linked_from`
+)
 
 func (k *known) values(device string, uid int64) []any {
 	text := func(f hubapi.Facts, at int64) string {
@@ -76,14 +77,14 @@ func (k *known) values(device string, uid int64) []any {
 		raw, _ := json.Marshal(f) // plain values: there is nothing in it that could fail
 		return string(raw)
 	}
-	return []any{device, uid, text(k.first, k.firstAt), k.firstAt, text(k.latest, k.latestAt), k.latestAt, k.enrolled.at, k.enrolled.from, k.called.at, k.called.from, k.linked}
+	return []any{device, uid, text(k.first, k.firstAt), k.firstAt, text(k.latest, k.latestAt), k.latestAt, k.enrolled.at, k.enrolled.from, k.called.at, k.called.from, k.linked.at, k.linked.from}
 }
 
 func (h *Hub) restoreKnown() error {
 	return h.Store.rows(func(r *sql.Rows) error {
 		var device, first, latest string
 		var k known
-		if e := r.Scan(&device, &first, &k.firstAt, &latest, &k.latestAt, &k.enrolled.at, &k.enrolled.from, &k.called.at, &k.called.from, &k.linked); e != nil {
+		if e := r.Scan(&device, &first, &k.firstAt, &latest, &k.latestAt, &k.enrolled.at, &k.enrolled.from, &k.called.at, &k.called.from, &k.linked.at, &k.linked.from); e != nil {
 			return e
 		}
 		if h.Devices[device] == nil {
@@ -93,15 +94,13 @@ func (h *Hub) restoreKnown() error {
 		_, _ = json.Unmarshal([]byte(first), &k.first), json.Unmarshal([]byte(latest), &k.latest)
 		h.known[device] = &acquaintance{known: k, kept: k}
 		return nil
-	}, "SELECT device, first, first_at, latest, latest_at, enrolled_at, enrolled_from, called_at, called_from, linked_from FROM wb_facts")
+	}, "SELECT device, first, first_at, latest, latest_at, enrolled_at, enrolled_from, called_at, called_from, linked_at, linked_from FROM wb_facts")
 }
 
 // keepFacts writes down what changed since the last round. A record that could
 // not be written is still different from what is kept, and is written with the
-// next.
-func (h *Hub) keepFacts() {
-	h.booking.Lock()
-	defer h.booking.Unlock()
+// next. The caller holds booking.
+func (h *Hub) keepFacts(r *round) {
 	type due struct {
 		uid int64
 		known
@@ -114,16 +113,12 @@ func (h *Hub) keepFacts() {
 		}
 	}
 	h.Mu.RUnlock()
-	for id, k := range list {
-		if h.Store.Exec(keepKnown, k.values(id, k.uid)...) != nil {
-			continue
-		}
-		h.Mu.Lock()
-		if a := h.known[id]; a != nil {
-			a.kept = k.known
-		}
-		h.Mu.Unlock()
-	}
+	keepRows(h, r, factsInto, factsThen, list, func(id string, k due) []any { return k.values(id, k.uid) },
+		func(id string, k due) {
+			if a := h.known[id]; a != nil {
+				a.kept = k.known
+			}
+		})
 }
 
 // heard takes in what a device says of itself with its status call, and notes
@@ -136,7 +131,7 @@ func (h *Hub) heard(device string, in hubapi.StatusReport, from string, now time
 		return
 	}
 	a := h.acquainted(device)
-	h.moved(d, a.called.from, a.linked, from)
+	h.moved(d, a.called.from, a.linked.from, from)
 	a.called = sighting{now.Unix(), from}
 	if in.Facts != nil {
 		a.told(*in.Facts, true, now)
@@ -169,6 +164,6 @@ func (g sighting) view() any {
 func (d *deviceCopy) profile(withOwner, withAddresses bool) map[string]any {
 	v := d.view(withOwner, withAddresses)
 	v["facts"], v["first"] = factsView(d.known.latest, d.known.latestAt), factsView(d.known.first, d.known.firstAt)
-	v["enrolled"], v["called"] = d.known.enrolled.view(), d.known.called.view()
+	v["enrolled"], v["called"], v["linked"] = d.known.enrolled.view(), d.known.called.view(), d.known.linked.view()
 	return v
 }

@@ -32,7 +32,6 @@ const (
 	// eventQueue is how many events wait for a database that cannot be
 	// written.
 	eventQueue = 10000
-	eventBatch = 200
 )
 
 type event struct {
@@ -111,28 +110,24 @@ func (h *Hub) note(e event) {
 }
 
 // keepEvents writes down what is in the queue. What fails stays there.
-func (h *Hub) keepEvents() {
+func (h *Hub) keepEvents(r *round) {
 	d := &h.diary
 	d.writing.Lock()
 	defer d.writing.Unlock()
 	for {
 		d.mu.Lock()
-		batch := slices.Clone(d.queue[:min(len(d.queue), eventBatch)])
+		batch := slices.Clone(d.queue[:min(len(d.queue), rowsAtOnce)])
 		d.mu.Unlock()
 		if len(batch) == 0 {
 			return
 		}
-		if h.Store.tx(func(run func(string, ...any) error) error {
-			for _, e := range batch {
-				// Written again when it is not known whether it was, and for
-				// the row that counts what was dropped.
-				if e := run(`INSERT INTO wb_events (`+eventColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
- ON CONFLICT (id) DO UPDATE SET at = excluded.at, detail = excluded.detail, args = excluded.args`, e.id, e.at, e.uid, e.device, e.name, e.kind, e.code, e.detail, e.args, e.origin); e != nil {
-					return e
-				}
-			}
-			return nil
-		}) != nil {
+		rows := make([][]any, len(batch))
+		for i, e := range batch {
+			rows[i] = []any{e.id, e.at, e.uid, e.device, e.name, e.kind, e.code, e.detail, e.args, e.origin}
+		}
+		// Written again when it is not known whether it was, and for the row
+		// that counts what was dropped.
+		if put(r.Exec, "wb_events ("+eventColumns+")", "ON CONFLICT (id) DO UPDATE SET at = excluded.at, detail = excluded.detail, args = excluded.args", rows) != nil {
 			return
 		}
 		d.mu.Lock()
@@ -206,8 +201,8 @@ func (h *Hub) Came(route, remote string, again bool) {
 	}
 	h.happened(d, what, origin)
 	a := h.acquainted(route)
-	h.moved(d, a.linked, a.called.from, origin)
-	a.linked = origin
+	h.moved(d, a.linked.from, a.called.from, origin)
+	a.linked = sighting{time.Now().Unix(), origin}
 }
 
 // Went is told by the relay that a device is gone, and what it knows of why.
@@ -271,6 +266,16 @@ func (e *event) view() map[string]any {
 	return v
 }
 
+// unplaced takes the addresses out of the view of an event, see
+// hubCall.profile: that a device moved is still told, and not from where to
+// where.
+func (e *event) unplaced(v map[string]any) {
+	delete(v, "origin")
+	if e.kind == eventAddress {
+		v["args"], v["detail"] = map[string]any{}, ""
+	}
+}
+
 const eventColumns = "id, at, uid, device, name, kind, code, detail, args, origin"
 
 func scanEvent(r *sql.Rows) (e event, err error) {
@@ -280,13 +285,18 @@ func scanEvent(r *sql.Rows) (e event, err error) {
 
 // events reads the latest events that match, newest first.
 func (h *Hub) events(limit int, cond string, args ...any) ([]event, error) {
-	h.keepEvents() // what has just happened is there as well
+	h.keepEvents(h.Store.round()) // what has just happened is there as well
+	return h.selectEvents(cond+" ORDER BY at DESC LIMIT "+strconv.Itoa(limit), args...)
+}
+
+func (h *Hub) selectEvents(which string, args ...any) ([]event, error) {
 	list := []event{}
-	return list, h.Store.rows(func(r *sql.Rows) error {
+	e := h.Store.rows(func(r *sql.Rows) error {
 		e, err := scanEvent(r)
 		list = append(list, e)
 		return err
-	}, "SELECT "+eventColumns+" FROM wb_events WHERE "+cond+" ORDER BY at DESC LIMIT "+strconv.Itoa(limit), args...)
+	}, "SELECT "+eventColumns+" FROM wb_events WHERE "+which, args...)
+	return list, e
 }
 
 // deviceEvents answers with what happened to one device: of the caller's
@@ -331,6 +341,9 @@ func (c *hubCall) showEvents(list []event, owned bool) {
 		v := list[i].view()
 		if owned {
 			v["owner"] = h.owner(list[i].uid)
+		}
+		if c.key != nil {
+			list[i].unplaced(v)
 		}
 		views[i] = v
 	}

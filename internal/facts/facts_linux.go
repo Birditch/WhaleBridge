@@ -1,7 +1,6 @@
 package facts
 
 import (
-	"io"
 	"os"
 	"strings"
 
@@ -17,27 +16,12 @@ func probe() hubapi.Facts {
 			break
 		}
 	}
-	if f.Zone == "" && os.Getenv("TZ") == "" {
-		// Where /etc/localtime is a copy and not a link, Debian says it here.
-		f.Zone = zoneName(strings.TrimSpace(head("/etc/timezone", 256)), true, "")
-	}
 	var s unix.Sysinfo_t
 	if unix.Sysinfo(&s) == nil {
 		f.MemoryGiB = gib(uint64(s.Totalram) * uint64(s.Unit)) //nolint:unconvert // narrower on 32 bits
 	}
 	f.Virtual = virtual(f.Kernel)
 	return f
-}
-
-// head reads the beginning of a file, and nothing when there is none.
-func head(path string, most int64) string {
-	f, e := os.Open(path)
-	if e != nil {
-		return ""
-	}
-	defer f.Close()
-	raw, _ := io.ReadAll(io.LimitReader(f, most)) // what could be read says as much as it says
-	return string(raw)
 }
 
 // virtual says what kind of machine this is, the narrowest first: a container

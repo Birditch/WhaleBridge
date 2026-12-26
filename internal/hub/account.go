@@ -63,9 +63,24 @@ func (c *hubCall) listDevices() {
 	sortDevices(list)
 	views := []any{}
 	for i := range list {
-		views = append(views, list[i].profile(false, true))
+		views = append(views, c.profile(&list[i]))
 	}
 	c.json(200, map[string]any{"devices": views})
+}
+
+// profile renders a device for whoever asks about their own. An API key is
+// given to scripts and to other programs: where the person's computers are is
+// told in the pages, to somebody who signed in, and not to those.
+func (c *hubCall) profile(d *deviceCopy) map[string]any {
+	v := d.profile(false, true)
+	if c.key != nil {
+		for _, seen := range []string{"enrolled", "called", "linked"} {
+			if at, ok := v[seen].(map[string]any); ok {
+				delete(at, "origin")
+			}
+		}
+	}
+	return v
 }
 
 // device renders one device of the caller.
@@ -84,7 +99,7 @@ func (c *hubCall) device(id string, status int) {
 		c.fail(refusal(404, "not_found", "找不到这台设备。"))
 		return
 	}
-	c.json(status, cp.profile(false, true))
+	c.json(status, c.profile(&cp))
 }
 
 func (c *hubCall) getDevice() { c.device(c.r.PathValue("id"), 200) }

@@ -69,9 +69,16 @@ func (s *hubSettings) offers(proto, mode string) *hubError {
 // address is where a service is reached from outside, empty for a private
 // one.
 func (s *hubSettings) addressOf(v *Service) string {
+	return s.addressAt(s.Origin, v)
+}
+
+// addressAt is addressOf as somebody is told it who knows the hub by this
+// one of its addresses. A link is reached under every address the hub
+// answers at; a host name of the service's own is the same for everybody.
+func (s *hubSettings) addressAt(origin string, v *Service) string {
 	switch {
 	case v.Mode == "link" && v.Proto == "ws" && v.Link != "":
-		return s.Address(v.Link)
+		return linkAt(origin, v.Link)
 	case (v.Mode == "login" || v.Mode == "public") && v.Proto == "http" && v.Host != "" && s.Tunnel.Domain != "":
 		return s.hostOrigin(v.Host)
 	}

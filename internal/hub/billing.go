@@ -82,6 +82,16 @@ func scanOrder(scan func(...any) error) (*order, error) {
 	return o, nil
 }
 
+func (h *Hub) selectOrders(which string, args ...any) ([]*order, error) {
+	list := []*order{}
+	e := h.Store.rows(func(r *sql.Rows) error {
+		o, e := scanOrder(r.Scan)
+		list = append(list, o)
+		return e
+	}, "SELECT "+orderColumns+" FROM wb_orders WHERE "+which, args...)
+	return list, e
+}
+
 func (h *Hub) orders(query string, args ...any) ([]any, error) {
 	list := []any{}
 	e := h.Store.rows(func(r *sql.Rows) error {

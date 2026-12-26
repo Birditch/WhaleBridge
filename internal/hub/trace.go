@@ -62,13 +62,18 @@ func (r *record) view() map[string]any {
 }
 
 func (h *Hub) records(limit int, cond string, args ...any) ([]record, error) {
+	return h.selectRecords(cond+" ORDER BY at DESC LIMIT "+strconv.Itoa(limit), args...)
+}
+
+func (h *Hub) selectRecords(which string, args ...any) ([]record, error) {
 	list := []record{}
-	return list, h.Store.rows(func(r *sql.Rows) error {
+	e := h.Store.rows(func(r *sql.Rows) error {
 		var a record
 		e := r.Scan(&a.at, &a.uid, &a.action, &a.subject, &a.name, &a.origin)
 		list = append(list, a)
 		return e
-	}, "SELECT at, uid, action, subject, name, origin FROM wb_audit WHERE "+cond+" ORDER BY at DESC LIMIT "+strconv.Itoa(limit), args...)
+	}, "SELECT at, uid, action, subject, name, origin FROM wb_audit WHERE "+which, args...)
+	return list, e
 }
 
 // recordsAbout reads the latest records about an account: what it did, and

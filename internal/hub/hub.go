@@ -136,7 +136,7 @@ type Hub struct {
 	buckets   map[stretchKey]*stretch  // traffic of the hour and the day it is now, see traffic.go
 	reports   map[string]*reported     // what devices said went over direct connections, per service, see direct.go
 	known     map[string]*acquaintance // what is known of each device's computer, see facts.go
-	booking   sync.Mutex               // held while any of the three is written down
+	booking   sync.Mutex               // held while what is owed to the database is written down, see writeDown
 	diary     diary                    // what happened to devices, on its way to the database, see events.go
 	exhausted map[int64]bool           // accounts last said to have used up their month
 
@@ -413,7 +413,7 @@ func (h *Hub) Start() {
 			case <-h.stop:
 				return
 			case <-h.diary.wake:
-				h.keepEvents()
+				h.keepEvents(h.Store.round())
 				continue
 			case <-tick.C:
 			}
@@ -435,13 +435,14 @@ const usageKeep = 13
 func (h *Hub) Sweep(now time.Time) {
 	// What a round leaves behind, the next one takes: an expired session is
 	// refused whether its row is gone or not.
-	_ = h.Store.Exec("DELETE FROM wb_sessions WHERE expires < ?", now.Unix())
+	r := h.Store.round()
+	_ = r.Exec("DELETE FROM wb_sessions WHERE expires < ?", now.Unix())
 	if last := h.pruned.Load(); now.Unix()-last >= 3600 && h.pruned.CompareAndSwap(last, now.Unix()) {
-		_ = h.Store.Exec("DELETE FROM wb_audit WHERE at < ?", now.Add(-AuditKeep).UnixMilli())
-		_ = h.Store.Exec("DELETE FROM wb_usage WHERE period < ?", now.UTC().AddDate(0, -usageKeep, 0).Format("2006-01"))
-		h.pruneTraffic(now)
-		_ = h.Store.Exec("DELETE FROM wb_events WHERE at < ?", now.Add(-EventsKeep).UnixMilli())
-		_ = h.Store.Exec("DELETE FROM wb_facts WHERE device NOT IN (SELECT id FROM wb_devices)")
+		_ = r.Exec("DELETE FROM wb_audit WHERE at < ?", now.Add(-AuditKeep).UnixMilli())
+		_ = r.Exec("DELETE FROM wb_usage WHERE period < ?", now.UTC().AddDate(0, -usageKeep, 0).Format("2006-01"))
+		h.pruneTraffic(r, now)
+		_ = r.Exec("DELETE FROM wb_events WHERE at < ?", now.Add(-EventsKeep).UnixMilli())
+		_ = r.Exec("DELETE FROM wb_facts WHERE device NOT IN (SELECT id FROM wb_devices)")
 	}
 	h.Fmu.Lock()
 	for k, f := range h.Flows {
@@ -453,7 +454,7 @@ func (h *Hub) Sweep(now time.Time) {
 	h.Fmu.Unlock()
 	h.Meter.Sweep(now)
 	h.sweepEvents(now)
-	h.flushKeys()
+	h.flushKeys(r)
 }
 
 func (h *Hub) Close() {
@@ -465,8 +466,9 @@ func (h *Hub) Close() {
 		h.web.Close()
 	}
 	h.done.Wait()
-	h.keepEvents()
-	h.flushKeys()
+	// What came in since the relay counted for the last time: a device may
+	// have called while the web server was still finishing.
+	h.flushKeys(h.writeDown(time.Now().UTC()))
 	h.Store.DB.Close()
 }
 

@@ -182,7 +182,7 @@ type profileSeen struct {
 		hubapi.Facts
 		At time.Time
 	}
-	Enrolled, Called *struct {
+	Enrolled, Called, Linked *struct {
 		At     time.Time
 		Origin string
 	}
@@ -214,8 +214,8 @@ func TestFirstFactsStay(t *testing.T) {
 	if p.Facts == nil || p.First == nil || p.Facts.Facts != p.First.Facts || p.Facts.Version == "" || p.Facts.System == "" || p.First.At.IsZero() {
 		t.Fatalf("登录时说的应当已经记下：%+v %+v", p.Facts, p.First)
 	}
-	if p.Enrolled == nil || p.Enrolled.Origin != "127.0.0.1" || time.Since(p.Enrolled.At) > time.Minute || p.Called != nil {
-		t.Fatalf("登记的时间和来源不对：%+v %+v", p.Enrolled, p.Called)
+	if p.Enrolled == nil || p.Enrolled.Origin != "127.0.0.1" || time.Since(p.Enrolled.At) > time.Minute || p.Called != nil || p.Linked != nil {
+		t.Fatalf("登记的时间和来源不对：%+v %+v %+v", p.Enrolled, p.Called, p.Linked)
 	}
 	first := *p.First
 
@@ -236,6 +236,11 @@ func TestFirstFactsStay(t *testing.T) {
 	if p.Called == nil || p.Called.Origin != "127.0.0.1" || time.Since(p.Called.At) > time.Minute {
 		t.Fatalf("最近一次查询的时间和来源不对：%+v", p.Called)
 	}
+	// Where the connection to the relay came from may be another address.
+	r.hub.Came(id, "198.51.100.7:4000", false)
+	if p = profile(); p.Linked == nil || p.Linked.Origin != "198.51.100.7" || time.Since(p.Linked.At) > time.Minute || p.Called.Origin != "127.0.0.1" {
+		t.Fatalf("最近一次连上中继的时间和来源不对：%+v %+v", p.Linked, p.Called)
+	}
 	// What cannot be shown is not kept, and a hub that starts again knows all
 	// of it.
 	say(func(f *hubapi.Facts) { f.Kernel, f.Release = "\x1b[2J", strings.Repeat("长", 5000) })
@@ -244,7 +249,7 @@ func TestFirstFactsStay(t *testing.T) {
 	}
 	r.hub.Settle(r.relay.Engine(), false)
 	r.restart(nil)
-	if again := profile(); *again.Facts != *p.Facts || *again.First != first || *again.Called != *p.Called || *again.Enrolled != *p.Enrolled {
+	if again := profile(); *again.Facts != *p.Facts || *again.First != first || *again.Called != *p.Called || *again.Enrolled != *p.Enrolled || again.Linked == nil || *again.Linked != *p.Linked {
 		t.Fatalf("重新启动之后不一样了：%+v 原来 %+v", again, p)
 	}
 	// The list has it too, and so has whoever runs the hub.
@@ -280,7 +285,7 @@ func TestFirstFactsStay(t *testing.T) {
 		t.Fatalf("普通账号问自己的也应当返回 403，得到 %d", code)
 	}
 	var one profileSeen
-	if code := r.do(captain, "GET", "/api/v1/admin/devices/"+id, nil, &one); code != 200 || one.ID != id || one.Facts == nil || one.Owner == nil || one.Called == nil {
+	if code := r.do(captain, "GET", "/api/v1/admin/devices/"+id, nil, &one); code != 200 || one.ID != id || one.Facts == nil || one.Owner == nil || one.Called == nil || one.Linked == nil || one.Linked.Origin != "198.51.100.7" {
 		t.Fatalf("管理员应当能看一台设备：%d %+v", code, one)
 	}
 	if code := r.do(captain, "GET", "/api/v1/admin/devices/d-000000000000", nil, nil); code != 404 {
@@ -294,7 +299,7 @@ func TestFirstFactsStay(t *testing.T) {
 	var others map[string]any
 	must(t, laptop.Call(context.Background(), "/api/v1/device/devices", nil, &others))
 	raw, _ := json.Marshal(others)
-	for _, word := range []string{"facts", "first", "enrolled", "called", "kernel", "127.0.0.1"} {
+	for _, word := range []string{"facts", "first", "enrolled", "called", "linked", "kernel", "127.0.0.1", "198.51.100.7"} {
 		if strings.Contains(string(raw), `"`+word+`"`) {
 			t.Fatalf("同账号的另一台设备不应看到 %s：%s", word, raw)
 		}

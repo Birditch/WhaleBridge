@@ -37,7 +37,7 @@ You need Go; the minimum version is in `go.mod`. After checking out the source:
 
 ```sh
 go build -o whale ./cmd/whale
-./whale version          # should show WhaleBridge 0.6.0
+./whale version          # should show WhaleBridge 0.6.1
 mkdir -p ~/.local/bin && mv whale ~/.local/bin/whale
 ```
 
@@ -64,7 +64,7 @@ The SHA-256 file and the program come from the same hub. It can only show that t
 curl -fsSL https://raw.githubusercontent.com/Birditch/WhaleBridge/main/install.sh | sh
 ```
 
-Add `-s -- --version v0.6.0` to choose a version. From 0.4.0 on, the script also checks the release signature with `ssh-keygen`. If the signature is wrong it does not install. If the machine has no suitable `ssh-keygen`, it says explicitly that only the SHA-256 was checked.
+Add `-s -- --version v0.6.1` to choose a version. From 0.4.0 on, the script also checks the release signature with `ssh-keygen`. If the signature is wrong it does not install. If the machine has no suitable `ssh-keygen`, it says explicitly that only the SHA-256 was checked.
 
 Environment variables the install script reads:
 
@@ -79,8 +79,8 @@ Environment variables the install script reads:
 Download the package for your architecture from [Releases](https://github.com/Birditch/WhaleBridge/releases). Suited to servers: the background service belongs to the whole machine, runs from boot, and runs as the unprivileged `whalebridge` account.
 
 ```sh
-sudo apt-get install ./whalebridge_0.6.0_amd64.deb        # Debian, Ubuntu
-sudo dnf install ./whalebridge-0.6.0-1.x86_64.rpm         # Fedora, RHEL family
+sudo apt-get install ./whalebridge_0.6.1_amd64.deb        # Debian, Ubuntu
+sudo dnf install ./whalebridge-0.6.1-1.x86_64.rpm         # Fedora, RHEL family
 sudo whale --system login
 ```
 
@@ -316,6 +316,7 @@ What you need to know:
 - After a direct connection has broken (the network changed, the router forgot the path), new connections go through the relay automatically, and a direct connection is tried again after a while. TCP connections that are using the direct connection at that moment are dropped, and the application has to reconnect itself; UDP carries on through the relay within about two seconds.
 - Some addresses answer the probes, and then nothing sent over the connection arrives. The most common case is a service that is itself a VPN: the other computer's address inside the VPN answers too, and a direct connection made to it would run inside itself. When the program has met this twice at the same address, it stops connecting directly to that address for 30 minutes and uses another address, or the relay; after a change of network it tries again.
 - Data on a direct connection **does not count towards the traffic or the quota, and is not rate-limited**. The traffic in `whale status` is only the part that goes through the relay.
+- Your computer itself reports to the hub how much went over direct connections, and the traffic details list it separately. When the computer was updated before the hub, the first report the hub takes is everything that has added up until then, and all of it is recorded in that one hour. It looks like a spike, and it happens only once.
 - When a service is paused, a device is revoked, a device is taken off the allow list or the quota is used up, direct connections are cut immediately, just like the connections through the relay.
 - When a direct connection is set up, the two computers tell each other their local network addresses and public addresses. The other side can only be a device in your account that is allowed to access this service.
 - The data is still encrypted, and the two computers confirm each other's identity with their device certificates; see [Security model](security.md#513-direct-connections).
