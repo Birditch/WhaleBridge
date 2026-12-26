@@ -135,7 +135,7 @@ func Pair(ctx context.Context, mobile bool, extra []string) error {
 	address := platform.Plain(svc.Address)
 	bin := Command()
 	if bin == "" {
-		say("没有找到 Orca 的命令行。请在这台电脑的 Orca 里手动生成链接：\n\n  Settings → Remote Orca Servers → This computer → Share\n  “Who will open the link” 选 Custom address，填入下面的地址，再点 Create link\n\n  %s\n\n把生成的 Access link 交给另一台设备的 Orca 即可。", address)
+		say("没有找到 Orca 的命令行。请在这台电脑的 Orca 里手动生成链接：\n\n  Settings → Remote Orca Servers → This computer → Share\n  “Who will open the link” 选 Custom address，填入下面的地址，再点 Create link\n\n  %s\n\n生成之后，复制 Access link（访问链接），粘贴到另一台电脑的 Orca 里。\n不要用 Browser link（浏览器链接），它经过鲸桥打不开。\n\n给手机用的话，在“配对手机 → 添加自定义地址…”里填这个地址，填过一次 Orca 就会记住；\n上面的 Share 窗口不会，Orca 重启之后要重新填。", address)
 		return nil
 	}
 	args := []string{"pair"}

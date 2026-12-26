@@ -436,6 +436,22 @@ func TestPairSaysWhyThereIsNoLink(t *testing.T) {
 	}
 }
 
+// Without Orca's command line the person makes the link in Orca itself, where
+// the browser link stands next to the one that works.
+func TestPairWithoutOrcasCommandLine(t *testing.T) {
+	_, address := pairDesk(t)
+	t.Setenv("WHALE_ORCA", "")
+	code, out, said := typed(t, "pair")
+	if code != 0 || said != "" || !strings.Contains(out, "\n  "+address+"\n") {
+		t.Fatalf("没有 Orca 的命令行时应当给出地址和界面里的步骤：%d %q %q", code, out, said)
+	}
+	for _, want := range []string{"Custom address", "Create link", "复制 Access link（访问链接）", "不要用 Browser link（浏览器链接）", "配对手机 → 添加自定义地址…", "重启之后要重新填"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("界面里的步骤应当说到 %q：%q", want, out)
+		}
+	}
+}
+
 // An Orca that does not know --json answers in its own words. They are passed
 // on without the browser link, and Orca is not run a second time for it.
 func TestPairWithAnOrcaThatHasNoJSON(t *testing.T) {
