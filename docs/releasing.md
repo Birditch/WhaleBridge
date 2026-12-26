@@ -2,9 +2,9 @@
 
 本文面向维护者：怎样切一个版本，签名密钥怎样保管，各个分发渠道需要什么、现在到了哪一步，出了问题怎样退回去。运维一个门户看 [operations.md](operations.md)，检查与测试看 [development.md](development.md)。
 
-**现状（2026-12-25）：**
+**现状（2026-12-26）：**
 
-- 0.4.0 是第一个带签名、走完整条发布流水线的正式版本。之前有两个候选版本，`v0.4.0-rc.1` 和 `v0.4.0-rc.2`；0.3.0 没有发布过。
+- 最新的正式版本是 0.5.0，之前有一个候选版本 `v0.5.0-rc.1`。0.4.0 是第一个带签名、走完整条发布流水线的正式版本，它之前有两个候选版本，`v0.4.0-rc.1` 和 `v0.4.0-rc.2`；0.3.0 没有发布过。
 - GitHub 环境、机密、外部仓库和账号都已经配好，见[机密与变量](#机密与变量)。
 - 推送、打标签、创建 Release、部署官方门户、向任何渠道提交，每一次都要所有者当次明确授权。
 
@@ -119,7 +119,7 @@ go run scripts/sign-release.go -new release.key
 | 渠道 | 仓库里有什么 | 外部还缺什么 | 状态 |
 |---|---|---|---|
 | GitHub Release | `release.yml` 的 `publish` | 不缺 | 已上线 |
-| 门户下载目录 | `scripts/deploy-hub.sh` | 不缺 | 官方门户在 2026-12-25 升级到 0.4 |
+| 门户下载目录 | `scripts/deploy-hub.sh` | 不缺 | 官方门户在 2026-12-25 升级到 0.4，2026-12-26 升级到 0.5 |
 | Homebrew | 公式由 `package.py formula` 生成 | 不缺 | 已上线，从 0.4.0 起随正式版更新 |
 | APT、YUM/DNF 仓库 | `scripts/packages.sh`、`scripts/repo.sh` | 不缺 | 已上线，从 0.4.0 起随正式版更新 |
 | Scoop | `packaging/scoop/`，`scripts/channels.py scoop` | 不缺 | 已上线，从 0.4.0 起随正式版更新 |

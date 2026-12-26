@@ -6,7 +6,7 @@
 - 结构与原理见 [architecture.md](architecture.md)，每个配置键见 [configuration.md](configuration.md)，安全模型见 [security.md](security.md)，构建、签名与发布见 [releasing.md](releasing.md)。
 - 命令、端口和数字取自源码与 `deploy/`、`scripts/` 下的文件。示例域名是 `bridge.example.com` 和 `t.example.net`，换成你自己的。
 - 没有在真实环境走通过的步骤会标出来，汇总在[尚未验证](#尚未验证)。
-- 官方门户是 `https://bridge.birditch.net`，它目前运行的是 0.3 的构建，**没有升级到 0.4**。它的配置里哪些值要由运营者补充，见[需要运营者提供](#需要运营者提供)。
+- 官方门户是 `https://bridge.birditch.net`，2026-12-26 升级到 0.5。它的配置里哪些值要由运营者补充，见[需要运营者提供](#需要运营者提供)。
 
 只是使用鲸桥的人不需要读这份文档，看 [guide.md](guide.md)。
 
@@ -639,7 +639,7 @@ pg_dump -h 127.0.0.1 -U whalebridge -Fc whalebridge > whalebridge-$(date +%F).du
 - 打不开这个端口时中继照常启动，日志里有一行 `reflect_unavailable`。
 - 设备上运行 `whale netcheck`，“直连”一项会说中继的 UDP 有没有回应。
 
-官方门户的中继现在运行的是 0.4.0，不会安排直连，也没有开放 UDP 端口。
+官方门户的中继在 2026-12-26 升级到 0.5，会安排直连；它的 UDP 端口（和 TCP 同号）在主机防火墙和云安全组上都是放行的，从外面的一台电脑问过，有回应。
 
 ### 流量
 
@@ -1112,7 +1112,7 @@ docker compose -p whalebridge-device -f deploy/compose.device.yaml down
 | 数据库恢复，以及恢复期间屏蔽设备接口 | 按代码推导，未演练 |
 | 登记 CA 丢失后的恢复 | 按代码推导，未演练 |
 | 证书过期后的自动续期 | 有测试覆盖，未用真实过期的登记演练 |
-| 对正式发布版本的自动更新、预检、换回旧版本 | 有测试覆盖。手动的 `whale update` 对着官方门户走过一次，从 `v0.4.0-rc.2` 到 0.4.0，那台电脑没有登录，所以没有经过预检；其余要等 0.4.0 之后的下一个版本才走得到 |
+| 对正式发布版本的自动更新、预检、换回旧版本 | 有测试覆盖。手动的 `whale update` 对着官方门户走过一次，从 `v0.4.0-rc.2` 到 0.4.0，那台电脑没有登录，所以没有经过预检；其余要有一台登录了的电脑从 0.4.0 自动更新到 0.5.0 才走得到，还没有人做过 |
 | 跨主机的 PostgreSQL 连接与 `sslmode` 的其他取值 | 未在本项目验证 |
 | Prometheus 抓取 `/metrics` | 输出格式有测试，未接过真实的 Prometheus |
 | 真实的 Orca 配对，以及经地址的实际 Orca 连接 | 未验证 |

@@ -306,7 +306,7 @@ When the two computers can reach each other directly, the data of `whale connect
 | The network on one side does not allow UDP | They cannot reach each other directly; through the relay |
 | The relay has not opened its UDP port, and the two computers are not on the same local network | They cannot reach each other directly; through the relay |
 
-This table comes from a [lab environment](../results/direct/README.md) (in Chinese): networks built from containers and the Linux kernel's own address translation. **It has not been verified case by case on real home routers and carrier networks.** The official hub's relay runs 0.4.0 at present: it cannot arrange direct connections yet and has not opened its UDP port, so with the official hub nothing connects directly for now and all data goes through the relay. Once it has been upgraded, and until it opens its UDP port, only computers on the same local network will connect directly.
+This table comes from a [lab environment](../results/direct/README.md) (in Chinese): networks built from containers and the Linux kernel's own address translation. **It has not been verified case by case on real home routers and carrier networks.** The official hub's relay was upgraded to 0.5 on 2026-12-26: it arranges direct connections and its UDP port is open. It has been asked from one computer on a real network and told that computer its public address; nobody has yet tried two real computers connecting directly through it.
 
 What you need to know:
 

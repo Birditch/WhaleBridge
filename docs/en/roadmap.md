@@ -24,7 +24,7 @@ What the statuses mean:
 | Target range protection (loopback / explicitly allowed private networks) | Done | |
 | Service templates: ssh, web, api, ws, nas, rdp, vnc, tcp, orca | Done | A template is only a set of defaults. Against real applications only the private access of the `ssh`, `web` and `tcp` templates has been verified (OpenSSH, nginx, PostgreSQL; [record, in Chinese](../results/v0.4.0/apps/README.md)); **the others have not been verified one by one against real applications** |
 | UDP services | Done in 0.5.0 | Only one way of access, `private`. Through the relay, the datagrams are carried inside TCP, see below |
-| Direct connections between two computers (not through the relay) | Experimental (0.5.0) | There are automated tests, and the combinations have been run one by one in a NAT lab environment built from containers ([record, in Chinese](../results/direct/README.md)); **it has not been verified on real home routers and carrier networks**, and the official hub's relay still runs 0.4.0, which cannot arrange direct connections and has not opened its UDP port. See below |
+| Direct connections between two computers (not through the relay) | Experimental (0.5.0) | There are automated tests, and the combinations have been run one by one in a NAT lab environment built from containers ([record, in Chinese](../results/direct/README.md)); **it has not been verified on real home routers and carrier networks**. The official hub's relay has been upgraded to 0.5 and arranges direct connections. See below |
 | Several relays under one hub | Planned | The API already has a place for “which relay the device should use”; it only ever returns one |
 
 ### Control plane
@@ -117,7 +117,7 @@ whether the data goes through the relay as usual when it cannot, and how long re
 - When both sides are hard to get through to (one side is behind a symmetric NAT and the other one is behind a router too), nothing further such as guessing ports is attempted; the data simply goes through the relay.
 - UPnP, NAT-PMP and PCP are not used to ask the router to open a port.
 - There is no TURN-like UDP relay: what is used when the two cannot reach each other directly is the TCP relay.
-- The official hub's relay still runs 0.4.0 and cannot arrange direct connections, so computers that use the official hub do not connect directly for now. After it has been upgraded its UDP port is still not open: until it is, they only connect directly when they are on the same local network.
+- The official hub's relay was upgraded to 0.5 on 2026-12-26: it arranges direct connections and its UDP port is open. It has been asked from one computer on a real network and told that computer its public address; nobody has yet tried two real computers connecting directly through it.
 
 ### 4. Relays in several regions and choosing a node
 
@@ -159,4 +159,4 @@ Ordered by “making what already exists really usable”, not by new features:
 3. Go through the [checklist for real machines](../acceptance-0.4.md) (in Chinese) on two Macs: signing in with a real GitHub account, the login item, restarting and uninstalling have not been looked at on a real machine so far.
 4. Verify compatibility with real applications one by one and record it. So far only OpenSSH, nginx and PostgreSQL have been walked through over private access, in a container ([record, in Chinese](../results/v0.4.0/apps/README.md)); still missing are the `login`, `link` and `public` modes, common web applications, NAS administration pages, remote desktop and Orca, and real networks.
 5. A local API, so that a system-level service does not need elevation for every command.
-6. Direct connections: verify them on real networks (home broadband from two different carriers, a phone hotspot, a company network) and decide whether the official hub's relay opens its UDP port; only then can removing “experimental” be discussed.
+6. Direct connections: verify them on real networks (home broadband from two different carriers, a phone hotspot, a company network); only then can removing “experimental” be discussed.
