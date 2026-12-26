@@ -2,14 +2,19 @@ package integration
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"go.yaml.in/yaml/v3"
 
+	"whalebridge/internal/agent"
 	"whalebridge/internal/hub"
 )
 
@@ -153,5 +158,108 @@ func TestHubConfigFormerAddresses(t *testing.T) {
 		if _, e := hub.Load(dir); e == nil || !strings.Contains(e.Error(), "aliases") {
 			t.Fatalf("%s 应被拒绝，并说出是 aliases：%v", name, e)
 		}
+	}
+}
+
+// A computer that logged in before the hub changed its address moves to the
+// new one by itself: the enrolment, the key and the services stay, and the
+// process that found out goes on running.
+func TestComputerFollowsTheHubToItsNewAddress(t *testing.T) {
+	r := hubStage(t, nil)
+	alice := browser()
+	r.signIn(alice, 2001, "alice", "")
+	m, e := r.device(r.newKey(alice), "mini", false)
+	must(t, e)
+	if _, e = r.offer(m, "tcp", "db", ""); e != nil {
+		t.Fatal(e)
+	}
+	before, after := r.base, r.elsewhere()
+
+	r.moved(after, before)
+	said := overhear(t)
+	k := agent.NewKeeper(m, true, filepath.Join(r.root, "whale"), false)
+	if vouched, stop := k.Consult(context.Background(), time.Now(), true); !vouched || stop {
+		t.Fatalf("问过门户之后应当照常继续：vouched=%v stop=%v", vouched, stop)
+	}
+	now, e := agent.ReadState(m.Dir)
+	must(t, e)
+	if now.Hub != after || now.Device.ID != m.State.Device.ID || len(now.Services) != 1 || now.Relay != m.State.Relay {
+		t.Fatalf("状态文件应当只换了门户地址：%+v", now)
+	}
+	if k.Machine.Hub.Base != after || k.Machine.State.Hub != after || k.Moved != "" {
+		t.Fatalf("这个进程应当接着用新地址，不必重启：%s %s %q", k.Machine.Hub.Base, k.Machine.State.Hub, k.Moved)
+	}
+	if n := said.count("门户换了地址：" + after + "（原来是 " + before + "）"); n != 1 {
+		t.Fatalf("换地址应当在日志里说一次，说了 %d 次", n)
+	}
+	// Asked again there is nothing left to do, and nothing more is said.
+	if _, stop := k.Consult(context.Background(), time.Now(), true); stop || said.count("门户换了地址") != 1 {
+		t.Fatal("跟过去之后再问一次，不应再说换地址，也不应结束")
+	}
+
+	// From then on its requests are made for the new address: the old one
+	// can be taken off the list.
+	r.moved(after)
+	fresh := mustOpen(t, m.Dir)
+	if v := r.seen(fresh); v.Hub != after || v.Device.ID != m.State.Device.ID {
+		t.Fatalf("跟过去之后应当用新地址签名：%+v", v)
+	}
+	if v := r.seen(k.Machine); v.Device.ID != m.State.Device.ID {
+		t.Fatalf("没有重启的进程也应当用新地址签名：%+v", v)
+	}
+}
+
+// What a hub says about having moved is not taken on its word. The computer
+// has to be known at the new address, by the same key, and the hub there has
+// to call that address its own; otherwise it stays where it is and asks
+// again later.
+func TestComputerStaysWhenTheNewAddressIsNotItsHub(t *testing.T) {
+	r := hubStage(t, nil)
+	alice := browser()
+	r.signIn(alice, 2001, "alice", "")
+	m, e := r.device(r.newKey(alice), "mini", false)
+	must(t, e)
+	before := r.base
+
+	var answer atomic.Value // what the place the hub points at says of a device
+	var asked atomic.Int32
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+		asked.Add(1)
+		f, _ := answer.Load().(func(http.ResponseWriter))
+		f(w)
+	}))
+	defer other.Close()
+	say := func(v map[string]any) func(http.ResponseWriter) {
+		return func(w http.ResponseWriter) { json.NewEncoder(w).Encode(v) }
+	}
+	device := map[string]any{"id": m.State.Device.ID, "name": "mini"}
+	r.moved(other.URL, before)
+	k := agent.NewKeeper(m, true, filepath.Join(r.root, "whale"), false)
+	said := overhear(t)
+	for name, f := range map[string]func(http.ResponseWriter){
+		"不认识这台电脑":  func(w http.ResponseWriter) { w.WriteHeader(404) },
+		"说的是另一台设备": say(map[string]any{"device": map[string]any{"id": "d_someoneelse", "name": "mini"}, "account": "alice", "hub": other.URL}),
+		"说自己在别的地址": say(map[string]any{"device": device, "account": "alice", "hub": "http://localhost:9"}),
+		"没说自己的地址":  say(map[string]any{"device": device, "account": "alice"}),
+	} {
+		answer.Store(f)
+		n := asked.Load()
+		if vouched, stop := k.Consult(context.Background(), time.Now(), true); !vouched || stop {
+			t.Fatalf("%s：原来的门户还认这台电脑，应当照常继续", name)
+		}
+		if asked.Load() == n {
+			t.Fatalf("%s：应当到门户说的新地址去核对", name)
+		}
+		if now, e := agent.ReadState(m.Dir); e != nil || now.Hub != before || k.Machine.Hub.Base != before || said.count("门户换了地址") != 0 {
+			t.Fatalf("%s：不应跟过去：%v %+v", name, e, now)
+		}
+	}
+	// The place answering for this computer, under that address, is the hub.
+	answer.Store(say(map[string]any{"device": device, "account": "alice", "hub": other.URL}))
+	if _, stop := k.Consult(context.Background(), time.Now(), true); stop {
+		t.Fatal("跟过去不应结束进程")
+	}
+	if now, e := agent.ReadState(m.Dir); e != nil || now.Hub != other.URL || k.Machine.Hub.Base != other.URL {
+		t.Fatalf("新地址认这台电脑时应当跟过去：%v %+v", e, now)
 	}
 }

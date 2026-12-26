@@ -181,6 +181,21 @@ func (m *Machine) Status(ctx context.Context) (*StatusSeen, error) {
 	return v, nil
 }
 
+// Reaches reports whether the hub at an address is the one this computer
+// belongs to: it has to know the computer by the key it has here, and name
+// that address as its own. What a hub says about having moved is taken up
+// only after this.
+func (m *Machine) Reaches(ctx context.Context, address string) bool {
+	at, e := NewPortal(address)
+	if e != nil || at.Base != address {
+		return false
+	}
+	there := *m
+	there.Hub = at
+	v, e := there.Status(ctx)
+	return e == nil && v.Device.ID == m.State.Device.ID && v.Hub == address
+}
+
 // Forgotten reports whether the hub says it has removed this computer from
 // its owner's account. It is the one answer that ends an enrolment. An
 // account that is switched off, a request the hub could not check and every
