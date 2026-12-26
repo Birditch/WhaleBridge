@@ -402,7 +402,7 @@ func (g *Engine) dial(ctx context.Context, t *Tunnel, role byte, probe bool) (*t
 		v2 := wire.SpeaksV2(c)
 		g.relaySpeaks(v2)
 		if v2 && (role == wire.RoleMonitor || role == wire.RolePresence) {
-			first = append(first, wire.HelloBytes(wire.LocalHello(0))...)
+			first = append(first, wire.HelloBytes(wire.LocalHello(0, g.caps()...))...)
 		}
 		if role == wire.RoleMonitor {
 			t.hailed = g.now() // nothing the relay does in response can precede this
@@ -529,11 +529,18 @@ func (g *Engine) learn(h wire.Hello) {
 	if beat < 50*time.Millisecond || beat > 7*24*time.Hour {
 		beat = 0
 	}
-	if h.Version == "" {
-		g.relayInfo.Store(nil)
-	} else {
-		g.relayInfo.Store(&h)
+	// What a relay says of itself is kept, however little that is. A relay
+	// may keep its version and its system to itself and still say what it
+	// can do. One that arranges no meetings has nothing to say on that, and
+	// that it has spoken at all is what tells the access end not to wait for
+	// a meeting. Before the first word from a relay there is nothing here.
+	g.relayInfo.Store(&h)
+	g.pmu.Lock()
+	if g.heard != nil {
+		close(g.heard)
+		g.heard = nil
 	}
+	g.pmu.Unlock()
 	if time.Duration(g.relayBeat.Swap(int64(beat))) == beat {
 		return
 	}

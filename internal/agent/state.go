@@ -50,6 +50,15 @@ type LocalService struct {
 	Extra map[string]any `yaml:",inline"`
 }
 
+// Carries is what the engine of a service has to be told about what travels
+// in it: "udp" for datagrams, nothing for a stream of any kind.
+func (s LocalService) Carries() string {
+	if s.Proto == "udp" {
+		return "udp"
+	}
+	return ""
+}
+
 func (s LocalService) Scope() int {
 	if s.LAN {
 		return tunnel.ScopeLAN
@@ -73,6 +82,7 @@ type LocalState struct {
 	At         time.Time      `yaml:"at"`
 	Update     string         `yaml:"update,omitempty"` // "off" keeps the program from updating itself
 	AllowSleep bool           `yaml:"allow_sleep,omitempty"`
+	Direct     string         `yaml:"direct,omitempty"` // "off" keeps this computer from connecting to others without the relay in between
 	Services   []LocalService `yaml:"services,omitempty"`
 	Extra      map[string]any `yaml:",inline"`
 

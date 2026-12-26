@@ -549,7 +549,6 @@ func cmdServiceTemplates(_ context.Context, args []string) error {
 		}
 		fmt.Printf("  %-6s %s\n         %s，%s，%s\n", t.Name, t.About, t.Proto, modeWord(t.Mode), port)
 	}
-	fmt.Println("\n还没有实现：UDP。")
 	return nil
 }
 

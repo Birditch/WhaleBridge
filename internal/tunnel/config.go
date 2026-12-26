@@ -19,6 +19,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"whalebridge/internal/datagram"
 	"whalebridge/internal/wire"
 )
 
@@ -28,11 +29,18 @@ type Route struct {
 	Access []string `yaml:",omitempty"`
 	Target string   `yaml:",omitempty"`
 	Local  string   `yaml:",omitempty"`
+	// Proto says what the target speaks, on a device, and what is listened
+	// for at the local address, on an access side: "udp" for datagrams, empty
+	// or "tcp" for a stream. A relay carries either without being told.
+	Proto string `yaml:",omitempty"`
 
 	// Scope limits where the target of a managed device's route may lead, see
 	// scope.go. A configuration file cannot set it.
 	Scope int `json:"-" yaml:"-"`
 }
+
+// Datagrams reports whether the route carries datagrams rather than a stream.
+func (r Route) Datagrams() bool { return r.Proto == "udp" }
 
 type Config struct {
 	Role      string
@@ -63,6 +71,10 @@ type Config struct {
 	// Device on macOS: by default the process asks the system not to idle-sleep
 	// while it runs, because a sleeping device is an unreachable one.
 	AllowSleep bool `yaml:"allow_sleep,omitempty"`
+	// Added after 0.4. Direct says whether two ends may meet without the relay
+	// in between: empty or auto for yes, off for no. On an access side, only
+	// carries nothing through the relay at all.
+	Direct string `yaml:"direct,omitempty"`
 
 	// Hub is set while loading a relay that has a hub.yaml beside it. Such a
 	// relay may start without a single configured route.
@@ -81,7 +93,21 @@ type Settings struct {
 	Leaf   *x509.Certificate `json:"-" yaml:"-"`
 	CAPEM  []byte            `json:"-" yaml:"-"` // the trust root as read, for the hub to hand to enrolled peers
 	Portal any               `json:"-" yaml:"-"` // relay only: the settings of the hub beside it, as the hub read them; nil without one
+	// Ages is how long a quiet flow of datagrams is kept. The zero value is
+	// the times a router keeps a UDP mapping for; tests shorten them.
+	Ages datagram.Ages `json:"-" yaml:"-"`
+	// Peers is who signs the certificates of the other ends: what a device
+	// and an access side check each other against when they meet. Nil where
+	// that is not known, and then they do not meet.
+	Peers *x509.CertPool `json:"-" yaml:"-"`
+	// DirectGrace is how long a local connection waits for a meeting that is
+	// under way before it goes through the relay instead. Zero is a second
+	// and a bit, negative is not at all.
+	DirectGrace time.Duration `json:"-" yaml:"-"`
 }
+
+// Meets reports whether this end takes part in meetings.
+func (c Config) Meets() bool { return c.Direct != "off" }
 
 func Defaults() Config {
 	return Config{Pool: 8, BurstHold: 45 * time.Second, Limit: 256, Queue: 32, Rate: 512 << 20, Dial: 5 * time.Second, Handshake: 8 * time.Second, Wait: 12 * time.Second, Heartbeat: 15 * time.Second, Pong: 6 * time.Second, Idle: 12 * time.Hour, Drain: 20 * time.Second, RetryMin: 500 * time.Millisecond, RetryMax: 5 * time.Second, KeepAlive: 30 * time.Second, SelfTest: time.Minute}
@@ -158,6 +184,15 @@ func (c Config) Validate() error {
 	if c.AllowSleep && c.Role != "device" {
 		return errors.New("allow_sleep 仅用于设备端")
 	}
+	switch c.Direct {
+	case "", "auto", "off":
+	case "only":
+		if c.Role != "access" {
+			return errors.New("direct: only 仅用于接入端")
+		}
+	default:
+		return errors.New("direct 请填 auto、off，接入端还可以填 only")
+	}
 	if len(c.Routes) > 64 || len(c.Routes) == 0 && !c.Hub {
 		return errors.New("routes 需要 1..64 条隧道")
 	}
@@ -181,6 +216,9 @@ func (c Config) Validate() error {
 			return fmt.Errorf("routes[%d].name 需唯一，以小写字母开头，最多 40 位小写字母、数字、_ 或 -", i)
 		}
 		seen[r.Name] = true
+		if r.Proto != "" && r.Proto != "tcp" && r.Proto != "udp" || r.Proto != "" && c.Role == "relay" {
+			return fmt.Errorf("routes[%d].proto 只用于设备和接入端，请填 tcp 或 udp", i)
+		}
 		switch c.Role {
 		case "relay":
 			if len(c.Pins[r.Device]) == 0 || len(r.Access) == 0 || len(r.Access) > 128 || r.Local != "" || r.Target != "" {
@@ -327,6 +365,11 @@ func Load(path string) (*Settings, error) {
 	}
 	if _, e = s.Leaf.Verify(x509.VerifyOptions{Roots: issuers, KeyUsages: []x509.ExtKeyUsage{usage}}); e != nil {
 		return nil, errors.New("identity.crt 请检查有效期、用途和 ca.crt 信任链")
+	}
+	if s.Role != "relay" {
+		// Whoever signed this machine's certificate signed those of the
+		// machines it may meet.
+		s.Peers = issuers
 	}
 	copy(s.digest[:], h.Sum(nil))
 	return s, nil

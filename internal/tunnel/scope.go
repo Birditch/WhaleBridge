@@ -71,7 +71,8 @@ func Permitted(target string, scope int) error {
 }
 
 // Reach opens a connection to the target of a route, to an address its scope
-// allows and to no other.
+// allows and to no other. For a route that carries datagrams it is a socket
+// that sends to the target and hears nobody else.
 func (r Route) Reach(ctx context.Context, limit time.Duration) (net.Conn, error) {
 	d := &net.Dialer{Timeout: limit}
 	if r.Scope != scopeAny {
@@ -83,5 +84,9 @@ func (r Route) Reach(ctx context.Context, limit time.Duration) (net.Conn, error)
 			return nil
 		}
 	}
-	return d.DialContext(ctx, "tcp", r.Target)
+	network := "tcp"
+	if r.Datagrams() {
+		network = "udp"
+	}
+	return d.DialContext(ctx, network, r.Target)
 }

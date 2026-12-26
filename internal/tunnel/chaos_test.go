@@ -310,6 +310,9 @@ func stage(t *testing.T, tune func(role string, c *Config)) *world {
 		c.Handshake, c.Dial, c.Wait, c.Drain = 2*time.Second, time.Second, 4*time.Second, 250*time.Millisecond
 		c.RetryMin, c.RetryMax = 100*time.Millisecond, 400*time.Millisecond
 		c.SelfTest = 0
+		// The faults are put on the way through the relay, and that is the
+		// way these tests are about.
+		c.Direct = "off"
 		switch role {
 		case "device":
 			c.Server = w.dev.addr()

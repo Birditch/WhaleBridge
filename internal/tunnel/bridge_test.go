@@ -20,10 +20,14 @@ type lab struct {
 	echo                  net.Listener
 }
 
-func (l *lab) path(role string) string { return filepath.Join(l.Dir, role, "bridge.yaml") }
-func (l *lab) status() Status          { return l.relay.report().Routes[0] }
-func (l *lab) ready() bool             { return l.status().Ready }
-func setup(t *testing.T, limit int) *lab {
+func (l *lab) path(role string) string   { return filepath.Join(l.Dir, role, "bridge.yaml") }
+func (l *lab) status() Status            { return l.relay.report().Routes[0] }
+func (l *lab) ready() bool               { return l.status().Ready }
+func setup(t *testing.T, limit int) *lab { t.Helper(); return setupWith(t, limit, nil) }
+
+// setupWith is setup with the three configurations adjusted before anything
+// starts.
+func setupWith(t *testing.T, limit int, adjust func(role string, c *Config)) *lab {
 	t.Helper()
 	relay, admin, local, target := listener(t), listener(t), listener(t), listener(t)
 	l := &lab{Options: Options{Dir: filepath.Join(t.TempDir(), "kit"), Server: relay.Addr().String(), Listen: relay.Addr().String(), Target: target.Addr().String(), Local: local.Addr().String(), Admin: admin.Addr().String(), Route: "orca"}, echo: target}
@@ -46,6 +50,12 @@ func setup(t *testing.T, limit int) *lab {
 		c.RetryMax = 400 * time.Millisecond
 		if role == "access" {
 			c.Limit = 64
+		}
+		// These tests are about the way through the relay. What two ends do
+		// when they can meet is in direct_test.go.
+		c.Direct = "off"
+		if adjust != nil {
+			adjust(role, &c)
 		}
 		writeTest(t, p, c)
 	}

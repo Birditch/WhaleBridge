@@ -15,6 +15,8 @@ For how to report a vulnerability, see [SECURITY.md (in Chinese)](../../SECURITY
 - Deny by default: a newly added service can by default be reached only by other devices of the same account. Opening it to everyone must be stated explicitly on the device and confirmed.
 - Only the device itself can add services or widen access. The web console and API keys can only view, rename, pause, narrow, delete and change the address.
 - Where a service points (the target address) is stored only on the device. Neither the hub nor the relay knows it, and neither can make the device connect somewhere else.
+- In the version that is not released yet, when two computers of the same account can reach each other directly, the data does not go through the relay (a direct connection). The relay cannot read that data and does not meter it either;
+  whether the two may connect, and when they are cut off, is still up to the relay. See [5.13](#513-direct-connections).
 
 ## 2. Components and trust
 
@@ -40,18 +42,19 @@ Today the hub and the relay run in the same process, operated by the same operat
 | **End-to-end encryption** | **There is none.** WhaleBridge does not wrap the traffic between the device and the access side in another layer that the relay cannot decrypt. The encryption of protocols such as SSH, the target's own HTTPS, or a database's built-in TLS is end-to-end; that is a capability of the application, not of WhaleBridge. |
 
 Therefore: when plaintext protocols (HTTP, unencrypted database protocols, VNC and so on) are forwarded through WhaleBridge, the relay operator is able to see the content.
-The documentation and the interface do not use "end-to-end encryption" to describe WhaleBridge.
+The documentation and the interface do not use "end-to-end encryption" to describe WhaleBridge. The data of a direct connection (not released yet, see 5.13) does not go through the relay, and the encryption of that segment is between the two computers,
+but it is still not called end-to-end encryption: the two computers recognise each other by certificates that the hub issued, and whoever issues the certificates is able to impersonate one of them.
 
 ## 4. Ways of access and the boundary of each
 
 | Way | Who can reach it | On what basis | Protocol | Main risk |
 |---|---|---|---|---|
-| `private` | Other devices of the same account; an allow list can narrow this further to specific devices | The access side's own device certificate | tcp, http, ws | Any device in the account being compromised |
+| `private` | Other devices of the same account; an allow list can narrow this further to specific devices | The access side's own device certificate | tcp, http, ws, and the unreleased udp | Any device in the account being compromised |
 | `login` | Only the owner of the service, after logging in to the hub in a browser with their own account | A pass obtained with the hub session, valid only for that one domain name | http | TLS ends at the relay; sibling domains on the same site (see 5.6) |
 | `link` | Anyone who knows the address | The 26-character random string in the address | ws | Once the address leaks, the protection is gone; the address appears in the URL path |
 | `public` | Anyone | Nothing; the service does its own authentication | http | The service is directly exposed to the public internet |
 
-- `tcp` can only be `private`: services such as terminals, databases and remote desktops have no "public" option.
+- `tcp` and the unreleased `udp` can only be `private`: services such as terminals, databases, remote desktops and game servers have no "public" option.
 - `login` and `public` require the operator to have configured `tunnel.domain` for the hub; otherwise they are refused.
 - When `public` is chosen, the command line prints a description of the risk and requires interactive confirmation or `--yes`; the hub records this in the audit log (`service.public`).
 
@@ -160,6 +163,48 @@ and code signing **are both not configured yet**, and the programs for Windows a
 - The hub's operator pages are open only to the accounts listed under `admins` in `hub.yaml`. If an entry is a username rather than a numeric ID, the program warns: GitHub
   usernames can be changed, and anyone can register a name that has become free.
 
+### 5.13 Direct connections
+
+On the `main` branch, not released yet. When two computers of the same account can reach each other directly, the data of `whale connect` goes straight between them.
+
+**Who can connect directly to whom.** Only a pair for which the relay is willing to forward: the side that accesses has to be on the service's allow list, the service must not be paused, the account must not be disabled, and the quota must not be used up.
+Each side makes its request through the relay. Only after checking all of this does the relay join them together and tell each side the name and the public key of the other. A device does not accept a direct connection that was not arranged by the relay.
+
+**How the two computers recognise each other.** A direct connection is a QUIC connection (TLS 1.3), and both sides present their device certificate. Each side checks four things: the certificate was issued by the hub's CA,
+the name is the one the relay gave, the public key is the one the relay gave, and the certificate is meant for this use. If any one of them does not match, it does not connect. After connecting there is one more confirmation at the application layer,
+so that another QUIC connection is not mistaken for this one.
+
+**What the relay still controls.** The connection through the relay that was used to arrange the direct connection stays open, and both sides send heartbeats on it. When the relay closes it, both sides close the direct connection immediately:
+
+| What happened | The direct connection |
+|---|---|
+| The service is paused or removed, or the device is taken off the allow list | Cut immediately |
+| The device is revoked or removed, or the account is disabled | Cut immediately |
+| The quota is used up | Cut immediately. Note that the quota only counts the traffic through the relay, see below |
+| The relay restarts, or contact with the relay is lost | Cut; once the relay is back, the two sides establish it again by themselves |
+| The operator writes `direct: off` on the relay | None are arranged any more; there are no direct connections on this relay |
+
+**What the relay does not control.** The data on a direct connection does not pass through its hands, so:
+
+- **It is not counted as traffic, does not count towards the quota, is not rate-limited, and does not take up any of the limit on simultaneous connections.** The usage the operator sees is only the part through the relay. The number of direct connections can be seen (in the console, and as
+  `whalebridge_direct_connections` in `/metrics`); how much went through them cannot.
+- One route has at most 16 pairs connected directly at the same time.
+- The relay's operator cannot read the content on a direct connection. This is not a guarantee of secrecy from the operator: the operator also holds the CA that issues the certificates, and can issue a certificate to themselves,
+  arrange a direct connection and stand in the middle. It is the same level of trust as "the operator can read plaintext that goes through the relay"; direct connections make it neither stronger nor weaker.
+
+**The additional exposure.**
+
+| What | Situation |
+|---|---|
+| The relay's UDP port | It does only one thing: when it receives a query, it answers "this is the address I see you coming from". The answer is not longer than the query, so it cannot be used to amplify traffic aimed at others; the number of answers per second is limited, for each source address separately (20 a second with up to 100 saved up, a /64 for IPv6; 2000 a second in all), so one source cannot use up what the others get however much it asks; datagrams it does not recognise are simply dropped. Anyone can ask without a certificate, and all they learn is their own address. Someone who can send packets under another computer's address can use up that address's share; the result is that this computer does not learn its public address this time, and its data goes through the relay |
+| The UDP port on each of the two computers | Open only for the duration of one direct connection. The port number is picked at random by the system, and the port is closed when the direct connection ends. Probe packets carry a check value computed with the key of this one meeting; those with a wrong value are ignored and not answered. A right value only means "the handshake may begin", and the handshake still has to pass the certificate checks above |
+| Addresses | When a direct connection is set up, each side tells the other the addresses on its own network interfaces and the public address the relay sees, passed on through the relay. The other side can only be a device of the same account that is allowed to access this service; the relay's operator can see these addresses too. If you do not want other devices in the account to know this computer's local network addresses, write `direct: off` in its `whale.yaml` |
+| Being led to probe others | One side can make the other send probe packets to the addresses it gives. There are at most 16 addresses per meeting; loopback, multicast, broadcast and link-local addresses are not used; probing lasts 12 seconds at most, and each packet is 27 bytes. Only an allowed device of the same account can do this |
+| The sockets a UDP service opens on the computer that provides it | One for each sender. A service keeps them for at most 64 computers that are using it: 16 of its own for each, and 1024 more that they share, never more than 2048 in all. When those are used up, a new one takes the place of the one on the same computer that has been quiet the longest, and cannot take anybody else's share; others can fill what is shared, and cannot push out its own 16. Datagrams from a sender whose socket is not open yet wait in a queue of at most 1 MiB per computer, and what does not fit is dropped |
+| The connection used to arrange the direct connection | The relay only lets the two sides exchange addresses and heartbeats on it: both the total and the rate are limited (512 bytes per second), and it is closed when they are exceeded, so it cannot be used as an unmetered channel |
+
+**Not verified.** There are automated tests for each of the points above. Nobody has been asked to do a security audit of direct connections, and they have not been run on a real network for a long time.
+
 ## 6. Credentials at a glance
 
 | Credential | Where it is kept | Validity | How it is invalidated |
@@ -217,4 +262,5 @@ The meaning of each item and the advice for it are in the table in [SECURITY.md 
 - There is no second factor independent of GitHub, no device compliance check, and no access control by IP.
 - The background service on Windows has only been run by the automated tests on GitHub's Windows Server machines, which also read back and check the access control of the state directory and the private key; **it has not been verified on a personal Windows computer**.
 - The Windows and macOS programs have no code signature.
-- UDP, direct peer-to-peer connections and multiple relays are all not implemented, so there is no security design for them either.
+- Data on direct connections (not released yet) is not metered and not rate-limited; they are not a way to keep anything secret from the operator; when one is set up, the two computers learn each other's local network and public addresses (5.13).
+- Multiple relays are not implemented, so there is no security design for them either.

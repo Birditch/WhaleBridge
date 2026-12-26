@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"whalebridge/internal/agent"
+	"whalebridge/internal/direct"
 	"whalebridge/internal/exit"
 	"whalebridge/internal/platform"
 	"whalebridge/internal/version"
@@ -28,10 +30,71 @@ type netReport struct {
 		OK       bool     `json:"ok"`
 		Error    string   `json:"error,omitempty"`
 	} `json:"hub"`
-	Relay   *relayCheck `json:"relay,omitempty"`
-	IPv4    bool        `json:"ipv4"` // this computer has a routable IPv4 address
-	IPv6    bool        `json:"ipv6"`
-	Proxied bool        `json:"proxy"` // the environment names an HTTP proxy; tunnels do not use it
+	Relay   *relayCheck  `json:"relay,omitempty"`
+	Direct  *directCheck `json:"direct,omitempty"`
+	IPv4    bool         `json:"ipv4"` // this computer has a routable IPv4 address
+	IPv6    bool         `json:"ipv6"`
+	Proxied bool         `json:"proxy"` // the environment names an HTTP proxy; tunnels do not use it
+}
+
+// directCheck is what can be told from one computer about connecting to
+// another without the relay in between: whether the relay answers on UDP,
+// which is how either end learns where its datagrams come from. Whether two
+// computers then reach each other depends on both their networks, and is
+// found out when they try. None of this is a fault: without a direct
+// connection the data goes through the relay.
+type directCheck struct {
+	Off    bool     `json:"off,omitempty"`    // whale.yaml says direct: off
+	OK     bool     `json:"ok"`               // the relay answered on UDP
+	Seen   []string `json:"seen,omitempty"`   // where the relay saw this computer's datagrams come from
+	Public bool     `json:"public,omitempty"` // an address of this computer itself: nothing translates addresses in between
+	Same   bool     `json:"same,omitempty"`   // the relay runs on this computer
+}
+
+// reflectWait is how long the relay is given to answer on UDP.
+const reflectWait = 1500 * time.Millisecond
+
+func measureDirect(ctx context.Context, m *agent.Machine) *directCheck {
+	d := &directCheck{Off: m.State.Direct == "off"}
+	if d.Off {
+		return d
+	}
+	ep, e := direct.Open("")
+	if e != nil {
+		return d
+	}
+	defer ep.Close()
+	own := interfaceAddrs()
+	for _, at := range ep.Reflexive(ctx, m.State.Relay, reflectWait) {
+		d.OK = true
+		d.Seen = append(d.Seen, at.String())
+		d.Same = d.Same || at.Addr().IsLoopback()
+		for _, ip := range own {
+			d.Public = d.Public || ip.Equal(at.Addr().AsSlice())
+		}
+	}
+	return d
+}
+
+func (d *directCheck) print(w io.Writer) {
+	_, _ = fmt.Fprintln(w, "直连（两台电脑之间的数据不经过中继）")
+	switch {
+	case d.Off:
+		_, _ = fmt.Fprintln(w, "  已关闭  whale.yaml 里写了 direct: off，这台电脑的数据都经中继")
+	case !d.OK:
+		_, _ = fmt.Fprintln(w, "  UDP     中继没有回应：这个网络不放行 UDP，或者中继没有开放 UDP 端口")
+		_, _ = fmt.Fprintln(w, "          同一个局域网里的两台电脑仍然可以直连；其余情况数据经中继转发，不影响使用")
+	default:
+		_, _ = fmt.Fprintf(w, "  UDP     中继有回应，它看到这台电脑的地址是 %s\n", strings.Join(d.Seen, "、"))
+		switch {
+		case d.Same:
+			_, _ = fmt.Fprintln(w, "          中继就在这台电脑上")
+		case d.Public:
+			_, _ = fmt.Fprintln(w, "          这是这台电脑自己的地址，中间没有地址转换。防火墙放行 UDP 的话，别的电脑可以直接连进来")
+		default:
+			_, _ = fmt.Fprintln(w, "          这台电脑在路由器后面。和另一台电脑能不能直连还要看对方的网络；连不成时数据经中继，不影响使用")
+		}
+	}
 }
 
 func cmdNetcheck(ctx context.Context, args []string) error {
@@ -99,6 +162,9 @@ func cmdNetcheck(ctx context.Context, args []string) error {
 	if opened == nil {
 		check := measureRelay(ctx, m)
 		r.Relay = &check
+		if check.OK {
+			r.Direct = measureDirect(ctx, m)
+		}
 	}
 	if *asJSON {
 		if e = emit(r); e != nil {
@@ -122,6 +188,9 @@ func cmdNetcheck(ctx context.Context, args []string) error {
 		switch {
 		case r.Relay != nil:
 			r.Relay.print(os.Stdout)
+			if r.Direct != nil {
+				r.Direct.print(os.Stdout)
+			}
 		case errors.Is(opened, agent.ErrNotEnrolled) || errors.Is(opened, agent.ErrLoggedOut):
 			fmt.Println("中继\n  这台电脑还没有登录，登录后才知道它用哪台中继、才有证书可以握手。")
 		default:

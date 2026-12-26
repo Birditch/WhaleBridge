@@ -164,7 +164,7 @@ whale run -config kit/device/bridge.yaml    # device side
 whale run -config kit/access/bridge.yaml    # access side
 ```
 
-Allow port 24443 on the relay; the other two ends need no inbound port. Then open `http://127.0.0.1:17681` on the access-side machine, and what you see is the service on port 3000 of the device side.
+Allow port 24443 on the relay; the other two ends need no inbound port. In the unreleased version, two ends that are not on the same network only [connect directly](guide.md#direct-connections) if you also allow UDP on the same port number; if you do not, all data goes through the relay. Then open `http://127.0.0.1:17681` on the access-side machine, and what you see is the service on port 3000 of the device side.
 
 If it does not work, check in this order:
 

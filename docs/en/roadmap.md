@@ -23,8 +23,8 @@ What the statuses mean:
 | Ways of access: private / login / link / public | Done | login and public need the operator to configure `tunnel.domain` |
 | Target range protection (loopback / explicitly allowed private networks) | Done | |
 | Service templates: ssh, web, api, ws, nas, rdp, vnc, tcp, orca | Done | A template is only a set of defaults. Against real applications only the private access of the `ssh`, `web` and `tcp` templates has been verified (OpenSSH, nginx, PostgreSQL; [record, in Chinese](../results/v0.4.0/apps/README.md)); **the others have not been verified one by one against real applications** |
-| UDP services | Planned | See below |
-| Direct peer-to-peer connections | Planned | See below |
+| UDP services | Done, not released yet | On `main`; 0.4.0 does not have it. Only one way of access, `private`. Through the relay, the datagrams are carried inside TCP, see below |
+| Direct connections between two computers (not through the relay) | Experimental, not released yet | On `main`; 0.4.0 does not have it. There are automated tests, and the combinations have been run one by one in a NAT lab environment built from containers ([record, in Chinese](../results/direct/README.md)); **it has not been verified on real home routers and carrier networks**, and the official hub's relay still runs 0.4.0, which cannot arrange direct connections and has not opened its UDP port. See below |
 | Several relays under one hub | Planned | The API already has a place for “which relay the device should use”; it only ever returns one |
 
 ### Control plane
@@ -70,25 +70,54 @@ The status of the distribution channels is recorded separately in [releasing.md]
   and to keep “one TCP+TLS connection per stream, with a prewarmed pool”.
 - QUIC: after the network is down for 2 to 4 seconds it recovers faster (0.3 seconds against 1.4 seconds), and streams are not broken when the address changes.
 
-**Judgment.** Do not switch now. The main benefits of QUIC are recovery after network loss and connection migration, and since 0.3 the “recovery time for new requests” is already within 1 second in 27 scenarios.
-The cost is that a TCP fallback must be kept (there is no evidence on whether UDP stays usable over the long term on real cross-border routes), which means maintaining two transports, plus one large dependency
-(at present there are only 5 direct dependencies in all). For two things it is a necessary condition and not an optimization: UDP services and direct peer-to-peer connections. So QUIC should be done together with those two. The measurement
-that will have to be added then is the reachability of UDP on real routes and how far it is rate-limited.
+**Judgment.** Do not switch the segment to the relay now. The main benefits of QUIC are recovery after network loss and connection migration, and since 0.3 the “recovery time for new requests” is already within 1 second in 27 scenarios.
+The cost is that a TCP fallback must be kept (there is no evidence on whether UDP stays usable over the long term on real cross-border routes), which means maintaining two transports.
+
+**The part that was done later.** The segment of a direct connection between two computers uses QUIC (item 3 below), so `quic-go` has become a direct dependency. The connections to the relay were not touched:
+they are still one TCP plus TLS 1.3 connection per stream. They are also what is used when a direct connection does not work, so “a TCP fallback must be kept” is already satisfied. The measurement that is missing has not changed:
+the reachability of UDP on real routes and how far it is rate-limited.
 
 ### 2. UDP services
 
-**Current state.** Not implemented. Running `whale service add udp` or `whale up udp` answers explicitly “还没有实现” (“not implemented yet”) and exits with 2, logged in or not; it does not pretend to succeed.
+**Current state.** Done, on `main`, not released yet. `whale service add udp <port>` exposes one, and `whale connect` on another computer opens a local UDP port.
+There is only one way of access, `private`. For how to use it see the [user guide](guide.md#udp-services).
 
-**Assessment.** Forwarding UDP datagrams over the existing TCP channels is technically feasible (adding framing is enough). But putting unreliable, unordered datagrams into a reliable, ordered
-stream multiplies the latency when packets are lost, which is exactly the worst case for the applications that really need UDP, such as games, audio and video. For small request-response traffic such as DNS
-it is acceptable. Conclusion: either wait for a UDP-based transport (the previous item), or offer it only for “request-response, latency-insensitive” uses and state the limits.
-Nothing has been measured.
+**How it is carried.** There are two paths:
 
-### 3. Direct peer-to-peer connections and NAT traversal
+- Through the relay: each datagram is put into an ordinary TCP stream together with its length. The relay does not know that there are datagrams inside; traffic, quotas, rate limits and pausing work as they do for TCP services.
+- Directly (the next item): over the DATAGRAM frames of QUIC. What is lost is lost, it is neither retransmitted nor queued, which is how UDP itself behaves. A datagram larger than what fits into one packet is split and put together again.
 
-**Assessment.** It needs three things that do not exist now: end-to-end key agreement between devices (the present chain of trust is “each side trusts the relay”), signaling for hole punching together with
-STUN-like probing, and a UDP-based transport. It would also change the security model. With a direct connection the relay no longer sees the traffic, which is good, but the controls now enforced by the relay, such as quotas, rate limits and
-cutting connections, would also need a different implementation. This is a separate phase, not a switch added to the existing structure.
+**Limits.** The path through the relay puts unreliable, unordered datagrams into a reliable, ordered stream: when the line loses packets, the datagrams behind them wait as well. Small traffic of one question and one answer, such as DNS, is not affected;
+uses such as games and voice stutter on lines that lose packets, and need a direct connection. How big the difference is when packets are lost **has not been measured**. After how long without traffic a sender is forgotten, and
+how long a datagram can be, is in the user guide.
+
+### 3. Direct connections between two computers and NAT traversal
+
+**Current state.** Done, on `main`, not released yet, with the status experimental. When two computers in the same account can reach each other directly, the data of `whale connect` does not go through the relay,
+for TCP and for UDP services. For how to use it see the [user guide](guide.md#direct-connections), for the security considerations see [security.md](security.md#513-direct-connections).
+
+**The three things the original assessment said were missing, and what each of them is now:**
+
+- Key agreement between the two computers: a direct connection is a QUIC connection with TLS 1.3, and both sides present the device certificate issued by the hub. When the relay arranges it, it tells each side “what the other one is called and
+  what its public key is”, and this is checked during the handshake. So what is trusted is still the certificates issued by the hub. No new trust relationship was introduced, and by the same token it does not keep anything secret from the hub's operator.
+- Signaling and probing: each side makes a request through the relay; after checking the permissions, the relay joins these two connections together, and the two sides exchange addresses over them. The relay's UDP port answers “this is the address
+  I see you coming from”. After that both sides send authenticated probe packets to each of the other's addresses at the same time.
+- A UDP-based transport: `quic-go`.
+
+**The controls that the relay enforces.** Quotas, rate limits and limits on simultaneous connections do not reach direct connections; this is a limit that is stated openly. Cutting does reach them: the connection through the relay that was used to arrange the direct connection stays open,
+and both sides send a heartbeat on it every so often. As soon as the relay closes it (the service was paused, the device was revoked, the account was disabled, the quota was used up, the device was taken off the allow list, the relay restarted),
+both sides close the direct connection immediately. An operator of a relay who does not want unmetered traffic can write `direct: off` on the relay.
+
+**What was measured in the lab environment.** “Two home routers and one relay” were built from containers and the Linux kernel's own address translation, to see, combination by combination, whether a direct connection can be established,
+whether the data goes through the relay as usual when it cannot, and how long recovery takes after the path is cut midway. The method, the figures and the limits are in [results/direct/README.md](../results/direct/README.md) (in Chinese).
+
+**What was not done.**
+
+- No verification on real home routers, carrier networks (including carrier-grade NAT) and cross-border routes. Address translation in the lab environment has only two kinds of behaviour; real equipment comes in every variety.
+- When both sides are hard to get through to (one side is behind a symmetric NAT and the other one is behind a router too), nothing further such as guessing ports is attempted; the data simply goes through the relay.
+- UPnP, NAT-PMP and PCP are not used to ask the router to open a port.
+- There is no TURN-like UDP relay: what is used when the two cannot reach each other directly is the TCP relay.
+- The official hub's relay still runs 0.4.0 and cannot arrange direct connections, so computers that use the official hub do not connect directly for now. After it has been upgraded its UDP port is still not open: until it is, they only connect directly when they are on the same local network.
 
 ### 4. Relays in several regions and choosing a node
 
@@ -130,3 +159,4 @@ Ordered by “making what already exists really usable”, not by new features:
 3. Go through the [checklist for real machines](../acceptance-0.4.md) (in Chinese) on two Macs: signing in with a real GitHub account, the login item, restarting and uninstalling have not been looked at on a real machine so far.
 4. Verify compatibility with real applications one by one and record it. So far only OpenSSH, nginx and PostgreSQL have been walked through over private access, in a container ([record, in Chinese](../results/v0.4.0/apps/README.md)); still missing are the `login`, `link` and `public` modes, common web applications, NAS administration pages, remote desktop and Orca, and real networks.
 5. A local API, so that a system-level service does not need elevation for every command.
+6. Direct connections: verify them on real networks (home broadband from two different carriers, a phone hotspot, a company network) and decide whether the official hub's relay opens its UDP port; only then can removing “experimental” be discussed.

@@ -1,0 +1,93 @@
+# NAT lab, started by bench/natlab/run.py. Three networks stand for the
+# internet and two home networks; a container between each home network and
+# the "internet" translates addresses the way a home router does. No port is
+# published, and nothing here reaches a real relay, device or network.
+#
+#                      wan 203.0.113.0/24
+#   relay .10 ───────────┬──────────────┬─────────────── pub .30  (no NAT)
+#                    nat-a .21       nat-b .22
+#                        │              │
+#          lan-a 10.213.1.0/24      lan-b 10.213.2.0/24
+#          home .10  guest .11          away .10
+#          (device)  (access,           (access)
+#                     same network)
+#
+# Every container only sleeps. The script starts and stops the programs in
+# them, sets the routes and the translation rules, and reads what they logged.
+name: ${NATLAB_PROJECT:?started by bench/natlab/run.py}
+
+x-node: &node
+  image: ${NATLAB_IMAGE:?}
+  init: true
+  restart: "no"
+  command: [sleep, infinity]
+  stop_grace_period: 2s
+  cap_add: [NET_ADMIN]
+  security_opt: ["no-new-privileges:true"]
+  volumes:
+    - ${NATLAB_WORK:?}/bin:/opt/wb:ro
+    - ${NATLAB_WORK}/kit:/kit
+    - ${NATLAB_WORK}/log:/log
+  logging:
+    driver: json-file
+    options: {max-size: "1m", max-file: "1"}
+
+services:
+  relay:
+    <<: *node
+    hostname: relay
+    networks:
+      wan: {ipv4_address: 203.0.113.10}
+  nat-a:
+    <<: *node
+    hostname: nat-a
+    sysctls: {net.ipv4.ip_forward: "1"}
+    networks:
+      wan: {ipv4_address: 203.0.113.21}
+      lan-a: {ipv4_address: 10.213.1.2}
+  nat-b:
+    <<: *node
+    hostname: nat-b
+    sysctls: {net.ipv4.ip_forward: "1"}
+    networks:
+      wan: {ipv4_address: 203.0.113.22}
+      lan-b: {ipv4_address: 10.213.2.2}
+  home:
+    <<: *node
+    hostname: home
+    networks:
+      lan-a: {ipv4_address: 10.213.1.10}
+  guest:
+    <<: *node
+    hostname: guest
+    networks:
+      lan-a: {ipv4_address: 10.213.1.11}
+  away:
+    <<: *node
+    hostname: away
+    networks:
+      lan-b: {ipv4_address: 10.213.2.10}
+  pub:
+    <<: *node
+    hostname: pub
+    networks:
+      wan: {ipv4_address: 203.0.113.30}
+
+# macvlan on a parent of its own, not a bridge: what crosses a Docker bridge
+# passes the host's packet filter, which lets nothing through that is addressed
+# to another network, and a router is exactly that. These three touch neither
+# the host's filter nor its routes, and lead nowhere outside.
+x-net: &net
+  driver: macvlan
+  internal: true
+
+networks:
+  wan:
+    <<: *net
+    ipam: {config: [{subnet: 203.0.113.0/24}]}
+  lan-a:
+    <<: *net
+    ipam: {config: [{subnet: 10.213.1.0/24}]}
+  lan-b:
+    <<: *net
+    ipam: {config: [{subnet: 10.213.2.0/24}]}

@@ -25,7 +25,7 @@ import (
 type Template struct {
 	Name  string
 	About string
-	Proto string // tcp, http or ws
+	Proto string // tcp, udp, http or ws
 	Mode  string // how it is reached unless said otherwise
 	Port  int    // where the program usually listens on its own computer, 0 when that has to be said
 	Pool  int    // connections kept ready at the relay
@@ -43,15 +43,18 @@ var All = []Template{
 	{Name: "rdp", About: "Windows 远程桌面（端口 3389）", Proto: "tcp", Mode: "private", Port: 3389, Pool: 2},
 	{Name: "vnc", About: "VNC、macOS 屏幕共享（端口 5900）", Proto: "tcp", Mode: "private", Port: 5900, Pool: 2},
 	{Name: "tcp", About: "任何 TCP 服务：数据库、游戏服务器、自己写的程序", Proto: "tcp", Mode: "private", Pool: 4},
+	// One access side sends all its datagrams through one connection, so the
+	// two kept ready are for two computers arriving at the same moment.
+	{Name: "udp", About: "任何 UDP 服务：游戏服务器、DNS、WireGuard、自己写的程序", Proto: "udp", Mode: "private", Pool: 2,
+		Next: "在另一台登录了同一账号的设备上：\n  whale connect {device}/{name} --listen 127.0.0.1:<端口>\n发到那个端口的 UDP 数据报就是发给它的。"},
 	{Name: "orca", About: "Orca 的远程访问（WebSocket，端口 6768）", Proto: "ws", Mode: "link", Port: 6768, Pool: 8,
 		Next: "让 Orca 生成访问链接：\n  whale pair            给另一台电脑\n  whale pair --mobile   给手机（二维码）"},
 }
 
 // Planned are kinds of service that are asked for and not there yet. They are
-// named so that asking for one gets a straight answer.
-var Planned = map[string]string{
-	"udp": "UDP 服务还没有实现：现在的隧道只承载 TCP 字节流。它在路线图里，评估和前提见 docs/roadmap.md 的“UDP 服务”一节：\n  https://github.com/Birditch/WhaleBridge/blob/main/docs/roadmap.md",
-}
+// named so that asking for one gets a straight answer. There is none at the
+// moment.
+var Planned = map[string]string{}
 
 // Of returns the template of that name. An unknown or empty name
 // gives the plain TCP one: private, and nothing assumed about the port.

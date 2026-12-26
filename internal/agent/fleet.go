@@ -74,14 +74,14 @@ func (f *Fleet) Apply(want []LocalService, halted map[string]bool) (notes []stri
 		keep[v.ID] = true
 		pool := f.Machine.poolFor(v)
 		if now := f.Served[v.ID]; now != nil {
-			if now.spec.Target == v.Target && now.spec.LAN == v.LAN && now.pool == pool {
+			if now.spec.Target == v.Target && now.spec.LAN == v.LAN && now.pool == pool && now.spec.Carries() == v.Carries() {
 				now.spec = v
 				continue
 			}
 			now.Engine.Stop(false)
 			delete(f.Served, v.ID)
 		}
-		cfg, e := f.Machine.SettingsFor(f.Secure, "device", tunnel.Route{Name: v.ID, Target: v.Target, Scope: v.Scope()}, pool)
+		cfg, e := f.Machine.SettingsFor(f.Secure, "device", tunnel.Route{Name: v.ID, Target: v.Target, Scope: v.Scope(), Proto: v.Carries()}, pool)
 		if e != nil {
 			if said := e.Error(); f.Failed[v.ID] != said {
 				f.Failed[v.ID] = said

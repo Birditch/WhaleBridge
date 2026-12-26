@@ -17,7 +17,7 @@
 
 | 访问方式 | 谁能用 | 适用协议 |
 |---|---|---|
-| `private` | 同一账号里的其他设备，用 `whale connect`。没有对外地址 | tcp、http、ws |
+| `private` | 同一账号里的其他设备，用 `whale connect`。没有对外地址 | tcp、udp、http、ws |
 | `login` | 只有你自己：在任何浏览器里打开地址，用你的 GitHub 账号登录 | http |
 | `link` | 知道地址的人。地址等同于密码 | ws |
 | `public` | 任何知道地址的人，不需要登录 | http |
@@ -205,7 +205,7 @@ curl -fsS -X PATCH -H "Authorization: Bearer $WHALE_KEY" \
   "state": "ready", "online": true, "paused": false, "target": "reachable",
   "address": "https://docs-9d1m5rgz.example.net", "allow": [],
   "pool": {"idle": 4, "unverified": 0, "active": 0, "waiting": 0},
-  "traffic": {"up": 0, "down": 0, "streams": 0},
+  "traffic": {"up": 0, "down": 0, "streams": 0}, "direct": 0,
   "probe": {"state": "ok", "at": "2026-12-24T12:31:39Z", "ms": 0.327, "error": ""},
   "lastError": null, "created": "2026-12-24T12:30:07Z", "since": "2026-12-24T12:30:08Z"
 }
@@ -222,7 +222,7 @@ curl -fsS -X PATCH -H "Authorization: Bearer $WHALE_KEY" \
 | `paused` | 已暂停 |
 | `quota` | 账号本月的流量额度用完了 |
 
-`address` 对 `private` 服务是 `null`；对 `link` 服务是机密。`traffic.up` 是流向设备的字节数，`down` 是从设备流出的。`target` 是 `reachable`、`unreachable` 或 `unknown`。
+`address` 对 `private` 服务是 `null`；对 `link` 服务是机密。`traffic.up` 是流向设备的字节数，`down` 是从设备流出的。`target` 是 `reachable`、`unreachable` 或 `unknown`。`direct` 是此刻有几台电脑正和这个服务直连：它们之间的数据不经过中继，所以不在 `traffic` 里，也不计入额度。
 
 设备的字段：`id`、`name`、`online`、`vacant`（已退出登录，等待重新登录）、`platform`、`version`、`rttMs`、`created`、`since`、`seen`、`expires`（证书到期）、`services`。
 

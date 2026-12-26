@@ -276,8 +276,11 @@ func (r *hubRig) newKey(b *http.Client, scopes ...string) string {
 }
 
 // quicken shortens the timers of the engines a signed-in computer runs, the
-// way tune does for a relay.
+// way tune does for a relay. What these tests are about passes through the
+// relay, where the hub counts and limits it, so two computers do not connect
+// directly unless a test says so with direct.
 func quicken(c *tunnel.Config) {
+	c.Direct = "off"
 	c.Pool, c.BurstPool = min(c.Pool, 4), 0
 	c.Heartbeat, c.Pong, c.Handshake, c.Dial = 150*time.Millisecond, time.Second, 2*time.Second, time.Second
 	c.Wait, c.Drain, c.RetryMin, c.RetryMax = 600*time.Millisecond, 250*time.Millisecond, 100*time.Millisecond, 300*time.Millisecond

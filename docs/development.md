@@ -197,8 +197,10 @@ WHALE_DEV_HUB=http://127.0.0.1:端口 npm --prefix web run dev
 | `internal/cli` | 命令行：每条命令的参数、输出和退出码 | 下面几乎全部 |
 | `internal/agent` | 登录了的设备：登录与登记、`whale.yaml`、服务与引擎的对应、后台进程、自动更新、卸载 | `tunnel`、`templates`、`platform`、`hubapi`、`wire`、`logs`、`exit`、`version` |
 | `internal/hub` | 门户（控制平面）：账号、设备、服务、授权、证书签发、额度、网页域名、下载、网页与 API | `tunnel`、`webui`、`hubapi`、`wire`、`version`，以及根包里的安装脚本 |
-| `internal/tunnel` | 数据面：引擎、三种角色（中继、设备、访问端）、证书与配置、中继的进程和本机管理端 | `wire`、`logs`、`version` |
+| `internal/tunnel` | 数据面：引擎、三种角色（中继、设备、访问端）、证书与配置、中继的进程和本机管理端 | `wire`、`datagram`、`direct`、`logs`、`version` |
 | `internal/wire` | 线协议：前言、角色、控制字节 | `version` |
+| `internal/datagram` | UDP 服务用的零件：数据报在流里和在 DATAGRAM 帧里的格式、拆分与拼合、发送方的记录和它的过期 | 无 |
+| `internal/direct` | 两台电脑直连：一个 UDP 套接字上的地址问询、探测和 QUIC 连接，中继一侧的地址答复，约见时两端交换的消息 | 无 |
 | `internal/hubapi` | 设备端与门户之间的约定：路径、请求与回答的形状 | 无 |
 | `internal/templates` | 服务模板 | `exit` |
 | `internal/orca` | 对 Orca 的适配，只有命令行引用它 | `agent`、`hubapi`、`platform` |
@@ -274,7 +276,7 @@ WHALE_DEV_HUB=http://127.0.0.1:端口 npm --prefix web run dev
 - **默认方式不能是 `public`。** 公开要用户自己写出来。
 - 应用自己没有认证的，默认用 `private`，或者 `http` 的 `login`。
 - 应用拒绝陌生的 `Host` 或 `Origin`、需要改写内容才能用的，说明清楚，不要在核心里为它做改写。
-- 应用只走 UDP 的，现在加不了。`Planned` 里列着还没有实现的种类和给用户的说明。
+- 应用只走 UDP 的，协议写 `udp`，访问方式只能是 `private`。`Planned` 里列着还没有实现的种类和给用户的说明，现在是空的。
 - 没有用真实的应用试过，就在说明里写未验证。
 
 加完之后：运行 `whale service templates` 看一眼；补一个测试；更新 [guide.md](guide.md#接出服务) 和 [cli.md](cli.md#whale-service-templates)。

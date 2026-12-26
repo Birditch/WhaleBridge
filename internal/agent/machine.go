@@ -125,6 +125,7 @@ type ServiceSeen struct {
 		Down    int64 `json:"down"`
 		Streams int64 `json:"streams"`
 	} `json:"traffic"`
+	Direct    int       `json:"direct"` // connections to this service that do not pass through the relay
 	Probe     ProbeSeen `json:"probe"`
 	LastError *struct {
 		Code string    `json:"code"`
@@ -300,6 +301,21 @@ func (m *Machine) Secure() (*tls.Config, error) {
 		ClientSessionCache: tls.NewLRUClientSessionCache(8)}, nil
 }
 
+// Peers is who signs the certificates of the other computers of this hub:
+// what two of them check each other against when they connect without the
+// relay in between. Nil when that cannot be read, and then they do not.
+func (m *Machine) Peers() *x509.CertPool {
+	for _, name := range []string{"issuer.crt", "ca.crt"} {
+		if raw, e := platform.ReadFile(filepath.Join(m.Dir, name)); e == nil {
+			if pool := x509.NewCertPool(); pool.AppendCertsFromPEM(raw) {
+				return pool
+			}
+			return nil
+		}
+	}
+	return nil
+}
+
 // poolFor is how many connections a service keeps ready at the relay.
 func (m *Machine) poolFor(v LocalService) int {
 	n := v.Pool
@@ -324,6 +340,9 @@ func (m *Machine) SettingsFor(secure *tls.Config, role string, r tunnel.Route, p
 		c.BurstPool = 16
 	}
 	c.Routes = []tunnel.Route{r}
+	if m.State.Direct == "off" {
+		c.Direct = "off"
+	}
 	if Adjust != nil {
 		Adjust(&c)
 	}
@@ -332,5 +351,5 @@ func (m *Machine) SettingsFor(secure *tls.Config, role string, r tunnel.Route, p
 			return nil, e
 		}
 	}
-	return &tunnel.Settings{Config: c, TLS: secure, Dir: m.Dir, Leaf: m.Leaf}, nil
+	return &tunnel.Settings{Config: c, TLS: secure, Dir: m.Dir, Leaf: m.Leaf, Peers: m.Peers()}, nil
 }

@@ -153,6 +153,7 @@ How protocols and ways of access can be combined:
 | Protocol | `private` | `login` | `link` | `public` |
 |---|---|---|---|---|
 | tcp | Yes | — | — | — |
+| udp (not released yet) | Yes | — | — | — |
 | http | Yes | Needs a domain configured at the hub | — | Needs a domain configured at the hub |
 | ws | Yes | — | Yes | — |
 
@@ -290,16 +291,17 @@ A template is only a set of defaults: protocol, port and way of access.
 | `rdp` | Windows Remote Desktop | tcp | `private` | 3389 | 2 |
 | `vnc` | VNC, macOS Screen Sharing | tcp | `private` | 5900 | 2 |
 | `tcp` | Any other TCP service | tcp | `private` | Must be given | 4 |
+| `udp` | Any UDP service: game servers, DNS, WireGuard, programs you wrote yourself | udp | `private` | Must be given | 2 |
 | `orca` | Remote access for Orca | ws | `link` | 6768 | 8 |
 
-UDP is not implemented; `whale service add udp` exits with 2.
+The `udp` template is on the `main` branch and not released yet: in 0.4.0, `whale service add udp` exits with 2. UDP services have only one way of access, `private`; for how to use them see the [guide](guide.md#udp-services).
 
 ## Access
 
 ### whale connect
 
 ```text
-whale connect <服务> [--listen 地址 [--pool 数量] | --stdio]
+whale connect <服务> [--listen 地址 [--pool 数量] | --stdio] [--direct auto|off|only]
 ```
 
 (`<服务>`: service; `地址`: address; `数量`: number.)
@@ -308,9 +310,10 @@ Connects to a service of another device in the account. The command keeps runnin
 
 | Option | Effect |
 |---|---|
-| `--listen 127.0.0.1:端口` (port) | Listening address on this machine; it can only be a loopback address. When omitted, the system picks a free port |
-| `--pool 数量` (number) | Number of connections kept ready at the relay, 1–16, 4 by default. Cannot be combined with `--stdio` |
-| `--stdio` | Do not listen on a port, but connect one connection to standard input and output, for the `ProxyCommand` of `ssh` |
+| `--listen 127.0.0.1:端口` (port) | Listening address on this machine; it can only be a loopback address. When omitted, the system picks a free port. For a UDP service it listens on a UDP port |
+| `--pool 数量` (number) | Number of connections kept ready at the relay, 1–16, 4 by default. Cannot be combined with `--stdio`, and is of no use for a UDP service |
+| `--stdio` | Do not listen on a port, but connect one connection to standard input and output, for the `ProxyCommand` of `ssh`. Cannot be used with a UDP service |
+| `--direct 方式` (way) | Not released yet. Which path the data between this command and the other computer takes, this time: `auto` [connects directly](guide.md#direct-connections) when the two can reach each other and goes through the relay when they cannot (the default); `off` only goes through the relay; `only` only goes directly, and connections to the local port are simply closed until the direct connection has been established |
 
 ```console
 $ whale connect mini/db --listen 127.0.0.1:15432
@@ -321,6 +324,25 @@ $ whale connect mini/db --listen 127.0.0.1:15432
 (In English: "Connected to mini/db (tcp). Connecting to 127.0.0.1:15432 on this machine is connecting to it. Ctrl-C ends it.", "End-to-end probe passed, 3 ms.")
 
 When the probe fails the port is open all the same, and works as soon as the other side has recovered.
+
+In the unreleased version the command also says which path the data takes, one line for every change:
+
+```console
+$ whale connect mini/game --listen 127.0.0.1:27015
+已接上 mini/game（udp）。发到本机 127.0.0.1:27015 的 UDP 数据报就是发给它的。Ctrl-C 结束。
+已直连（跨公网），往返 12 ms。之后的连接不经过中继。
+```
+
+(In English: "Connected to mini/game (udp). UDP datagrams sent to 127.0.0.1:27015 on this machine are sent to it. Ctrl-C ends it.", "Connected directly (across the public internet), round trip 12 ms. Connections from now on do not go through the relay.")
+
+| Line | Meaning |
+|---|---|
+| `已直连（同一个网络内）`, `已直连（跨公网）` (Connected directly (within the same network), connected directly (across the public internet)) | Connections made from now on go straight to the other computer and do not go through the relay |
+| `直连断开，之后的连接经中继；能直连时会自动换回来。` (The direct connection broke; connections from now on go through the relay; it changes back automatically when a direct connection is possible.) | The path between the two computers broke, or the relay took its permission back (the service was paused, the device was revoked, the relay restarted) |
+| `没能直连：两端之间打不通。数据经中继转发，不影响使用。` (No direct connection: the two ends cannot reach each other directly. The data is forwarded through the relay; this does not get in the way of using it.) | It was tried, and the networks on the two sides do not let them reach each other directly. It is tried again after a while, at longer and longer intervals, at most 15 minutes |
+| `没有直连：<原因>。数据经中继转发。` (Not connected directly: <reason>. The data is forwarded through the relay.) | This side, the other side or the relay has turned direct connections off, or the relay's version cannot arrange them yet |
+
+`--stdio` does not write these lines to standard output, so that they do not get mixed into the data. It opens only one connection each time and waits for a direct connection for at most 0.8 seconds. If it waited last time and did not get one, it does not wait again for the next half hour, or until a direct connection has succeeded once.
 
 `--pool` decides how long a **new** connection waits; connections that are already established are not affected by it. Every new connection to the local port either takes one of the connections kept ready, or has one made for it on the spot (a TCP and a TLS handshake with the relay); the one that was taken is replaced at once. As long as no more connections are opened at the same moment than `--pool`, none of them waits. With 20 ms to the relay and back, making one on the spot costs a little over 30 ms; the figures are in the [performance record](../performance.md#whale-connect-预先保持几条连接) (in Chinese). Two things to know:
 
@@ -510,6 +532,16 @@ Values of `reason`: `unreachable`, `device_removed`, `device_revoked`, `account_
 
 Fields of a service: `id`, `name`, `proto`, `mode`, `state`, `paused`, `address`, `allow` (IDs of the allowed devices), `target`, `allowLan`, `template`, `local` (whether this machine can connect to the target: `reachable` or `unreachable`), `up`, `down`, `streams`, `trouble`.
 
+In the unreleased version a service has one more field, `direct`: how many computers are [connected directly](guide.md#direct-connections) to it at the moment. When it is not 0, the text output has one more line below this service:
+
+```text
+            直连  有 1 台电脑正和它直连，它们之间的数据不经过中继，也不计入上面的流量和额度
+```
+
+(In English: "Direct connections: 1 computer is connected directly to it; the data between them does not go through the relay, and does not count towards the traffic and quota above".)
+
+`up`, `down`, `streams` and `usage` only count the part that goes through the relay. When `whale.yaml` contains `direct: off`, the top level has `"direct":"off"`, and the text output has one more line, `“直连 已关闭”` ("Direct connections: turned off").
+
 | `state` | Meaning |
 |---|---|
 | `ready` | Reachable |
@@ -582,6 +614,26 @@ $ whale netcheck
 (In English, line by line: "Hub"; "Resolution"; "HTTPS: reachable, 62 ms (including connection setup)"; "Clock: agrees with the hub"; "Relay"; "Resolution"; "TCP: 18.2 ms (about one round trip)"; "TLS 1.3: 40.9 ms (including TCP), protocol wb2"; "Certificate: the relay accepts this computer's certificate"; "Local network"; "IPv4 has a usable address, IPv6 has no usable address".)
 
 When an HTTP proxy is set, it points out that access to the hub goes through the proxy and the tunnel to the relay does not. The JSON has five fields: `hub`, `relay`, `ipv4`, `ipv6`, `proxy`.
+
+The unreleased version has one more item, `“直连”` ("Direct connection"); in the JSON it is `direct`:
+
+```console
+直连（两台电脑之间的数据不经过中继）
+  UDP     中继有回应，它看到这台电脑的地址是 198.51.100.7:51820
+          这台电脑在路由器后面。和另一台电脑能不能直连还要看对方的网络；连不成时数据经中继，不影响使用
+```
+
+(In English, line by line: "Direct connection (the data between two computers does not go through the relay)"; "UDP: the relay answers; the address it sees this computer at is 198.51.100.7:51820"; "This computer is behind a router. Whether it can connect directly to another computer also depends on the other side's network; when it cannot, the data goes through the relay, and this does not get in the way of using it".)
+
+| Field of `direct` | Meaning |
+|---|---|
+| `ok` | The relay answers over UDP. No answer does not count as a failed check: this network does not allow UDP, or the relay has not opened its UDP port, and in that case only computers on the same local network can connect directly |
+| `seen` | The addresses from which the relay sees this computer's datagrams come |
+| `public` | That is this computer's own address, with no address translation in between |
+| `same` | The relay is on this very computer |
+| `off` | `whale.yaml` contains `direct: off`; nothing was checked |
+
+This item can only speak for this end. Whether two computers can connect directly in the end also depends on the network at the other end.
 
 ### whale relay list, status
 
