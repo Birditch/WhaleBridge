@@ -111,6 +111,12 @@ func (h *Hub) note(e event) {
 
 // keepEvents writes down what is in the queue. What fails stays there.
 func (h *Hub) keepEvents(r *round) {
+	// A round that is over writes nothing, and does not wait its turn for
+	// that either: whoever is writing the queue down right now may be held
+	// up by the same database that ended this round.
+	if r.spent() {
+		return
+	}
 	d := &h.diary
 	d.writing.Lock()
 	defer d.writing.Unlock()

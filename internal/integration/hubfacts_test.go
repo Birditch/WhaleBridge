@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"whalebridge/internal/agent"
+	"whalebridge/internal/cli"
 	"whalebridge/internal/hub"
 	"whalebridge/internal/hubapi"
 	"whalebridge/internal/platform"
@@ -333,5 +334,27 @@ func TestFirstFactsStay(t *testing.T) {
 	must(t, r.hub.Store.Row([]any{&left}, "SELECT COUNT(*) FROM wb_facts WHERE device = ?", id))
 	if left != 0 {
 		t.Fatal("移除设备之后，关于那台电脑的记录应当一起删掉")
+	}
+}
+
+// What could not be found out is said to be that, each thing on its own. A
+// time zone without a name still has its distance from UTC, and one with
+// neither is not put down as UTC, which is a time zone of its own.
+func TestFactsSayWhatCouldNotBeFound(t *testing.T) {
+	uncoloured(t)
+	show := func(f hubapi.Facts) string {
+		var b strings.Builder
+		cli.PrintFacts(&b, f)
+		return b.String()
+	}
+	const zone, offset = "  时区        ", "  时差        "
+	if out := show(hubapi.Facts{}); !strings.Contains(out, zone+"看不出来\n") || !strings.Contains(out, offset+"看不出来\n") || strings.Contains(out, "UTC") {
+		t.Fatalf("时区和时差都看不出来时应当照实说，不写成 UTC：%q", out)
+	}
+	if out := show(hubapi.Facts{Offset: "+08:00"}); !strings.Contains(out, zone+"看不出来\n") || !strings.Contains(out, offset+"UTC+08:00\n") {
+		t.Fatalf("只有时差时，时差照常显示：%q", out)
+	}
+	if out := show(hubapi.Facts{Zone: "Asia/Shanghai", Offset: "+08:00"}); !strings.Contains(out, zone+"Asia/Shanghai\n") || !strings.Contains(out, offset+"UTC+08:00\n") {
+		t.Fatalf("都有时照常显示：%q", out)
 	}
 }
