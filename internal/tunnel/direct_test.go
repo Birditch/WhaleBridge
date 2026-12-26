@@ -1051,8 +1051,12 @@ func TestStoppingEndWaitsForWhatItSent(t *testing.T) {
 // device, the access side learns it from the device, through the relay: it
 // may see no more of it than a connection the other end closed, or, when not
 // even that gets through, one the relay no longer stands by.
+//
+// A change of network gives an address that is left out one more chance. One
+// that was noticed while the connection was up does not undo the death that
+// follows it.
 func TestAddressThatKeepsDyingYoungIsLeftOut(t *testing.T) {
-	for _, finds := range []string{"接入端发现", "设备发现", "设备发现而路径已经不通"} {
+	for _, finds := range []string{"接入端发现", "设备发现", "设备发现而路径已经不通", "其间发现过网络变化"} {
 		t.Run(finds, func(t *testing.T) {
 			var lossy atomic.Bool
 			t.Cleanup(direct.Lossy(&lossy)) // in force until the lab below is closed
@@ -1068,9 +1072,18 @@ func TestAddressThatKeepsDyingYoungIsLeftOut(t *testing.T) {
 				last = access.direct.Load()
 				must(t, call(l.Local, []byte("direct")))
 				deaths[last.s.Remote().Addr()]++
-				if finds == "接入端发现" {
+				// What is closed once the access side has drawn its conclusion
+				// from the end of this connection.
+				access.Mu.Lock()
+				concluded := access.news
+				access.Mu.Unlock()
+				switch finds {
+				case "接入端发现":
 					last.s.GiveUp()
-				} else {
+				case "其间发现过网络变化":
+					access.remeet()
+					last.s.GiveUp()
+				default:
 					lossy.Store(finds != "设备发现")
 					var theirs []*directLink
 					within(t, 5*time.Second, "设备也有这条直连", func() bool {
@@ -1092,6 +1105,11 @@ func TestAddressThatKeepsDyingYoungIsLeftOut(t *testing.T) {
 				must(t, call(l.Local, []byte("whichever way")))
 				if took := time.Since(began); took > 2*time.Second {
 					t.Fatalf("直连刚失效时的连接不应当等它回来，等了 %s", took)
+				}
+				select {
+				case <-concluded:
+				case <-time.After(10 * time.Second):
+					t.Fatal("直连结束之后，接入端迟迟没有记下这一次")
 				}
 				if logged(l.access, "direct_shunned") {
 					break

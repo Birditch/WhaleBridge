@@ -903,16 +903,6 @@ func (g *Engine) keepDirect(t *Tunnel) {
 			flaps++
 			rest = min(g.RetryMin<<min(flaps, 12), 15*time.Minute)
 			say("trying", "")
-			// A change of network that was noticed while that connection was
-			// up has been waiting to be acted on. Acted on below, it would do
-			// away with the pause, and a connection that dies as soon as it
-			// is made would be made again as fast as that goes. What it is
-			// good for is done here: the addresses left out get their chance.
-			select {
-			case <-t.redial:
-				t.shunned.parole()
-			default:
-			}
 		case meetNoPath:
 			rest = min(30*time.Second<<min(misses, 5), 15*time.Minute)
 			misses++
@@ -1057,7 +1047,7 @@ func (g *Engine) meetOnce(t *Tunnel) (meetEnd, byte) {
 	// not how long it took to find out that it no longer did.
 	lasted := s.Worked()
 	t.direct.CompareAndSwap(l, nil)
-	t.update(func(st *Status) { st.Direct, st.DirectNear = 0, false })
+	t.update(func(st *Status) { st.Direct, st.DirectNear, st.DirectState = 0, false, "trying" })
 	t.note("info", "", "direct_down", "直连结束："+why.String()+"。之后的连接经中继，能直连时再换回来")
 	// Flows that are under way go on through the relay. The device has to be
 	// told where to answer before it has anything to say itself.
@@ -1082,6 +1072,18 @@ func (g *Engine) meetOnce(t *Tunnel) (meetEnd, byte) {
 	case lasted >= directYoung:
 		t.shunned.lived(to)
 	case lost && g.ctx.Err() == nil:
+		// A change of network that was noticed while this connection was up
+		// has been waiting to be acted on. What it is good for is done now,
+		// and before this death is counted: the addresses that were left out
+		// get their chance, and this one has just had it. Left for the loop
+		// to find, it would also do away with the pause before the next
+		// meeting, and a connection that dies as soon as it is made would be
+		// made again as fast as that goes.
+		select {
+		case <-t.redial:
+			t.shunned.parole()
+		default:
+		}
 		if t.shunned.died(to) {
 			t.note("warn", "", "direct_shunned", fmt.Sprintf("直连到 %s 又一次刚建立就不通了，%d 分钟内不再往这个地址直连", to, int(shunFor/time.Minute)))
 		}
