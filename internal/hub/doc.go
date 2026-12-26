@@ -34,6 +34,7 @@
 //	signin.go      a device signing in through somebody's browser
 //	deviceapi.go   the API a device uses with its own key
 //	account.go     the API of a session or an API key: devices and services
+//	trafficapi.go  what that API shows of the traffic over time
 //	admin.go       the API of an administrator
 //	summary.go     the figures anyone may see
 //	pages.go       the pages and the guide for assistants
