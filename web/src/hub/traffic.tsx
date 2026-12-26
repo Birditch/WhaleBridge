@@ -337,6 +337,7 @@ export function Glance({ base, look }: { base: string; look: Look }) {
       <h2>{t.glance(look.span)}</h2>
       <div className="card pad">
         {data ? <Glanced data={data} /> : <p role="status">{error ?? shared.common.loading}</p>}
+        {data && directly(data.totals) > 0 && <p className="dim">{t.glanceDirect(size(directly(data.totals)))}</p>}
         <p>
           <a href={toTraffic(look)}>{t.glanceMore}</a>
         </p>

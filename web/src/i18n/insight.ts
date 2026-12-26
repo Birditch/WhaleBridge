@@ -51,6 +51,7 @@ export interface InsightMessages {
   topOnly: (n: number) => string
   topMore: string
   glance: (span: 'hour' | 'day') => string
+  glanceDirect: (size: string) => string
   glanceMore: string
   machine: string
   machineLead: string
@@ -139,6 +140,7 @@ export const INSIGHT_MESSAGES: Record<Locale, InsightMessages> = {
     topOnly: (n) => `这里只列了最多的 ${n} 个。`,
     topMore: '列出最多的 100 个',
     glance: (span) => (span === 'day' ? '最近 30 天的流量' : '最近 24 小时的流量'),
+    glanceDirect: (size) => `图里只有经过中继的。另有 ${size} 是两台电脑之间直接传的，不占额度。`,
     glanceMore: '看详细流量',
     machine: '这台电脑的情况',
     machineLead: '登录时发来一次，以后有变化时再发。在那台电脑上运行 whale facts，看到的是同一份。',
@@ -226,6 +228,7 @@ export const INSIGHT_MESSAGES: Record<Locale, InsightMessages> = {
     topOnly: (n) => `Only the top ${n} are listed.`,
     topMore: 'List the top 100',
     glance: (span) => (span === 'day' ? 'Traffic in the last 30 days' : 'Traffic in the last 24 hours'),
+    glanceDirect: (size) => `This is only what went through the relay. Another ${size} went straight between two computers, which does not count against the allowance.`,
     glanceMore: 'See traffic in detail',
     machine: 'About this computer',
     machineLead: 'Sent once when it signs in, and again when something changes. Run whale facts on that computer to see the same list.',
