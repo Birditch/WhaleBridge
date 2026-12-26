@@ -24,6 +24,7 @@ export interface AccountMessages {
   usageMore: string
   quotaExhaustedTitle: string
   quotaExhaustedBody: string
+  quotaBuyHint: string
   quotaOnPacksTitle: string
   quotaOnPacksBody: (left: string) => string
   svcColName: string
@@ -305,6 +306,7 @@ export const ACCOUNT_MESSAGES: Record<Locale, AccountMessages> = {
     usageMore: '查看套餐与用量',
     quotaExhaustedTitle: '本月的流量额度已经用完',
     quotaExhaustedBody: '全部服务停止转发，下个月（按 UTC 计算）自动恢复。设备的登录不受影响。',
+    quotaBuyHint: '买流量包，或者买流量更多的套餐，付款确认后马上恢复。',
     quotaOnPacksTitle: '本月的流量额度已经用完，正在用流量包',
     quotaOnPacksBody: (left) => `流量包还剩 ${left}，服务照常能用。流量包也用完之后，全部服务停止转发，下个月（按 UTC 计算）自动恢复。`,
     svcColName: '服务',
@@ -531,7 +533,7 @@ export const ACCOUNT_MESSAGES: Record<Locale, AccountMessages> = {
     haveNoPlanBody: '你用的是这里每个账号都有的额度。',
     haveUntil: (date, left) => `到 ${date} 为止，还有 ${left}。`,
     haveForGood: '长期有效，由管理员开通。',
-    haveAlone: (names) => `管理员给你单独设了：${names}。`,
+    haveAlone: (names) => `其中${names}是管理员给你单独设的。`,
     havePack: (left) => `流量包，还剩 ${left}`,
     havePackBody: (all, date) => `一共 ${all}，${date} 到期。`,
     limitUsed: (used, max) => `${used} / ${max}`,
@@ -539,7 +541,7 @@ export const ACCOUNT_MESSAGES: Record<Locale, AccountMessages> = {
     buyIntro: '按月买，付款确认后马上生效，到期不会自动扣款。到期后回到每个账号都有的额度，已经登录的设备都留着。',
     buyNothing: '现在没有可以买的套餐和流量包。',
     offerHeading: '这里有的套餐',
-    offerClosed: '这里不能在网上买套餐和流量包。想要的话，请联系管理这个门户的人，由管理员给你开通。',
+    offerClosed: '这里不能在网上买套餐和流量包。想要的话，请联系管理这个门户的人给你开通。',
     offerClosedEmpty: '这里不能在网上买套餐和流量包。需要更多额度的话，请联系管理这个门户的人。',
     planPerMonth: ' / 月',
     planInstead: (value) => `没有套餐时：${value}`,
@@ -615,6 +617,7 @@ export const ACCOUNT_MESSAGES: Record<Locale, AccountMessages> = {
     usageMore: 'See plan & usage',
     quotaExhaustedTitle: 'Monthly traffic quota reached',
     quotaExhaustedBody: 'All forwarding is paused until next month (UTC). Device sign-ins remain intact.',
+    quotaBuyHint: 'If you buy a traffic pack, or a plan with more traffic, forwarding resumes as soon as the payment is confirmed.',
     quotaOnPacksTitle: 'Monthly quota used up; now using your traffic packs',
     quotaOnPacksBody: (left) =>
       `${left} left in your packs, and services keep working. Once the packs are used up too, all forwarding is paused until next month (UTC).`,
@@ -843,7 +846,7 @@ export const ACCOUNT_MESSAGES: Record<Locale, AccountMessages> = {
     haveNoPlanBody: 'You have what every account here gets.',
     haveUntil: (date, left) => `Until ${date}, ${left} left.`,
     haveForGood: 'No end date. Given to you by an administrator.',
-    haveAlone: (names) => `An administrator set these for you alone: ${names}.`,
+    haveAlone: (names) => `Set for you alone by an administrator: ${names}.`,
     havePack: (left) => `Traffic pack, ${left} left`,
     havePackBody: (all, date) => `${all} in total, expires ${date}.`,
     limitUsed: (used, max) => `${used} / ${max}`,

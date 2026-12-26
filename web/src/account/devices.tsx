@@ -1,4 +1,5 @@
 'use client'
+import type { ReactNode } from 'react'
 import { ACCOUNT_MESSAGES } from '@/i18n/account'
 import { useMessages, useSharedI18n } from '@/i18n/use-i18n'
 import { now } from '@/lib/api'
@@ -27,6 +28,11 @@ export function Missing({ what }: { what: string }) {
       </a>
     </Blank>
   )
+}
+
+function More() {
+  const { t } = useMessages(ACCOUNT_MESSAGES)
+  return <a href="#/billing">{t.usageMore}</a>
 }
 
 /** The traffic of the month against its limit, and what is left in packs. */
@@ -75,7 +81,7 @@ function Usage() {
         <dd>
           <Traffic />
           <small>
-            <a href="#/billing">{t.usageMore}</a>
+            <More />
           </small>
         </dd>
       </div>
@@ -83,8 +89,8 @@ function Usage() {
   )
 }
 
-/** Says that the month's traffic is used up, and whether packs carry the account on. */
-export function Spent({ more = true }: { more?: boolean }) {
+/** Says that the month's traffic is used up, whether packs carry the account on, and what can be done. */
+export function Spent({ children }: { children: ReactNode }) {
   const { t } = useMessages(ACCOUNT_MESSAGES)
   const { limits, usage } = useMe()
   if (!limits.quota || usage.bytes < limits.quota) return null
@@ -93,12 +99,7 @@ export function Spent({ more = true }: { more?: boolean }) {
     <div className={on ? 'note' : 'note err'}>
       <b>{on ? t.quotaOnPacksTitle : t.quotaExhaustedTitle}</b>
       {on ? t.quotaOnPacksBody(size(usage.spare)) : t.quotaExhaustedBody}
-      {more && (
-        <>
-          {' '}
-          <a href="#/billing">{t.usageMore}</a>
-        </>
-      )}
+      {children && <p>{children}</p>}
     </div>
   )
 }
@@ -273,7 +274,9 @@ export function ListView() {
     <div>
       <Title>{t.titles.list}</Title>
       <Stale paths={[DEVICES]} />
-      <Spent />
+      <Spent>
+        <More />
+      </Spent>
       {devices.length ? (
         <>
           <Usage />
@@ -325,7 +328,9 @@ export function DeviceView({ id }: { id: string }) {
         {d.name}
       </Title>
       <Stale paths={[DEVICES]} />
-      <Spent />
+      <Spent>
+        <More />
+      </Spent>
       {d.vacant && (
         <div className="note warn">
           <b>{t.vacantBannerTitle}</b>

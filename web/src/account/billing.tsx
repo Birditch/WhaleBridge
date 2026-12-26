@@ -440,7 +440,9 @@ function Orders({ b }: { b: Billing }) {
 
 export function BillingView({ order }: { order?: string }) {
   const { t } = useMessages(ACCOUNT_MESSAGES)
+  const { usage } = useMe()
   const { data } = useSlot<Billing>(BILLING)
+  const sells = data?.open && data.plans.length + data.offers.length > 0
   // The number leaves the address once the order is settled; what is said about it stays.
   const [back, setBack] = useState(order)
   if (order && order !== back) setBack(order)
@@ -451,7 +453,7 @@ export function BillingView({ order }: { order?: string }) {
       {data ? (
         <>
           <Stale paths={[BILLING]} />
-          <Spent more={false} />
+          <Spent>{sells && !usage.spare && t.quotaBuyHint}</Spent>
           <Having b={data} />
           <Buying b={data} />
           <Orders b={data} />
