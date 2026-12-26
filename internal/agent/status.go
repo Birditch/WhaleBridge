@@ -79,7 +79,29 @@ type Standing struct {
 type usageSeen struct {
 	Period string `json:"period"`
 	Bytes  int64  `json:"bytes"`
-	Quota  int64  `json:"quota"` // 0 for no limit
+	Quota  int64  `json:"quota"`           // 0 for no limit
+	Spare  int64  `json:"spare,omitempty"` // left in traffic packs, used once the month's quota is gone
+	Plan   string `json:"plan,omitempty"`  // the plan the account holds
+	Until  string `json:"planUntil,omitempty"`
+}
+
+// words says how much of the month's traffic is used and what is left
+// beyond it. Nothing when there is no limit and no pack: there is then
+// nothing to run out of.
+func (u *usageSeen) words() string {
+	var text string
+	switch {
+	case u.Quota > 0:
+		text = fmt.Sprintf("%s 已用 %s，共 %s", u.Period, Size(u.Bytes), Size(u.Quota))
+	case u.Spare > 0:
+		text = fmt.Sprintf("%s 已用 %s，每月不限", u.Period, Size(u.Bytes))
+	default:
+		return ""
+	}
+	if u.Spare > 0 {
+		text += "；流量包还剩 " + Size(u.Spare) + "，本月的用完后接着用"
+	}
+	return text
 }
 
 // Answers reports whether something listens at a target of this computer.
@@ -168,7 +190,10 @@ func Survey(ctx context.Context, dir string) *Standing {
 	if tunnel.Addr(v.Relay, false) {
 		o.Relay = v.Relay
 	}
-	o.Usage = &usageSeen{Period: v.Usage.Period, Bytes: v.Usage.Bytes, Quota: v.Limits.Quota}
+	o.Usage = &usageSeen{Period: v.Usage.Period, Bytes: v.Usage.Bytes, Quota: v.Limits.Quota, Spare: v.Usage.Spare}
+	if v.Plan != nil {
+		o.Usage.Plan, o.Usage.Until = v.Plan.Name, v.Plan.Until
+	}
 	for _, r := range v.Device.Services {
 		item := Offered{ID: r.ID, Name: r.Name, Proto: r.Proto}
 		if l := s.Find(r.ID); l != nil {
@@ -360,8 +385,17 @@ func (o *Standing) Print(w io.Writer) {
 	if o.Direct == "off" && !o.SignedOut {
 		line("直连    ", "已关闭：whale.yaml 里写了 direct: off，这台电脑和别的电脑之间的数据都经中继")
 	}
-	if u := o.Usage; u != nil && u.Quota > 0 {
-		line("额度    ", fmt.Sprintf("%s 已用 %s，共 %s", u.Period, Size(u.Bytes), Size(u.Quota)))
+	if u := o.Usage; u != nil {
+		if u.Plan != "" {
+			lasts := "长期有效"
+			if t, e := time.Parse(time.RFC3339, u.Until); e == nil {
+				lasts = "到 " + t.Local().Format("2006-01-02") + " 为止"
+			}
+			line("套餐    ", platform.Plain(u.Plan)+"，"+lasts)
+		}
+		if text := u.words(); text != "" {
+			line("额度    ", text)
+		}
 	}
 	if o.SignedOut {
 		if o.Agent.Scope == "system" && platform.Administrator("") != "" {

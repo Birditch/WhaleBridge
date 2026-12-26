@@ -2,6 +2,7 @@ package integration
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -46,6 +47,37 @@ func TestStatusDoesNotGuessAboutServices(t *testing.T) {
 	// None at all is not a fault of anything.
 	if out := statusOf(agent.Standing{Online: true}); !strings.Contains(out, "whale service add") || strings.Contains(out, "可以访问") {
 		t.Fatalf("还没有服务时应当说明怎么添加：%q", out)
+	}
+}
+
+// What an account may still use is said as the hub gave it for this account:
+// its plan and until when, the month's traffic, and what its packs hold. With
+// no limit and no pack there is nothing to run out of, and nothing is said.
+func TestStatusSaysWhatTheAccountMayStillUse(t *testing.T) {
+	for _, c := range []struct {
+		usage       string
+		want, never []string
+	}{
+		{`{"period":"2026-12","bytes":1073741824,"quota":107374182400}`, []string{"额度      2026-12 已用 1.0 GB，共 100.0 GB\n"}, []string{"套餐", "流量包"}},
+		{`{"period":"2026-12","bytes":1073741824,"quota":0}`, nil, []string{"额度", "套餐", "流量包"}},
+		{`{"period":"2026-12","bytes":1073741824,"quota":0,"spare":2147483648}`, []string{"已用 1.0 GB，每月不限；流量包还剩 2.0 GB"}, []string{"套餐"}},
+		{`{"period":"2026-12","bytes":0,"quota":1048576,"spare":2097152,"plan":"进阶版","planUntil":"2027-03-01T12:00:00Z"}`,
+			[]string{"套餐      进阶版，到 2027-03-0", "共 1.0 MB；流量包还剩 2.0 MB，本月的用完后接着用"}, []string{"长期"}},
+		{`{"period":"2026-12","bytes":0,"quota":0,"plan":"专业版"}`, []string{"套餐      专业版，长期有效\n"}, []string{"额度", "流量包"}},
+	} {
+		o := agent.Standing{}
+		must(t, json.Unmarshal([]byte(`{"online":true,"usage":`+c.usage+`}`), &o))
+		out := statusOf(o)
+		for _, want := range c.want {
+			if !strings.Contains(out, want) {
+				t.Fatalf("%s 时应当显示 %q：%q", c.usage, want, out)
+			}
+		}
+		for _, never := range c.never {
+			if strings.Contains(out, never) {
+				t.Fatalf("%s 时不应当出现 %q：%q", c.usage, never, out)
+			}
+		}
 	}
 }
 

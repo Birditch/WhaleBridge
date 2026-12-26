@@ -202,14 +202,22 @@ func (m *deviceCall) status() {
 		m.fail(errDeviceGone)
 		return
 	}
+	// What the account may use is its own: its plan and what was set for it
+	// alone count, as they do everywhere else.
+	now := time.Now()
 	h.Mu.RLock()
 	used, period := h.Usage[m.owner.ID], h.Period
+	u := *m.owner
+	if live := h.Users[u.ID]; live != nil {
+		u = *live
+	}
+	spare := h.spare(u.ID, now)
 	h.Mu.RUnlock()
-	l := m.cfg.Limits
+	l := m.cfg.allowance(&u, now)
 	m.json(200, map[string]any{"device": cp.view(false, true), "account": m.owner.Login, "hub": m.cfg.Origin, "relay": m.cfg.Relay, "pool": h.pool,
 		"offered": h.Shelf.offered(), "tunnel": m.cfg.Tunnel.Domain,
 		"limits": map[string]any{"devices": l.Devices, "services": l.Services, "streams": l.Streams, "quota": l.Quota, "rate": l.Rate},
-		"usage":  map[string]any{"period": period, "bytes": used}})
+		"usage":  map[string]any{"period": period, "bytes": used, "spare": spare}, "plan": planView(m.cfg, &u, now)})
 }
 
 // legacyStatus answers a whale of 0.3, which knows one tunnel per computer:

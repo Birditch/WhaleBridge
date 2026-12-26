@@ -152,10 +152,9 @@ func TestPlanIsGivenForExactlyWhatWasPaid(t *testing.T) {
 	alice := browser()
 	s.signIn(alice, 2001, "alice", "")
 	key := s.newKey(alice, "enroll")
-	if _, e := s.device(key, "home", false); e != nil {
-		t.Fatal(e)
-	}
-	_, e := s.device(key, "laptop", false)
+	home, e := s.device(key, "home", false)
+	must(t, e)
+	_, e = s.device(key, "laptop", false)
 	refused(t, e, 409, "quota")
 	before := s.holding(alice)
 	if !before.Open || before.Plan != nil || before.Limits.Devices != 1 || len(before.Plans) != 2 || before.Plans[0].Price != "9.90" ||
@@ -225,6 +224,11 @@ func TestPlanIsGivenForExactlyWhatWasPaid(t *testing.T) {
 	}
 	if _, e := s.device(key, "laptop", false); e != nil {
 		t.Fatalf("有了套餐应当能登记第二台设备：%v", e)
+	}
+	// The computer itself is told the same as the page: "whale status" shows
+	// the plan and what this account may use, not what everybody may.
+	if v := s.seen(home); v.Plan == nil || v.Plan.Name != "进阶版" || v.Plan.Until != now.Plan.Until || v.Limits.Devices != 3 || v.Limits.Quota != 50<<30 {
+		t.Fatalf("设备问到的套餐和额度不对：%+v %+v", v.Plan, v.Limits)
 	}
 	// The same report again, as gateways send it: taken, and nothing more given.
 	if code, body := s.reports(s.platform, paid(id, "19.80")); code != 200 || body != "success" {
@@ -332,6 +336,9 @@ func TestTrafficPackCarriesAnAccountPastItsMonth(t *testing.T) {
 	s.spend(route, 1<<20)
 	if got := s.holding(alice); len(got.Packs) != 1 || got.Packs[0].Used != 1<<20 {
 		t.Fatalf("超出额度的一兆应当记在流量包上：%+v", got)
+	}
+	if v := s.seen(home); v.Plan != nil || v.Limits.Quota != 1<<20 || v.Usage.Spare != 1<<20 {
+		t.Fatalf("设备问到的流量包余量不对：%+v %+v %+v", v.Plan, v.Limits, v.Usage)
 	}
 	// It is written down, and still there after a restart.
 	s.restart(nil)
