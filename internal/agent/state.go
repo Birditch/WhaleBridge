@@ -50,6 +50,15 @@ type LocalService struct {
 	Extra map[string]any `yaml:",inline"`
 }
 
+// Carries is what the engine of a service has to be told about what travels
+// in it: "udp" for datagrams, nothing for a stream of any kind.
+func (s LocalService) Carries() string {
+	if s.Proto == "udp" {
+		return "udp"
+	}
+	return ""
+}
+
 func (s LocalService) Scope() int {
 	if s.LAN {
 		return tunnel.ScopeLAN

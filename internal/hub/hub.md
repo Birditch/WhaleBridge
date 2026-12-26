@@ -17,7 +17,7 @@
 
 | 访问方式 | 谁能用 | 适用协议 |
 |---|---|---|
-| `private` | 同一账号里的其他设备，用 `whale connect`。没有对外地址 | tcp、http、ws |
+| `private` | 同一账号里的其他设备，用 `whale connect`。没有对外地址 | tcp、udp、http、ws |
 | `login` | 只有你自己：在任何浏览器里打开地址，用你的 GitHub 账号登录 | http |
 | `link` | 知道地址的人。地址等同于密码 | ws |
 | `public` | 任何知道地址的人，不需要登录 | http |

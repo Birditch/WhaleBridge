@@ -560,7 +560,7 @@ func TestNoMoreKeptReadyThanCarried(t *testing.T) {
 		l := listener(t)
 		local = l.Addr().String()
 		l.Close()
-		cfg, e := cli.AccessWith(laptop, id, local, 4)
+		cfg, e := cli.AccessWith(laptop, tunnel.Route{Name: id, Local: local}, 4)
 		must(t, e)
 		s, e := tunnel.Serve(cfg, false)
 		must(t, e)

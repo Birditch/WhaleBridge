@@ -461,6 +461,10 @@ func (m *deviceCall) serviceAddress() {
 func (m *deviceCall) resolve() {
 	var in struct {
 		Service string `json:"service"`
+		// UDP is set by a program that can carry datagrams, which one of 0.4
+		// cannot: it would open a TCP port and send a stream down a route
+		// whose device takes it apart as packets.
+		UDP bool `json:"udp"`
 	}
 	if !m.decode(&in) {
 		return
@@ -480,6 +484,9 @@ func (m *deviceCall) resolve() {
 		return
 	case !allowed:
 		m.fail(refusal(403, "forbidden", "“"+cp.device+"/"+cp.Name+"”没有把这台设备列进允许访问的名单。在提供它的设备上运行 whale service update "+cp.Name+" --allow 可以修改。"))
+		return
+	case cp.Proto == "udp" && !in.UDP:
+		m.fail(refusal(409, "upgrade_required", "“"+cp.device+"/"+cp.Name+"”是 UDP 服务，这台电脑上的 whale 还不会连接它。请先运行 whale update。"))
 		return
 	}
 	view := cp.view(cp.Device == m.device)

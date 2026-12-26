@@ -31,8 +31,9 @@ var validService = regexp.MustCompile(`^[a-z](?:[a-z0-9-]{0,30}[a-z0-9])?$`)
 const badServiceName = "服务的名字需要 1–32 个字符：小写字母开头，只用小写字母、数字和连字符，不以连字符结尾。"
 
 // protocols are what a service may carry, as far as the hub needs to tell
-// them apart: it passes tcp on untouched, and can give http and ws an address.
-var protocols = []string{"tcp", "http", "ws"}
+// them apart: it passes tcp and udp on untouched, and can give http and ws an
+// address.
+var protocols = []string{"tcp", "udp", "http", "ws"}
 
 // exposure orders the ways a service can be reached from closed to open.
 func exposure(mode string) int {
@@ -44,13 +45,15 @@ func exposure(mode string) int {
 func (s *hubSettings) offers(proto, mode string) *hubError {
 	switch {
 	case !slices.Contains(protocols, proto):
-		return refusal(422, "invalid", "proto 请填 tcp、http 或 ws。")
+		return refusal(422, "invalid", "proto 请填 tcp、udp、http 或 ws。")
 	case exposure(mode) < 0:
 		return refusal(422, "invalid", "mode 请填 private、login、link 或 public。")
 	case mode == "private":
 		return nil
 	case proto == "tcp":
 		return refusal(422, "unsupported", "TCP 服务目前只能用 private 方式访问：同一账号的其他设备用 whale connect 连接。对外的 TCP 地址还没有实现。")
+	case proto == "udp":
+		return refusal(422, "unsupported", "UDP 服务只能用 private 方式访问：同一账号的其他设备用 whale connect 连接。")
 	case proto == "ws" && mode == "link":
 		return nil
 	case proto == "ws":

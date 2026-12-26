@@ -65,20 +65,29 @@ func cmdConnect(ctx context.Context, args []string) error {
 	if e != nil {
 		return e
 	}
+	datagrams := where.Proto == "udp"
+	switch {
+	case datagrams && *stdio:
+		return exit.Misuse("%s/%s 是 UDP 服务，--stdio 接的是一条连接，用不上。请用 --listen", where.Device.Name, where.Name)
+	case datagrams && *pool != 0:
+		return exit.Misuse("--pool 对 UDP 服务没有用：全部数据报走同一条连接")
+	}
 	if *stdio {
 		return connectStdio(ctx, m, where)
 	}
 	local := *listen
 	if local == "" {
 		// A port of the system's choosing, found by asking for one.
-		l, e := net.Listen("tcp", "127.0.0.1:0")
-		if e != nil {
-			return errors.New("这台电脑上找不到可用的回环端口")
+		if local, e = freePort(datagrams); e != nil {
+			return e
 		}
-		local = l.Addr().String()
-		_ = l.Close()
 	}
-	cfg, e := AccessWith(m, where.Route, local, cmp.Or(*pool, ConnectPool))
+	route := tunnel.Route{Name: where.Route, Local: local}
+	ready := cmp.Or(*pool, ConnectPool)
+	if datagrams {
+		route.Proto, ready = "udp", 1
+	}
+	cfg, e := AccessWith(m, route, ready)
 	if e != nil {
 		return e
 	}
@@ -87,7 +96,11 @@ func cmdConnect(ctx context.Context, args []string) error {
 		return fmt.Errorf("%s 监听失败：端口可能已被占用，换一个 --listen", local)
 	}
 	defer svc.Close()
-	fmt.Printf("已接上 %s/%s（%s）。连接本机的 %s 就是连接它。Ctrl-C 结束。\n", where.Device.Name, where.Name, where.Proto, local)
+	if datagrams {
+		fmt.Printf("已接上 %s/%s（udp）。发到本机 %s 的 UDP 数据报就是发给它的。Ctrl-C 结束。\n", where.Device.Name, where.Name, local)
+	} else {
+		fmt.Printf("已接上 %s/%s（%s）。连接本机的 %s 就是连接它。Ctrl-C 结束。\n", where.Device.Name, where.Name, where.Proto, local)
+	}
 	if took, e := ProbeRoute(ctx, cfg); e != nil {
 		fmt.Printf("注意：现在探测不通（%v）。这个端口会一直开着，对方恢复后就能用。\n", e)
 	} else {
@@ -95,6 +108,26 @@ func cmdConnect(ctx context.Context, args []string) error {
 	}
 	<-ctx.Done()
 	return nil
+}
+
+// freePort finds a loopback port of this computer that nobody listens on, for
+// connections or for datagrams.
+func freePort(datagrams bool) (string, error) {
+	none := errors.New("这台电脑上找不到可用的回环端口")
+	if datagrams {
+		c, e := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+		if e != nil {
+			return "", none
+		}
+		defer c.Close()
+		return c.LocalAddr().String(), nil
+	}
+	l, e := net.Listen("tcp", "127.0.0.1:0")
+	if e != nil {
+		return "", none
+	}
+	defer l.Close()
+	return l.Addr().String(), nil
 }
 
 // StdioAsk is how long "whale connect --stdio" lets its connection wait for the
