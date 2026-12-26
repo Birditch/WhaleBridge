@@ -224,7 +224,7 @@ func (t *Tunnel) seat(session [datagram.SessionSize]byte, c datagram.Carrier, ra
 		if t.g.life.Err() != nil {
 			return nil, nil
 		}
-		if len(t.tables) >= sessionsMost && !t.reapLocked(0) {
+		if len(t.tables) >= sessionsMost && !t.oustLocked() {
 			return nil, nil
 		}
 		if t.tables == nil {
@@ -254,18 +254,38 @@ func (t *Tunnel) seatable(session [datagram.SessionSize]byte) bool {
 	return false
 }
 
+// oustLocked makes room for one session more: it closes the one nothing has
+// carried to for the longest, and reports whether there was one. The others
+// that are without a carrier at this moment stay. An access side whose way
+// has just changed is one of them, and is back within moments. The caller
+// holds the lock.
+func (t *Tunnel) oustLocked() bool {
+	var out *datagram.Table
+	var id [datagram.SessionSize]byte
+	var longest time.Time
+	for session, tb := range t.tables {
+		if since, vacant := tb.Vacant(); vacant && (out == nil || since.Before(longest)) {
+			out, id, longest = tb, session, since
+		}
+	}
+	if out == nil {
+		return false
+	}
+	out.Close()
+	delete(t.tables, id)
+	return true
+}
+
 // reapLocked closes the sessions nothing has carried to for longer than
-// linger and reports whether there was one. The caller holds the lock.
-func (t *Tunnel) reapLocked(linger time.Duration) (any bool) {
+// linger. The caller holds the lock.
+func (t *Tunnel) reapLocked(linger time.Duration) {
 	now := time.Now()
 	for id, tb := range t.tables {
 		if since, vacant := tb.Vacant(); vacant && now.Sub(since) >= linger {
 			tb.Close()
 			delete(t.tables, id)
-			any = true
 		}
 	}
-	return any
 }
 
 // tendTables closes the flows of access sides that have gone, and all of them

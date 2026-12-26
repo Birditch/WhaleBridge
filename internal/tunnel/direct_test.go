@@ -1223,7 +1223,7 @@ func TestSeats(t *testing.T) {
 		id[0], id[1] = byte(i), byte(i>>8)
 		return id
 	}
-	var leave func()
+	var leaves []func()
 	for i := range sessionsMost {
 		if !rt.seatable(session(i)) {
 			t.Fatalf("第 %d 个会话应当有位置", i+1)
@@ -1232,7 +1232,7 @@ func TestSeats(t *testing.T) {
 		if tb == nil {
 			t.Fatalf("第 %d 个会话应当入座", i+1)
 		}
-		leave = out
+		leaves = append(leaves, out)
 	}
 	if rt.seatable(session(sessionsMost)) {
 		t.Fatal("满了之后不应当还有位置")
@@ -1243,12 +1243,27 @@ func TestSeats(t *testing.T) {
 	if !rt.seatable(session(0)) {
 		t.Fatal("已经在座的会话多一条路不占位置")
 	}
-	leave()
+	// Three are without a way, one after the other. The one that has been so
+	// the longest goes for the newcomer, and only that one: the others may be
+	// back in a moment, as after a change of network.
+	for _, i := range []int{5, 9, 2} {
+		leaves[i]()
+		time.Sleep(5 * time.Millisecond)
+	}
 	if !rt.seatable(session(sessionsMost)) {
-		t.Fatal("有一个会话没有路了，应当腾得出位置")
+		t.Fatal("有会话没有路了，应当腾得出位置")
 	}
 	if tb, _ := rt.seat(session(sessionsMost), sink{}, rankDirect); tb == nil {
 		t.Fatal("腾出位置之后应当能入座")
+	}
+	rt.Mu.Lock()
+	_, first := rt.tables[session(5)]
+	_, second := rt.tables[session(9)]
+	_, third := rt.tables[session(2)]
+	n := len(rt.tables)
+	rt.Mu.Unlock()
+	if first || !second || !third || n != sessionsMost {
+		t.Fatalf("只应当关掉没有路最久的那个会话：%v %v %v，共 %d 个", first, second, third, n)
 	}
 }
 
