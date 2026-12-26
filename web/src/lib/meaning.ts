@@ -7,14 +7,14 @@ export type Tone = 'ok' | 'warn' | 'err' | 'off' | 'pause'
 
 export const MODE: Record<Mode, [name: string, who: string]> = {
   private: ['私有', '你账号里的设备，用 whale connect 连接'],
-  login: ['登录后访问', '登录了你账号的浏览器'],
+  login: ['登录后访问', '只有你自己，打开时用你的 GitHub 账号登录'],
   link: ['凭地址访问', '拿到地址的任何人'],
   public: ['公开', '任何人'],
 }
 
 const MODE_EN: Record<Mode, [name: string, who: string]> = {
   private: ['Private', 'Devices in your account via whale connect'],
-  login: ['Login', 'Browsers signed in to your account'],
+  login: ['Login', 'Only you: open it and sign in with your GitHub account'],
   link: ['Link', 'Anyone with the secret address'],
   public: ['Public', 'Anyone on the internet'],
 }

@@ -209,7 +209,7 @@ export const MODES_BY_LOCALE: Record<Locale, ModeCard[]> = {
     {
       name: '登录后访问',
       mode: 'login',
-      who: '仅登录了你 GitHub 账号的浏览器',
+      who: '只有你自己，打开时用你的 GitHub 账号登录',
       services: 'HTTP (自动 HTTPS)',
       needs: '任意电脑或手机浏览器，免装客户端',
       relaySees: 'HTTPS 在中继终止，可见明文网页请求与应答',
@@ -247,7 +247,7 @@ export const MODES_BY_LOCALE: Record<Locale, ModeCard[]> = {
     {
       name: 'Login',
       mode: 'login',
-      who: 'Only browsers signed in with your GitHub account',
+      who: 'Only you: open it and sign in with your GitHub account',
       services: 'HTTP (Managed HTTPS)',
       needs: 'Any desktop or mobile browser—nothing to install',
       relaySees: 'HTTPS terminates at the relay; plaintext HTTP is visible',
