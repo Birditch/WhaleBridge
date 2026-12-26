@@ -385,35 +385,88 @@ func (g *Engine) whereabouts(c net.Conn, ep *direct.Endpoint, local netip.Addr, 
 	}
 }
 
+// linkEnd is why a direct connection ended.
+type linkEnd int
+
+const (
+	endLease    linkEnd = iota // the connection through the relay is gone: the relay no longer stands by this one
+	endPath                    // the session is over, by the other end's doing or because nothing came through
+	endStop                    // this end is stopping
+	endPeerStop                // the other end is stopping, and everything it sent has been passed on
+)
+
+func (e linkEnd) String() string {
+	switch e {
+	case endLease:
+		return "经中继的那条连接断了"
+	case endStop:
+		return "正在停止"
+	case endPeerStop:
+		return "对方正在停止"
+	}
+	return "两端之间的路径断了"
+}
+
 // keep holds a direct connection for as long as the relay stands by it and
 // both ends are there, and says why it ended. A graceful stop lets the
 // streams under way finish and begins nothing new.
-func (l *directLink) keep(g *Engine, c *tls.Conn, gone <-chan struct{}) string {
+//
+// Finished is not the same on both ends. The end that stops has written all
+// it had when its streams are done, and what it wrote may still be on its
+// way, or lie unread at the other end. So it does not close the connection.
+// It says that it is leaving, and the other end closes, once its own streams
+// are done: by then it has passed everything on. The end that stops waits for
+// that for as long as it is given to stop at all.
+func (l *directLink) keep(g *Engine, c *tls.Conn, gone <-chan struct{}) linkEnd {
 	beat := time.NewTicker(g.cadence())
 	defer beat.Stop()
-	stopping := g.ctx.Done()
-	var drained <-chan time.Time
+	stopping, leaving := g.ctx.Done(), l.s.Leaving()
+	var look *time.Ticker
+	var idle <-chan time.Time
+	var theirs, said bool
+	watch := func() {
+		if look == nil {
+			look = time.NewTicker(50 * time.Millisecond)
+			idle = look.C
+		}
+	}
+	defer func() {
+		if look != nil {
+			look.Stop()
+		}
+	}()
 	for {
 		select {
 		case <-gone:
-			return "经中继的那条连接断了"
+			return endLease
 		case <-l.s.Done():
-			return "两端之间的路径断了"
+			if said {
+				return endStop
+			}
+			return endPath
 		case <-g.life.Done():
-			return "正在停止"
+			return endStop
 		case <-stopping:
 			stopping = nil
-			look := time.NewTicker(50 * time.Millisecond)
-			defer look.Stop()
-			drained = look.C
-		case <-drained:
-			if l.active.Load() == 0 {
-				return "正在停止"
+			watch()
+		case <-leaving:
+			// Nothing new is begun on a connection that is about to go.
+			leaving, theirs = nil, true
+			l.t.direct.CompareAndSwap(l, nil)
+			watch()
+		case <-idle:
+			switch {
+			case l.active.Load() != 0:
+			case theirs:
+				return endPeerStop
+			case !said:
+				said = true
+				l.s.Leave()
 			}
 		case <-beat.C:
 			c.SetWriteDeadline(time.Now().Add(g.Pong))
 			if direct.Beat(c) != nil {
-				return "经中继的那条连接断了"
+				return endLease
 			}
 		}
 	}
@@ -529,7 +582,7 @@ func (g *Engine) meet(t *Tunnel, c *tls.Conn) {
 		go g.answerDirect(l)
 	}
 	why := l.keep(g, c, gone)
-	t.note("info", name, "direct_down", "与这个接入身份的直连结束："+why)
+	t.note("info", name, "direct_down", "与这个接入身份的直连结束："+why.String())
 }
 
 // answerDirect serves the streams an access side opens on a direct
@@ -821,7 +874,7 @@ func (g *Engine) meetOnce(t *Tunnel) (meetEnd, byte) {
 	why := l.keep(g, c, gone)
 	t.direct.CompareAndSwap(l, nil)
 	t.update(func(st *Status) { st.Direct, st.DirectNear = 0, false })
-	t.note("info", "", "direct_down", "直连结束："+why+"。之后的连接经中继，能直连时再换回来")
+	t.note("info", "", "direct_down", "直连结束："+why.String()+"。之后的连接经中继，能直连时再换回来")
 	// Flows that are under way go on through the relay. The device has to be
 	// told where to answer before it has anything to say itself.
 	if t.senders != nil && t.senders.Flows() > 0 && g.ctx.Err() == nil && g.Direct != "only" {

@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -835,5 +836,138 @@ func TestPacketStreamIsNeverTakenDirect(t *testing.T) {
 	}
 	if took := time.Since(began); took > time.Second {
 		t.Fatalf("承载数据报的流不应当等约见，等了 %s", took)
+	}
+}
+
+// An end that stops has written all it had when its streams are done, and
+// what it wrote may still be on its way or lie unread at the other end. The
+// direct connection is kept until the other end has passed it all on. Here
+// one side of a connection has said all it has to say and reads slowly what
+// the other sends, and the end next to the one that sends stops while that
+// is under way: every byte arrives.
+func TestStoppingEndWaitsForWhatItSent(t *testing.T) {
+	// slowly reads to the end at about a megabyte and a half a second.
+	slowly := func(c net.Conn, first func()) ([]byte, error) {
+		var got []byte
+		buf := make([]byte, 32<<10)
+		for {
+			n, e := c.Read(buf)
+			if got = append(got, buf[:n]...); len(got) == n && n > 0 && first != nil {
+				first()
+			}
+			if e == io.EOF {
+				return got, nil
+			}
+			if e != nil {
+				return got, e
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+	for _, stops := range []string{"设备", "接入端"} {
+		t.Run(stops, func(t *testing.T) {
+			l := setupWith(t, 16, func(role string, c *Config) {
+				c.Direct = ""
+				c.Drain = 20 * time.Second
+			})
+			payload := make([]byte, 2<<20)
+			rand.Read(payload)
+			access, stopping := l.route(l.access), l.device
+			if stops == "接入端" {
+				stopping, l.access = l.access, nil
+			} else {
+				l.device = nil
+			}
+			stopped, begun := make(chan struct{}), make(chan struct{})
+			var once sync.Once
+			halt := func() { once.Do(func() { stopping.Close(); close(stopped) }) }
+			t.Cleanup(halt)
+			stop := func() {
+				close(begun)
+				go halt()
+			}
+			type arrived struct {
+				b []byte
+				e error
+			}
+			served := make(chan arrived, 1)
+			// The service either hears its client out and then sends
+			// everything, or says nothing and takes everything in.
+			serve := func(c net.Conn) {
+				defer c.Close()
+				Timeout(c, 30*time.Second)
+				if stops == "设备" {
+					_, _ = io.Copy(io.Discard, c)
+					_, _ = c.Write(payload)
+					return
+				}
+				_ = c.(*net.TCPConn).CloseWrite()
+				// The device looks now and then whether its target is there,
+				// with a connection that carries nothing.
+				if got, e := slowly(c, stop); len(got) > 0 {
+					served <- arrived{got, e}
+				}
+			}
+			l.echo.Close()
+			var e error
+			for range 40 {
+				if l.echo, e = net.Listen("tcp", l.Target); e == nil {
+					break
+				}
+				time.Sleep(50 * time.Millisecond)
+			}
+			must(t, e)
+			go func(ln net.Listener) {
+				for {
+					c, e := ln.Accept()
+					if e != nil {
+						return
+					}
+					go serve(c)
+				}
+			}(l.echo)
+			directly(t, access)
+			c, e := net.Dial("tcp", l.Local)
+			must(t, e)
+			defer c.Close()
+			Timeout(c, 30*time.Second)
+			var got []byte
+			if stops == "设备" {
+				must(t, c.(*net.TCPConn).CloseWrite())
+				got, e = slowly(c, stop)
+			} else {
+				_, e = c.Write(payload)
+				must(t, e)
+				must(t, c.(*net.TCPConn).CloseWrite())
+				if _, e = io.Copy(io.Discard, c); e != nil {
+					t.Fatalf("流应当有序结束：%v", e)
+				}
+				select {
+				case a := <-served:
+					got, e = a.b, a.e
+				case <-time.After(30 * time.Second):
+					t.Fatal("服务没有等到流的结束")
+				}
+			}
+			if e != nil {
+				t.Fatalf("收到 %d / %d 字节之后连接断了：%v", len(got), len(payload), e)
+			}
+			if !bytes.Equal(got, payload) {
+				t.Fatalf("应当收到全部 %d 字节，收到 %d 字节", len(payload), len(got))
+			}
+			if st := l.status(); st.Streams != 0 {
+				t.Fatalf("这个连接应当走直连，中继却经手了 %d 条", st.Streams)
+			}
+			select {
+			case <-begun:
+			default:
+				t.Fatal("这个测试应当在传输当中停下一端")
+			}
+			select {
+			case <-stopped:
+			case <-time.After(5 * time.Second):
+				t.Fatal("数据送完之后应当随即停下，不必等满 drain")
+			}
+		})
 	}
 }

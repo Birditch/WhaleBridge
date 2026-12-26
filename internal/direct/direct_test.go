@@ -676,6 +676,61 @@ func TestPathThatFallsSilentEndsTheSession(t *testing.T) {
 	}
 }
 
+// An end that is about to go says so, and saying so ends nothing: the other
+// end hears it, and the session and its streams go on until somebody closes.
+func TestLeavingIsSaidAndEndsNothing(t *testing.T) {
+	access, device := newPair(t).met(t)
+	told := func(s *Session) bool {
+		select {
+		case <-s.Leaving():
+			return true
+		case <-time.After(300 * time.Millisecond):
+			return false
+		}
+	}
+	if told(access) || told(device) {
+		t.Fatal("没有人说要走")
+	}
+	heard := device.Heard()
+	access.Leave()
+	access.Leave() // said once
+	within := time.After(3 * time.Second)
+	select {
+	case <-device.Leaving():
+	case <-within:
+		t.Fatal("一端说了要走，另一端应当听到")
+	}
+	if device.Heard() <= heard {
+		t.Fatal("收到了对方发来的东西，收到的包数应当增加")
+	}
+	if told(access) {
+		t.Fatal("要走的是接入端，设备没有说")
+	}
+	c, e := access.Open(context.Background())
+	must(t, e)
+	_, e = c.Write([]byte("still here"))
+	must(t, e)
+	peer, e := device.Accept(context.Background())
+	must(t, e)
+	buf := make([]byte, 10)
+	peer.SetReadDeadline(time.Now().Add(3 * time.Second))
+	if _, e = io.ReadFull(peer, buf); e != nil || string(buf) != "still here" {
+		t.Fatalf("说了要走之后，会话和流应当照常：%q %v", buf, e)
+	}
+	// Both may be stopping at once.
+	device.Leave()
+	select {
+	case <-access.Leaving():
+	case <-time.After(3 * time.Second):
+		t.Fatal("两端可以都说要走")
+	}
+	select {
+	case <-access.Done():
+		t.Fatal("说要走不等于结束会话")
+	default:
+	}
+}
+
 // muted is a socket that can be told to lose everything it is given to send,
 // without a word to whoever sends: a path that has stopped carrying one way.
 type muted struct {

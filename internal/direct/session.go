@@ -127,7 +127,7 @@ func (w Params) quic() *quic.Config {
 		KeepAlivePeriod:       quiet / 3,
 		EnableDatagrams:       true,
 		MaxIncomingStreams:    streams,
-		MaxIncomingUniStreams: -1,
+		MaxIncomingUniStreams: 1, // the one that says goodbye, see Leave
 	}
 }
 
@@ -140,14 +140,50 @@ type Session struct {
 	serial atomic.Uint32
 	joiner datagram.Joiner
 	once   sync.Once
+
+	leaving chan struct{} // closed when the other end has said that it is about to go
+	left    sync.Once
 }
 
 func newSession(ep *Endpoint, conn *quic.Conn, remote netip.AddrPort, restless time.Duration) *Session {
-	s := &Session{ep: ep, conn: conn, remote: remote}
+	s := &Session{ep: ep, conn: conn, remote: remote, leaving: make(chan struct{})}
+	go s.hearLeave()
 	if restless > 0 {
 		go s.watch(restless)
 	}
 	return s
+}
+
+// Leave tells the other end that this one has nothing more to send and is
+// about to go. It does not end the session: the other end does, once it has
+// passed on everything it was sent. An end that closes the session the moment
+// its own streams are written takes with it whatever is still on the way, and
+// whatever has arrived and has not been read yet.
+func (s *Session) Leave() {
+	s.left.Do(func() {
+		st, e := s.conn.OpenUniStream()
+		if e != nil {
+			return
+		}
+		if _, e = st.Write([]byte{1}); e == nil {
+			_ = st.Close()
+		}
+	})
+}
+
+// Leaving is closed when the other end has said that it is about to go.
+func (s *Session) Leaving() <-chan struct{} { return s.leaving }
+
+func (s *Session) hearLeave() {
+	st, e := s.conn.AcceptUniStream(context.Background())
+	if e != nil {
+		return
+	}
+	var b [1]byte
+	if _, e = io.ReadFull(st, b[:]); e == nil {
+		close(s.leaving)
+	}
+	st.CancelRead(0)
 }
 
 // Heard is how many packets have arrived from the other end so far. Anything
