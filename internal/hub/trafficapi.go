@@ -150,7 +150,7 @@ type share struct {
 func (h *Hub) shares(a trafficAsk) ([]share, error) {
 	var out []share
 	cond, args := a.where()
-	return out, h.Store.rows(func(r *sql.Rows) error {
+	e := h.Store.rows(func(r *sql.Rows) error {
 		var s share
 		e := r.Scan(&s.id, &s.last, &s.uid, &s.device, &s.deviceName, &s.service, &s.up, &s.down, &s.streams, &s.directUp, &s.directDown)
 		out = append(out, s)
@@ -158,6 +158,7 @@ func (h *Hub) shares(a trafficAsk) ([]share, error) {
 	}, `SELECT s.service, s.latest, t.uid, t.device, t.device_name, t.service_name, s.up, s.down, s.streams, s.direct_up, s.direct_down
  FROM (SELECT service, MAX(at) AS latest, `+trafficSums+` FROM `+a.table+` WHERE `+cond+` GROUP BY service) s
  JOIN `+a.table+` t ON t.service = s.service AND t.at = s.latest`, args...)
+	return out, e
 }
 
 // gathered adds the shares up under what key makes of them, leaving out those
@@ -221,6 +222,20 @@ func (c *hubCall) showTraffic(a trafficAsk) {
 	for _, m := range points {
 		total = total.plus(m)
 	}
+	// There may be a row for every service of every account. They are added up
+	// and put in order before anything is locked: the relay asks under the
+	// same lock whether a stream may pass. What is left to look up is names.
+	byDevice := gathered(list, a.limit, func(s *share) string { return s.device })
+	byService := gathered(list, a.limit, func(s *share) string { return s.id })
+	var byAccount []share
+	if a.everyone {
+		byAccount = gathered(list, a.limit, func(s *share) string {
+			if s.uid == 0 {
+				return ""
+			}
+			return strconv.FormatInt(s.uid, 10)
+		})
+	}
 	accounts, devices, services := []any{}, []any{}, []any{}
 	h.Mu.RLock()
 	owner := func(v map[string]any, uid int64) map[string]any {
@@ -240,10 +255,10 @@ func (c *hubCall) showTraffic(a trafficAsk) {
 		}
 		return map[string]any{"id": s.device, "name": name, "removed": removed}
 	}
-	for _, s := range gathered(list, a.limit, func(s *share) string { return s.device }) {
+	for _, s := range byDevice {
 		devices = append(devices, s.view(owner(device(&s), s.uid)))
 	}
-	for _, s := range gathered(list, a.limit, func(s *share) string { return s.id }) {
+	for _, s := range byService {
 		v := map[string]any{"id": s.id, "name": s.service, "removed": true, "device": nil}
 		if s.device != "" {
 			v["device"] = device(&s)
@@ -255,19 +270,12 @@ func (c *hubCall) showTraffic(a trafficAsk) {
 		}
 		services = append(services, s.view(owner(v, s.uid)))
 	}
-	if a.everyone {
-		for _, s := range gathered(list, a.limit, func(s *share) string {
-			if s.uid == 0 {
-				return ""
-			}
-			return strconv.FormatInt(s.uid, 10)
-		}) {
-			v := map[string]any{"id": s.uid, "login": "", "name": ""}
-			if u := h.Users[s.uid]; u != nil {
-				v["login"], v["name"] = u.Login, u.Name
-			}
-			accounts = append(accounts, s.view(v))
+	for _, s := range byAccount {
+		v := map[string]any{"id": s.uid, "login": "", "name": ""}
+		if u := h.Users[s.uid]; u != nil {
+			v["login"], v["name"] = u.Login, u.Name
 		}
+		accounts = append(accounts, s.view(v))
 	}
 	h.Mu.RUnlock()
 	now := time.Now()
