@@ -1,0 +1,279 @@
+package direct
+
+import (
+	"context"
+	"crypto/sha256"
+	"crypto/subtle"
+	"crypto/tls"
+	"crypto/x509"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/netip"
+	"os"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/quic-go/quic-go"
+
+	"whalebridge/internal/datagram"
+)
+
+// protocol is what the two ends of a session agree to speak. It is not the
+// protocol of the connections to the relay and is never offered there.
+const protocol = "wbx1"
+
+func init() {
+	// The library asks the system for a large receive buffer and, where it is
+	// refused one, says so once on standard error. That is where the command
+	// line talks to its user, and a buffer of ordinary size is no news.
+	if _, set := os.LookupEnv("QUIC_GO_DISABLE_RECEIVE_BUFFER_WARNING"); !set {
+		_ = os.Setenv("QUIC_GO_DISABLE_RECEIVE_BUFFER_WARNING", "true")
+	}
+}
+
+// Params is what one end brings to a meeting.
+type Params struct {
+	// Secret signs the probes of this meeting. The access side draws it.
+	Secret []byte
+	// Remote is where the other end said it can be reached.
+	Remote []netip.AddrPort
+	// Certificate is this end's own, the one the relay knows it by.
+	Certificate tls.Certificate
+	// Roots is who signs the certificates of the peers.
+	Roots *x509.CertPool
+	// Name and Key are the other end as the relay named it: the name in its
+	// certificate and the pin of its key. Nobody else is accepted.
+	Name, Key string
+	// Quiet is how long a path that carries nothing either way is kept, half
+	// a minute when zero. A third of it apart, each end sends something of its
+	// own accord, so a working path never falls quiet.
+	Quiet time.Duration
+	// Streams is how many streams the other end may have open at once. Zero
+	// lets it open none.
+	Streams int
+}
+
+var errPeer = errors.New("not the peer the relay named")
+
+// KeyPin names the key a certificate was issued for, the way the relay and
+// the hub name it.
+func KeyPin(cert *x509.Certificate) string {
+	return fmt.Sprintf("%x", sha256.Sum256(cert.RawSubjectPublicKeyInfo))
+}
+
+// verify accepts the one peer the relay named: a certificate with that name
+// and that key, signed by who signs the peers. The relay vouched for it
+// before this end opened a socket. Checking the signature again here means
+// that a relay which names somebody else is found out, unless it also holds
+// the authority's key.
+func (w Params) verify(cs tls.ConnectionState) error {
+	if len(cs.PeerCertificates) == 0 || w.Roots == nil || w.Name == "" {
+		return errPeer
+	}
+	leaf := cs.PeerCertificates[0]
+	if leaf.Subject.CommonName != w.Name || subtle.ConstantTimeCompare([]byte(KeyPin(leaf)), []byte(w.Key)) != 1 {
+		return errPeer
+	}
+	between := x509.NewCertPool()
+	for _, c := range cs.PeerCertificates[1:] {
+		between.AddCert(c)
+	}
+	// Both ends hold a certificate for connecting to the relay, which is all
+	// a certificate of theirs is ever for. Here one of them has to take the
+	// listening part, and its certificate is checked for what it is.
+	if _, e := leaf.Verify(x509.VerifyOptions{Roots: w.Roots, Intermediates: between, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}); e != nil {
+		return errPeer
+	}
+	return nil
+}
+
+func (w Params) tls(listening bool) *tls.Config {
+	c := &tls.Config{
+		MinVersion: tls.VersionTLS13, NextProtos: []string{protocol},
+		Certificates:     []tls.Certificate{w.Certificate},
+		VerifyConnection: w.verify,
+	}
+	if listening {
+		c.ClientAuth = tls.RequireAnyClientCert
+	} else {
+		// The other end has no host name to check a certificate against, and
+		// its certificate is not one for listening. verify checks all there is
+		// to check, and the handshake fails when it does.
+		c.InsecureSkipVerify = true //nolint:gosec // G402: see above, VerifyConnection does the verifying
+	}
+	return c
+}
+
+func (w Params) quic() *quic.Config {
+	quiet := w.Quiet
+	if quiet <= 0 {
+		quiet = 30 * time.Second
+	}
+	streams := int64(w.Streams)
+	if streams <= 0 {
+		streams = -1
+	}
+	return &quic.Config{
+		HandshakeIdleTimeout:  handshakeLimit,
+		MaxIdleTimeout:        quiet,
+		KeepAlivePeriod:       quiet / 3,
+		EnableDatagrams:       true,
+		MaxIncomingStreams:    streams,
+		MaxIncomingUniStreams: -1,
+	}
+}
+
+// Session is a connection between the two ends of a meeting. It owns the
+// socket it was made on.
+type Session struct {
+	ep     *Endpoint
+	conn   *quic.Conn
+	remote netip.AddrPort
+	serial atomic.Uint32
+	joiner datagram.Joiner
+	once   sync.Once
+}
+
+func newSession(ep *Endpoint, conn *quic.Conn, remote netip.AddrPort) *Session {
+	return &Session{ep: ep, conn: conn, remote: remote}
+}
+
+// Close ends the session and gives the socket back.
+func (s *Session) Close() {
+	s.once.Do(func() {
+		_ = s.conn.CloseWithError(0, "")
+		s.ep.Close()
+	})
+}
+
+// Done is closed once the session is over, whoever ended it.
+func (s *Session) Done() <-chan struct{} { return s.conn.Context().Done() }
+
+// Remote is the address of the other end as this end sees it.
+func (s *Session) Remote() netip.AddrPort { return s.remote }
+
+// Near reports whether the other end is on a network of this end's own
+// rather than across the internet.
+func (s *Session) Near() bool { return near(s.remote.Addr()) }
+
+// RTT is the round trip to the other end as the connection measures it.
+func (s *Session) RTT() time.Duration { return s.conn.ConnectionStats().SmoothedRTT }
+
+// Open begins a stream. The other end sees it once something is written.
+func (s *Session) Open(ctx context.Context) (net.Conn, error) {
+	st, e := s.conn.OpenStreamSync(ctx)
+	if e != nil {
+		return nil, plain(e)
+	}
+	return &stream{Stream: st, s: s}, nil
+}
+
+// Accept waits for a stream the other end began.
+func (s *Session) Accept(ctx context.Context) (net.Conn, error) {
+	st, e := s.conn.AcceptStream(ctx)
+	if e != nil {
+		return nil, plain(e)
+	}
+	return &stream{Stream: st, s: s}, nil
+}
+
+// Send sends one packet as internal/datagram frames it, in pieces when it
+// does not fit into one datagram of the path. It reports whether the session
+// took it: one that is over takes nothing. What it takes may still be lost on
+// the way, as any datagram may.
+func (s *Session) Send(p []byte) bool {
+	e := s.conn.SendDatagram(p)
+	var big *quic.DatagramTooLargeError
+	if errors.As(e, &big) {
+		pieces, bad := datagram.Split(p, uint16(s.serial.Add(1)), int(big.MaxDatagramPayloadSize)) //nolint:gosec // G115: the serial is meant to wrap
+		if bad != nil {
+			return true // larger than any datagram may be: lost, as on a network
+		}
+		for _, piece := range pieces {
+			if e = s.conn.SendDatagram(piece); e != nil {
+				break
+			}
+		}
+		if errors.As(e, &big) {
+			return true // the path narrowed between two pieces
+		}
+	}
+	return e == nil
+}
+
+// Receive waits for one packet from the other end, whole.
+func (s *Session) Receive(ctx context.Context) ([]byte, error) {
+	for {
+		b, e := s.conn.ReceiveDatagram(ctx)
+		if e != nil {
+			return nil, plain(e)
+		}
+		if whole, ok := s.joiner.Add(b); ok {
+			return whole, nil
+		}
+	}
+}
+
+// plain turns the ways a stream or a session can end into the errors a TCP
+// connection ends with, which is what the code above this package tells
+// apart: closed by this end, cut by the other, or fallen silent.
+func plain(e error) error {
+	var se *quic.StreamError
+	var ae *quic.ApplicationError
+	var remote bool
+	switch {
+	case e == nil || e == io.EOF: //nolint:errorlint // the plain end of a stream is passed on as it is
+		return e
+	case errors.As(e, &se):
+		remote = se.Remote
+	case errors.As(e, &ae):
+		remote = ae.Remote
+	default:
+		return e
+	}
+	if remote {
+		return io.ErrUnexpectedEOF
+	}
+	return net.ErrClosed
+}
+
+// stream makes a stream of a session look like the connection it stands for.
+type stream struct {
+	*quic.Stream
+	s   *Session
+	fin atomic.Bool
+}
+
+func (c *stream) Read(p []byte) (int, error) {
+	n, e := c.Stream.Read(p)
+	return n, plain(e)
+}
+
+func (c *stream) Write(p []byte) (int, error) {
+	n, e := c.Stream.Write(p)
+	return n, plain(e)
+}
+
+// CloseWrite ends this end's direction in an orderly way. What was written
+// still arrives, and the other end reads the end of the stream after it.
+func (c *stream) CloseWrite() error {
+	c.fin.Store(true)
+	return plain(c.Stream.Close())
+}
+
+// Close gives the stream up. A direction that was ended in an orderly way
+// stays that: what is on its way still arrives. Anything else is cut, and the
+// other end is told at once.
+func (c *stream) Close() error {
+	c.CancelRead(0)
+	if !c.fin.Load() {
+		c.CancelWrite(0)
+	}
+	return nil
+}
+
+func (c *stream) LocalAddr() net.Addr  { return c.s.conn.LocalAddr() }
+func (c *stream) RemoteAddr() net.Addr { return c.s.conn.RemoteAddr() }

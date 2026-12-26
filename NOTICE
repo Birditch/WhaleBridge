@@ -97,6 +97,20 @@ golang.org/x/sys v0.51.0
   License: BSD-3-Clause
   Copyright 2009 The Go Authors.
 
+github.com/quic-go/quic-go v0.67.0
+  License: MIT
+  Copyright (c) 2016 the quic-go authors & Google, Inc.
+  Carries the connection two computers make with each other when they can
+  reach one another without the relay.
+
+golang.org/x/crypto v0.60.0
+  License: BSD-3-Clause
+  Copyright 2009 The Go Authors.
+
+golang.org/x/net v0.64.0
+  License: BSD-3-Clause
+  Copyright 2009 The Go Authors.
+
 The Go standard library and runtime, https://go.dev
   License: BSD-3-Clause
   Copyright 2009 The Go Authors.
