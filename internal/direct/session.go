@@ -147,14 +147,15 @@ type Session struct {
 	leaving chan struct{} // closed when the other end has said that it is about to go
 	left    sync.Once
 	gaveUp  atomic.Bool // this end closed it because the path had stopped carrying
+
+	born  time.Time
+	heard atomic.Int64 // how long after that something last arrived, as far as watch has seen
 }
 
 func newSession(ep *Endpoint, conn *quic.Conn, remote netip.AddrPort, restless time.Duration) *Session {
-	s := &Session{ep: ep, conn: conn, remote: remote, leaving: make(chan struct{})}
+	s := &Session{ep: ep, conn: conn, remote: remote, leaving: make(chan struct{}), born: time.Now()}
 	go s.hearLeave()
-	if restless > 0 {
-		go s.watch(restless)
-	}
+	go s.watch(restless)
 	return s
 }
 
@@ -221,7 +222,16 @@ func (w *silence) over(now time.Time, sent, received uint64, limit time.Duration
 	return false
 }
 
-// watch ends a session whose path has stopped carrying while it is in use.
+// Worked is for how long the path carried: from the beginning of the session
+// to the last time anything arrived from the other end, to within a second.
+// It is not how long the session lasted. One that ends because nothing came
+// for as long as Quiet lasted that much longer than its path did, and where
+// Quiet is long, a path that died in its first seconds would pass for one
+// that held a while.
+func (s *Session) Worked() time.Duration { return time.Duration(s.heard.Load()) }
+
+// watch notes when the session last heard anything, and ends one whose path
+// has stopped carrying while it is in use, where least says how soon.
 //
 // The connection finds that out by itself only after Quiet, which is as long
 // as a stream is given to outlast a short loss of the network. For a stream
@@ -236,16 +246,25 @@ func (w *silence) over(now time.Time, sent, received uint64, limit time.Duration
 // but the occasional sign of life, and a path that swallows those is found
 // out by them a few seconds later, or by Quiet.
 func (s *Session) watch(least time.Duration) {
-	look := time.NewTicker(max(least/6, 20*time.Millisecond))
+	every := time.Second
+	if least > 0 {
+		every = max(least/6, 20*time.Millisecond)
+	}
+	look := time.NewTicker(every)
 	defer look.Stop()
 	var w silence
+	var received uint64
 	for {
 		select {
 		case <-s.Done():
 			return
 		case now := <-look.C:
 			st := s.conn.ConnectionStats()
-			if w.over(now, st.PacketsSent, st.PacketsReceived, min(max(least, 8*st.SmoothedRTT), 4*least)) {
+			if st.PacketsReceived != received {
+				received = st.PacketsReceived
+				s.heard.Store(int64(now.Sub(s.born)))
+			}
+			if least > 0 && w.over(now, st.PacketsSent, st.PacketsReceived, min(max(least, 8*st.SmoothedRTT), 4*least)) {
 				s.GiveUp()
 				return
 			}

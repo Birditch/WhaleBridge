@@ -836,6 +836,11 @@ func TestRestlessSessionGivesUpASilentPath(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("不再接收数据报的会话应当已经结束")
 	}
+	// The path carried for as long as the first chatter was answered. The
+	// session lasted a second and more beyond that.
+	if worked := device.Worked(); worked < 800*time.Millisecond || worked > 1800*time.Millisecond {
+		t.Fatalf("这条路通了 1.2 秒左右，记成了 %s", worked)
+	}
 }
 
 // What the watching is made of, step by step: it takes several unanswered

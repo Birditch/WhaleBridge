@@ -1021,7 +1021,7 @@ func (g *Engine) meetOnce(t *Tunnel) (meetEnd, byte) {
 	}
 	l := &directLink{t: t, s: s, out: &t.directUp}
 	t.direct.Store(l)
-	up, near := time.Now(), s.Near()
+	near := s.Near()
 	t.update(func(st *Status) { st.Direct, st.DirectState, st.DirectNote, st.DirectNear = 1, "up", "", near })
 	t.announce()
 	t.note("info", "", "direct_up", fmt.Sprintf("已与对方的电脑直连（%s），之后的连接不再经过中继", where(near)))
@@ -1029,7 +1029,9 @@ func (g *Engine) meetOnce(t *Tunnel) (meetEnd, byte) {
 		go l.receive(&t.directDown, t.inbound)
 	}
 	why := l.keep(g, gone)
-	lasted := time.Since(up)
+	// How long the path carried, which is what an address is judged by, and
+	// not how long it took to find out that it no longer did.
+	lasted := s.Worked()
 	t.direct.CompareAndSwap(l, nil)
 	t.update(func(st *Status) { st.Direct, st.DirectNear = 0, false })
 	t.note("info", "", "direct_down", "直连结束："+why.String()+"。之后的连接经中继，能直连时再换回来")
