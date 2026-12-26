@@ -150,6 +150,7 @@ type DeviceSeen struct {
 	Version  string        `json:"version"`
 	Platform string        `json:"platform"`
 	Services []ServiceSeen `json:"services"`
+	Facts    *hubapi.Facts `json:"facts,omitempty"` // what it said of itself; only of the device that asks
 }
 
 type StatusSeen struct {

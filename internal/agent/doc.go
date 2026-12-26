@@ -21,6 +21,7 @@
 // code, and it knows no particular program that is offered through it.
 //
 //	portal.go      talking to a hub over HTTP
+//	facts.go       what this computer tells the hub about itself
 //	login.go       signing in and out
 //	enrol.go       what an enrolment leaves on disk
 //	state.go       whale.yaml: who this computer is and where its services lead

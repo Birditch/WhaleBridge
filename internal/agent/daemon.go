@@ -71,8 +71,9 @@ var RenewRetry, RenewRetryMax = 5 * time.Second, 5 * time.Minute
 
 type Keeper struct {
 	Machine *Machine
-	Fleet   *Fleet   // nil while this computer has no certificate the relay takes
-	Carried *Carried // what went over direct connections since the process started
+	Fleet   *Fleet        // nil while this computer has no certificate the relay takes
+	Carried *Carried      // what went over direct connections since the process started
+	known   *hubapi.Facts // what the hub last said it knows of this computer
 	Exe     string
 	brewed  bool
 	Sleep   bool        // the configuration lets the computer sleep
@@ -371,7 +372,7 @@ func (k *Keeper) reconcile(v *StatusSeen, was *LocalState) {
 // should end.
 func (k *Keeper) Consult(ctx context.Context, now time.Time, online bool) (vouched, stop bool) {
 	was := k.Machine.State
-	report := hubapi.StatusReport{Direct: k.Carried.Report(k.Fleet)}
+	report := hubapi.StatusReport{Direct: k.Carried.Report(k.Fleet), Facts: news(Facts(was, Parked(k.Machine.Dir) == ParkedManual), k.known)}
 	v, e := k.Machine.Report(ctx, report)
 	// Does the hub explain why the relay does not have this device? An
 	// account that is switched off, a device that is removed and a request
@@ -389,6 +390,7 @@ func (k *Keeper) Consult(ctx context.Context, now time.Time, online bool) (vouch
 	switch {
 	case e == nil:
 		k.Carried.heard(report.Direct)
+		k.known = v.Device.Facts
 		k.Denied, k.deniedAt, k.out = 0, time.Time{}, false
 		k.explain(nil)
 		k.reconcile(v, was)

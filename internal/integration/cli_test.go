@@ -37,7 +37,7 @@ func printed(t *testing.T, f func()) string {
 // where to look.
 func TestHelpIsNotAFailure(t *testing.T) {
 	sit(t, "mini")
-	for _, args := range [][]string{{"login", "-h"}, {"logout", "-h"}, {"setup", "-h"}, {"up", "-h"}, {"up", "--help"}, {"pair", "-h"}, {"status", "-h"}, {"start", "-h"}, {"stop", "-h"}, {"down", "-h"}, {"restart", "-h"}, {"logs", "-h"}, {"uninstall", "-h"},
+	for _, args := range [][]string{{"login", "-h"}, {"logout", "-h"}, {"setup", "-h"}, {"up", "-h"}, {"up", "--help"}, {"pair", "-h"}, {"status", "-h"}, {"facts", "-h"}, {"start", "-h"}, {"stop", "-h"}, {"down", "-h"}, {"restart", "-h"}, {"logs", "-h"}, {"uninstall", "-h"},
 		{"connect", "-h"}, {"ping", "-h"}, {"doctor", "-h"}, {"netcheck", "-h"}, {"service", "-h"}, {"service", "add", "-h"}, {"service", "add", "web", "3000", "-h"}, {"device", "--help"}, {"device", "rename", "-h"}, {"relay", "-h"},
 		{"relay", "status", "-h"}, {"help", "service", "add"}, {"help", "login"}, {"version", "-h"}, {"update", "-h"}, {"daemon", "-h"}, {"init", "-h"}, {"run", "-h"}, {"help"}, {"-h"}, {"--help"}} {
 		var said bytes.Buffer
@@ -187,6 +187,8 @@ func TestExitStatuses(t *testing.T) {
 		{exit.SignedOut, []string{"pair"}},
 		{exit.SignedOut, []string{"update", "--auto", "off"}},
 		{0, []string{"status"}},
+		{0, []string{"facts"}},
+		{exit.Usage, []string{"facts", "more"}},
 		{0, []string{"version"}},
 		{0, []string{"service", "templates"}},
 	} {
