@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"testing"
 	"time"
 )
 
@@ -374,7 +375,7 @@ func WriteFile(path string, data []byte, mode os.FileMode) error {
 		return e
 	}
 	tmp := f.Name()
-	if _, e = f.Write(data); e == nil {
+	if _, e = f.Write(data); e == nil && Lasting() {
 		e = f.Sync()
 	}
 	if ce := f.Close(); e == nil {
@@ -390,9 +391,20 @@ func WriteFile(path string, data []byte, mode os.FileMode) error {
 		_ = os.Remove(tmp)
 		return e
 	}
-	syncDir(dir)
+	if Lasting() {
+		syncDir(dir)
+	}
 	return nil
 }
+
+// Lasting reports whether what this program writes has to last through a
+// power cut. It does, except inside a test: what a test writes is gone when
+// the test is, and to make it last is to wait for the disk. A hub that starts
+// on an empty SQLite database asks for that some hundred times, and the tests
+// start a few hundred hubs. On a machine whose disk was busy with somebody
+// else's work the tests took three times as long as they do, and one such
+// wait lasted more than half a minute: they failed for that and nothing else.
+func Lasting() bool { return !testing.Testing() }
 
 // syncDir makes a rename in dir last through a power cut, where the system
 // lets a directory be flushed.

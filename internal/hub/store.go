@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
+	"testing"
 	"time"
 )
 
@@ -116,7 +117,14 @@ func OpenStore(dsn, dir string) (*hubStore, error) {
 		// Part of the address and not a statement of its own: a statement that
 		// ran out of time takes its connection with it, and the one opened in
 		// its place would not wait for a lock at all.
-		if s.DB, e = sql.Open("sqlite", file+"?_pragma=busy_timeout(3000)"); e != nil {
+		address := file + "?_pragma=busy_timeout(3000)"
+		if testing.Testing() {
+			// The database of a test does not have to last through a power
+			// cut, and a test must not wait for the disk: see
+			// platform.Lasting. Outside a test every change is flushed.
+			address += "&_pragma=synchronous(OFF)"
+		}
+		if s.DB, e = sql.Open("sqlite", address); e != nil {
 			return nil, errHubStore
 		}
 		s.DB.SetMaxOpenConns(1)

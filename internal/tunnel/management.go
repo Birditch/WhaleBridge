@@ -16,6 +16,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"testing"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -103,7 +104,14 @@ func openManagement(dir string) (*management, error) {
 	if e != nil || f.Close() != nil {
 		return nil, failure
 	}
-	db, e := sql.Open("sqlite", file)
+	address := file
+	if testing.Testing() {
+		// The rules of a test do not have to last through a power cut, and a
+		// test must not wait for the disk: see platform.Lasting. Outside a
+		// test every change is flushed.
+		address += "?_pragma=synchronous(OFF)"
+	}
+	db, e := sql.Open("sqlite", address)
 	if e != nil {
 		return nil, failure
 	}
