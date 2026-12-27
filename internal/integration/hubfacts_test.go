@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -158,16 +159,22 @@ func TestServiceTellsWhatChanged(t *testing.T) {
 		t.Fatalf("门户已经知道的不应再说：%v", sent)
 	}
 	// Something the service cannot tell, and somebody's terminal could, is
-	// no change.
-	richer := mine
-	richer.Locale = "zh_CN.UTF-8"
+	// no change. That is the language where only the environment names it;
+	// Windows names it itself, and there the service is left with nothing it
+	// cannot tell.
 	t.Setenv("LANG", "")
 	t.Setenv("LC_ALL", "")
 	t.Setenv("LC_MESSAGES", "")
-	has = &richer
-	told()
-	if sent := told(); len(sent) != 0 {
-		t.Fatalf("看不出来的一项不算变化：%v", sent)
+	if agent.Facts(home.State, false).Locale == "" {
+		richer := mine
+		richer.Locale = "zh_CN.UTF-8"
+		has = &richer
+		told()
+		if sent := told(); len(sent) != 0 {
+			t.Fatalf("看不出来的一项不算变化：%v", sent)
+		}
+	} else if runtime.GOOS != "windows" {
+		t.Fatalf("没有环境变量时不应当看得出语言：%q", agent.Facts(home.State, false).Locale)
 	}
 	home.State.Direct = "off"
 	if sent := told(); !strings.Contains(string(sent["facts"]), `"direct":"off"`) {
@@ -308,7 +315,7 @@ func TestFirstFactsStay(t *testing.T) {
 
 	// Another machine takes the place. What it says is its own, and the first
 	// word on this device stays.
-	second, e := r.newcomer(key, filepath.Join(r.root, "second"), "home", true)
+	second, e := r.newcomer(key, "second", "home", true)
 	must(t, e)
 	if second.State.Device.ID != id {
 		t.Fatalf("应当接替同一台设备")

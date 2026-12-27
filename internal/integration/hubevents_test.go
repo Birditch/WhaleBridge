@@ -7,7 +7,6 @@ import (
 	"maps"
 	"net/http"
 	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -131,7 +130,7 @@ func TestDeviceEventsAreKept(t *testing.T) {
 	}
 
 	// Another machine takes over, is thrown out, and comes back.
-	_, e = r.newcomer(key, filepath.Join(r.root, "second"), "home", true)
+	_, e = r.newcomer(key, "second", "home", true)
 	must(t, e)
 	next("replaced")
 	if code := r.do(alice, "DELETE", "/api/v1/devices/"+id+"/key", nil, nil); code != 204 {
@@ -140,7 +139,7 @@ func TestDeviceEventsAreKept(t *testing.T) {
 	if v := next("revoked"); !strings.Contains(v.Detail, "控制台") {
 		t.Fatalf("撤销的事件应当说明是怎么撤销的：%+v", v)
 	}
-	third, e := r.newcomer(key, filepath.Join(r.root, "third"), "home", false)
+	third, e := r.newcomer(key, "third", "home", false)
 	must(t, e)
 	if v := next("enrolled"); v.Detail == "新设备" {
 		t.Fatalf("回到原来位置的不是新设备：%+v", v)
@@ -240,7 +239,7 @@ func TestReplacedComesBeforeOffline(t *testing.T) {
 			}
 		}
 	}()
-	_, e = r.newcomer(key, filepath.Join(r.root, "second"), "home", true)
+	_, e = r.newcomer(key, "second", "home", true)
 	close(stop)
 	<-counted
 	must(t, e)
@@ -343,7 +342,7 @@ func TestEventsTellByWhatMeans(t *testing.T) {
 	}
 	until("enrolled.new", "online", "offline.relay", "online", "revoked.key", "offline.cut")
 	r.fleets[0].Close()
-	again, e := r.newcomer(key, filepath.Join(r.root, "again"), "home", false)
+	again, e := r.newcomer(key, "again", "home", false)
 	must(t, e)
 	must(t, again.Call(context.Background(), "/api/v1/device/logout", nil, nil))
 	if code := r.do(manage, "DELETE", "/api/v1/devices/"+id, nil, nil); code != 204 {
