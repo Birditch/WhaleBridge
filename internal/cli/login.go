@@ -167,7 +167,11 @@ func cmdUp(ctx context.Context, args []string) error {
 			if e != nil {
 				return e
 			}
-			if added, e = AddService(ctx, m, AddOptions{Template: t.Name, Target: want}); e != nil {
+			opts := AddOptions{Template: t.Name, Target: want, Quiet: *asJSON}
+			if e = opts.Aim(); e != nil {
+				return e
+			}
+			if added, e = AddService(ctx, m, opts); e != nil {
 				return e
 			}
 			added.Await(ctx, m)

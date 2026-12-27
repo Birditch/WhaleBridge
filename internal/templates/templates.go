@@ -25,23 +25,30 @@ import (
 type Template struct {
 	Name  string
 	About string
-	Proto string // tcp, udp, http or ws
-	Mode  string // how it is reached unless said otherwise
-	Port  int    // where the program usually listens on its own computer, 0 when that has to be said
-	Pool  int    // connections kept ready at the relay
-	Next  string // what to do with the service once it is there; {name} and {device} are filled in
+	Proto string            // tcp, udp, http or ws
+	Mode  string            // how it is reached unless said otherwise
+	Port  int               // where the program usually listens on its own computer, 0 when that has to be said
+	Says  string            // how what such a program says first begins, "" when it waits to be spoken to
+	Start map[string]string // how such a program is switched on, by system as Go names them, for whoever finds none at its usual port
+	Pool  int               // connections kept ready at the relay
+	Next  string            // what to do with the service once it is there; {name} and {device} are filled in
 }
 
 // All are the templates there are, in the order they are listed to a person.
 var All = []Template{
-	{Name: "ssh", About: "SSH 登录（端口 22）", Proto: "tcp", Mode: "private", Port: 22, Pool: 2,
+	{Name: "ssh", About: "SSH 登录（端口 22）", Proto: "tcp", Mode: "private", Port: 22, Pool: 2, Says: "SSH-",
+		Start: map[string]string{
+			"darwin":  "打开它：系统设置 → 通用 → 共享 → 远程登录。",
+			"linux":   "打开它：装上 OpenSSH 服务（软件包多半叫 openssh-server）并启动，Debian、Ubuntu 上是 sudo systemctl enable --now ssh，别的系统上多半是 sshd。",
+			"windows": "打开它：设置 → 系统 → 可选功能，装上“OpenSSH 服务器”，再在“服务”里启动 OpenSSH SSH Server。",
+		},
 		Next: "在另一台登录了同一账号的设备上：\n  ssh -o ProxyCommand='whale connect {device}/{name} --stdio' 用户名@{device}"},
 	{Name: "web", About: "网页应用、开发服务器（HTTP）", Proto: "http", Mode: "login", Pool: 4},
 	{Name: "api", About: "给程序调用的 HTTP 接口", Proto: "http", Mode: "private", Pool: 4},
 	{Name: "ws", About: "WebSocket 服务", Proto: "ws", Mode: "private", Pool: 4},
 	{Name: "nas", About: "NAS、路由器等设备的管理页面（HTTP）", Proto: "http", Mode: "login", Pool: 4},
 	{Name: "rdp", About: "Windows 远程桌面（端口 3389）", Proto: "tcp", Mode: "private", Port: 3389, Pool: 2},
-	{Name: "vnc", About: "VNC、macOS 屏幕共享（端口 5900）", Proto: "tcp", Mode: "private", Port: 5900, Pool: 2},
+	{Name: "vnc", About: "VNC、macOS 屏幕共享（端口 5900）", Proto: "tcp", Mode: "private", Port: 5900, Pool: 2, Says: "RFB "},
 	{Name: "tcp", About: "任何 TCP 服务：数据库、游戏服务器、自己写的程序", Proto: "tcp", Mode: "private", Pool: 4},
 	// One access side sends all its datagrams through one connection, so the
 	// two kept ready are for two computers arriving at the same moment.

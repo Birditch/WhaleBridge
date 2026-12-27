@@ -85,11 +85,18 @@ func cmdSetup(ctx context.Context, args []string) error {
 		hint = fmt.Sprint(t.Port)
 	}
 	target := ask("它在这台电脑上的端口：", hint)
+	if target == hint {
+		target = "" // the usual port: looked at before it is taken, as "service add" does
+	}
 	m, e := signedIn()
 	if e != nil {
 		return e
 	}
-	added, e := AddService(ctx, m, AddOptions{Template: t.Name, Target: target})
+	opts := AddOptions{Template: t.Name, Target: target}
+	if e = opts.Aim(); e != nil {
+		return e
+	}
+	added, e := AddService(ctx, m, opts)
 	if e != nil {
 		return e
 	}

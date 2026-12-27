@@ -1,12 +1,15 @@
 package cli
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"net"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -29,7 +32,9 @@ type AddOptions struct {
 	Template, Target, Name, Mode string
 	LAN                          bool
 	pool                         int
-	Yes                          bool // --yes was given: a public service is meant
+	Yes                          bool   // --yes was given: a public service is meant
+	Quiet                        bool   // nothing is asked on the way, as when the answer is for a program
+	doubt                        string // what was found at the template's usual port, when that is not what belongs there
 }
 
 // Addition is a service that has just been added.
@@ -41,6 +46,7 @@ type Addition struct {
 	tmpl   templates.Template
 	device string
 	note   string // what was done differently from what was asked, and why
+	doubt  string // what was found where the service leads, when that is not what belongs there
 }
 
 // ServeWait is how long a command that has just added a service waits for the
@@ -118,6 +124,115 @@ func (o AddOptions) read() (t templates.Template, v agent.LocalService, e error)
 	return t, v, nil
 }
 
+// TargetWait is how long a program is given to take a connection, and to say
+// what programs of its kind say first. Tests shorten it.
+var TargetWait = 2 * time.Second
+
+// Ask tells the person at the terminal what was found and puts a question to
+// them, and returns the line they type. Where the input is no terminal there
+// is nobody to ask: nothing is printed and asked is false. Somebody who ends
+// the input instead of answering has called it off, which is what "q" says.
+// Tests put their own answers here.
+var Ask = func(found, question string) (answer string, asked bool) {
+	if !agent.Interactive() {
+		return "", false
+	}
+	p := term.For(os.Stdout)
+	fmt.Println(p.Lead(term.Warn, found))
+	fmt.Print(p.Bold(question) + " ")
+	line, e := bufio.NewReader(os.Stdin).ReadString('\n')
+	if e != nil && line == "" {
+		fmt.Println()
+		return "q", true
+	}
+	return strings.TrimSpace(line), true
+}
+
+// What is found where a service is to lead.
+const (
+	nobodyThere  = iota // nothing takes a connection
+	anotherThere        // something does, and does not begin as a program of this kind does
+	rightThere
+)
+
+// tried connects to where a service is to lead, and listens for how a program
+// of the template's kind begins where the template knows that.
+func tried(target string, t templates.Template) int {
+	c, e := net.DialTimeout("tcp", target, TargetWait)
+	if e != nil {
+		return nobodyThere
+	}
+	defer c.Close()
+	if t.Says == "" {
+		return rightThere
+	}
+	_ = c.SetReadDeadline(time.Now().Add(TargetWait))
+	head := make([]byte, len(t.Says))
+	if _, e = io.ReadFull(c, head); e != nil || string(head) != t.Says {
+		return anotherThere
+	}
+	return rightThere
+}
+
+// Aim makes sure of where a service leads that was asked for without saying
+// so: the template's usual port is tried before anything is made. A program
+// of the kind that answers there settles it. Otherwise the person is told what
+// was found and asked for the port, and the port they give is tried the same
+// way. Where there is nobody to ask, the usual port stays, as it would have
+// without the look, and what was found is said with the outcome, together
+// with how to change it.
+//
+// A port that was written out is the writer's word and is not looked at here:
+// the program behind it may well be started later.
+func (o *AddOptions) Aim() error {
+	t, v, e := o.read()
+	if e != nil || o.Target != "" || t.Port == 0 || t.Proto == "udp" {
+		return e
+	}
+	for target := v.Target; ; {
+		found := tried(target, t)
+		if found == rightThere {
+			if target != v.Target {
+				o.Target = target
+			}
+			return nil
+		}
+		_, port, _ := net.SplitHostPort(target)
+		what := "这台电脑的 " + port + " 端口上现在没有程序在等连接：" + t.Name + " 服务没有打开，或者不在这个端口上。"
+		switch {
+		case found == anotherThere:
+			what = "这台电脑的 " + port + " 端口上有程序，但不像是 " + t.Name + " 服务：" + t.Name + " 服务一连上就会先发来 “" + strings.TrimSpace(t.Says) + "” 开头的内容，它没有。"
+		case target == v.Target && t.Start[runtime.GOOS] != "":
+			what += "\n" + t.Start[runtime.GOOS]
+		}
+		answer, asked := "", false
+		if !o.Quiet {
+			answer, asked = Ask(what, "它在别的端口上吗？输入端口后回车；直接回车就按 "+port+" 接出；输入 q 取消：")
+		}
+		switch {
+		case !asked, answer == "":
+			if target != v.Target {
+				o.Target = target
+			}
+			if !asked {
+				o.doubt = what
+			}
+			return nil
+		case strings.EqualFold(answer, "q"):
+			return errors.New("已取消，没有接出服务")
+		}
+		next, e := templates.TargetFrom(answer, t)
+		if e == nil {
+			e = tunnel.Permitted(next, agent.LocalService{Target: next, LAN: o.LAN, Proto: t.Proto}.Scope())
+		}
+		if e != nil {
+			say(term.Warn, "%s", e.Error())
+			continue
+		}
+		target = next
+	}
+}
+
 // AddService offers one more service of this computer. The hub is asked
 // first; what it made is taken back when it cannot be written down here.
 func AddService(ctx context.Context, m *agent.Machine, o AddOptions) (*Addition, error) {
@@ -138,7 +253,7 @@ func AddService(ctx context.Context, m *agent.Machine, o AddOptions) (*Addition,
 			return nil, e
 		}
 	}
-	out := &Addition{target: target, lan: o.LAN, tmpl: t, device: m.State.Device.Name}
+	out := &Addition{target: target, lan: o.LAN, tmpl: t, device: m.State.Device.Name, doubt: o.doubt}
 	ask := map[string]string{"name": name, "proto": t.Proto, "mode": mode}
 	e = m.Call(ctx, "/api/v1/device/service/add", ask, &out.Seen)
 	if fail := (*agent.APIError)(nil); errors.As(e, &fail) && fail.Code == "unsupported" && o.Mode == "" && mode != "private" {
@@ -207,11 +322,15 @@ func (a *Addition) print(w io.Writer) {
 		_, _ = fmt.Fprintln(w, p.Lead(term.Warn, a.note))
 	}
 	reaching(w, a.Seen, a.tmpl, a.device)
-	switch a.State {
-	case "not_served":
+	elsewhere := "它在别的端口上的话，改过去：" + agent.Invocation() + " service update " + platform.Plain(a.Seen.Name) + " --target <端口>"
+	switch {
+	case a.doubt != "":
+		// Found before the service was made, and nobody was there to be asked.
+		_, _ = fmt.Fprintln(w, "\n"+p.Lead(term.Warn, "注意："+a.doubt+"\n这个服务仍然按 "+a.target+" 接出了。"+elsewhere))
+	case a.State == "not_served":
 		_, _ = fmt.Fprintln(w, "\n"+p.Lead(term.Warn, "注意：后台服务还没有把它接上。稍后用 whale service list 查看；一直没有接上的话，运行 whale doctor"))
-	case "target_down":
-		_, _ = fmt.Fprintln(w, "\n"+p.Lead(term.Warn, "注意：目标 "+a.target+" 现在连不上。启动那个程序之后这个服务才通"))
+	case a.State == "target_down":
+		_, _ = fmt.Fprintln(w, "\n"+p.Lead(term.Warn, "注意：目标 "+a.target+" 现在连不上。启动那个程序之后这个服务才通。"+elsewhere))
 	}
 }
 
@@ -244,6 +363,11 @@ func cmdServiceAdd(ctx context.Context, args []string) error {
 		return e
 	}
 	defer m.Hub.Client.CloseIdleConnections()
+	// Where it leads is made sure of before the hub is asked for anything.
+	o.Quiet = *asJSON
+	if e = o.Aim(); e != nil {
+		return e
+	}
 	added, e := AddService(ctx, m, o)
 	if e != nil {
 		return e
@@ -251,7 +375,7 @@ func cmdServiceAdd(ctx context.Context, args []string) error {
 	working := added.Await(ctx, m)
 	if *asJSON {
 		return emit(map[string]any{"id": added.Seen.ID, "name": added.Seen.Name, "proto": added.Seen.Proto, "mode": added.Seen.Mode, "state": added.State,
-			"address": added.Seen.Address, "target": added.target, "allowLan": added.lan, "template": added.tmpl.Name, "note": added.note})
+			"address": added.Seen.Address, "target": added.target, "allowLan": added.lan, "template": added.tmpl.Name, "note": strings.TrimSpace(added.note + "\n" + added.doubt)})
 	}
 	added.print(os.Stdout)
 	if !working {
