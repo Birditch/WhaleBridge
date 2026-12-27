@@ -184,12 +184,14 @@ jobs:
           test -s "$RUNNER_TEMP/released/tags"
           while read -r tag; do
             at="$RUNNER_TEMP/released/$tag"
-            gh release download "$tag" -R "$GITHUB_REPOSITORY" -D "$at" -p whalebridge-linux-amd64 -p SHA256SUMS -p SHA256SUMS.sig
+            gh release download "$tag" -R "$GITHUB_REPOSITORY" -D "$at" -p whalebridge-linux-amd64 -p SHA256SUMS -p SHA256SUMS.sig < /dev/null
             ssh-keygen -Y verify -f packaging/allowed_signers -I whalebridge-release -n whalebridge-release -s "$at/SHA256SUMS.sig" < "$at/SHA256SUMS"
             (cd "$at" && sha256sum -c --ignore-missing SHA256SUMS)
             install -m 0755 "$at/whalebridge-linux-amd64" "$RUNNER_TEMP/released/bin/whale-${tag#v}"
           done < "$RUNNER_TEMP/released/tags"
           ls "$RUNNER_TEMP/released/bin"
+          # Every tag has to have given a program: a loop that lost its list would pass with one.
+          test "$(find "$RUNNER_TEMP/released/bin" -type f -name 'whale-*' | wc -l)" -eq "$(wc -l < "$RUNNER_TEMP/released/tags")"
       - run: WHALE_RELEASED="$RUNNER_TEMP/released/bin" go test -count=1 -run TestReleasedPrograms -v ./internal/integration
 
   # Release rehearsal on pull requests and main. On a tag, its artifact is what gets published.
