@@ -16,8 +16,8 @@ import (
 )
 
 // greeter is a program on this computer that says something to whoever
-// connects, or nothing, and then keeps the connection.
-func greeter(t *testing.T, says string) (port string) {
+// connects, piece by piece, or nothing, and then keeps the connection.
+func greeter(t *testing.T, says ...string) (port string) {
 	t.Helper()
 	l := listener(t)
 	go func() {
@@ -27,9 +27,16 @@ func greeter(t *testing.T, says string) (port string) {
 				return
 			}
 			t.Cleanup(func() { c.Close() })
-			if says != "" {
-				c.Write([]byte(says))
-			}
+			go func() {
+				for i, piece := range says {
+					if i > 0 {
+						time.Sleep(50 * time.Millisecond)
+					}
+					if piece != "" {
+						c.Write([]byte(piece))
+					}
+				}
+			}()
 		}
 	}()
 	_, port, _ = net.SplitHostPort(l.Addr().String())
@@ -168,6 +175,20 @@ func TestUsualPortIsLookedAtFirst(t *testing.T) {
 	written := nobodyAt(t)
 	if code, out, said = typed(t, "service", "add", "ssh", written); code != 0 || said != "" || len(a.questions) != 0 || strings.Contains(out, finding) || leads(t, dir, "ssh") != "127.0.0.1:"+written {
 		t.Fatalf("写明的端口照写的接出：%d %q %q %+v", code, out, said, a)
+	}
+	gone("ssh")
+
+	// An SSH server may say a line of its own before its version, and one
+	// that sends its first words in pieces is the same server.
+	usually(t, "ssh", greeter(t, "ready when you are\r\nSSH-2.0-OpenSSH_9.9\r\n"))
+	a = answering(t)
+	if code, out, said = typed(t, "service", "add", "ssh"); code != 0 || said != "" || len(a.questions) != 0 || strings.Contains(out, "不像是") {
+		t.Fatalf("版本之前多说一行的 SSH 也是 SSH：%d %q %q %+v", code, out, said, a)
+	}
+	gone("ssh")
+	usually(t, "ssh", greeter(t, "SS", "H-2.0-dropbear\r\n"))
+	if code, out, said = typed(t, "service", "add", "ssh"); code != 0 || said != "" || len(a.questions) != 0 || strings.Contains(out, "不像是") {
+		t.Fatalf("开头分两次发来的 SSH 也是 SSH：%d %q %q %+v", code, out, said, a)
 	}
 	gone("ssh")
 

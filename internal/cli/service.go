@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"flag"
@@ -156,7 +157,9 @@ const (
 )
 
 // tried connects to where a service is to lead, and listens for how a program
-// of the template's kind begins where the template knows that.
+// of the template's kind begins where the template knows that. A line or two
+// before that beginning is allowed for: an SSH server may say something of
+// its own ahead of its version.
 func tried(target string, t templates.Template) int {
 	c, e := net.DialTimeout("tcp", target, TargetWait)
 	if e != nil {
@@ -167,11 +170,17 @@ func tried(target string, t templates.Template) int {
 		return rightThere
 	}
 	_ = c.SetReadDeadline(time.Now().Add(TargetWait))
-	head := make([]byte, len(t.Says))
-	if _, e = io.ReadFull(c, head); e != nil || string(head) != t.Says {
-		return anotherThere
+	said, more := make([]byte, 0, 1024), make([]byte, 256)
+	for len(said) < cap(said)-len(more) {
+		n, e := c.Read(more)
+		if said = append(said, more[:n]...); bytes.HasPrefix(said, []byte(t.Says)) || bytes.Contains(said, []byte("\n"+t.Says)) {
+			return rightThere
+		}
+		if e != nil {
+			break
+		}
 	}
-	return rightThere
+	return anotherThere
 }
 
 // Aim makes sure of where a service leads that was asked for without saying
