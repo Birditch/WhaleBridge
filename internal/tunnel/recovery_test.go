@@ -690,6 +690,78 @@ func TestOutageCostsOneDialPerInterval(t *testing.T) {
 	t.Logf("中继恢复后 %v 通道池恢复（retry_max 400ms）", back.Round(time.Millisecond))
 }
 
+// An address that comes or goes beside the way to the relay changes nothing
+// of what is held: a machine that runs containers gets and loses such
+// addresses every few seconds, and registering anew each time would show the
+// device as gone and back again, over and over, for nothing. When the way
+// itself has changed, what is held is given up as before, although its own
+// address is still there.
+func TestAddressBesideTheWayChangesNothing(t *testing.T) {
+	w := stage(t, func(_ string, c *Config) { c.Heartbeat = 30 * time.Second })
+	c, e := net.DialTimeout("tcp", w.Local, 2*time.Second)
+	must(t, e)
+	defer c.Close()
+	_, e = c.Write([]byte("request-held"))
+	must(t, e)
+	within(t, 2*time.Second, "流建立", func() bool { return w.status().Active == 1 })
+	within(t, 5*time.Second, "通道池就绪", func() bool { return w.status().Spare >= 3 })
+	here := func(more ...string) *func() ([]net.Addr, error) {
+		list := []net.Addr{&net.IPNet{IP: net.ParseIP("127.0.0.1"), Mask: net.CIDRMask(8, 32)}}
+		for _, ip := range more {
+			list = append(list, &net.IPNet{IP: net.ParseIP(ip), Mask: net.CIDRMask(16, 32)})
+		}
+		f := func() ([]net.Addr, error) { return list, nil }
+		return &f
+	}
+	defer addressSource.Store(nil)
+	defer routeSource.Store(nil)
+	registered := func() int64 { return w.relay.Journal.Count("device_online") }
+	lost := func() int64 {
+		return w.relay.Journal.Count("monitor_lost") + w.device.Journal.Count("monitor_lost") + w.access.Journal.Count("monitor_lost")
+	}
+	// What the machine has when the test begins is not what it is told to
+	// have from here on, so the first look is a change as well.
+	before, slots := registered(), w.slots()
+	for round, more := range [][]string{{"172.18.0.1"}, {"172.18.0.1", "172.19.0.1"}, {}, {"10.99.0.1"}} {
+		seen := w.device.Journal.Count("network_beside") + w.access.Journal.Count("network_beside")
+		addressSource.Store(here(more...))
+		within(t, 5*time.Second, "两端都看到了地址变化", func() bool {
+			return w.device.Journal.Count("network_beside")+w.access.Journal.Count("network_beside") >= seen+2
+		})
+		if n := w.device.Journal.Count("network_changed") + w.access.Journal.Count("network_changed"); n != 0 {
+			t.Fatalf("第 %d 次：与中继无关的地址变化被当成了换网络，%d 次", round, n)
+		}
+	}
+	time.Sleep(300 * time.Millisecond)
+	if n := registered(); n != before || lost() != 0 {
+		t.Fatalf("与中继无关的地址来去之后，设备重新登记了 %d 次，监测连接断了 %d 次", n-before, lost())
+	}
+	for conn := range slots {
+		if _, still := w.slots()[conn]; !still {
+			t.Fatal("与中继无关的地址来去之后，空闲通道被换掉了")
+		}
+	}
+	if _, e = c.Write([]byte("request-still")); e != nil {
+		t.Fatalf("进行中的流断了：%v", e)
+	}
+	out := w.hammer(500*time.Millisecond, 5*time.Millisecond)
+	if n, first := failures(out); n != 0 {
+		t.Fatalf("地址变化之后有 %d 个请求失败，首个：%v", n, first)
+	}
+
+	// The way to the relay now leaves from elsewhere: a VPN took it over.
+	elsewhere := func(*net.TCPAddr) net.IP { return net.ParseIP("10.8.0.2") }
+	routeSource.Store(&elsewhere)
+	addressSource.Store(here("10.8.0.2"))
+	within(t, 5*time.Second, "两端都按换了网络处理", func() bool {
+		return w.device.Journal.Count("network_changed") > 0 && w.access.Journal.Count("network_changed") > 0
+	})
+	within(t, 5*time.Second, "设备重新登记", func() bool { return registered() > before })
+	routeSource.Store(nil)
+	within(t, 5*time.Second, "之后恢复", w.full)
+	w.audit(t, out)
+}
+
 // A machine that changes networks loses the local address its connections are
 // bound to. Those connections can never carry another byte, so they are
 // closed at once: the client sees the end of its stream immediately instead

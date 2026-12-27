@@ -759,8 +759,67 @@ func (g *Engine) watch() {
 	}
 }
 
+// routeSource replaces the route lookup in tests.
+var routeSource atomic.Pointer[func(*net.TCPAddr) net.IP]
+
+// leavesFrom is the address a packet to there would leave this machine from
+// right now, nil when there is no way. It is a route lookup and sends nothing.
+func leavesFrom(there *net.TCPAddr) net.IP {
+	if f := routeSource.Load(); f != nil {
+		return (*f)(there)
+	}
+	c, e := net.DialUDP("udp", nil, &net.UDPAddr{IP: there.IP, Port: there.Port, Zone: there.Zone})
+	if e != nil {
+		return nil
+	}
+	defer c.Close()
+	if a, ok := c.LocalAddr().(*net.UDPAddr); ok {
+		return a.IP
+	}
+	return nil
+}
+
+// rerouted reports whether a connection to the relay that is made now would
+// leave from another address than one that is held: the way there has
+// changed, and what is held may lead nowhere although its own address is
+// still on this machine. A VPN that takes over all traffic does that, and a
+// cable that is plugged in beside the wireless.
+func (g *Engine) rerouted() bool {
+	type way struct{ from, to *net.TCPAddr }
+	var held []way
+	g.cmu.Lock()
+	for c := range g.dialed {
+		from, ok := c.LocalAddr().(*net.TCPAddr)
+		to, also := c.RemoteAddr().(*net.TCPAddr)
+		if ok && also {
+			held = append(held, way{from, to})
+		}
+	}
+	g.cmu.Unlock()
+	now := map[string]net.IP{}
+	for _, w := range held {
+		from, asked := now[w.to.IP.String()]
+		if !asked {
+			from = leavesFrom(w.to)
+			now[w.to.IP.String()] = from
+		}
+		if !from.Equal(w.from.IP) {
+			return true
+		}
+	}
+	return false
+}
+
 // networkChanged closes every relay-bound connection whose local address has
 // left the machine and re-verifies the rest.
+//
+// Most changes have nothing to do with the way to the relay: a container that
+// starts or stops and brings an interface with it, a VPN beside the way, an
+// address that is renewed elsewhere. On a machine that runs containers they
+// come every few seconds. Then nothing that is held is given up: registering
+// anew each time would show the device as gone and back again to whoever
+// looks, for no reason at all. What waits for the network to come back is
+// still told to try now.
 func (g *Engine) networkChanged(present map[string]bool) {
 	var gone []*tracked
 	g.cmu.Lock()
@@ -773,23 +832,38 @@ func (g *Engine) networkChanged(present map[string]bool) {
 	for _, c := range gone {
 		_ = c.Close()
 	}
+	if g.Role != "relay" && len(gone) == 0 && !g.rerouted() {
+		g.Log.Add("debug", "", "", "network_beside", "本机的网络地址有变化，到中继的路没有变，连接保持原样")
+		g.recheck(false)
+		return
+	}
 	g.Log.Add("info", "", "", "network_changed", fmt.Sprintf("本机网络地址发生变化，已关闭 %d 条源地址失效的连接并复核其余连接", len(gone)))
 	g.reverify()
 }
 
 // reverify distrusts every idle connection until it proves itself again.
-func (g *Engine) reverify() {
+func (g *Engine) reverify() { g.recheck(true) }
+
+// recheck does what a change of the network calls for. With anew, the
+// presence connections are given up to be registered again, which is how a
+// device learns which of its connections are still alive; without, they are
+// left alone, and only what costs nothing is done.
+func (g *Engine) recheck(anew bool) {
 	for _, t := range g.Tunnels() {
 		switch g.Role {
 		case "relay":
 			t.suspectAll(false)
 		case "access":
 			t.doubtWarm()
-			t.relink()
+			if anew {
+				t.relink()
+			}
 			t.gate.kick()
 			t.remeet()
 		default:
-			t.relink()
+			if anew {
+				t.relink()
+			}
 			t.gate.kick()
 		}
 	}
