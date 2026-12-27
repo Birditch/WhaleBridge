@@ -171,7 +171,7 @@ for v in 0.4.0 0.5.0 0.6.0; do
   (cd bench/.work/released/$v && shasum -a 256 -c --ignore-missing SHA256SUMS)
   cp bench/.work/released/$v/whalebridge-linux-arm64 bench/.work/released/bin/whale-$v
 done
-chmod -R a+rX bench/.work/released
+chmod -R a+rX bench/.work/released && chmod 755 bench/.work/released/bin/*     # 下载下来的程序没有执行权限
 CGO_ENABLED=0 GOOS=linux go test -c -o bench/.work/released/now.test ./internal/integration
 docker run --rm --network none -v "$PWD/bench/.work/released:/w:ro" golang:1.27 sh -c \
   'useradd -m tester && su tester -c "cd /home/tester && WHALE_RELEASED=/w/bin /w/now.test -test.run TestReleasedPrograms -test.v"'
