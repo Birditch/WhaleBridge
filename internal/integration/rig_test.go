@@ -66,11 +66,25 @@ const hubTestSecret = "0123456789abcdef0123456789abcdef01234567"
 var hubTables = []string{"wb_meta", "wb_users", "wb_sessions", "wb_keys", "wb_devices", "wb_services", "wb_totals", "wb_usage", "wb_audit", "wb_bridges", "wb_identities", "wb_accounts", "wb_packs", "wb_orders",
 	"wb_traffic_hours", "wb_traffic_days", "wb_direct", "wb_facts", "wb_events", "wb_logins"}
 
+// unmetered lifts what a hub allows one address, and one machine, in signed
+// requests. A test waits for things to happen by asking the hub from one
+// address every few milliseconds. At 240 a minute, a wait that took longer
+// than two seconds or so was refused from then on, whatever had happened in
+// the meantime, and failed for that and nothing else: on a machine that is
+// busy, about as often as the machine was slow. The limit itself is looked at
+// by TestSignedRequestsAreCounted, which puts it back.
+func unmetered(t *testing.T) {
+	was := hub.SignedPerMinute
+	hub.SignedPerMinute = 1 << 20
+	t.Cleanup(func() { hub.SignedPerMinute = was })
+}
+
 // hubStage starts the rig. With WHALEBRIDGE_TEST_POSTGRES set to a database
 // address the hub keeps its records there instead of in SQLite; the hub's
 // tables are dropped first, so point it at a database made for tests.
 func hubStage(t *testing.T, tune func(*hub.Config)) *hubRig {
 	t.Helper()
+	unmetered(t)
 	r := &hubRig{t: t, root: t.TempDir(), challenges: map[string]string{}, asked: map[string]string{}, echo: listener(t)}
 	go echoServer(r.echo)
 	relay, admin, web := listener(t), listener(t), listener(t)

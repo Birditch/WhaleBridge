@@ -50,6 +50,13 @@ var (
 	errMachineGone = refusal(410, "machine_removed", "这台电脑的登记已被移除。需要时重新运行 whale up。")
 )
 
+// SignedPerMinute is how many signed requests the hub answers in a minute:
+// those of one address, and those of one machine. A service asks every few
+// minutes and a person's commands a few times, so this is for what runs wild.
+// Tests raise it: they wait for something to happen by asking, from one
+// address, as fast as they can.
+var SignedPerMinute = 240
+
 // signed admits a request signed with the key of an enrolled device. The
 // certificate comes with the request and shows which key that is: it has to
 // be one this hub issued, for the key the device holds today.
@@ -61,7 +68,7 @@ func (h *Hub) signed(f func(*deviceCall)) http.HandlerFunc {
 		c := &hubCall{h: h, w: w, r: r, cfg: cfg, from: from, bucket: bucket(from)}
 		// Counted apart from the guesses at keys and addresses: a machine
 		// asking after itself does not use up what those are allowed.
-		if !h.Meter.Allow("ip/"+c.bucket, 900, time.Minute) || !h.Meter.Allow("sig/"+c.bucket, 240, time.Minute) {
+		if !h.Meter.Allow("ip/"+c.bucket, 900, time.Minute) || !h.Meter.Allow("sig/"+c.bucket, SignedPerMinute, time.Minute) {
 			c.fail(refusal(429, "rate_limited", "请求过于频繁，请稍后再试。"))
 			return
 		}
@@ -150,7 +157,7 @@ func (h *Hub) signed(f func(*deviceCall)) http.HandlerFunc {
 		}
 		// Enforce per-device rate limit BEFORE inserting into h.Replays so one
 		// device cannot flood the global replay table.
-		if !h.Meter.Allow("machine/"+name, 240, time.Minute) {
+		if !h.Meter.Allow("machine/"+name, SignedPerMinute, time.Minute) {
 			c.fail(refusal(429, "rate_limited", "请求过于频繁，请稍后再试。"))
 			return
 		}

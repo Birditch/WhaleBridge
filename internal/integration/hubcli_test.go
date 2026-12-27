@@ -2,6 +2,7 @@ package integration
 
 import (
 	"bytes"
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/x509"
@@ -575,5 +576,37 @@ func TestApprovalIsForWhatWasShown(t *testing.T) {
 	}
 	if code, state, _ := r.ask(second); code != 200 || state != "approved" {
 		t.Fatalf("批准之后应当可以登记：%d %s", code, state)
+	}
+}
+
+// TestSignedRequestsAreCounted: a hub answers the signed requests of one
+// machine so many times a minute and no more. Past that it says so, and the
+// computer's status says that this is why nothing can be told. Every other
+// test has this limit lifted, see unmetered.
+func TestSignedRequestsAreCounted(t *testing.T) {
+	if hub.SignedPerMinute != 240 {
+		t.Fatalf("门户一分钟应答一台机器 240 个带签名的请求，现在是 %d", hub.SignedPerMinute)
+	}
+	r := hubStage(t, nil)
+	d, dir, m := enrolDesk(t, r, "mini")
+	d.serve(r)
+	ctx := context.Background()
+	eventually(t, func() bool { return agent.Survey(ctx, dir).Online })
+	// From here on the hub counts as it does for everybody.
+	hub.SignedPerMinute = 30
+	r.hub.Meter.Mu.Lock()
+	clear(r.hub.Meter.Hits)
+	r.hub.Meter.Mu.Unlock()
+	for i := 1; i <= 30; i++ {
+		if _, e := m.Status(ctx); e != nil {
+			t.Fatalf("第 %d 个请求就被拒绝了：%v", i, e)
+		}
+	}
+	_, e := m.Status(ctx)
+	if agent.ReasonOf(e) != "rate_limited" {
+		t.Fatalf("超过之后应当说明是请求太频繁：%v", e)
+	}
+	if now := agent.Survey(ctx, dir); now.Online || now.Reason != "rate_limited" {
+		t.Fatalf("状态里应当写明问不到的原因：%s", asText(now))
 	}
 }
