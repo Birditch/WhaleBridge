@@ -57,6 +57,7 @@ func TestMain(m *testing.M) {
 	if e := buildStandIn(); e != nil {
 		panic(e)
 	}
+	http.DefaultTransport = &overdue{inner: http.DefaultTransport}
 	os.Exit(m.Run())
 }
 
