@@ -25,15 +25,14 @@ func released(t *testing.T, program, home string, env []string, args ...string) 
 }
 
 // The programs of earlier releases, as they were published, go on pairing
-// with Orca after the hub has moved: they asked at the old address when they
-// signed in and still do, and hand Orca only an address under it. This is
-// what a release of the hub must not break, and nothing built from today's
-// source can show it.
+// with Orca after the hub has moved. Up to 0.6.0 they ask at the old address,
+// as when they signed in, and hand Orca only an address under it; from 0.6.1
+// on they go by the hub's new address once the computer is found there. This
+// is what a release of the hub must not break, and nothing built from
+// today's source can show it.
 //
 // WHALE_RELEASED names a directory of such programs, each a file of its own
-// that runs on this system, from releases up to 0.6.0: a later one goes by
-// the hub's new address by itself, see TestPairWhileTheHubMoves. Without it
-// the test has nothing to run.
+// that runs on this system. Without it the test has nothing to run.
 func TestReleasedProgramsPairAfterTheHubMoved(t *testing.T) {
 	dir := os.Getenv("WHALE_RELEASED")
 	if dir == "" {
@@ -84,11 +83,19 @@ func TestReleasedProgramsPairAfterTheHubMoved(t *testing.T) {
 
 			r.moved(after, before)
 			out := run(0, []string{"WHALE_ORCA=" + orca}, "pair")
-			if got := called(); !strings.Contains(got, "\n"+address+"\n") || strings.Contains(out, "没有交给 Orca") {
+			got := called()
+			// Whichever of the hub's two addresses the program goes by, what
+			// it hands over is the address of this service under that one,
+			// and what it shows is the same.
+			held, other := address, under(after, address)
+			if strings.Contains(got, "\n"+other+"\n") {
+				held, other = other, held
+			}
+			if !strings.Contains(got, "\n"+held+"\n") || strings.Contains(got, "\n"+other+"\n") || strings.Contains(out, "没有交给 Orca") {
 				t.Fatalf("门户搬家之后，发布过的程序应当照常把它认得的地址交给 Orca：%q\n%s", got, out)
 			}
-			if out = run(0, nil, "status"); !strings.Contains(out, address) || strings.Contains(out, under(after, address)) {
-				t.Fatalf("它看到的服务地址应当还在它登录的那个地址下面：\n%s", out)
+			if out = run(0, nil, "status"); !strings.Contains(out, held) || strings.Contains(out, other) {
+				t.Fatalf("它显示的服务地址应当和交给 Orca 的是同一个：\n%s", out)
 			}
 		})
 	}

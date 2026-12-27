@@ -158,6 +158,40 @@ jobs:
           cache-dependency-path: go.sum
       - run: ./scripts/check.sh postgres
 
+  # The programs of earlier releases, as they were published, against the hub of this source.
+  # Other people's computers are not updated when a hub is, and nothing built from today's
+  # source shows what a change to the hub does to them. Each release is checked against the
+  # release key in this repository before it is run.
+  released:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: go.sum
+      - name: Fetch and verify every release from 0.4.0 on
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/released/bin"
+          gh release list -R "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases --limit 100 --json tagName --jq '.[].tagName' \
+            | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | sed -n '/^v0\.4\.0$/,$p' > "$RUNNER_TEMP/released/tags"
+          test -s "$RUNNER_TEMP/released/tags"
+          while read -r tag; do
+            at="$RUNNER_TEMP/released/$tag"
+            gh release download "$tag" -R "$GITHUB_REPOSITORY" -D "$at" -p whalebridge-linux-amd64 -p SHA256SUMS -p SHA256SUMS.sig
+            ssh-keygen -Y verify -f packaging/allowed_signers -I whalebridge-release -n whalebridge-release -s "$at/SHA256SUMS.sig" < "$at/SHA256SUMS"
+            (cd "$at" && sha256sum -c --ignore-missing SHA256SUMS)
+            install -m 0755 "$at/whalebridge-linux-amd64" "$RUNNER_TEMP/released/bin/whale-${tag#v}"
+          done < "$RUNNER_TEMP/released/tags"
+          ls "$RUNNER_TEMP/released/bin"
+      - run: WHALE_RELEASED="$RUNNER_TEMP/released/bin" go test -count=1 -run TestReleasedPrograms -v ./internal/integration
+
   # Release rehearsal on pull requests and main. On a tag, its artifact is what gets published.
   package:
     runs-on: ubuntu-latest
