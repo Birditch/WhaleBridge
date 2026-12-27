@@ -21,6 +21,7 @@ import (
 
 	"whalebridge/internal/agent"
 	"whalebridge/internal/hub"
+	"whalebridge/internal/platform"
 )
 
 // webRig is a hub that gives web services names of their own, with one device
@@ -615,5 +616,63 @@ func TestWebNamesNeedADomain(t *testing.T) {
 		if a, e := w.offer(w.home, c.template, fmt.Sprintf("%s-%s", c.template, c.mode), c.mode); e == nil {
 			t.Fatalf("%s 模板以 %s 方式接出被接受了：%+v", c.template, c.mode, a.Seen)
 		}
+	}
+}
+
+// TestWebDomainTurnedOnLater: a web service made while the hub had no domain
+// for web services was made private, and said so. Once the operator turns the
+// domain on, its owner makes it what it was meant to be with one command on
+// the computer that offers it. Neither the hub nor that computer is started
+// again for it, and from then on its owner opens it in a browser.
+func TestWebDomainTurnedOnLater(t *testing.T) {
+	w := webStage(t, func(c *hub.Config) { c.Tunnel.Domain = "" })
+	d := sit(t, "dev04")
+	t.Setenv("WHALE_KEY", w.key)
+	_, e := agent.Login(context.Background(), agent.LoginOptions{Hub: w.base, Foreground: true, Say: d.say})
+	must(t, e)
+	t.Setenv("WHALE_KEY", "")
+	dir, _ := platform.StateDir()
+	_, port, _ := net.SplitHostPort(w.target)
+
+	code, out, said := typed(t, "service", "add", "web", port, "--name", "admin")
+	if code != 0 || said != "" || !strings.Contains(out, "已接出服务 admin（http，私有") || !strings.Contains(out, "这台中继没有给网页服务配置域名，所以先按私有方式接出") {
+		t.Fatalf("没有域名时网页服务应当按私有接出并说明：%d %q %q", code, out, said)
+	}
+	// Asked for outright it is refused, and the service stays as it is.
+	if code, out, said = typed(t, "service", "update", "admin", "--mode", "login"); code == 0 || !strings.Contains(said, "暂未启用网页访问域名") {
+		t.Fatalf("没有域名时改成登录后访问应当被拒绝并说明：%d %q %q", code, out, said)
+	}
+	if _, at, _ := typed(t, "service", "address", "admin"); strings.Contains(at, "://") {
+		t.Fatalf("私有的网页服务不应当有地址：%q", at)
+	}
+
+	// The computer goes on offering it the private way all the while.
+	m := mustOpen(t, dir)
+	w.run(m)
+	w.ready(m, "admin")
+
+	// The operator turns the domain on. Nothing is started again.
+	w.reconfigure(func(c *hub.Config) { c.Tunnel.Domain = "tunnel.test" })
+	code, out, said = typed(t, "service", "update", "admin", "--mode", "login")
+	_, at, _ := typed(t, "service", "address", "admin")
+	at = strings.TrimSpace(at)
+	u, e := url.Parse(at)
+	if code != 0 || said != "" || e != nil || !strings.HasPrefix(u.Hostname(), "admin-") || !strings.HasSuffix(u.Hostname(), ".tunnel.test") || !strings.Contains(out, at) {
+		t.Fatalf("域名开了之后应当改得成，并得到自己的地址：%d %q %q 地址 %q", code, out, said, at)
+	}
+
+	// Its owner, signed in, gets through to the site at once. Somebody else, signed in
+	// as themselves, does not, and nothing of theirs reaches the site.
+	b := w.visitor()
+	w.signIn(b, 3001, "alice", "")
+	res, body, way := w.walk(b, at+"/hello?x=1")
+	if res.StatusCode != 200 || w.told(body).Path != "/hello?x=1" {
+		t.Fatalf("主人登录后应当打得开：%d %.200s 经过 %v", res.StatusCode, body, way)
+	}
+	before := w.reached()
+	other := w.visitor()
+	w.signIn(other, 3002, "mallory", "")
+	if res, body, way = w.walk(other, at+"/hello"); res.StatusCode == 200 || w.reached() != before {
+		t.Fatalf("别人用自己的账号登录不应当打得开：%d %.200s 经过 %v", res.StatusCode, body, way)
 	}
 }
