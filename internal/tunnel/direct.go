@@ -57,9 +57,6 @@ const (
 	leaseBurst = 16 << 10
 	leaseRate  = 512 // bytes a second
 
-	// reflectWait is how long an end asks the relay where its datagrams come
-	// from before it goes on with the addresses of its own machine.
-	reflectWait = 1200 * time.Millisecond
 	// punchLimit is how long two ends probe each other. Routers that let a
 	// probe through at all do so within the first second.
 	punchLimit = 8 * time.Second
@@ -87,6 +84,11 @@ const (
 	// path still acknowledges what it is sent. See strikes.
 	directStrikes = 2
 )
+
+// reflectWait is how long an end asks the relay where its datagrams come from
+// before it goes on with the addresses of its own machine. A test makes it
+// long, to tell an end that waits for the answer from a machine that is slow.
+var reflectWait = 1200 * time.Millisecond
 
 // meeting reports whether this end takes part in meetings: it was not told
 // otherwise, and it knows who signs the certificates of its peers.

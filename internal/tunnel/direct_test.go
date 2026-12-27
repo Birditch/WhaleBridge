@@ -88,16 +88,23 @@ func TestConnectionsGoDirect(t *testing.T) {
 func TestFirstConnectionWaitsForTheMeeting(t *testing.T) {
 	l := setupWith(t, 16, func(role string, c *Config) {
 		c.Direct = ""
-		c.Wait = 4 * time.Second // the wait for a meeting is at most half of it
+		c.Wait = 20 * time.Second // the wait for a meeting is at most half of it
 	})
 	l.access.Close()
-	l.access = launch(t, l.path("access"))
+	// As long as the program waits, 1.2 s, is as long as a meeting takes on a
+	// machine that is very busy. The wait is made long here: what is looked
+	// at is that the connection waits and then goes directly, not how fast a
+	// meeting is.
+	cfg := loadTest(t, l.path("access"))
+	cfg.DirectGrace = 10 * time.Second
+	var e error
+	within(t, 5*time.Second, "接入端重新启动", func() bool { l.access, e = Serve(cfg, false); return e == nil })
 	began := time.Now()
 	must(t, call(l.Local, []byte("first")))
 	if st := l.status(); st.Streams != 0 {
 		t.Fatalf("接入端刚启动时的第一个连接应当等到直连再走，中继却经手了 %d 条流", st.Streams)
 	}
-	if took := time.Since(began); took > 3*time.Second {
+	if took := time.Since(began); took >= cfg.DirectGrace {
 		t.Fatalf("等直连不应当花 %s", took)
 	}
 }
@@ -258,15 +265,20 @@ func TestAnyEndCanDeclineMeetings(t *testing.T) {
 // An access side told to go directly or not at all sends nothing through the
 // relay, whatever happens.
 func TestOnlyDirect(t *testing.T) {
-	only := func(role string, c *Config) {
-		c.Direct = ""
-		if role == "access" {
-			c.Direct = "only"
-			c.Wait = 600 * time.Millisecond
+	// wait is how long a connection waits for the meeting before it is closed.
+	only := func(wait time.Duration) func(string, *Config) {
+		return func(role string, c *Config) {
+			c.Direct = ""
+			if role == "access" {
+				c.Direct = "only"
+				c.Wait = wait
+			}
 		}
 	}
 	t.Run("直连可用", func(t *testing.T) {
-		l := setupWith(t, 16, only)
+		// The connection comes before the meeting has come about and waits
+		// for it: long enough for a machine that is busy.
+		l := setupWith(t, 16, only(3*time.Second))
 		must(t, call(l.Local, []byte("direct")))
 		if st := l.status(); st.Streams != 0 {
 			t.Fatalf("不应当经过中继，经过了 %d 条", st.Streams)
@@ -274,7 +286,7 @@ func TestOnlyDirect(t *testing.T) {
 	})
 	t.Run("直连不可用", func(t *testing.T) {
 		l := setupWith(t, 16, func(role string, c *Config) {
-			only(role, c)
+			only(600*time.Millisecond)(role, c)
 			if role == "device" {
 				c.Direct = "off"
 			}
@@ -652,20 +664,32 @@ func TestMeetingIsForTheAdmittedAndForNothingElse(t *testing.T) {
 // other anyway, here on one machine, do not wait for it: each has said where
 // its own machine has it before the answer could be late.
 func TestSilentRelayDoesNotHoldUpAMeeting(t *testing.T) {
-	answering := reflecting
+	answering, patience := reflecting, reflectWait
 	reflecting = func(*net.UDPConn) {}
-	t.Cleanup(func() { reflecting = answering })
-	l := setupWith(t, 16, meeting)
+	// An end that did wait for the answer would wait this long, and the first
+	// connection waits a third of it for the meeting. With the times of the
+	// program, 1.2 s and at most as much, this test could not tell such an end
+	// from a machine that is busy: a meeting took longer than the 275 ms it
+	// was given here, once, on a machine that was.
+	reflectWait = 30 * time.Second
+	t.Cleanup(func() { reflecting, reflectWait = answering, patience })
+	l := setupWith(t, 16, func(role string, c *Config) {
+		c.Direct = ""
+		c.Wait = 20 * time.Second // the wait for a meeting is at most half of it
+	})
 	directly(t, l.route(l.access))
 	l.access.Close()
-	l.access = launch(t, l.path("access"))
+	cfg := loadTest(t, l.path("access"))
+	cfg.DirectGrace = 10 * time.Second
+	var e error
+	within(t, 5*time.Second, "接入端重新启动", func() bool { l.access, e = Serve(cfg, false); return e == nil })
 	began := time.Now()
 	must(t, call(l.Local, []byte("first")))
 	took := time.Since(began)
 	if st := l.status(); st.Streams != 0 {
 		t.Fatalf("中继的 UDP 不通时，同一台机器上的两端仍应当立刻直连，第一个连接却走了中继（%s）", took)
 	}
-	if took > reflectWait {
+	if took >= cfg.DirectGrace {
 		t.Fatalf("不应当等中继的回答，等了 %s", took)
 	}
 }
