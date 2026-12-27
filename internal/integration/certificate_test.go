@@ -129,6 +129,13 @@ func TestServiceRenewsACertificateThatRanOut(t *testing.T) {
 	brisk(t)
 	d.tune()
 	online := func() bool { return agent.Survey(ctx, dir).Online }
+	// The relay learns that a service has ended a moment after it has. Until
+	// then the hub still calls the computer online, and a wait for "online"
+	// that began at once would be over before the next start had done a thing.
+	gone := func() {
+		t.Helper()
+		eventually(t, func() bool { return !online() })
+	}
 	left := func() time.Duration { return time.Until(mustOpen(t, dir).Leaf.NotAfter) }
 	now := time.Now()
 
@@ -140,6 +147,7 @@ func TestServiceRenewsACertificateThatRanOut(t *testing.T) {
 	if e := s.stop(); e != nil || net.renewals.Load() != 0 || tunnel.Pin(mustOpen(t, dir).Leaf) != before {
 		t.Fatalf("证书还有效时启动不应去续期：%v，问了 %d 次", e, net.renewals.Load())
 	}
+	gone()
 
 	// Run out a month ago. Before, the service ended on that and was started
 	// again every few seconds, for good.
@@ -155,6 +163,7 @@ func TestServiceRenewsACertificateThatRanOut(t *testing.T) {
 	if e := s.stop(); e != nil {
 		t.Fatalf("后台服务应当正常停下：%v", e)
 	}
+	gone()
 
 	// About to run out: renewed first as well, so that the tunnel does not
 	// start with a certificate it has to replace a moment later.
@@ -165,6 +174,7 @@ func TestServiceRenewsACertificateThatRanOut(t *testing.T) {
 		t.Fatalf("证书快到期的电脑应当先续期再启动：问了 %d 次，还剩 %v", net.renewals.Load(), left())
 	}
 	must(t, s.stop())
+	gone()
 
 	// Run out, and the hub cannot be reached. The service does not end. It
 	// tries again and again, and says in status what it is waiting for.
