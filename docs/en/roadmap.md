@@ -59,7 +59,7 @@ What the statuses mean:
 
 ### Distribution
 
-The status of the distribution channels is recorded separately in [releasing.md](../releasing.md) (in Chinese). In one sentence: 0.6.1 has been released, and all channels are available, with those for Windows being experimental; the programs carry no platform code signature.
+The status of the distribution channels is recorded separately in [releasing.md](../releasing.md) (in Chinese). In one sentence: 0.7.0 has been released, and all channels are available, with those for Windows being experimental; the programs carry no platform code signature.
 
 ## 2. Directions not yet implemented: assessment
 
