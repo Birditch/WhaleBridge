@@ -179,7 +179,8 @@ whale service add <template> [port|host:port] [options]
 A template is only a set of defaults. Get the program running on the local machine first, then expose it:
 
 ```sh
-whale service add ssh                       # SSH on local port 22
+whale service add ssh                       # SSH on local port 22; asks for the port when that is not SSH
+whale service add ssh 2222                  # SSH on another port
 whale service add web 3000                  # web applications, development servers
 whale service add api 8080                  # an HTTP API called by programs
 whale service add ws 9000 --name events     # a WebSocket service

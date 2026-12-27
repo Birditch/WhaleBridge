@@ -177,7 +177,8 @@ whale service add <模板> [端口|主机:端口] [选项]
 模板只是一组默认值。先把程序在本机跑起来，再接出它：
 
 ```sh
-whale service add ssh                       # 本机 22 端口的 SSH
+whale service add ssh                       # 本机 22 端口的 SSH；22 上不是 SSH 时会问端口
+whale service add ssh 2222                  # SSH 在别的端口上
 whale service add web 3000                  # 网页应用、开发服务器
 whale service add api 8080                  # 给程序调用的 HTTP 接口
 whale service add ws 9000 --name events     # WebSocket 服务

@@ -132,6 +132,8 @@ When a service exposed with this template already exists, no second one is added
 - No target was given, or the target given is the same as that of the existing service: nothing is changed, the status is shown as usual, and it exits with 0.
 - The target given differs from that of the existing service: **the existing service is not changed**. The command states where it leads now and which command to use, and exits with 7. For example, if port 3000 is already exposed with the `web` template, running `whale up web 8080` neither changes the port nor adds a second service. To change it use `whale service update web --target 8080`; to expose another one use `whale service add web 8080 --name <另一个名字>` (`<another name>`).
 
+With a template, no port, and no service of that template exposed yet, the template's usual port is tried first to see whether a service of that kind answers there, exactly as `whale service add` does; see [there](#whale-service-add). If you answer `q` when asked for the port, the login has already happened and stays; only the service is not exposed, and the command exits with 1.
+
 When the target is wrong (a port outside 1 to 65535, a domain name, a public address), it exits with 2 before logging in and does nothing. `whale up` only exposes services on this machine; when you need options such as `--allow-lan` or `--mode`, use `whale service add`.
 
 ### whale setup
@@ -196,6 +198,26 @@ $ whale service add ssh
 ```
 
 (In English: "Exposed service ssh (tcp, private (devices of the same account use whale connect)) → 127.0.0.1:22", "On another device logged in to the same account:". `用户名` is the user name.)
+
+Without a port the template's usual one is used: `ssh` 22, `rdp` 3389, `vnc` 5900, `orca` 6768. Since 0.7.0 that port is tried before the service is exposed, and `whale up <template>` and `whale setup` do the same:
+
+- **A service of that kind answers there**: it is exposed and nothing is asked. `ssh` and `vnc` say what they are as soon as a connection opens (a line starting with `SSH-` or `RFB `), so they can be recognised; `rdp` and `orca` wait to be spoken to, so being able to connect counts.
+- **Nothing listens there, or it is a different program**: the command says what it found, for SSH also how to switch it on on this system, and then asks which port the service is on. A port you type is checked the same way; pressing Enter exposes the port named in the question; `q` cancels and exposes nothing.
+- **Nobody to ask** (a script, a pipe, or `--json`): nothing is asked, the usual port is exposed and the command exits with 0, as before. What was found is printed as a note at the end of the output, or put in `note` with `--json`.
+
+A port that is written out (`whale service add ssh 2222`) is exposed as written and is not checked: the program behind it may be started later. To change the port afterwards use `whale service update ssh --target 2222`. The check connects to this one port only; no other ports are scanned.
+
+```console
+$ whale service add ssh
+这台电脑的 22 端口上现在没有程序在等连接：ssh 服务没有打开，或者不在这个端口上。
+打开它：系统设置 → 通用 → 共享 → 远程登录。
+它在别的端口上吗？输入端口后回车；直接回车就按 22 接出；输入 q 取消： 2222
+已接出服务 ssh（tcp，私有（同账号设备用 whale connect））→ 127.0.0.1:2222
+在另一台登录了同一账号的设备上：
+  ssh -o ProxyCommand='whale connect mini/ssh --stdio' 用户名@mini
+```
+
+(In English: "Nothing is waiting for connections on port 22 of this computer: the ssh service is not switched on, or is not on this port.", "Switch it on: System Settings → General → Sharing → Remote Login.", "Is it on another port? Type the port and press Enter; press Enter alone to expose port 22; type q to cancel:".)
 
 ```console
 $ whale service add tcp 5432 --name db --json
