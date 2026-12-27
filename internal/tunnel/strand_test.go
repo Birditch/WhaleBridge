@@ -77,6 +77,18 @@ func echoes(c net.Conn) error {
 	return e
 }
 
+// remain counts the connections that still echo, once no more than want do. A
+// stream is called ended a moment before its connections are closed, see
+// session.abort, and a byte sent in between still comes back. On a machine
+// that is busy the moment is long enough for a test to get there first.
+func remain(want int, conns ...net.Conn) (n int) {
+	n = stillEchoing(conns...)
+	for until := time.Now().Add(2 * time.Second); n > want && time.Now().Before(until); n = stillEchoing(conns...) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	return n
+}
+
 func stillEchoing(conns ...net.Conn) (n int) {
 	for _, c := range conns {
 		if echoes(c) == nil {
@@ -140,7 +152,7 @@ func TestSweepEndsStreamsWhosePeerWentSilent(t *testing.T) {
 	k.say(victim.a, gone)
 	g.sweep()
 	ended(t, victim)
-	if n := stillEchoing(one, two); n != 1 {
+	if n := remain(1, one, two); n != 1 {
 		t.Fatalf("设备一侧失联的那条连接断开之后，应当还剩 1 条能用，实际 %d 条", n)
 	}
 	eventually(t, func() bool { return l.relay.Journal.Count("stream_stranded") == 1 })
@@ -153,7 +165,7 @@ func TestSweepEndsStreamsWhosePeerWentSilent(t *testing.T) {
 	k.say(rest.b, gone)
 	g.sweep()
 	ended(t, rest)
-	if n := stillEchoing(one, two); n != 0 {
+	if n := remain(0, one, two); n != 0 {
 		t.Fatalf("访问一侧失联的连接没有被断开，还有 %d 条能用", n)
 	}
 	eventually(t, func() bool { return l.relay.Journal.Count("stream_stranded") == 2 && len(tn.under()) == 0 })
@@ -210,7 +222,7 @@ func TestReviewEndsStreamsThatStayUnanswered(t *testing.T) {
 	if well.over() || mute.over() {
 		t.Fatal("没有失联的连接被断开了")
 	}
-	if n := stillEchoing(conns...); n != 2 {
+	if n := remain(2, conns...); n != 2 {
 		t.Fatalf("应当还剩 2 条连接能用，实际 %d 条", n)
 	}
 	eventually(t, func() bool { return l.relay.Journal.Count("stream_stranded") == 2 })
@@ -322,7 +334,7 @@ func TestAccessReviewsStreamsWhenItReachesTheRelayAnew(t *testing.T) {
 	if well.over() || echoes(conns[1]) != nil {
 		t.Fatal("仍在应答的流被断开了")
 	}
-	if echoes(conns[0]) == nil {
+	if remain(0, conns[0]) != 0 {
 		t.Fatal("失联的流没有断开，本机的连接还开着")
 	}
 	eventually(t, func() bool { return l.access.Journal.Count("stream_stranded") == 1 })
