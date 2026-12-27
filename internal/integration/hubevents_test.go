@@ -404,6 +404,45 @@ func TestAddressEvents(t *testing.T) {
 	}
 }
 
+// TestEventsKeepTheirOrderOverARestart: events that come faster than one a
+// millisecond are dated ahead of the clock, and what a hub notes after it has
+// started again still comes after them. A date far ahead is one a wrong clock
+// left behind, and is not gone on from.
+func TestEventsKeepTheirOrderOverARestart(t *testing.T) {
+	r := hubStage(t, nil)
+	alice := browser()
+	r.signIn(alice, 2001, "alice", "")
+	home, e := r.device(r.newKey(alice, "enroll"), "home", false)
+	must(t, e)
+	id := home.State.Device.ID
+	path := "/api/v1/devices/" + id + "/events"
+	// Many more in an instant than it has milliseconds: the last of them is
+	// dated seconds from now, whether it is a row of its own or the one that
+	// counts what was left out.
+	const old, now = "198.51.100.7", "203.0.113.9"
+	for range 4000 {
+		r.hub.Came(id, old+":4000", false)
+	}
+	r.restart(nil)
+	r.hub.Came(id, now+":4001", false)
+	after := r.happened(alice, path)
+	if len(after) < 3 || after[0].Origin != now || after[1].Origin != now || after[2].Origin == now {
+		t.Fatalf("重新启动之后记下的两条应当排在最前面：\n%s", codes(after[:min(len(after), 4)]))
+	}
+	// An hour ahead is not a few events that came at once.
+	must(t, r.hub.Store.Exec("UPDATE wb_events SET at = at + 3600000 WHERE id = ?", after[0].ID))
+	r.restart(nil)
+	r.hub.Came(id, old+":4002", false)
+	for _, e := range r.happened(alice, path) {
+		if e.Origin == old && e.Kind == "address" && time.Until(e.At) > time.Minute {
+			t.Fatalf("超前一小时的时间不应当被接着用：%+v", e)
+		}
+	}
+	if list := r.happened(alice, path); list[0].ID != after[0].ID {
+		t.Fatalf("那条超前一小时的应当还排在最前面，后来的按时钟记：\n%s", codes(list[:min(len(list), 4)]))
+	}
+}
+
 // TestKeysAreToldNoAddresses: an API key reads everything about the devices of
 // its account but where they are. Whoever signed in still sees that.
 func TestKeysAreToldNoAddresses(t *testing.T) {

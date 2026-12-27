@@ -32,6 +32,9 @@ const (
 	// eventQueue is how many events wait for a database that cannot be
 	// written.
 	eventQueue = 10000
+	// eventsAhead is how far ahead of the clock the newest event may be for
+	// a hub that starts to go on from it, see restoreEvents.
+	eventsAhead = time.Minute
 )
 
 type event struct {
@@ -241,8 +244,26 @@ func (h *Hub) noteQuotas() {
 }
 
 // restoreEvents reads back which accounts were last said to have used up
-// their month.
+// their month, and the time of the newest event.
+//
+// Events that come faster than one a millisecond are each given the
+// millisecond after the one before, so the newest may be dated a little ahead
+// of the clock. A hub that starts again goes on from there: going by the clock
+// alone it would date what happens next before what happened last, and the
+// list that says in what order things happened would have them the wrong way
+// round. A date that is far ahead is not followed. That is a clock that was
+// wrong once, and everything after it would be dated by it for as long as the
+// difference lasts.
 func (h *Hub) restoreEvents() error {
+	var newest int64
+	if e := h.Store.Row([]any{&newest}, "SELECT COALESCE(MAX(at), 0) FROM wb_events"); e != nil {
+		return e
+	}
+	if ahead := newest - time.Now().UnixMilli(); ahead >= 0 && ahead <= eventsAhead.Milliseconds() {
+		h.diary.mu.Lock()
+		h.diary.last = max(h.diary.last, newest)
+		h.diary.mu.Unlock()
+	}
 	return h.Store.rows(func(r *sql.Rows) error {
 		var uid int64
 		var kind string
