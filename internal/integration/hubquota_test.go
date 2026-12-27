@@ -103,13 +103,16 @@ func (r *hubRig) reconfigure(change func(*hub.Config)) {
 	must(r.t, r.relay.Reload(filepath.Join(r.root, "kit", "relay", "bridge.yaml")))
 }
 
-// held opens a stream that stays open, and proves that it carries.
+// held opens a stream that stays open, and proves that it carries. It is
+// used until the end of a test, which on a slow machine is long after it was
+// opened: the limit is there for a test that hangs, not for one that takes
+// its time.
 func held(t *testing.T, address string) (net.Conn, *bufio.Reader) {
 	t.Helper()
 	c, e := net.DialTimeout("tcp", address, 2*time.Second)
 	must(t, e)
 	t.Cleanup(func() { c.Close() })
-	tunnel.Timeout(c, 10*time.Second)
+	tunnel.Timeout(c, time.Minute)
 	br := bufio.NewReader(c)
 	expectEcho(t, c, br, "hold", "hold")
 	return c, br

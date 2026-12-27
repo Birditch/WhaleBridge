@@ -218,6 +218,7 @@ func TestExportIsComplete(t *testing.T) {
 	id := home.State.Device.ID
 	r.happened(alice, "/api/v1/devices/"+id+"/events")
 	start := time.Now().Add(-48 * time.Hour).Truncate(time.Second)
+	var events, audit, orders [][]any
 	for i := range many {
 		// Seven at a time, so that a page ends in the middle of a moment.
 		at := start.Add(time.Duration(i/7) * time.Second)
@@ -225,12 +226,26 @@ func TestExportIsComplete(t *testing.T) {
 			if device == "d-gone2" && i%2 == 0 {
 				continue
 			}
-			must(t, r.hub.Store.Exec("INSERT INTO wb_events (id, at, uid, device, name, kind, code, detail, args, origin) VALUES (?, ?, 2001, ?, '', 'online', 'online', '', '', '')",
-				"e-"+device+strconv.Itoa(i), at.UnixMilli(), device))
+			events = append(events, []any{"e-" + device + strconv.Itoa(i), at.UnixMilli(), device})
 		}
-		must(t, r.hub.Store.Exec("INSERT INTO wb_audit (at, uid, action, subject, name, origin) VALUES (?, 2001, 'test', ?, '', '')", at.UnixMilli(), strconv.Itoa(i)))
-		must(t, r.hub.Store.Exec("INSERT INTO wb_orders (id, uid, kind, product, title, months, amount, channel, status, created) VALUES (?, 2001, 'plan', 'plus', '', 1, 990, 'alipay', 'pending', ?)", "O"+strconv.Itoa(i), at.Unix()))
+		audit = append(audit, []any{at.UnixMilli(), strconv.Itoa(i)})
+		orders = append(orders, []any{"O" + strconv.Itoa(i), at.Unix()})
 	}
+	// Many rows to a statement: one by one, a disk that takes its time over
+	// each of them, as that of a Windows machine does, needs minutes.
+	put := func(into, row string, rows [][]any) {
+		t.Helper()
+		for part := range slices.Chunk(rows, 200) {
+			var cells []any
+			for _, line := range part {
+				cells = append(cells, line...)
+			}
+			must(t, r.hub.Store.Exec("INSERT INTO "+into+" VALUES "+row+strings.Repeat(", "+row, len(part)-1), cells...))
+		}
+	}
+	put("wb_events (id, at, uid, device, name, kind, code, detail, args, origin)", "(?, ?, 2001, ?, '', 'online', 'online', '', '', '')", events)
+	put("wb_audit (at, uid, action, subject, name, origin)", "(?, 2001, 'test', ?, '', '')", audit)
+	put("wb_orders (id, uid, kind, product, title, months, amount, channel, status, created)", "(?, 2001, 'plan', 'plus', '', 1, 990, 'alipay', 'pending', ?)", orders)
 	_, v := r.exportOf(captain, "2001")
 	if len(v.Devices) != 1 {
 		t.Fatalf("应当只有一台设备：%d", len(v.Devices))
