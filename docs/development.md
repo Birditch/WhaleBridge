@@ -160,6 +160,28 @@ rm -rf bench/.work/linux
 - 导出的只有已提交的内容。目录放在仓库里被忽略的 `bench/.work/` 下面，是因为有的 Docker 只把主目录挂进虚拟机，`/tmp` 里的东西容器看不到。
 - 这样跑会跳过几个：没有网络的容器里没有回环以外的地址，`TestReachIsHeldToItsScope` 跑不了；没有构建网页，`TestEmbeddedSite` 也跑不了；要 root 的和要改内核网络的照上面的办法另外跑。
 
+### 拿发布过的程序对着现在的门户跑
+
+门户升级了，别人电脑上的程序不会马上跟着升级。“老程序对新门户”这一类毛病，用今天的源码编出来的测试看不出来：0.6.0 的门户搬家之后，0.5.0 的 `whale pair` 被拒就是这样漏掉的。所以有一个测试直接运行发布过的程序，默认跳过，给了 `WHALE_RELEASED` 才跑：
+
+```sh
+mkdir -p bench/.work/released/bin
+for v in 0.4.0 0.5.0 0.6.0; do
+  gh release download v$v -R Birditch/WhaleBridge -D bench/.work/released/$v -p whalebridge-linux-arm64 -p SHA256SUMS
+  (cd bench/.work/released/$v && shasum -a 256 -c --ignore-missing SHA256SUMS)
+  cp bench/.work/released/$v/whalebridge-linux-arm64 bench/.work/released/bin/whale-$v
+done
+chmod -R a+rX bench/.work/released
+CGO_ENABLED=0 GOOS=linux go test -c -o bench/.work/released/now.test ./internal/integration
+docker run --rm --network none -v "$PWD/bench/.work/released:/w:ro" golang:1.27 sh -c \
+  'useradd -m tester && su tester -c "cd /home/tester && WHALE_RELEASED=/w/bin /w/now.test -test.run TestReleasedPrograms -test.v"'
+rm -rf bench/.work/released
+```
+
+- 程序的架构要和容器一致，上面是 arm64 的机器；x86 的换成 `whalebridge-linux-amd64`。
+- 放在容器里跑，是为了不让老程序碰到这台电脑上的登录状态和后台服务。它们用 `--no-service` 登录，状态目录在容器里。
+- 改门户对设备的回答（`/api/v1/device/` 下面的接口）之前和之后各跑一遍。
+
 ### 页面预览
 
 ```sh
