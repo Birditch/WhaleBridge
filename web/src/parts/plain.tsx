@@ -1,6 +1,6 @@
 'use client'
-import { useEffect } from 'react'
 import { useSharedI18n } from '@/i18n/use-i18n'
+import { useTitle } from '@/lib/browser'
 import { Brand } from './brand'
 import { Footer } from './footer'
 import { LangToggle, ThemeToggle } from './theme'
@@ -36,9 +36,7 @@ export function Plain({ title, children }: { title: string; children: React.Reac
 
 export function NotFoundView() {
   const { t } = useSharedI18n()
-  useEffect(() => {
-    document.title = t.plain.notFoundTitle + t.brand.pageSuffix
-  }, [t.plain.notFoundTitle, t.brand.pageSuffix])
+  useTitle(t.plain.notFoundTitle + t.brand.pageSuffix)
 
   return (
     <Plain title={t.plain.notFoundTitle}>

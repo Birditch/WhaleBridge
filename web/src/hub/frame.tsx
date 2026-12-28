@@ -3,7 +3,7 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { useSharedI18n } from '@/i18n/use-i18n'
 import { HubError, messageOf } from '@/lib/api'
-import { reloadWhenRestored } from '@/lib/browser'
+import { reloadWhenRestored, useTitle } from '@/lib/browser'
 import { signin } from '@/lib/routes'
 import { face } from '@/lib/safe'
 import type { Me } from '@/lib/types'
@@ -85,9 +85,7 @@ export function Frame({
   }, [wanted])
 
   const docName = out ? t.frame.signInTitle : me ? title(me) : error ? t.frame.consoleUnavailable : defaultTitle
-  useEffect(() => {
-    document.title = docName + t.brand.pageSuffix
-  }, [docName, t.brand.pageSuffix])
+  useTitle(docName + t.brand.pageSuffix)
 
   const items = me ? tabs(me) : []
   const current = items.find((tab) => tab.current)?.href

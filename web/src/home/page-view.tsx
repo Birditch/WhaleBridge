@@ -1,10 +1,9 @@
 'use client'
 // Public landing page: usage scenarios, access modes, quick start, security model, platforms.
 // Deliberately exposes ZERO live server metrics, versions, uptime, or host information.
-import { useEffect } from 'react'
 import { HOME_MESSAGES } from '@/i18n/home'
 import { useMessages, useSharedI18n } from '@/i18n/use-i18n'
-import { useLanding } from '@/lib/browser'
+import { useLanding, useTitle } from '@/lib/browser'
 import type { Mode } from '@/lib/types'
 import { Brand } from '@/parts/brand'
 import { Footer } from '@/parts/footer'
@@ -47,9 +46,7 @@ export function HomePage() {
   const [g0, g1, [g2a, g2code, g2b], g3, g4] = t.trustGuaranteeItems
   useLanding()
 
-  useEffect(() => {
-    document.title = t.docTitle
-  }, [t.docTitle])
+  useTitle(t.docTitle)
 
   return (
     <>

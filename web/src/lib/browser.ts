@@ -15,6 +15,24 @@ const onHash = (f: () => void) => {
   addEventListener('hashchange', f)
   return () => removeEventListener('hashchange', f)
 }
+/**
+ * Names the tab. The exported page carries a title of its own, in the default language, and
+ * the framework writes that one back when it takes over the <head>: after the page has put its
+ * own name there, so the reader's language and the step they are on were lost. Whenever anything
+ * else changes the title, the name is put back.
+ */
+export function useTitle(title: string): void {
+  useEffect(() => {
+    const put = () => {
+      if (document.title !== title) document.title = title
+    }
+    put()
+    const watch = new MutationObserver(put)
+    watch.observe(document.head, { childList: true, subtree: true, characterData: true })
+    return () => watch.disconnect()
+  }, [title])
+}
+
 /** The part after #, or null while it is not known yet. '#main' is the skip link, not an address. */
 let last = ''
 const hash = () => (location.hash === '#main' ? last : (last = location.hash))

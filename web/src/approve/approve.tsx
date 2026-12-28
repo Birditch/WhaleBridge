@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { APPROVE_MESSAGES } from '@/i18n/approve'
 import { useMessages, useSharedI18n } from '@/i18n/use-i18n'
 import { call, HubError, messageOf, now } from '@/lib/api'
-import { currentLocale, reloadWhenRestored, useSearch } from '@/lib/browser'
+import { currentLocale, reloadWhenRestored, useSearch, useTitle } from '@/lib/browser'
 import { clockTime, stamp } from '@/lib/format'
 import { above, same, tidy } from '@/lib/request'
 import { signin } from '@/lib/routes'
@@ -92,9 +92,7 @@ export function Approve() {
 function Step({ title, focus = true, children }: { title: string; focus?: boolean; children?: ReactNode }) {
   const { t: shared } = useSharedI18n()
   const head = useRef<HTMLHeadingElement>(null)
-  useEffect(() => {
-    document.title = title + shared.brand.pageSuffix
-  }, [title, shared.brand.pageSuffix])
+  useTitle(title + shared.brand.pageSuffix)
   useEffect(() => {
     if (focus) head.current?.focus()
   }, [focus])

@@ -6,7 +6,7 @@ import { GUIDE_MESSAGES, type Block, type Section, type Tab, type TabId } from '
 import { useMessages, useSharedI18n } from '@/i18n/use-i18n'
 import { HeaderEnter, Source } from '@/home/live'
 import { useSummary } from '@/home/summary'
-import { useLanding, useOrigin } from '@/lib/browser'
+import { useLanding, useOrigin, useTitle } from '@/lib/browser'
 import { installCommand, loginCommand } from '@/lib/commands'
 import { leaves, pieces } from '@/lib/rich'
 import { Brand } from '@/parts/brand'
@@ -302,9 +302,7 @@ export function GuidePage() {
   useLanding()
   const onCopied = (ok: boolean) => say(ok ? shared.common.copiedCmdStatus : shared.common.selectedCmdStatus)
 
-  useEffect(() => {
-    document.title = t.docTitle
-  }, [t.docTitle])
+  useTitle(t.docTitle)
 
   return (
     <>
