@@ -344,8 +344,8 @@ body > header,
   top: 0;
   z-index: 40;
   background: var(--glass);
-  backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
   border-bottom: 1px solid var(--line);
 }
 
