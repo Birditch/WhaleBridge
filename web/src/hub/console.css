@@ -868,6 +868,29 @@ td.n {
   }
 }
 
+/* Between a phone and a screen with the navigation beside the page, the address needs the room more than the rest. */
+@media (min-width: 721px) and (max-width: 1023px) {
+  .svc th:nth-child(1) {
+    width: 14%;
+  }
+  .svc th:nth-child(2) {
+    width: 16%;
+  }
+  .svc th:nth-child(3) {
+    width: 17%;
+  }
+  .svc th:nth-child(5) {
+    width: 11%;
+  }
+  .svc th:nth-child(6) {
+    width: 164px;
+  }
+  .svc th,
+  .svc td {
+    padding-inline: 10px;
+  }
+}
+
 @media (min-width: 1100px) {
   .users td:nth-child(5) {
     white-space: nowrap;
@@ -1777,6 +1800,7 @@ button.sm,
 .acts.tight {
   gap: 6px;
   flex-wrap: nowrap;
+  white-space: nowrap;
 }
 
 .title .meta {
