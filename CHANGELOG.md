@@ -8,6 +8,10 @@
 
 0.7.0 之后合进主干、还没有发布的变化。
 
+### 新增
+
+- **官网多了一页“使用方法”**（`/guide`）：从安装写到卸载，按顺序九步，每条命令都可以一键复制。安装有脚本、Homebrew、APT、YUM、Windows 五种写法；接着是登录、接出服务、谁能访问、从另一台设备访问（网页、本机端口、SSH、凭地址）、管理、检查状态、更新、停用与卸载。中英文都有，首页的导航、快速开始下面和各页的页脚都有入口。自建的门户升级之后也有这一页，页面里的安装和登录命令写的是它自己的地址。
+
 ### 变更
 
 - **Homebrew 装的程序，`whale update` 直接让 Homebrew 来更新。** 以前只显示一句“更新请用：brew upgrade whalebridge”，要人自己再敲一遍，而且刚发布的版本 Homebrew 往往还不知道，照着敲也更新不了。现在它自己运行 `brew update` 和 `brew upgrade whalebridge`，Homebrew 说的话原样显示，装好以后后台服务在空闲时自己换用。成没成看装上去的程序是哪个版本：Homebrew 那里还没有新版本、Homebrew 出错、加了 `sudo`（Homebrew 不肯以 root 运行）时，都说明原因并以 1 结束。`whale update --check` 和 `whale status` 只说明该怎么更新，不动 Homebrew。deb、rpm、MSI 装的照旧只给出命令。见[使用指南](docs/guide.md#更新)。

@@ -278,7 +278,7 @@ go run scripts/sign-release.go -key <发布签名私钥> -dir dist -version 0.4.
 - [ ] Release 页面恰好 22 个资产。从 Release 下载，按[上面的命令](#一个-release-里有什么)核对校验和与签名。
 - [ ] 正文是 `RELEASE.md` 加上变更记录里这个版本的小节，没有残留上一个版本的内容。
 - [ ] 用 `install.sh` 在一台干净的机器上安装。
-- [ ] 门户的 `/dl/RELEASE.json` 是新版本，`/dl/RELEASE.json.sig` 存在；首页、控制台和 `/link` 打得开。
+- [ ] 门户的 `/dl/RELEASE.json` 是新版本，`/dl/RELEASE.json.sig` 存在；首页、使用方法（`/guide`）、控制台和 `/link` 打得开。
 - [ ] 在一台测试设备上 `whale update --check` 看到新版本，更新后 `whale version` 与 `whale status` 正常。
 - [ ] 那台设备的日志里有“新版本 X.Y.Z 已经连上服务器，更新完成”，程序目录里的 `.whale-previous` 已经删除，没有“没有通过预检”。
 - [ ] 各个已配置的渠道装得上。

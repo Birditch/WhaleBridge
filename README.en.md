@@ -92,7 +92,7 @@ An account has devices, and a device has services. Each service has a fixed loca
 | `link` | Whoever has the address; the address is equivalent to a password | ws | The WebSocket content, except what the application encrypts itself |
 | `public` | Anyone; requires explicit confirmation | http | Same as `login` |
 
-`login` and `public` require the hub's operator to have configured a web domain; otherwise they are refused. Whether the official hub will provide one has not been decided; do not assume it is available. UDP services have only one way, `private`.
+`login` and `public` require the hub's operator to have configured a web domain; otherwise they are refused. The official hub has provided one since 2026-12-27, with addresses like `https://<name>-<random>.t.whalebridge.dev`; a self-hosted hub has to configure its own. UDP services have only one way, `private`.
 
 ## Security model
 
@@ -171,7 +171,7 @@ Whoever visits a `login`, `link` or `public` service does not need to install an
 
 | Document | Content |
 |---|---|
-| [User guide](docs/en/guide.md) | Installing, logging in, exposing and accessing services, the background service, updating, uninstalling |
+| [User guide](docs/en/guide.md) | Installing, logging in, exposing and accessing services, the background service, updating, uninstalling. A short version with commands to copy is the [Guide](https://whalebridge.dev/guide) page of the website (only hubs later than 0.7.0 have this page) |
 | [Command line reference](docs/en/cli.md) | Options, output, exit codes and environment variables of every command |
 | [Troubleshooting](docs/en/troubleshooting.md) | Finding the cause from the symptom |
 | [Migrating from older versions](docs/en/migration.md) | Upgrading from 0.3 or 0.2, and how to go back |

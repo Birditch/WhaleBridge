@@ -1,6 +1,6 @@
 # 鲸桥门户的网页
 
-门户的四个页面：首页 `/`、控制台 `/app`、批准设备登录 `/link`、中继管理 `/admin`。用 Next.js 写，构建成**静态文件**，由门户（Go 程序）内嵌并直接提供。运行门户的机器上没有 Node.js，自建门户仍然只部署一个程序。
+门户的五个页面：首页 `/`、使用方法 `/guide`、控制台 `/app`、批准设备登录 `/link`、中继管理 `/admin`。用 Next.js 写，构建成**静态文件**，由门户（Go 程序）内嵌并直接提供。运行门户的机器上没有 Node.js，自建门户仍然只部署一个程序。
 
 页面里的数字和状态全部来自门户的 `/api/v1`。
 
@@ -37,7 +37,8 @@ WHALE_PREVIEW=1 go test ./internal/integration -run TestPreview -timeout 60m -co
 ## 代码在哪里
 
 - `src/app/`：每个网址一个目录，只放标题、样式和入口。
-- `src/home/`、`src/approve/`、`src/account/`、`src/operator/`：四个页面各自的内容。首页的安装步骤、使用场景（Orca、SSH、HTTP/HTTPS 等）和平台表在 `src/home/content.tsx` 与 `src/i18n/scenarios.ts`。
+- `src/home/`、`src/guide/`、`src/approve/`、`src/account/`、`src/operator/`：五个页面各自的内容。首页的安装步骤、使用场景（Orca、SSH、HTTP/HTTPS 等）和平台表在 `src/home/content.tsx` 与 `src/i18n/scenarios.ts`。
+- **“使用方法”页说什么全在 `src/i18n/guide.ts`**，`src/guide/guide.tsx` 只管排版。改它要守三条，`test/guide.test.ts` 都会查：中英文的章节、表格和命令一一对应，只有说明的话可以不同；写到的每条 `whale` 命令都要在 `docs/cli.md` 里有；文字里只用 `` `代码` ``、`**加粗**` 和 `[链接](地址)` 三种写法（`src/lib/rich.ts`），链接只能指向本门户的地址和源代码仓库。它是 `docs/guide.md` 的简写版，程序的行为变了，两处一起改。
 - `src/i18n/`：中英双语词典与使用场景说明。
 - `src/hub/`：控制台和中继管理共用的部分：登录状态、每 10 秒读取、对话框、提示。
 - `src/lib/`：不依赖界面的逻辑，测试在 `test/`。
@@ -52,7 +53,7 @@ WHALE_PREVIEW=1 go test ./internal/integration -run TestPreview -timeout 60m -co
 - **接口返回的内容只当文本。** 设备名、服务名和 GitHub 账号都由别人决定。不要把它们交给 `dangerouslySetInnerHTML`；做成链接、头像或命令之前，先经过 `src/lib/safe.ts`。
 - **改动类请求带 `X-Whale-Hub: 1`**，读取不带。统一走 `src/lib/api.ts`。
 - **页面之间用普通的 `<a href>`。** 每个页面单独加载，前一个账号看到的内容随页面一起消失。页面内部用 `#` 后面的地址。
-- **严格的权限与构建产物隔离。** 服务端对 `/admin` 强制鉴权（非管理员返回 403 且不下发管理员页面）；同时各路由使用独立的词典模块，`check-export.mjs` 会在构建时校验 `/app`、`/`、`/link` 等非管理员页面的 JS 产物不包含 `/api/v1/admin` 或运营管理台词典。
+- **严格的权限与构建产物隔离。** 服务端对 `/admin` 强制鉴权（非管理员返回 403 且不下发管理员页面）；同时各路由使用独立的词典模块，`check-export.mjs` 会在构建时校验 `/app`、`/`、`/guide`、`/link` 等非管理员页面的 JS 产物不包含 `/api/v1/admin` 或运营管理台词典。
 - **不暴露机器内部信息。** 首页不公开在线设备/连接计数或服务端版本；`/admin` 概览仅展示业务与容量运行状态，不暴露宿主机 OS、Go 版本、内存或文件描述符上限。
 - **密钥和地址不落盘。** 新建的 API 密钥只在对话框里，关闭就没有了。`localStorage` 只记外观与语言选择（`wb-theme`、`wb-lang`）。
 - **只用不需要服务器的 Next.js 功能。** 重写、响应头、图片优化、Server Actions 都不行，因为导出的是文件。

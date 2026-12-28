@@ -86,7 +86,7 @@ flowchart LR
 | `link` | 拿到地址的人，地址等同于密码 | ws | WebSocket 的内容，应用自己加密的除外 |
 | `public` | 任何人，需要明确确认 | http | 同 `login` |
 
-`login` 和 `public` 要求门户的运营者配置了网页域名，否则会被拒绝。官方门户是否提供还没有决定，不要假定它可用。UDP 服务只有 `private` 一种方式。
+`login` 和 `public` 要求门户的运营者配置了网页域名，否则会被拒绝。官方门户 2026-12-27 起提供，地址形如 `https://<名字>-<随机串>.t.whalebridge.dev`；自建的门户要自己配置。UDP 服务只有 `private` 一种方式。
 
 ## 安全模型
 
@@ -165,7 +165,7 @@ go build -o whale ./cmd/whale && ./whale version
 
 | 文档 | 内容 |
 |---|---|
-| [使用指南](docs/guide.md) | 安装、登录、接出和访问服务、后台服务、更新、卸载 |
+| [使用指南](docs/guide.md) | 安装、登录、接出和访问服务、后台服务、更新、卸载。简写版在官网的[使用方法](https://whalebridge.dev/guide)页，命令可以一键复制（0.7.0 之后的门户才有这一页） |
 | [命令行参考](docs/cli.md) | 每条命令的选项、输出、退出码和环境变量 |
 | [故障排查](docs/troubleshooting.md) | 按现象查原因 |
 | [从旧版本迁移](docs/migration.md) | 从 0.3 或 0.2 升级，怎样退回 |
