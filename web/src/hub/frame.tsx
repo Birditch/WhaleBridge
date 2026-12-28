@@ -9,7 +9,7 @@ import { face } from '@/lib/safe'
 import type { Me } from '@/lib/types'
 import { Brand } from '@/parts/brand'
 import { Footer } from '@/parts/footer'
-import { ArrowRightIcon, GithubIcon, ShieldIcon } from '@/parts/icons'
+import { ArrowRightIcon, BookIcon, GithubIcon, ShieldIcon, SignOutIcon, TerminalIcon, UserIcon } from '@/parts/icons'
 import { LangToggle, ThemeToggle } from '@/parts/theme'
 import { Sheet, Toast } from './overlays'
 import { Act, Blank } from './pieces'
@@ -38,7 +38,9 @@ interface Props {
   navLabel?: string
   /** What the current view reads. */
   needs: (me: Me) => string[]
-  tabs: (me: Me) => { href: string; text: string; current: boolean }[]
+  tabs: (me: Me) => { href: string; text: string; current: boolean; icon?: ReactNode }[]
+  /** What stands under the navigation where there is room for it: beside the page, on a wide screen. */
+  aside?: (me: Me) => ReactNode
   /** The view. Only rendered while somebody is signed in. */
   children: () => ReactNode
 }
@@ -53,6 +55,7 @@ export function Frame({
   navLabel,
   needs,
   tabs,
+  aside,
   children,
 }: Props) {
   const { t } = useSharedI18n()
@@ -107,76 +110,90 @@ export function Frame({
       >
         {t.common.skipToMain}
       </a>
-      <header className={surface === 'admin' ? 'op-header' : undefined}>
-        <div className="wrap bar">
-          <Brand badge={badge} href={surface === 'admin' ? '/admin' : '/'} />
-          {items.length > 0 && (
-            <nav aria-label={navLabel ?? t.frame.navAria} id="nav" ref={nav}>
-              {items.map((tab) => (
-                <a key={tab.href} href={tab.href} aria-current={tab.current ? 'page' : undefined}>
-                  {tab.text}
-                </a>
-              ))}
-            </nav>
-          )}
-          <div className="bar-right">
+      {/* Beside the page on a wide screen, above it on a narrow one. */}
+      <header className="side">
+        <Brand badge={badge} href={surface === 'admin' ? '/admin' : '/'} />
+        {items.length > 0 && (
+          <nav aria-label={navLabel ?? t.frame.navAria} id="nav" ref={nav}>
+            {items.map((tab) => (
+              <a key={tab.href} href={tab.href} aria-current={tab.current ? 'page' : undefined}>
+                {tab.icon}
+                <span>{tab.text}</span>
+              </a>
+            ))}
             {switcher && (
-              <a
-                href={switcher.href}
-                className={switcher.kind === 'admin' ? 'ws-switch ws-switch-admin' : 'ws-switch'}
-              >
-                {switcher.kind === 'admin' && <ShieldIcon className="icon-xs" />}
+              <a href={switcher.href} className={switcher.kind === 'admin' ? 'nav-switch nav-switch-admin' : 'nav-switch'}>
+                {switcher.kind === 'admin' ? <ShieldIcon /> : <UserIcon />}
                 <span>{switcher.text}</span>
-                {switcher.kind === 'admin' && <ArrowRightIcon className="icon-xs" />}
+                <ArrowRightIcon className="go" />
               </a>
             )}
-            <div className="bar-tools">
-              <LangToggle />
-              <ThemeToggle />
-            </div>
-            {me && (
-              <div className="me">
-                <Self me={me} page={surface === 'admin' ? '/app#/me' : '#/me'} />
-              </div>
-            )}
+          </nav>
+        )}
+        {me && aside && <div className="side-more">{aside(me)}</div>}
+        <div className="side-help">
+          <a href="/guide">
+            <BookIcon />
+            <span>{t.common.guideLink}</span>
+          </a>
+          <a href="/setup.md">
+            <TerminalIcon />
+            <span>{t.common.docsLink}</span>
+          </a>
+        </div>
+        <div className="side-foot">
+          <div className="bar-tools">
+            <LangToggle />
+            <ThemeToggle />
           </div>
+          {me && (
+            <div className="me">
+              <Self me={me} page={surface === 'admin' ? '/app#/me' : '#/me'} />
+            </div>
+          )}
         </div>
       </header>
-      <main id="main" className="wrap" tabIndex={-1} ref={main}>
-        {out ? (
-          <div className="card blank">
-            <h1>{t.frame.signInTitle}</h1>
-            <p>{t.frame.signInLead}</p>
-            <a className="btn primary" href={signin(here)}>
-              <GithubIcon className="icon-sm" />
-              <span>{t.frame.signInBtn}</span>
-            </a>
+      <div className="page">
+        <main id="main" className="wrap" tabIndex={-1} ref={main}>
+          {out ? (
+            <div className="card blank">
+              <h1>{t.frame.signInTitle}</h1>
+              <p>{t.frame.signInLead}</p>
+              <a className="btn primary" href={signin(here)}>
+                <GithubIcon className="icon-sm" />
+                <span>{t.frame.signInBtn}</span>
+              </a>
+            </div>
+          ) : me ? (
+            children()
+          ) : error ? (
+            <div>
+              <h1 className="sr">{defaultTitle}</h1>
+              <Blank title={t.frame.consoleUnavailable} text={error}>
+                <button type="button" onClick={() => void start()}>
+                  {t.common.retry}
+                </button>
+              </Blank>
+            </div>
+          ) : (
+            <>
+              <p role="status">{t.common.loading}</p>
+              <noscript>
+                <p>{t.frame.noscript}</p>
+              </noscript>
+            </>
+          )}
+        </main>
+        <Footer>
+          <span>{t.brand.full}</span>
+          <a href="/guide">{t.common.guideLink}</a>
+          <a href="/setup.md">{t.common.docsLink}</a>
+          {/* On a narrow screen the row at the top has no room for it. */}
+          <div className="foot-tools">
+            <LangToggle />
           </div>
-        ) : me ? (
-          children()
-        ) : error ? (
-          <div>
-            <h1 className="sr">{defaultTitle}</h1>
-            <Blank title={t.frame.consoleUnavailable} text={error}>
-              <button type="button" onClick={() => void start()}>
-                {t.common.retry}
-              </button>
-            </Blank>
-          </div>
-        ) : (
-          <>
-            <p role="status">{t.common.loading}</p>
-            <noscript>
-              <p>{t.frame.noscript}</p>
-            </noscript>
-          </>
-        )}
-      </main>
-      <Footer>
-        <span>{t.brand.full}</span>
-        <a href="/guide">{t.common.guideLink}</a>
-        <a href="/setup.md">{t.common.docsLink}</a>
-      </Footer>
+        </Footer>
+      </div>
       <Sheet />
       <Toast />
     </div>
@@ -195,7 +212,9 @@ function Self({ me, page }: { me: Me; page: string }) {
         <span title={me.login}>{me.login}</span>
       </a>
       <Act
-        className="ghost"
+        className="ghost out"
+        aria-label={t.frame.signOut}
+        title={t.frame.signOut}
         run={async () => {
           try {
             await call('POST', '/auth/logout', {})
@@ -206,7 +225,8 @@ function Self({ me, page }: { me: Me; page: string }) {
           }
         }}
       >
-        {t.frame.signOut}
+        <SignOutIcon />
+        <span>{t.frame.signOut}</span>
       </Act>
     </>
   )

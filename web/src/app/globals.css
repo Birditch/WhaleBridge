@@ -494,7 +494,7 @@ body > header,
 
 /* Footer */
 body > footer,
-.shell > footer {
+.page > footer {
   margin-top: auto;
   border-top: 1px solid var(--line);
   background: var(--card);
@@ -503,7 +503,7 @@ body > footer,
 }
 
 body > footer .wrap,
-.shell > footer .wrap {
+.page > footer .wrap {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -513,13 +513,13 @@ body > footer .wrap,
 }
 
 body > footer a,
-.shell > footer a {
+.page > footer a {
   color: var(--ink2);
   text-decoration: none;
 }
 
 body > footer a:hover,
-.shell > footer a:hover {
+.page > footer a:hover {
   color: var(--acc);
   text-decoration: underline;
 }
@@ -533,7 +533,7 @@ body > footer a:hover,
 }
 
 body > footer label,
-.shell > footer label {
+.page > footer label {
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -542,7 +542,7 @@ body > footer label,
 }
 
 body > footer select,
-.shell > footer select {
+.page > footer select {
   font-size: 13px;
   min-height: 32px;
   padding: 2px 10px;

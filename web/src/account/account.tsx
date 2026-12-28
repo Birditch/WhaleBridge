@@ -5,18 +5,37 @@ import { useState } from 'react'
 import { ACCOUNT_MESSAGES } from '@/i18n/account'
 import { useMessages, useSharedI18n } from '@/i18n/use-i18n'
 import { useHash } from '@/lib/browser'
+import { size } from '@/lib/format'
 import { accountRoute } from '@/lib/routes'
 import { lately, trafficPath } from '@/lib/traffic'
 import { Frame } from '@/hub/frame'
 import { FEW } from '@/hub/pieces'
-import { BILLING, DEVICES, eventsOf, TRAFFIC, useDevices, useSlot } from '@/hub/store'
+import { BILLING, DEVICES, eventsOf, TRAFFIC, useDevices, useMe, useSlot } from '@/hub/store'
 import { TrafficView } from '@/hub/traffic'
+import { CardIcon, ChartIcon, KeyIcon, ServerIcon } from '@/parts/icons'
 import { BillingView } from './billing'
 import { DeviceView, ListView } from './devices'
 import { KEYS, KeysView } from './keys'
 import { MeView } from './me'
 import { RanOut, WHOLE } from './ranout'
 import { ServiceView } from './service'
+
+/** The month's traffic, always in sight beside the page. */
+function SideUse() {
+  const { t } = useMessages(ACCOUNT_MESSAGES)
+  const { usage: u, limits } = useMe()
+  const q = limits.quota
+  return (
+    <a className="side-use" href="#/billing">
+      <span>{t.usageTraffic(u.period)}</span>
+      <b>{q ? `${size(u.bytes)} / ${size(q)}` : size(u.bytes)}</b>
+      {q > 0 && (
+        <meter min={0} max={q} low={q * 0.8} high={q * 0.95} optimum={0} value={Math.min(u.bytes, q)} aria-label={t.usageQuotaAria} />
+      )}
+      {u.spare > 0 && <small>{t.usageSpare(size(u.spare))}</small>}
+    </a>
+  )
+}
 
 export function Account() {
   const { t } = useMessages(ACCOUNT_MESSAGES)
@@ -53,11 +72,12 @@ export function Account() {
       title={() => (item ? item.name + ' · ' : '') + t.titles[view]}
       needs={() => needs}
       tabs={() => [
-        { href: '#/', text: t.tabDevices, current: view === 'list' || view === 'device' || view === 'service' },
-        { href: '#/traffic', text: t.tabTraffic, current: view === 'traffic' },
-        { href: '#/keys', text: t.tabKeys, current: view === 'keys' },
-        { href: '#/billing', text: t.tabBilling, current: view === 'billing' },
+        { href: '#/', text: t.tabDevices, current: view === 'list' || view === 'device' || view === 'service', icon: <ServerIcon /> },
+        { href: '#/traffic', text: t.tabTraffic, current: view === 'traffic', icon: <ChartIcon /> },
+        { href: '#/keys', text: t.tabKeys, current: view === 'keys', icon: <KeyIcon /> },
+        { href: '#/billing', text: t.tabBilling, current: view === 'billing', icon: <CardIcon /> },
       ]}
+      aside={() => <SideUse />}
       switchLink={(me) => (me.admin ? { href: '/admin', text: t.adminPortalLink, kind: 'admin' } : null)}
     >
       {() =>

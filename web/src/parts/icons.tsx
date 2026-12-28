@@ -184,3 +184,77 @@ export const AlertIcon = (props: IconProps) => (
     <line x1="12" y1="17" x2="12.01" y2="17" />
   </svg>
 )
+
+export const GridIcon = (props: IconProps) => (
+  <svg {...base(props)}>
+    <rect x="3" y="3" width="7.5" height="7.5" rx="1.6" />
+    <rect x="13.5" y="3" width="7.5" height="7.5" rx="1.6" />
+    <rect x="3" y="13.5" width="7.5" height="7.5" rx="1.6" />
+    <rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.6" />
+  </svg>
+)
+
+export const ChartIcon = (props: IconProps) => (
+  <svg {...base(props)}>
+    <path d="M3 20.5h18M6.5 20.5V12M12 20.5V5M17.5 20.5v-6" />
+  </svg>
+)
+
+export const KeyIcon = (props: IconProps) => (
+  <svg {...base(props)}>
+    <circle cx="8" cy="15.5" r="4.5" />
+    <path d="M11.2 12.3 20.5 3M16.5 7l3 3M13.5 10l2 2" />
+  </svg>
+)
+
+export const CardIcon = (props: IconProps) => (
+  <svg {...base(props)}>
+    <rect x="2.5" y="5" width="19" height="14" rx="2.5" />
+    <path d="M2.5 10h19M6.5 15h4" />
+  </svg>
+)
+
+export const UsersIcon = (props: IconProps) => (
+  <svg {...base(props)}>
+    <circle cx="9" cy="8" r="3.5" />
+    <path d="M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5M16 4.6a3.5 3.5 0 0 1 0 6.8M18.5 14.9c1.7.8 2.7 2.4 3 5.1" />
+  </svg>
+)
+
+export const ReceiptIcon = (props: IconProps) => (
+  <svg {...base(props)}>
+    <path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6" />
+  </svg>
+)
+
+export const ListIcon = (props: IconProps) => (
+  <svg {...base(props)}>
+    <path d="M8.5 6H21M8.5 12H21M8.5 18H21M3.5 6h.01M3.5 12h.01M3.5 18h.01" />
+  </svg>
+)
+
+export const BookIcon = (props: IconProps) => (
+  <svg {...base(props)}>
+    <path d="M4 4.5A1.5 1.5 0 0 1 5.5 3H19v14H5.5A1.5 1.5 0 0 0 4 18.5zM4 18.5A1.5 1.5 0 0 0 5.5 20H19" />
+  </svg>
+)
+
+export const SignOutIcon = (props: IconProps) => (
+  <svg {...base(props)}>
+    <path d="M9 21H5.5A1.5 1.5 0 0 1 4 19.5v-15A1.5 1.5 0 0 1 5.5 3H9M16 17l5-5-5-5M21 12H9" />
+  </svg>
+)
+
+export const SearchIcon = (props: IconProps) => (
+  <svg {...base(props)}>
+    <circle cx="11" cy="11" r="7" />
+    <path d="m21 21-4.3-4.3" />
+  </svg>
+)
+
+export const UserIcon = (props: IconProps) => (
+  <svg {...base(props)}>
+    <circle cx="12" cy="8" r="4" />
+    <path d="M4 20.5c.8-4 3.9-6 8-6s7.2 2 8 6" />
+  </svg>
+)

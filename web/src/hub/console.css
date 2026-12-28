@@ -9,9 +9,116 @@ main:focus {
   outline: 0;
 }
 
-/* Distinct Operator Surface Visual Identity */
-.op-header {
-  border-top: 3px solid var(--warn);
+/* The shell: the navigation beside the page on a wide screen, above it on a narrow one. */
+.side {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 8px 16px;
+}
+
+.page {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+
+.side-foot {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.side-more,
+.side-help,
+.side-foot .lang-switch {
+  display: none;
+}
+
+/* The name is the one thing that gives way in the row at the top: where it
+   does not fit beside the buttons it wraps under the mark, out of the one line
+   the brand is high, and is not seen. */
+.side > .brand {
+  flex: 1 1 36px;
+  min-width: 36px;
+  max-width: max-content;
+  height: 36px;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  overflow: hidden;
+}
+
+.side > .brand .brand-text {
+  height: 36px;
+}
+
+.foot-tools {
+  margin-left: auto;
+}
+
+/* Primary Navigation */
+#nav {
+  order: 4;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+#nav a,
+.side-help a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--ink2);
+  text-decoration: none;
+  padding: 7px 11px;
+  border-radius: 10px;
+  font-size: 13.5px;
+  font-weight: 560;
+  white-space: nowrap;
+}
+
+#nav svg,
+.side-help svg {
+  width: 17px;
+  height: 17px;
+  flex: none;
+  opacity: 0.82;
+}
+
+#nav a:hover,
+.side-help a:hover {
+  color: var(--acc);
+  background: var(--accw);
+}
+
+#nav a[aria-current] {
+  color: var(--acc);
+  background: var(--accw);
+  font-weight: 660;
+  box-shadow: inset 0 0 0 1px var(--acc-border);
+}
+
+#nav a[aria-current] svg {
+  opacity: 1;
+}
+
+/* The administrator's console says which it is: its own colour, and a line along the top. */
+.shell-admin::before {
+  content: '';
+  position: fixed;
+  inset: 0 0 auto;
+  height: 3px;
+  z-index: 60;
+  background: var(--warn);
 }
 
 .shell-admin .brand-mark {
@@ -25,110 +132,51 @@ main:focus {
   border-color: var(--warn-border);
 }
 
-.op-strip {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 16px;
-  margin-bottom: 22px;
-  border-radius: var(--r-sm);
-  background: var(--warnw);
-  border: 1px solid var(--warn-border);
-  border-left: 4px solid var(--warn);
-  font-size: 13.5px;
-  color: var(--ink);
-}
-
-.op-strip svg {
-  color: var(--warn);
-}
-
-/* Primary Navigation */
-#nav {
-  display: flex;
-  align-items: center;
-  gap: 4px 6px;
-}
-
-#nav a {
-  color: var(--ink2);
-  text-decoration: none;
-  padding: 7px 13px;
-  border-radius: var(--r-pill);
-  font-size: 14px;
-  font-weight: 560;
-  white-space: nowrap;
-}
-
-#nav a:hover {
-  color: var(--acc);
-  background: var(--accw);
-}
-
-#nav a[aria-current] {
-  color: var(--acc);
-  background: var(--accw);
-  font-weight: 660;
-  box-shadow: inset 0 0 0 1px var(--acc-border);
-}
-
+.shell-admin #nav a:hover,
 .shell-admin #nav a[aria-current] {
   color: var(--warn);
   background: var(--warnw);
+}
+
+.shell-admin #nav a[aria-current] {
   box-shadow: inset 0 0 0 1px var(--warn-border);
 }
 
-/* It has more tabs, which are to stay on one line. */
-@media (min-width: 721px) {
-  .shell-admin #nav {
-    gap: 2px;
-  }
-  .shell-admin #nav a {
-    padding-inline: 10px;
-  }
-}
-
-/* Workspace Switcher Pill (Admin <-> Personal) */
-.ws-switch {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 34px;
-  padding: 4px 12px;
-  border-radius: var(--r-pill);
+/* The way to the other console, the last of the links. */
+#nav .nav-switch {
   border: 1px solid var(--line2);
-  background: var(--card);
   color: var(--ink2);
-  font-size: 12.5px;
-  font-weight: 620;
-  text-decoration: none;
-  white-space: nowrap;
 }
 
-.ws-switch:hover {
-  border-color: var(--acc-border);
-  color: var(--acc);
-  background: var(--accw);
+#nav .nav-switch .go {
+  width: 14px;
+  height: 14px;
+  margin-left: auto;
 }
 
-.ws-switch-admin {
+#nav .nav-switch-admin {
   border-color: var(--warn-border);
   background: var(--warnw);
   color: var(--warn);
 }
 
-.ws-switch-admin:hover {
+#nav .nav-switch-admin:hover {
   border-color: var(--warn);
-  color: var(--warn);
   background: var(--warnw);
-  filter: brightness(0.97);
+  color: var(--warn);
+}
+
+.shell-admin #nav .nav-switch:hover {
+  border-color: var(--acc-border);
+  background: var(--accw);
+  color: var(--acc);
 }
 
 /* User Identity Chip */
 .me {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
   font-size: 14px;
 }
@@ -139,6 +187,7 @@ main:focus {
   gap: 8px;
   padding: 4px 12px;
   min-height: 34px;
+  min-width: 0;
   border-radius: var(--r-pill);
   background: var(--sunk);
   border: 1px solid var(--line);
@@ -162,7 +211,7 @@ a.me-chip:hover {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  max-width: 140px;
+  max-width: 110px;
   font-weight: 560;
   font-size: 13.5px;
 }
@@ -174,6 +223,182 @@ a.me-chip:hover {
   flex: none;
   background: var(--card);
   border: 1px solid var(--line);
+}
+
+/* Signing out is a sign beside the name: the word is for a screen reader. */
+.me .out {
+  min-height: 34px;
+  width: 34px;
+  padding: 0;
+  flex: none;
+  color: var(--ink3);
+}
+
+.me .out:hover {
+  color: var(--err);
+}
+
+.me .out svg {
+  width: 17px;
+  height: 17px;
+}
+
+.me .out span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Beside the page: the month's traffic of an account, and what an administrator is reminded of. */
+.side-use {
+  display: grid;
+  gap: 4px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--sunk);
+  color: var(--ink);
+  text-decoration: none;
+  font-size: 12.5px;
+}
+
+.side-use:hover {
+  border-color: var(--acc-border);
+}
+
+.side-use span,
+.side-use small {
+  color: var(--ink2);
+}
+
+.side-use b {
+  font-size: 14px;
+  font-weight: 680;
+  letter-spacing: -0.01em;
+}
+
+.side-use meter {
+  width: 100%;
+  margin-block: 3px;
+}
+
+.side-note {
+  display: flex;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--warnw);
+  border: 1px solid var(--warn-border);
+  color: var(--ink2);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.side-note svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  margin-top: 2px;
+  color: var(--warn);
+}
+
+@media (min-width: 1024px) {
+  .shell {
+    display: grid;
+    grid-template-columns: 236px minmax(0, 1fr);
+    align-items: start;
+  }
+  .shell > .side {
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    height: 100dvh;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    gap: 0;
+    padding: 18px 12px 14px;
+    overflow-y: auto;
+    border-bottom: 0;
+    border-right: 1px solid var(--line);
+    background: var(--card);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .side > .brand {
+    flex: none;
+    max-width: none;
+    height: auto;
+    overflow: visible;
+    padding: 0 8px 16px;
+  }
+  .side-foot .lang-switch {
+    display: inline-flex;
+  }
+  .foot-tools {
+    display: none;
+  }
+  #nav .nav-switch {
+    margin-top: 12px;
+  }
+  .page {
+    min-height: 100vh;
+  }
+  main.wrap {
+    max-width: 1220px;
+    padding-inline: 32px;
+  }
+  #nav {
+    order: 0;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 2px;
+    overflow: visible;
+  }
+  #nav a,
+  .side-help a {
+    padding: 9px 12px;
+    font-size: 14px;
+  }
+  .side-more {
+    display: block;
+    margin-top: 18px;
+  }
+  .side-help {
+    display: grid;
+    gap: 2px;
+    margin-top: auto;
+    padding-top: 18px;
+  }
+  .side-help a {
+    font-weight: 500;
+    color: var(--ink3);
+  }
+  .side-foot {
+    flex-direction: column;
+    align-items: stretch;
+    flex-wrap: nowrap;
+    gap: 10px;
+    margin: 12px 0 0;
+    padding-top: 12px;
+    border-top: 1px solid var(--line);
+  }
+  .side-foot .bar-tools {
+    justify-content: space-between;
+  }
+  .side-foot .me-chip {
+    flex: 1;
+  }
+  .side-foot .me-chip span {
+    max-width: none;
+  }
+  /* The page has its own row of links there. */
+  .page > footer a {
+    display: none;
+  }
 }
 
 /* Page Title & Back Link */
@@ -1441,31 +1666,24 @@ dialog .foot {
 }
 
 @media (max-width: 720px) {
-  .bar {
-    min-height: 54px;
-    gap: 8px 10px;
-    padding-block: 8px;
+  .side {
+    gap: 6px 8px;
   }
   .brand small {
     display: none;
   }
-  .bar-right {
+  .side-foot {
     gap: 6px;
   }
   .me-chip span {
     max-width: 90px;
   }
-  #nav {
-    order: 4;
-    width: 100%;
-    padding-top: 4px;
-    overflow-x: auto;
-    scrollbar-width: none;
-    gap: 4px;
-  }
   #nav a {
     padding: 7px 9px;
     font-size: 13px;
+  }
+  #nav svg {
+    display: none;
   }
   main.wrap {
     padding-top: 20px;

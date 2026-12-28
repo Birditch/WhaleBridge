@@ -11,7 +11,7 @@ import { Frame } from '@/hub/frame'
 import { FEW } from '@/hub/pieces'
 import { useMe, useSlot } from '@/hub/store'
 import { TrafficView } from '@/hub/traffic'
-import { ShieldIcon } from '@/parts/icons'
+import { ChartIcon, GridIcon, ListIcon, ReceiptIcon, ServerIcon, ShieldIcon, UsersIcon } from '@/parts/icons'
 import { AccountView } from './account'
 import { ALL, AUDIT, devicesOf, eventsOf, ORDERS, OVERVIEW, timelineOf, TRAFFIC, USERS, type Owned, type Users } from './data'
 import { DeviceView } from './device'
@@ -20,13 +20,13 @@ import { AuditView, DevicesView, OverviewView, UsersView } from './views'
 
 type Tab = Exclude<OperatorRoute['view'], 'user' | 'device'>
 
-const TAB_DEFS: [view: Tab, href: string][] = [
-  ['overview', '#/'],
-  ['traffic', '#/traffic'],
-  ['users', '#/users'],
-  ['orders', '#/orders'],
-  ['devices', '#/devices'],
-  ['audit', '#/audit'],
+const TAB_DEFS: [view: Tab, href: string, icon: React.ReactNode][] = [
+  ['overview', '#/', <GridIcon key="i" />],
+  ['users', '#/users', <UsersIcon key="i" />],
+  ['devices', '#/devices', <ServerIcon key="i" />],
+  ['traffic', '#/traffic', <ChartIcon key="i" />],
+  ['orders', '#/orders', <ReceiptIcon key="i" />],
+  ['audit', '#/audit', <ListIcon key="i" />],
 ]
 
 export function Operator() {
@@ -76,17 +76,21 @@ export function Operator() {
       needs={(me) => (me.admin ? needs : [])}
       tabs={(me) =>
         me.admin
-          ? TAB_DEFS.map(([v, href]) => ({ href, text: t.tabs[v], current: v === tab }))
+          ? TAB_DEFS.map(([v, href, icon]) => ({ href, text: t.tabs[v], current: v === tab, icon }))
           : []
+      }
+      aside={(me) =>
+        me.admin && (
+          <p className="side-note">
+            <ShieldIcon />
+            <span>{t.bannerNote}</span>
+          </p>
+        )
       }
       switchLink={() => ({ href: '/app', text: t.backToConsole, kind: 'account' })}
     >
       {() => (
         <Gate>
-          <div className="op-strip" role="note">
-            <ShieldIcon className="icon-sm" />
-            <span>{t.bannerNote}</span>
-          </div>
           {route.view === 'users' ? (
             <UsersView />
           ) : route.view === 'user' ? (
