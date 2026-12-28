@@ -40,7 +40,8 @@ WHALE_PREVIEW=1 go test ./internal/integration -run TestPreview -timeout 60m -co
 - `src/home/`、`src/guide/`、`src/approve/`、`src/account/`、`src/operator/`：五个页面各自的内容。首页的安装步骤、使用场景（Orca、SSH、HTTP/HTTPS 等）和平台表在 `src/home/content.tsx` 与 `src/i18n/scenarios.ts`。
 - **“使用方法”页说什么全在 `src/i18n/guide.ts`**，`src/guide/guide.tsx` 只管排版。改它要守三条，`test/guide.test.ts` 都会查：中英文的章节、表格和命令一一对应，只有说明的话可以不同；写到的每条 `whale` 命令都要在 `docs/cli.md` 里有；文字里只用 `` `代码` ``、`**加粗**` 和 `[链接](地址)` 三种写法（`src/lib/rich.ts`），链接只能指向本门户的地址和源代码仓库。它是 `docs/guide.md` 的简写版，程序的行为变了，两处一起改。
 - `src/i18n/`：中英双语词典与使用场景说明。
-- `src/hub/`：控制台和中继管理共用的部分：登录状态、每 10 秒读取、对话框、提示。
+- `src/hub/`：控制台和中继管理共用的部分：登录状态、每 10 秒读取、对话框、提示。两个后台的外壳是 `frame.tsx`（宽屏左侧导航，窄屏顶部一排）；页面上反复出现的东西在 `pieces.tsx`：顶上的汇总数字（`Stats`）、页签（`Tabs`）、表格、状态标记。
+- **两个后台的页面怎么排**：一页先说要紧的，细节分到页签里。页签的名字写在 `src/lib/routes.ts`（`DEVICE_TABS`、`USER_TABS`、`SEEN_TABS`），每个页签有自己的地址 `#/d/<设备>/<页>`，第一页不带后缀。“哪些事需要注意”不写在界面里，在 `src/lib/attention.ts`，有测试。列表行里的按钮用小号（`sm`）。
 - `src/lib/`：不依赖界面的逻辑，测试在 `test/`。
 
 ## 必须遵守的约束
