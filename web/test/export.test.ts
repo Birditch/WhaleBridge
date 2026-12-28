@@ -12,7 +12,7 @@ const check = fileURLToPath(new URL('../scripts/check-export.mjs', import.meta.u
 function run(body: string, extraFiles: Record<string, string> = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'whale-export-'))
   try {
-    for (const page of ['index', 'app', 'admin', 'link', '404'])
+    for (const page of ['index', 'guide', 'app', 'admin', 'link', '404'])
       writeFileSync(join(dir, page + '.html'), `<!doctype html><title>a</title>${page === 'app' ? body : ''}`)
     for (const [rel, content] of Object.entries(extraFiles)) {
       const full = join(dir, rel)

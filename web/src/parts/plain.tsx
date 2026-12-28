@@ -27,6 +27,7 @@ export function Plain({ title, children }: { title: string; children: React.Reac
       </main>
       <Footer>
         <span>{t.brand.full}</span>
+        <a href="/guide">{t.common.guideLink}</a>
         <a href="/setup.md">{t.common.docsLink}</a>
       </Footer>
     </>

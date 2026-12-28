@@ -1,0 +1,609 @@
+/* The guide: one column to read, its steps numbered down a rail, the contents beside it. */
+main {
+  padding-bottom: 80px;
+}
+
+.g-hero {
+  padding: 48px 0 40px;
+  border-bottom: 1px solid var(--line);
+  background-color: var(--card);
+  background-image:
+    radial-gradient(ellipse 60% 90% at 12% -30%, color-mix(in srgb, var(--acc2) 13%, transparent), transparent 70%),
+    radial-gradient(color-mix(in srgb, var(--ink) 6%, transparent) 1px, transparent 1px);
+  background-size: 100% 100%, 24px 24px;
+}
+
+.g-eyebrow {
+  font-size: 12.5px;
+  font-weight: 640;
+  letter-spacing: 0.05em;
+  color: var(--acc);
+}
+
+.g-hero h1 {
+  font-size: clamp(28px, 4vw, 40px);
+  line-height: 1.18;
+  letter-spacing: -0.03em;
+  font-weight: 780;
+  margin-top: 8px;
+}
+
+.g-hero-lead {
+  font-size: 16px;
+  line-height: 1.76;
+  color: var(--ink2);
+  max-width: 44em;
+  margin-top: 12px;
+}
+
+.g-layout {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  gap: 44px;
+  align-items: start;
+  padding-top: 44px;
+}
+
+/* Contents */
+.g-toc {
+  position: sticky;
+  top: 86px;
+  max-height: calc(100vh - 110px);
+  overflow-y: auto;
+}
+
+.g-toc-title {
+  font-size: 12px;
+  font-weight: 660;
+  letter-spacing: 0.05em;
+  color: var(--ink3);
+  padding: 0 12px 8px;
+}
+
+.g-toc ol {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.g-toc a {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 7px 12px;
+  border-radius: var(--r-sm);
+  color: var(--ink2);
+  text-decoration: none;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.g-toc a:hover {
+  color: var(--ink);
+  background: var(--sunk);
+}
+
+.g-toc a[aria-current='true'] {
+  color: var(--acc);
+  background: var(--accw);
+  font-weight: 620;
+}
+
+.g-toc-num {
+  flex: none;
+  width: 1.1em;
+  text-align: right;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink3);
+}
+
+.g-toc a[aria-current='true'] .g-toc-num {
+  color: var(--acc);
+}
+
+/* Steps */
+.g-body {
+  min-width: 0;
+  max-width: 880px;
+}
+
+.g-sec {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr);
+  gap: 0 22px;
+  scroll-margin-top: 84px;
+}
+
+.g-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+/* The line that leads from one step to the next. */
+.g-rail::after {
+  content: '';
+  flex: 1;
+  width: 2px;
+  margin: 8px 0;
+  border-radius: 1px;
+  background: var(--line2);
+}
+
+.g-sec.ends .g-rail::after,
+.plain-sec .g-rail::after {
+  content: none;
+}
+
+.g-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background: linear-gradient(135deg, var(--acc), var(--acc2));
+  color: var(--onacc);
+  font-size: 14px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  flex: none;
+}
+
+.g-content {
+  min-width: 0;
+  padding-bottom: 56px;
+}
+
+.g-sec:last-child .g-content {
+  padding-bottom: 0;
+}
+
+.g-content > * + * {
+  margin-top: 14px;
+}
+
+.g-content h2 {
+  font-size: clamp(20px, 2.6vw, 25px);
+  line-height: 30px;
+  letter-spacing: -0.022em;
+  font-weight: 740;
+}
+
+.g-content h3 {
+  font-size: 16px;
+  margin-top: 32px;
+}
+
+.g-content p {
+  line-height: 1.76;
+}
+
+.g-content .g-lead {
+  color: var(--ink2);
+  font-size: 15.5px;
+  margin-top: 8px;
+}
+
+.g-content .cmd {
+  margin-top: 12px;
+}
+
+.g-content h3 + .cmd,
+.g-content h3 + p {
+  margin-top: 10px;
+}
+
+.g-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.g-list li {
+  position: relative;
+  padding-left: 20px;
+  line-height: 1.74;
+}
+
+.g-list li::before {
+  content: '';
+  position: absolute;
+  left: 4px;
+  top: 0.74em;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--acc);
+  opacity: 0.75;
+}
+
+.g-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.g-note > svg {
+  margin-top: 3px;
+  color: var(--acc);
+}
+
+.g-note.warn > svg {
+  color: var(--warn);
+}
+
+.g-note span {
+  line-height: 1.7;
+}
+
+.g-note code {
+  background: color-mix(in srgb, var(--card) 70%, transparent);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 1px 6px;
+  font-size: 0.88em;
+}
+
+/* Things to do, each with its command */
+.g-cmds {
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--card);
+  box-shadow: var(--shadow-sm);
+}
+
+.g-cmds li {
+  display: grid;
+  grid-template-columns: minmax(0, 0.72fr) minmax(0, 1.28fr);
+  gap: 8px 24px;
+  align-items: center;
+  padding: 12px 16px;
+}
+
+.g-cmds li + li {
+  border-top: 1px solid var(--line);
+}
+
+.g-cmds-what {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.g-cmds-what b {
+  font-size: 14.5px;
+  font-weight: 620;
+}
+
+.g-cmds-what span {
+  color: var(--ink2);
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+
+.g-cmds-what code {
+  background: var(--sunk);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 1px 6px;
+  font-size: 0.88em;
+  color: var(--ink);
+}
+
+.g-content .g-cmds .cmd {
+  margin-top: 0;
+}
+
+.g-cmds .cmd pre {
+  font-size: 12.5px;
+}
+
+/* A short piece of code in a sentence stays in one piece where there is room for it. */
+@media (min-width: 721px) {
+  .g-content p code,
+  .g-content li code,
+  .g-table code {
+    white-space: nowrap;
+  }
+}
+
+/* Ways of installing */
+.g-tabs {
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--card);
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+}
+
+.g-tablist {
+  display: flex;
+  gap: 2px;
+  padding: 6px;
+  background: var(--sunk);
+  border-bottom: 1px solid var(--line);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.g-tab {
+  flex: none;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  min-height: 34px;
+  padding: 4px 14px;
+  border-radius: 7px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink2);
+}
+
+.g-tab:hover:not(:disabled) {
+  color: var(--ink);
+  background: transparent;
+}
+
+.g-tab.active,
+.g-tab.active:hover:not(:disabled) {
+  background: var(--card);
+  color: var(--acc);
+  box-shadow: var(--shadow-sm);
+}
+
+.g-tabpanel {
+  padding: 16px 18px 18px;
+}
+
+.g-tabpanel > * + * {
+  margin-top: 12px;
+}
+
+.g-tabpanel > .cmd:first-child {
+  margin-top: 0;
+}
+
+.g-tabpanel p {
+  color: var(--ink2);
+  font-size: 14.5px;
+}
+
+/* Tables */
+.g-table-wrap {
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--card);
+  box-shadow: var(--shadow-sm);
+  overflow-x: auto;
+}
+
+.g-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.g-table th,
+.g-table td {
+  text-align: left;
+  vertical-align: top;
+  padding: 11px 16px;
+  border-bottom: 1px solid var(--line);
+  line-height: 1.62;
+  font-weight: 400;
+}
+
+.g-table thead th {
+  font-size: 12.5px;
+  font-weight: 640;
+  color: var(--ink2);
+  background: var(--sunk);
+  vertical-align: bottom;
+}
+
+.g-table tbody th {
+  font-weight: 620;
+}
+
+.g-table tbody tr:last-child > * {
+  border-bottom: 0;
+}
+
+.g-table td {
+  color: var(--ink2);
+}
+
+.g-table code {
+  background: var(--sunk);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 1px 6px;
+  font-size: 12.5px;
+  color: var(--ink);
+  overflow-wrap: break-word;
+}
+
+.g-table td b {
+  color: var(--err);
+  font-weight: 650;
+}
+
+/* Where to read on */
+.g-links {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.g-links li {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--card);
+  box-shadow: var(--shadow-sm);
+  transition: border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.g-links li:hover {
+  border-color: var(--acc-border);
+  background: var(--card-hover);
+}
+
+.g-links a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 15px;
+  font-weight: 640;
+  text-decoration: none;
+}
+
+/* The whole card leads where its link does. */
+.g-links a::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: var(--r-md);
+}
+
+.g-links small {
+  line-height: 1.58;
+}
+
+@media (max-width: 960px) {
+  .g-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 28px;
+    padding-top: 20px;
+  }
+  .g-toc {
+    position: static;
+    max-height: none;
+    overflow: visible;
+  }
+  .g-toc-title {
+    padding-left: 0;
+  }
+  .g-toc ol {
+    flex-direction: row;
+    gap: 6px;
+    overflow-x: auto;
+    padding-bottom: 6px;
+    scrollbar-width: thin;
+  }
+  .g-toc a {
+    flex: none;
+    gap: 6px;
+    white-space: nowrap;
+    padding: 6px 12px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-pill);
+    background: var(--card);
+  }
+  .g-toc a[aria-current='true'] {
+    border-color: var(--acc-border);
+  }
+  .g-toc-num {
+    width: auto;
+  }
+  .g-toc-num:empty {
+    display: none;
+  }
+}
+
+@media (max-width: 720px) {
+  .g-hero {
+    padding: 32px 0 28px;
+  }
+  .g-sec {
+    grid-template-columns: 26px minmax(0, 1fr);
+    gap: 0 14px;
+    /* The header is two rows high here. */
+    scroll-margin-top: 116px;
+  }
+  .g-num {
+    width: 26px;
+    height: 26px;
+    border-radius: 8px;
+    font-size: 13px;
+  }
+  .g-content {
+    padding-bottom: 44px;
+  }
+  .g-content h2 {
+    line-height: 26px;
+  }
+  .g-tabpanel {
+    padding: 14px;
+  }
+  .g-links {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .g-cmds li {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 12px 14px;
+  }
+  /* Room for the command: the button keeps its sign, and says what it does to a screen reader. */
+  .g-cmds .cmd button span {
+    display: none;
+  }
+  .g-cmds .cmd pre {
+    padding: 11px 12px;
+  }
+  /* A table becomes a list of rows: the first cell names the row, and every
+     other cell of a wide table says which column it is. */
+  .g-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .g-table,
+  .g-table tbody,
+  .g-table tr,
+  .g-table th,
+  .g-table td {
+    display: block;
+  }
+  .g-table tbody tr {
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--line);
+  }
+  .g-table tbody tr:last-child {
+    border-bottom: 0;
+  }
+  .g-table tbody th,
+  .g-table td {
+    padding: 0;
+    border: 0;
+  }
+  .g-table td {
+    margin-top: 6px;
+  }
+  .g-table.wide td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 11.5px;
+    font-weight: 640;
+    color: var(--ink3);
+  }
+}
+
+@media (forced-colors: active) {
+  .g-num {
+    border: 1px solid ButtonText;
+    background: Canvas;
+    color: ButtonText;
+  }
+  .g-rail::after {
+    background: ButtonText;
+  }
+}

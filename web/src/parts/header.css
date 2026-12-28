@@ -1,0 +1,54 @@
+/* The header of the pages anybody may read: the front page and the guide.
+   Links to the places of the site, and the button that leads into the console. */
+.home-nav {
+  display: flex;
+  gap: 2px 4px;
+  font-size: 14px;
+  align-items: center;
+}
+
+.home-nav a {
+  color: var(--ink2);
+  text-decoration: none;
+  padding: 6px 11px;
+  border-radius: var(--r-pill);
+  font-weight: 540;
+  white-space: nowrap;
+}
+
+.home-nav a:hover {
+  color: var(--acc);
+  background: var(--accw);
+}
+
+.home-nav a[aria-current='page'] {
+  color: var(--acc);
+  background: var(--accw);
+  font-weight: 620;
+}
+
+.header-cta {
+  min-height: 34px;
+  padding: 4px 13px;
+  font-size: 13px;
+  border-radius: var(--r-pill);
+}
+
+@media (max-width: 720px) {
+  .bar {
+    padding: 8px 0;
+  }
+  .brand small {
+    display: none;
+  }
+  .home-nav {
+    order: 4;
+    width: 100%;
+    overflow-x: auto;
+    padding-top: 4px;
+    scrollbar-width: none;
+  }
+  .header-cta {
+    min-height: 36px;
+  }
+}

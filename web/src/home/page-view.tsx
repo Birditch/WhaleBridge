@@ -8,6 +8,7 @@ import type { Mode } from '@/lib/types'
 import { Brand } from '@/parts/brand'
 import { Footer } from '@/parts/footer'
 import {
+  ArrowRightIcon,
   EyeIcon,
   GlobeIcon,
   LaptopIcon,
@@ -62,6 +63,7 @@ export function HomePage() {
             <a href="#start">{t.navStart}</a>
             <a href="#trust">{t.navTrust}</a>
             <a href="#platforms">{t.navPlatforms}</a>
+            <a href="/guide">{t.navGuide}</a>
           </nav>
           <div className="bar-tools">
             <LangToggle />
@@ -211,6 +213,16 @@ export function HomePage() {
                 {t.kindsFooterAfter}
               </p>
             </div>
+            <div className="card next-step">
+              <div>
+                <h3>{t.guideTitle}</h3>
+                <p>{t.guideText}</p>
+              </div>
+              <a className="btn primary" href="/guide">
+                <span>{t.guideLink}</span>
+                <ArrowRightIcon className="icon-sm" />
+              </a>
+            </div>
           </section>
 
           <section id="trust">
@@ -306,6 +318,7 @@ export function HomePage() {
       </main>
       <Footer>
         <span>{shared.brand.full}</span>
+        <a href="/guide">{shared.common.guideLink}</a>
         <a href="/setup.md">{shared.common.docsLink}</a>
         <Source />
       </Footer>

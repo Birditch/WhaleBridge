@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import '@/parts/header.css'
 import '@/home/home.css'
 import { HomePage } from '@/home/page-view'
 

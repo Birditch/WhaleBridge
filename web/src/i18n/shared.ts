@@ -38,6 +38,7 @@ export interface SharedMessages {
     noData: string
     none: string
     unknown: string
+    guideLink: string
     docsLink: string
     sourceCode: string
     themeLabel: string
@@ -113,6 +114,7 @@ export const SHARED_MESSAGES: Record<Locale, SharedMessages> = {
       noData: '没有数据',
       none: '没有',
       unknown: '未知',
+      guideLink: '使用方法',
       docsLink: '命令与 API 说明',
       sourceCode: '源代码',
       themeLabel: '外观',
@@ -186,6 +188,7 @@ export const SHARED_MESSAGES: Record<Locale, SharedMessages> = {
       noData: 'No data',
       none: 'None',
       unknown: 'Unknown',
+      guideLink: 'Guide',
       docsLink: 'CLI & API guide',
       sourceCode: 'Source code',
       themeLabel: 'Theme',

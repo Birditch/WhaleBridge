@@ -9,6 +9,7 @@ export interface HomeMessages {
   navStart: string
   navTrust: string
   navPlatforms: string
+  navGuide: string
   heroBadge: string
   heroTitleA: string
   heroTitleB: string
@@ -56,6 +57,9 @@ export interface HomeMessages {
   kindsFooterMiddle: string
   kindsFooterLink: string
   kindsFooterAfter: string
+  guideTitle: string
+  guideText: string
+  guideLink: string
   trustHeading: string
   trustLead: string
   trustGuaranteeHeading: string
@@ -86,6 +90,7 @@ export const HOME_MESSAGES: Record<Locale, HomeMessages> = {
     navStart: '快速开始',
     navTrust: '安全边界',
     navPlatforms: '支持平台',
+    navGuide: '使用方法',
     heroBadge: 'TLS 1.3 双向认证 · 只出站连接 · 零公网端口',
     heroTitleA: '不开端口，',
     heroTitleB: '安全访问你设备上的任何服务',
@@ -139,6 +144,9 @@ export const HOME_MESSAGES: Record<Locale, HomeMessages> = {
     kindsFooterMiddle: ' 可列出全部内置模板。脚本自动化和 AI 助手请看 ',
     kindsFooterLink: '命令与 API 说明',
     kindsFooterAfter: '。',
+    guideTitle: '接下来怎么用？',
+    guideText: '怎么从另一台设备访问、怎么改谁能访问、怎么更新和卸载，都在使用方法里，一步一步写好了。',
+    guideLink: '看使用方法',
     trustHeading: '清晰坦诚的安全边界',
     trustLead:
       '流量一般经由中继转发；你自己的两台电脑打得通时会直接相连，那时数据不经过中继。鲸桥本身不提供端到端加密。了解每一层的保障与可见性，按需搭配应用层加密。',
@@ -180,6 +188,7 @@ export const HOME_MESSAGES: Record<Locale, HomeMessages> = {
     navStart: 'Quick start',
     navTrust: 'Security',
     navPlatforms: 'Platforms',
+    navGuide: 'Guide',
     heroBadge: 'Mutual TLS 1.3 · Outbound-only · Zero open ports',
     heroTitleA: 'Zero open ports.',
     heroTitleB: 'Reach any service on your devices.',
@@ -237,6 +246,9 @@ export const HOME_MESSAGES: Record<Locale, HomeMessages> = {
     kindsFooterMiddle: ' to list all templates. For scripts and AI assistants, see the ',
     kindsFooterLink: 'CLI & API guide',
     kindsFooterAfter: '.',
+    guideTitle: 'What comes next?',
+    guideText: 'How to reach a service from another device, change who can reach it, update and uninstall: the guide has it all, step by step.',
+    guideLink: 'Read the guide',
     trustHeading: 'Clear, honest security boundaries',
     trustLead:
       'Traffic normally travels through the relay; two of your own computers connect directly when they can reach each other, and then their data does not pass through it. WhaleBridge itself does not provide end-to-end encryption—pair it with app-level encryption when needed.',

@@ -7,8 +7,8 @@ import { fileURLToPath } from 'node:url'
 
 // Another directory may be named, which is how the tests of this check use it.
 const out = process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), '..', 'out')
-const PAGES = ['index.html', 'app.html', 'admin.html', 'link.html', '404.html']
-const NON_ADMIN_PAGES = new Set(['index.html', 'app.html', 'link.html', '404.html'])
+const PAGES = ['index.html', 'guide.html', 'app.html', 'admin.html', 'link.html', '404.html']
+const NON_ADMIN_PAGES = new Set(['index.html', 'guide.html', 'app.html', 'link.html', '404.html'])
 // Operator-only strings that must NEVER ship in chunks loaded by non-admin pages.
 const ADMIN_MARKERS = ['/api/v1/admin', '运营管理台 · 鲸桥', 'Hub Admin Console']
 // The source code, as a link to follow. Avatars come at run time and never stand in a page.
