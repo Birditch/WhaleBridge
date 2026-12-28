@@ -1,7 +1,7 @@
 'use client'
 // What only the browser knows, read without a mismatch: the exported page is
 // built with the fallback, and the real value follows right after hydration.
-import { useSyncExternalStore } from 'react'
+import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { DEFAULT_LOCALE, htmlLang, normalizeLocale, type Locale } from './locale'
 
 const never = () => () => {}
@@ -71,6 +71,30 @@ export const useLocale = (): Locale => useSyncExternalStore(onLocale, readClient
 
 export function currentLocale(): Locale {
   return readClientLocale()
+}
+
+/**
+ * Keeps a link to a place in the page (/guide#update) landing on that place. The page arrives
+ * in the default language and changes to the reader's right after it has loaded, which moves
+ * everything below it: by then the browser has already scrolled to where the place was. Once
+ * the reader's language is on the page, and only if it was not there from the start, this goes
+ * to the place again. Changing the language later moves nothing.
+ */
+export function useLanding(): void {
+  const locale = useLocale()
+  const landed = useRef(false)
+  useEffect(() => {
+    if (landed.current || locale !== readClientLocale()) return
+    landed.current = true
+    if (locale === DEFAULT_LOCALE) return
+    let place: Element | null = null
+    try {
+      place = document.getElementById(decodeURIComponent(location.hash.slice(1)))
+    } catch {
+      // Not a name anything on the page could have.
+    }
+    place?.scrollIntoView({ block: 'start', behavior: 'instant' })
+  }, [locale])
 }
 
 export function setLocale(locale: Locale): void {

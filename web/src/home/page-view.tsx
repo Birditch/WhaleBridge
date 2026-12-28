@@ -4,6 +4,7 @@
 import { useEffect } from 'react'
 import { HOME_MESSAGES } from '@/i18n/home'
 import { useMessages, useSharedI18n } from '@/i18n/use-i18n'
+import { useLanding } from '@/lib/browser'
 import type { Mode } from '@/lib/types'
 import { Brand } from '@/parts/brand'
 import { Footer } from '@/parts/footer'
@@ -44,6 +45,7 @@ export function HomePage() {
   const kinds = KINDS_BY_LOCALE[locale]
   const platforms = PLATFORMS_BY_LOCALE[locale]
   const [g0, g1, [g2a, g2code, g2b], g3, g4] = t.trustGuaranteeItems
+  useLanding()
 
   useEffect(() => {
     document.title = t.docTitle
