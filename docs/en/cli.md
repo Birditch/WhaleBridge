@@ -750,7 +750,7 @@ $ whale relay status --json
 whale update [--check] [--auto on|off]
 ```
 
-Downloads the new version from the hub, verifies the signature and SHA-256, and replaces the program after a preflight check. `--check` only checks. `--auto` turns automatic updates on or off and needs a login first. A program installed by a package manager such as Homebrew, deb, rpm or MSI does not update itself; it only shows the corresponding update command. On Windows, where it is not run by the system service, it does not update by itself: run `whale update`, then run `whale daemon` again.
+Downloads the new version from the hub, verifies the signature and SHA-256, and replaces the program after a preflight check. `--check` only checks. `--auto` turns automatic updates on or off and needs a login first. A program installed by a package manager is not updated by the background service. For one installed with Homebrew, `whale update` itself runs `brew update` and `brew upgrade <formula>` (with the Homebrew that installed this program) and then looks at which version the installed program is: it exits with 0 when that is newer; when Homebrew does not have the new version yet, when Homebrew fails, when the command is run as root (which Homebrew refuses) or when its `brew` command cannot be found, it says why and exits with 1. This is only in the next version, which has not been released; 0.7.0 and earlier only show the command. For one installed by another package manager such as deb, rpm or MSI, it only shows the corresponding update command. `--check` only checks, whichever it is. On Windows, where it is not run by the system service, it does not update by itself: run `whale update`, then run `whale daemon` again.
 
 ### whale uninstall
 

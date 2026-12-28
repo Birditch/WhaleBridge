@@ -2,7 +2,7 @@
 
 > This is a translation of [the Chinese original](../guide.md). Where the two differ, the Chinese text is the reference.
 
-This document goes from installing to uninstalling and applies to `whale` 0.5. All options of every command are in the [command line reference](cli.md). If something goes wrong, see [Troubleshooting](troubleshooting.md).
+This document goes from installing to uninstalling and applies to `whale` 0.7. All options of every command are in the [command line reference](cli.md). If something goes wrong, see [Troubleshooting](troubleshooting.md).
 
 > 0.2.0 is used in a completely different way, and this document does not apply to it. If you come from an old version, read [Migration](migration.md) first.
 
@@ -224,7 +224,7 @@ How to choose:
 | An application that supports WebSocket and can only be given an address | `link` |
 | A website that is meant for everyone | `public` |
 
-**`login` and `public` need the hub's operator to have configured a web domain.** Without one, the `web` and `nas` templates automatically change to `private` and explain why; an explicit `--mode login` or `public` is refused. Whether the official hub will provide a web domain has not been decided. To find out whether your hub has one, see whether `whale status --json` contains `tunnel`.
+**`login` and `public` need the hub's operator to have configured a web domain.** Without one, the `web` and `nas` templates automatically change to `private` and explain why; an explicit `--mode login` or `public` is refused. The official hub has provided a web domain since 2026-12-27; addresses look like `https://<name>-<random>.t.whalebridge.dev`. For a self-hosted hub, see whether `whale status --json` contains `tunnel`.
 
 About `public`:
 
@@ -457,7 +457,10 @@ whale update --check       # only see whether there is one
 whale update --auto off    # turn automatic updates off; on turns them on
 ```
 
-Programs installed with Homebrew, deb, rpm, MSI or Scoop are updated by the package manager. `whale update` only tells you which command to use.
+Programs installed by a package manager are updated by that package manager; the background service does not replace them by itself:
+
+- **Installed with Homebrew**: run `whale update` all the same. When it finds a new version it runs `brew update` and `brew upgrade whalebridge` itself and shows what Homebrew says as it is; once the new program is installed, the background service takes it up when nobody is connected. A new release takes a while to reach Homebrew. Until then the command says “Homebrew 那里还没有 …” (Homebrew does not have … yet): run it again later. This is only in the next version, which has not been released; `whale update` of 0.7.0 and earlier only shows the line “更新请用：brew upgrade whalebridge”, so run `brew update` first and then do as it says.
+- **Installed with deb, rpm, MSI or Scoop**: `whale update` tells you which command to use; do as it says.
 
 Automatic updates and automatic rollback have automated tests. They have not yet been run against a real official release.
 

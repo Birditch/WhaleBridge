@@ -403,7 +403,12 @@ macOS：“系统设置 → 通用 → 日期与时间”里打开自动设置�
 | `whale update` 的提示 | 怎么办 |
 |---|---|
 | 已是最新版本 …。 | 不用做什么 |
-| 这份程序由 … 管理（或由 … 包安装），更新请用：… | 照做，包管理器安装的不会自己更新 |
+| 这份程序由 … 包安装，更新请用系统的包管理器：… | 照做，包管理器安装的不会自己更新 |
+| 这份程序由 Homebrew 管理，更新请用：brew upgrade whalebridge | 0.7.0 和更早的版本。先运行 `brew update`，让 Homebrew 知道有新版本，再运行 `brew upgrade whalebridge`。之后的版本 `whale update` 会自己做这两步 |
+| Homebrew 那里还没有 …，它能给的最新版本就是现在的 … | 新版本发布之后要过一会儿才到 Homebrew，稍后再运行 `whale update` |
+| Homebrew 没有更新成，原因在上面它自己说的话里 | 看上面 Homebrew 的输出，常见的是这个公式被 `brew pin` 固定了，或者网络不通。解决之后再运行 `whale update` |
+| 这份程序是 Homebrew 装的，而 Homebrew 不肯以管理员（root）的身份运行 | 去掉 `sudo`，再运行一次 `whale update` |
+| 这份程序是 Homebrew 装的，但在它的目录里没有找到 brew 命令 | 照提示自己运行 `brew update && brew upgrade whalebridge` |
 | 程序所在的目录不可写，无法自动更新：… | 把程序装到自己能写的目录 |
 | 版本清单没有有效的签名，不予采用 | 自建门户的下载目录没有放签名过的清单，见[运维手册](operations.md)。官方门户上出现请报告 |
 | 这个版本没有适用于本机系统的程序 | 没有发布这种系统和架构 |

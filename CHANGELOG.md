@@ -4,6 +4,14 @@
 
 每一节只写相对上一个发布版本的差别。开发期间引入又修掉的问题不单列。
 
+## [未发布]
+
+0.7.0 之后合进主干、还没有发布的变化。
+
+### 变更
+
+- **Homebrew 装的程序，`whale update` 直接让 Homebrew 来更新。** 以前只显示一句“更新请用：brew upgrade whalebridge”，要人自己再敲一遍，而且刚发布的版本 Homebrew 往往还不知道，照着敲也更新不了。现在它自己运行 `brew update` 和 `brew upgrade whalebridge`，Homebrew 说的话原样显示，装好以后后台服务在空闲时自己换用。成没成看装上去的程序是哪个版本：Homebrew 那里还没有新版本、Homebrew 出错、加了 `sudo`（Homebrew 不肯以 root 运行）时，都说明原因并以 1 结束。`whale update --check` 和 `whale status` 只说明该怎么更新，不动 Homebrew。deb、rpm、MSI 装的照旧只给出命令。见[使用指南](docs/guide.md#更新)。
+
 ## [0.7.0] - 2026-12-27
 
 看得到流量去了哪里、一台电脑出过什么事；管理员查得到一个账号的来龙去脉。`whale login` 从这一版起会把这台电脑的基本情况告诉门户，说什么、不说什么见“变更”第一条。

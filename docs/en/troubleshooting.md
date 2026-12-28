@@ -407,7 +407,12 @@ The program is not notarised by Apple. A file downloaded with a browser may be b
 | Message of `whale update` | What to do |
 |---|---|
 | 已是最新版本 …。 (Already the latest version ….) | Nothing to do |
-| 这份程序由 … 管理（或由 … 包安装），更新请用：… (This program is managed by … (or was installed by the … package); to update use: …) | Do as it says; a program installed by a package manager does not update itself |
+| 这份程序由 … 包安装，更新请用系统的包管理器：… (This program was installed by the … package; to update use the system's package manager: …) | Do as it says; a program installed by a package manager does not update itself |
+| 这份程序由 Homebrew 管理，更新请用：brew upgrade whalebridge (This program is managed by Homebrew; to update use: brew upgrade whalebridge) | 0.7.0 and earlier. Run `brew update` first, so that Homebrew learns of the new version, then `brew upgrade whalebridge`. In later versions `whale update` does both by itself |
+| Homebrew 那里还没有 …，它能给的最新版本就是现在的 … (Homebrew does not have … yet; the newest it can give is the present …) | A new release takes a while to reach Homebrew. Run `whale update` again later |
+| Homebrew 没有更新成，原因在上面它自己说的话里 (Homebrew did not manage to update; the reason is in what it said above) | Read Homebrew's output above. Commonly the formula is held back with `brew pin`, or the network is down. Run `whale update` again afterwards |
+| 这份程序是 Homebrew 装的，而 Homebrew 不肯以管理员（root）的身份运行 (This program was installed with Homebrew, and Homebrew refuses to run as root) | Run `whale update` again without `sudo` |
+| 这份程序是 Homebrew 装的，但在它的目录里没有找到 brew 命令 (This program was installed with Homebrew, but there is no brew command in its directory) | Run `brew update && brew upgrade whalebridge` yourself, as the message says |
 | 程序所在的目录不可写，无法自动更新：… (The directory of the program is not writable, so it cannot be updated automatically: …) | Install the program in a directory you can write to |
 | 版本清单没有有效的签名，不予采用 (The version manifest has no valid signature and is not used) | The download directory of the self-hosted hub does not hold a signed manifest, see the [operations manual](../operations.md) (in Chinese). If it happens at the official hub, please report it |
 | 这个版本没有适用于本机系统的程序 (This version has no program for this machine's system) | Nothing was released for this system and architecture |

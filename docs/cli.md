@@ -688,7 +688,7 @@ $ whale relay status --json
 whale update [--check] [--auto on|off]
 ```
 
-从门户下载新版本，核对签名和 SHA-256，预检后替换。`--check` 只检查。`--auto` 开关自动更新，需要先登录。由 Homebrew、deb、rpm、MSI 等包管理器安装的程序不会自己更新，只提示对应的更新命令。Windows 上不是由系统服务运行时不自动更新：运行 `whale update`，再重新运行 `whale daemon`。
+从门户下载新版本，核对签名和 SHA-256，预检后替换。`--check` 只检查。`--auto` 开关自动更新，需要先登录。由包管理器安装的程序，后台服务不会自己更新。Homebrew 装的，`whale update` 自己运行 `brew update` 和 `brew upgrade <公式>`（用的是装这份程序的那个 Homebrew），再看装上去的程序是哪个版本：变新了以 0 结束；Homebrew 那里还没有新版本、Homebrew 出错、以 root 运行（Homebrew 不肯）或者找不到它的 `brew` 命令，都说明原因并以 1 结束。这一条在未发布的下一个版本里才有，0.7.0 和更早的只提示命令。deb、rpm、MSI 等其他包管理器装的，只提示对应的更新命令。`--check` 对哪一种都只检查。Windows 上不是由系统服务运行时不自动更新：运行 `whale update`，再重新运行 `whale daemon`。
 
 ### whale uninstall
 

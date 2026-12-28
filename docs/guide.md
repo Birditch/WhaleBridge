@@ -1,6 +1,6 @@
 # 使用指南
 
-本文从安装写到卸载，对应 `whale` 0.5。每条命令的全部选项见[命令行参考](cli.md)，出了问题见[故障排查](troubleshooting.md)。
+本文从安装写到卸载，对应 `whale` 0.7。每条命令的全部选项见[命令行参考](cli.md)，出了问题见[故障排查](troubleshooting.md)。
 
 > 0.2.0 的用法完全不同，不适用本文。从旧版本过来，先看[迁移说明](migration.md)。
 
@@ -222,7 +222,7 @@ whale service add orca                      # Orca，见 Orca 模板
 | 某个支持 WebSocket 的应用只能填地址 | `link` |
 | 网站本来就要给所有人看 | `public` |
 
-**`login` 和 `public` 需要门户的运营者配置了网页域名。** 没有配置时，`web`、`nas` 模板会自动改为 `private`，并说明原因；明确写 `--mode login` 或 `public` 会被拒绝。官方门户会不会提供网页域名还没有决定。看 `whale status --json` 里有没有 `tunnel` 就知道你的门户有没有。
+**`login` 和 `public` 需要门户的运营者配置了网页域名。** 没有配置时，`web`、`nas` 模板会自动改为 `private`，并说明原因；明确写 `--mode login` 或 `public` 会被拒绝。官方门户 2026-12-27 起提供网页域名，地址形如 `https://<名字>-<随机串>.t.whalebridge.dev`。自建的门户看 `whale status --json` 里有没有 `tunnel` 就知道有没有。
 
 关于 `public`：
 
@@ -453,7 +453,10 @@ whale update --check       # 只看有没有
 whale update --auto off    # 关闭自动更新，on 打开
 ```
 
-Homebrew、deb、rpm、MSI、Scoop 安装的程序由包管理器更新，`whale update` 只告诉你该用哪条命令。
+包管理器安装的程序由包管理器更新，后台服务不会自己替换它们：
+
+- **Homebrew 装的**：照样运行 `whale update`。它发现有新版本，就自己运行 `brew update` 和 `brew upgrade whalebridge`，Homebrew 说的话原样显示，装好以后后台服务在空闲时自己换用。新版本发布之后要过一会儿才到 Homebrew，这时它会说“Homebrew 那里还没有 …”，稍后再运行一次。这个做法在未发布的下一个版本里才有；0.7.0 和更早的 `whale update` 只显示一句“更新请用：brew upgrade whalebridge”，请先运行 `brew update`，再照它说的做。
+- **deb、rpm、MSI、Scoop 装的**：`whale update` 告诉你该用哪条命令，照做。
 
 自动更新和自动换回有自动化测试，还没有对真实的正式版本运行过。
 
