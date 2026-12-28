@@ -35,7 +35,7 @@
 
 ```sh
 go build -o whale ./cmd/whale
-./whale version          # 应当显示 WhaleBridge 0.7.0
+./whale version          # 应当显示 WhaleBridge 0.7.1
 mkdir -p ~/.local/bin && mv whale ~/.local/bin/whale
 ```
 
@@ -62,7 +62,7 @@ SHA-256 文件和程序来自同一个门户，它只能说明下载完整，不
 curl -fsSL https://raw.githubusercontent.com/Birditch/WhaleBridge/main/install.sh | sh
 ```
 
-加 `-s -- --version v0.7.0` 指定版本。从 0.4.0 起，脚本还会用 `ssh-keygen` 核对发布签名；签名不对就不安装，本机没有合适的 `ssh-keygen` 时会明确说明只核对了 SHA-256。
+加 `-s -- --version v0.7.1` 指定版本。从 0.4.0 起，脚本还会用 `ssh-keygen` 核对发布签名；签名不对就不安装，本机没有合适的 `ssh-keygen` 时会明确说明只核对了 SHA-256。
 
 安装脚本读取的环境变量：
 
@@ -77,8 +77,8 @@ curl -fsSL https://raw.githubusercontent.com/Birditch/WhaleBridge/main/install.s
 从 [Releases](https://github.com/Birditch/WhaleBridge/releases) 下载对应架构的包。适合服务器：后台服务属于整台机器，开机就运行，以没有特权的 `whalebridge` 账户运行。
 
 ```sh
-sudo apt-get install ./whalebridge_0.7.0_amd64.deb        # Debian、Ubuntu
-sudo dnf install ./whalebridge-0.7.0-1.x86_64.rpm         # Fedora、RHEL 系
+sudo apt-get install ./whalebridge_0.7.1_amd64.deb        # Debian、Ubuntu
+sudo dnf install ./whalebridge-0.7.1-1.x86_64.rpm         # Fedora、RHEL 系
 sudo whale --system login
 ```
 
@@ -455,7 +455,7 @@ whale update --auto off    # 关闭自动更新，on 打开
 
 包管理器安装的程序由包管理器更新，后台服务不会自己替换它们：
 
-- **Homebrew 装的**：照样运行 `whale update`。它发现有新版本，就自己运行 `brew update` 和 `brew upgrade whalebridge`，Homebrew 说的话原样显示，装好以后后台服务在空闲时自己换用。新版本发布之后要过一会儿才到 Homebrew，这时它会说“Homebrew 那里还没有 …”，稍后再运行一次。这个做法在未发布的下一个版本里才有；0.7.0 和更早的 `whale update` 只显示一句“更新请用：brew upgrade whalebridge”，请先运行 `brew update`，再照它说的做。
+- **Homebrew 装的**：照样运行 `whale update`。它发现有新版本，就自己运行 `brew update` 和 `brew upgrade whalebridge`，Homebrew 说的话原样显示，装好以后后台服务在空闲时自己换用。新版本发布之后要过一会儿才到 Homebrew，这时它会说“Homebrew 那里还没有 …”，稍后再运行一次。这个做法从 0.7.1 起才有；0.7.0 和更早的 `whale update` 只显示一句“更新请用：brew upgrade whalebridge”，请先运行 `brew update`，再照它说的做。
 - **deb、rpm、MSI、Scoop 装的**：`whale update` 告诉你该用哪条命令，照做。
 
 自动更新和自动换回有自动化测试，还没有对真实的正式版本运行过。

@@ -8,7 +8,7 @@ WhaleBridge is a general-purpose, lightweight, cross-platform secure tunnel. You
 
 You decide who can connect. By default it is only the other devices in your own account. You can open that up: a web page can be opened by you, in any browser, after logging in, and a WebSocket application by whoever has the address. It is open to everyone only if you explicitly say so.
 
-> **The current version is 0.7.0.** Once installed it works with the official hub at [whalebridge.dev](https://whalebridge.dev), where you log in with a GitHub account; you can also [run your own](docs/en/self-hosting.md). What has not been verified in a real environment yet is listed in the [release notes](RELEASE.md#已知限制与尚未验证) (in Chinese). 0.2.0 works in a completely different way; if you come from an old version, read [Migration](docs/en/migration.md) first.
+> **The current version is 0.7.1.** Once installed it works with the official hub at [whalebridge.dev](https://whalebridge.dev), where you log in with a GitHub account; you can also [run your own](docs/en/self-hosting.md). What has not been verified in a real environment yet is listed in the [release notes](RELEASE.md#已知限制与尚未验证) (in Chinese). 0.2.0 works in a completely different way; if you come from an old version, read [Migration](docs/en/migration.md) first.
 
 ## A 60-second example: SSH to your home computer from elsewhere
 
@@ -111,11 +111,11 @@ The full threat model and privacy notes are in [Security model](docs/en/security
 | Install script, macOS and Linux | `curl -fsSL https://raw.githubusercontent.com/Birditch/WhaleBridge/main/install.sh \| sh` | Available, checks the release signature |
 | From the hub, macOS and Linux | `curl -fsSL https://whalebridge.dev/install.sh \| sh` | Available. For a hub of your own, use its address |
 | Homebrew | `brew install birditch/tap/whalebridge` | Available |
-| Debian, Ubuntu package | Download from [Releases](https://github.com/Birditch/WhaleBridge/releases), `sudo apt-get install ./whalebridge_0.7.0_amd64.deb` | Available |
-| Fedora, RHEL family package | Download from Releases, `sudo dnf install ./whalebridge-0.7.0-1.x86_64.rpm` | Available |
+| Debian, Ubuntu package | Download from [Releases](https://github.com/Birditch/WhaleBridge/releases), `sudo apt-get install ./whalebridge_0.7.1_amd64.deb` | Available |
+| Fedora, RHEL family package | Download from Releases, `sudo dnf install ./whalebridge-0.7.1-1.x86_64.rpm` | Available |
 | APT, YUM repositories | [Add the repository and install](docs/en/guide.md#apt-and-yum-repositories) | Available |
 | Windows install script (PowerShell) | `irm https://raw.githubusercontent.com/Birditch/WhaleBridge/main/install.ps1 \| iex` | Experimental |
-| Windows MSI | Download `whalebridge-0.7.0-x64.msi` or `-arm64.msi` from Releases | Experimental: unsigned; only installed on GitHub's Windows machines so far |
+| Windows MSI | Download `whalebridge-0.7.1-x64.msi` or `-arm64.msi` from Releases | Experimental: unsigned; only installed on GitHub's Windows machines so far |
 | Scoop | [Add the bucket and install](docs/en/guide.md#homebrew-scoop) | Experimental |
 | Build from source | `go build -o whale ./cmd/whale` | Available |
 
@@ -171,7 +171,7 @@ Whoever visits a `login`, `link` or `public` service does not need to install an
 
 | Document | Content |
 |---|---|
-| [User guide](docs/en/guide.md) | Installing, logging in, exposing and accessing services, the background service, updating, uninstalling. A short version with commands to copy is the [Guide](https://whalebridge.dev/guide) page of the website (only hubs later than 0.7.0 have this page) |
+| [User guide](docs/en/guide.md) | Installing, logging in, exposing and accessing services, the background service, updating, uninstalling. A short version with commands to copy is the [Guide](https://whalebridge.dev/guide) page of the website (only hubs from 0.7.1 on have this page) |
 | [Command line reference](docs/en/cli.md) | Options, output, exit codes and environment variables of every command |
 | [Troubleshooting](docs/en/troubleshooting.md) | Finding the cause from the symptom |
 | [Migrating from older versions](docs/en/migration.md) | Upgrading from 0.3 or 0.2, and how to go back |

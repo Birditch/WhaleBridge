@@ -222,10 +222,10 @@ whale service list [--all] [--json]
 
 ```console
 $ whale service list --all
-mini（这一台）  在线  whale 0.7.0 darwin/arm64
+mini（这一台）  在线  whale 0.7.1 darwin/arm64
     ssh            tcp   私有，可以访问
     db             tcp   私有，目标没有在运行
-studio  在线  whale 0.7.0 linux/amd64
+studio  在线  whale 0.7.1 linux/amd64
     web            http  登录后访问，可以访问
 ```
 
@@ -422,7 +422,7 @@ whale device info [设备] [--json]
 
 ```console
 $ whale device info
-mini（这一台）  在线  whale 0.7.0 darwin/arm64
+mini（这一台）  在线  whale 0.7.1 darwin/arm64
   ID    d-k4q3p8zexfd5
   登记  2026-12-24
   证书  2027-12-24 到期，到期前自动续期
@@ -498,7 +498,7 @@ whale status [--json]
 
 ```console
 $ whale status
-鲸桥 0.7.0
+鲸桥 0.7.1
   这台设备  mini（账号 alice）
   状态      已连上中继 relay.example.com:24443
   后台服务  运行中（进程 4242），登录后自动启动
@@ -553,7 +553,7 @@ JSON 的主要字段：
 没有登录时：
 
 ```json
-{"version":"0.7.0","enrolled":false,"online":false,"services":[],"agent":{"installed":false,"running":false,"scope":"user"},"autoUpdate":false}
+{"version":"0.7.1","enrolled":false,"online":false,"services":[],"agent":{"installed":false,"running":false,"scope":"user"},"autoUpdate":false}
 ```
 
 ### whale facts
@@ -576,7 +576,7 @@ $ whale facts
   时区        Asia/Shanghai
   时差        UTC+08:00
   语言        zh_CN.UTF-8
-  鲸桥版本    0.7.0
+  鲸桥版本    0.7.1
   安装方式    Homebrew
   服务归谁    你自己的后台服务
   服务由谁管  launchd
@@ -609,7 +609,7 @@ whale doctor -config <文件>
 
 ```console
 $ whale doctor
-✓ 程序：WhaleBridge 0.7.0 darwin arm64 go1.27.5
+✓ 程序：WhaleBridge 0.7.1 darwin arm64 go1.27.5
 ✓ 登录：已登录为 mini，门户 https://bridge.example.com
 ✓ 中继：relay.example.com:24443 可达，接受这台电脑的证书（TCP 18 ms，TLS 41 ms）
 ✓ 服务 ssh：端到端探测通过（中继 → 这台设备 → 127.0.0.1:22，19 ms），私有
@@ -688,7 +688,7 @@ $ whale relay status --json
 whale update [--check] [--auto on|off]
 ```
 
-从门户下载新版本，核对签名和 SHA-256，预检后替换。`--check` 只检查。`--auto` 开关自动更新，需要先登录。由包管理器安装的程序，后台服务不会自己更新。Homebrew 装的，`whale update` 自己运行 `brew update` 和 `brew upgrade <公式>`（用的是装这份程序的那个 Homebrew），再看装上去的程序是哪个版本：变新了以 0 结束；Homebrew 那里还没有新版本、Homebrew 出错、以 root 运行（Homebrew 不肯）或者找不到它的 `brew` 命令，都说明原因并以 1 结束。这一条在未发布的下一个版本里才有，0.7.0 和更早的只提示命令。deb、rpm、MSI 等其他包管理器装的，只提示对应的更新命令。`--check` 对哪一种都只检查。Windows 上不是由系统服务运行时不自动更新：运行 `whale update`，再重新运行 `whale daemon`。
+从门户下载新版本，核对签名和 SHA-256，预检后替换。`--check` 只检查。`--auto` 开关自动更新，需要先登录。由包管理器安装的程序，后台服务不会自己更新。Homebrew 装的，`whale update` 自己运行 `brew update` 和 `brew upgrade <公式>`（用的是装这份程序的那个 Homebrew），再看装上去的程序是哪个版本：变新了以 0 结束；Homebrew 那里还没有新版本、Homebrew 出错、以 root 运行（Homebrew 不肯）或者找不到它的 `brew` 命令，都说明原因并以 1 结束。这一条从 0.7.1 起才有，0.7.0 和更早的只提示命令。deb、rpm、MSI 等其他包管理器装的，只提示对应的更新命令。`--check` 对哪一种都只检查。Windows 上不是由系统服务运行时不自动更新：运行 `whale update`，再重新运行 `whale daemon`。
 
 ### whale uninstall
 
@@ -707,7 +707,7 @@ whale version [--json]
 `-v` 和 `--version` 作用相同。
 
 ```json
-{"arch":"arm64","go":"go1.27.5","os":"darwin","revision":"","version":"0.7.0"}
+{"arch":"arm64","go":"go1.27.5","os":"darwin","revision":"","version":"0.7.1"}
 ```
 
 ## 环境变量

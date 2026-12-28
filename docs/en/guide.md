@@ -37,7 +37,7 @@ You need Go; the minimum version is in `go.mod`. After checking out the source:
 
 ```sh
 go build -o whale ./cmd/whale
-./whale version          # should show WhaleBridge 0.7.0
+./whale version          # should show WhaleBridge 0.7.1
 mkdir -p ~/.local/bin && mv whale ~/.local/bin/whale
 ```
 
@@ -64,7 +64,7 @@ The SHA-256 file and the program come from the same hub. It can only show that t
 curl -fsSL https://raw.githubusercontent.com/Birditch/WhaleBridge/main/install.sh | sh
 ```
 
-Add `-s -- --version v0.7.0` to choose a version. From 0.4.0 on, the script also checks the release signature with `ssh-keygen`. If the signature is wrong it does not install. If the machine has no suitable `ssh-keygen`, it says explicitly that only the SHA-256 was checked.
+Add `-s -- --version v0.7.1` to choose a version. From 0.4.0 on, the script also checks the release signature with `ssh-keygen`. If the signature is wrong it does not install. If the machine has no suitable `ssh-keygen`, it says explicitly that only the SHA-256 was checked.
 
 Environment variables the install script reads:
 
@@ -79,8 +79,8 @@ Environment variables the install script reads:
 Download the package for your architecture from [Releases](https://github.com/Birditch/WhaleBridge/releases). Suited to servers: the background service belongs to the whole machine, runs from boot, and runs as the unprivileged `whalebridge` account.
 
 ```sh
-sudo apt-get install ./whalebridge_0.7.0_amd64.deb        # Debian, Ubuntu
-sudo dnf install ./whalebridge-0.7.0-1.x86_64.rpm         # Fedora, RHEL family
+sudo apt-get install ./whalebridge_0.7.1_amd64.deb        # Debian, Ubuntu
+sudo dnf install ./whalebridge-0.7.1-1.x86_64.rpm         # Fedora, RHEL family
 sudo whale --system login
 ```
 
@@ -459,7 +459,7 @@ whale update --auto off    # turn automatic updates off; on turns them on
 
 Programs installed by a package manager are updated by that package manager; the background service does not replace them by itself:
 
-- **Installed with Homebrew**: run `whale update` all the same. When it finds a new version it runs `brew update` and `brew upgrade whalebridge` itself and shows what Homebrew says as it is; once the new program is installed, the background service takes it up when nobody is connected. A new release takes a while to reach Homebrew. Until then the command says “Homebrew 那里还没有 …” (Homebrew does not have … yet): run it again later. This is only in the next version, which has not been released; `whale update` of 0.7.0 and earlier only shows the line “更新请用：brew upgrade whalebridge”, so run `brew update` first and then do as it says.
+- **Installed with Homebrew**: run `whale update` all the same. When it finds a new version it runs `brew update` and `brew upgrade whalebridge` itself and shows what Homebrew says as it is; once the new program is installed, the background service takes it up when nobody is connected. A new release takes a while to reach Homebrew. Until then the command says “Homebrew 那里还没有 …” (Homebrew does not have … yet): run it again later. This is there from 0.7.1 on; `whale update` of 0.7.0 and earlier only shows the line “更新请用：brew upgrade whalebridge”, so run `brew update` first and then do as it says.
 - **Installed with deb, rpm, MSI or Scoop**: `whale update` tells you which command to use; do as it says.
 
 Automatic updates and automatic rollback have automated tests. They have not yet been run against a real official release.
