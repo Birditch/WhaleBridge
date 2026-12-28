@@ -7,11 +7,11 @@ import { useMessages, useSharedI18n } from '@/i18n/use-i18n'
 import { now } from '@/lib/api'
 import { ms, num, size, time } from '@/lib/format'
 import { expiry, modeOf, presence, protoOf, verdict } from '@/lib/meaning'
-import { toAccount, toTraffic } from '@/lib/routes'
+import { SEEN_TABS, toAccount, toDevice, toTraffic, type SeenTab } from '@/lib/routes'
 import { lately } from '@/lib/traffic'
 import type { Happening, Service } from '@/lib/types'
 import { Events, Machine, Seen } from '@/hub/machine'
-import { Back, Blank, Fact, On, Pending, Stale, Table, Title } from '@/hub/pieces'
+import { Back, Blank, Fact, On, Pending, Stale, Stat, Stats, Table, Tabs, Title } from '@/hub/pieces'
 import { useSlot } from '@/hub/store'
 import { Glance } from '@/hub/traffic'
 import { ALL, eventsOf, TRAFFIC, type Owned } from './data'
@@ -101,7 +101,7 @@ function Services({ of }: { of: Service[] }) {
   )
 }
 
-export function DeviceView({ id, depth, deepen }: Props) {
+export function DeviceView({ id, tab, depth, deepen }: Props & { tab: SeenTab }) {
   const { locale, t } = useMessages(OPERATOR_MESSAGES)
   const { t: shared } = useSharedI18n()
   const all = useSlot<{ devices: Owned[] }>(ALL).data
@@ -122,37 +122,68 @@ export function DeviceView({ id, depth, deepen }: Props) {
       <Title
         sub={
           <>
-            <On tone={p.tone}>{p.label}</On> <Owner of={d.owner} />
+            <On tone={p.tone}>{p.label}</On>
+            <span className="meta">
+              <Owner of={d.owner} />
+            </span>
           </>
         }
       >
         {d.name}
       </Title>
+      <Tabs
+        label={t.seenTabsAria}
+        items={SEEN_TABS.map((k) => ({
+          href: toDevice(id, k),
+          text: t.seenTabs[k],
+          current: k === tab,
+          count: k === 'overview' ? d.services.length : undefined,
+        }))}
+      />
       <Stale paths={[ALL]} />
-      <div className="card pad">
-        <dl className="kv">
-          <Fact k={t.devicesColState} more={p.more}>
-            {p.label}
-          </Fact>
-          {!d.facts && <Fact k={t.devicesColSystem} more={d.version && 'whale ' + d.version}>{d.platform || shared.common.notReported}</Fact>}
-          <Fact k={t.deviceRtt}>{d.rttMs == null ? shared.common.noData : ms(d.rttMs, locale)}</Fact>
-          <Fact k={t.deviceJoined}>{time(d.created)}</Fact>
-          <Seen of={d} />
-          <Fact k={t.deviceCert} more={end.more} tone={end.tone}>
-            {end.value}
-          </Fact>
-          <Fact k={t.deviceId}>
-            <code>{d.id}</code>
-          </Fact>
-        </dl>
-      </div>
-      <Machine of={d} />
-      <Glance base={TRAFFIC} look={lately(id, false)} />
-      <section className="sect">
-        <h2>{t.devicesColServices}</h2>
-        <div className={d.services.length ? 'card' : 'card pad dim'}>{d.services.length ? <Services of={d.services} /> : t.deviceNoServices}</div>
-      </section>
-      <Events path={eventsOf(id)} depth={depth} deepen={deepen} exact />
+      {tab === 'overview' && (
+        <>
+          <Stats>
+            <Stat k={t.devicesColState} more={p.more}>
+              {p.label}
+            </Stat>
+            <Stat k={t.deviceRtt}>{d.rttMs == null ? shared.common.noData : ms(d.rttMs, locale)}</Stat>
+            <Stat k={t.deviceJoined}>{time(d.created)}</Stat>
+            <Stat k={t.deviceCert} more={end.more} tone={end.tone}>
+              {end.value}
+            </Stat>
+          </Stats>
+          <section className="sect">
+            <h2>{t.devicesColServices}</h2>
+            <div className={d.services.length ? 'card' : 'card pad dim'}>
+              {d.services.length ? <Services of={d.services} /> : t.deviceNoServices}
+            </div>
+          </section>
+          <Glance base={TRAFFIC} look={lately(id, false)} />
+        </>
+      )}
+      {tab === 'machine' && (
+        <>
+          <section className="sect">
+            <h2>{t.deviceIdentity}</h2>
+            <div className="card pad">
+              <dl className="kv">
+                {!d.facts && (
+                  <Fact k={t.devicesColSystem} more={d.version && 'whale ' + d.version}>
+                    {d.platform || shared.common.notReported}
+                  </Fact>
+                )}
+                <Seen of={d} />
+                <Fact k={t.deviceId}>
+                  <code>{d.id}</code>
+                </Fact>
+              </dl>
+            </div>
+          </section>
+          <Machine of={d} />
+        </>
+      )}
+      {tab === 'events' && <Events path={eventsOf(id)} depth={depth} deepen={deepen} exact />}
     </div>
   )
 }

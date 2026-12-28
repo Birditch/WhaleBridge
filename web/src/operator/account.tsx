@@ -8,11 +8,11 @@ import { now } from '@/lib/api'
 import { aboutOf } from '@/lib/audit'
 import { limitName, limitValue, LIMITS } from '@/lib/billing'
 import { ago, day, num, size, time } from '@/lib/format'
-import { toAccount, toDevice } from '@/lib/routes'
+import { toAccount, toDevice, USER_TABS, type UserTab } from '@/lib/routes'
 import type { Happening } from '@/lib/types'
 import { Happened, useTold } from '@/hub/machine'
 import { Person } from '@/hub/person'
-import { Back, Blank, Fact, On, Pending, Stale, Table, Title } from '@/hub/pieces'
+import { Back, Blank, Fact, On, Pending, Stale, Stat, Stats, Table, Tabs, Title } from '@/hub/pieces'
 import { useSlot } from '@/hub/store'
 import { Glance } from '@/hub/traffic'
 import { auditActionOf, Subject } from './audit'
@@ -109,7 +109,7 @@ function Timeline({ u, users, devices, depth, deepen }: {
   )
 }
 
-export function AccountView({ id, depth, deepen }: { id: string; depth: number; deepen: (depth: number) => void }) {
+export function AccountView({ id, tab, depth, deepen }: { id: string; tab: UserTab; depth: number; deepen: (depth: number) => void }) {
   const { locale, t } = useMessages(OPERATOR_MESSAGES)
   const { t: insight } = useMessages(INSIGHT_MESSAGES)
   const all = useSlot<Users>(USERS).data
@@ -136,60 +136,83 @@ export function AccountView({ id, depth, deepen }: { id: string; depth: number; 
       >
         {u.login}
       </Title>
+      <Tabs
+        label={t.userTabsAria}
+        items={USER_TABS.map((k) => ({
+          href: toAccount(id, k),
+          text: t.userTabs[k],
+          current: k === tab,
+          count: k === 'devices' ? u.devices : undefined,
+        }))}
+      />
       <Stale paths={[USERS, devicesOf(id)]} />
-      <div className="card pad">
-        <dl className="kv">
-          <Fact k={t.accountPlan}>
-            <PlanOf u={u} plans={all.plans} />
-          </Fact>
-          <Fact k={t.usersColTraffic(all.period)}>
-            <TrafficCell u={u} />
-          </Fact>
-          <Fact k={t.usersColResources} more={t.usersKeysCount(num(u.keys, locale))}>
-            {t.usersResources(num(u.devices, locale), num(u.services, locale))}
-          </Fact>
-          <Fact k={t.usersColActivity} more={t.usersFirstLogin(day(u.created))}>
-            {ago(u.seen, now(), locale)}
-          </Fact>
-          {u.note && <Fact k={t.adjustNote}>{u.note}</Fact>}
-        </dl>
-      </div>
-      <Glance base={TRAFFIC} look={{ span: 'hour', user: id }} />
-      <section className="sect">
-        <h2>{t.accountDevices}</h2>
-        {!devices ? <Pending path={devicesOf(id)} /> : <div className={devices.length ? 'card' : 'card pad dim'}>{devices.length ? <DeviceTable of={devices} owned /> : t.accountNoDevices}</div>}
-      </section>
-      <Timeline u={u} users={all.users} devices={devices ?? []} depth={depth} deepen={deepen} />
-      <section className="sect">
-        <h2>{t.accountLimits}</h2>
-        <div className="card pad">
-          <dl className="kv">
-            {LIMITS.map((k) => (
-              <Fact key={k} k={limitName(k, locale)} more={u.own?.[k] !== undefined && t.accountOwn}>
-                {limitValue(k, u.limits[k], locale)}
-              </Fact>
-            ))}
-          </dl>
-        </div>
-      </section>
-      <section className="sect">
-        <h2>{insight.person}</h2>
-        <Person of={u} />
-      </section>
-      <section className="sect">
-        <h2>{t.export}</h2>
-        <div className="card rows">
-          <div className="line">
-            <div>
-              <p>{t.exportHas}</p>
-              <p>{t.exportHasNot}</p>
+      {tab === 'overview' && (
+        <>
+          <Stats>
+            <Stat k={t.accountPlan}>
+              <PlanOf u={u} plans={all.plans} />
+            </Stat>
+            <Stat k={t.usersColTraffic(all.period)}>
+              <TrafficCell u={u} />
+            </Stat>
+            <Stat k={t.usersColResources} more={t.usersKeysCount(num(u.keys, locale))}>
+              {t.usersResources(num(u.devices, locale), num(u.services, locale))}
+            </Stat>
+            <Stat k={t.usersColActivity} more={t.usersFirstLogin(day(u.created))}>
+              {ago(u.seen, now(), locale)}
+            </Stat>
+          </Stats>
+          {u.note && <p className="lead dim">{t.usersNote(u.note)}</p>}
+          <Glance base={TRAFFIC} look={{ span: 'hour', user: id }} />
+        </>
+      )}
+      {tab === 'devices' && (
+        <section className="sect">
+          <h2>{t.accountDevices}</h2>
+          {!devices ? (
+            <Pending path={devicesOf(id)} />
+          ) : (
+            <div className={devices.length ? 'card' : 'card pad dim'}>
+              {devices.length ? <DeviceTable of={devices} owned /> : t.accountNoDevices}
             </div>
-            <a className="btn" href={exportOf(id)} download>
-              {t.exportBtn}
-            </a>
-          </div>
-        </div>
-      </section>
+          )}
+        </section>
+      )}
+      {tab === 'events' && <Timeline u={u} users={all.users} devices={devices ?? []} depth={depth} deepen={deepen} />}
+      {tab === 'more' && (
+        <>
+          <section className="sect">
+            <h2>{t.accountLimits}</h2>
+            <div className="card pad">
+              <dl className="kv">
+                {LIMITS.map((k) => (
+                  <Fact key={k} k={limitName(k, locale)} more={u.own?.[k] !== undefined && t.accountOwn}>
+                    {limitValue(k, u.limits[k], locale)}
+                  </Fact>
+                ))}
+              </dl>
+            </div>
+          </section>
+          <section className="sect">
+            <h2>{insight.person}</h2>
+            <Person of={u} />
+          </section>
+          <section className="sect">
+            <h2>{t.export}</h2>
+            <div className="card rows">
+              <div className="line">
+                <div>
+                  <p>{t.exportHas}</p>
+                  <p>{t.exportHasNot}</p>
+                </div>
+                <a className="btn" href={exportOf(id)} download>
+                  {t.exportBtn}
+                </a>
+              </div>
+            </div>
+          </section>
+        </>
+      )}
     </div>
   )
 }

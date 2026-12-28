@@ -95,13 +95,13 @@ export function Operator() {
           {route.view === 'users' ? (
             <UsersView />
           ) : route.view === 'user' ? (
-            <AccountView key={route.id} id={route.id} depth={told} deepen={setTold} />
+            <AccountView key={route.id} id={route.id} tab={route.tab} depth={told} deepen={setTold} />
           ) : route.view === 'orders' ? (
             <OrdersView depth={sold} deepen={setSold} />
           ) : route.view === 'devices' ? (
             <DevicesView />
           ) : route.view === 'device' ? (
-            <DeviceView key={route.id} id={route.id} depth={told} deepen={setTold} />
+            <DeviceView key={route.id} id={route.id} tab={route.tab} depth={told} deepen={setTold} />
           ) : route.view === 'audit' ? (
             <AuditView depth={depth} deepen={setDepth} />
           ) : route.view === 'traffic' ? (
