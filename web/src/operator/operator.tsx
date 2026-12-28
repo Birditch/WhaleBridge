@@ -16,7 +16,8 @@ import { AccountView } from './account'
 import { ALL, AUDIT, devicesOf, eventsOf, ORDERS, OVERVIEW, timelineOf, TRAFFIC, USERS, type Owned, type Users } from './data'
 import { DeviceView } from './device'
 import { OrdersView } from './orders'
-import { AuditView, DevicesView, OverviewView, UsersView } from './views'
+import { OverviewView } from './overview'
+import { AuditView, DevicesView, UsersView } from './views'
 
 type Tab = Exclude<OperatorRoute['view'], 'user' | 'device'>
 
@@ -46,7 +47,7 @@ export function Operator() {
   const needs = ((): string[] => {
     switch (route.view) {
       case 'overview':
-        return [OVERVIEW]
+        return [OVERVIEW, USERS, AUDIT + FEW, trafficPath(TRAFFIC, { span: 'hour' })]
       case 'users':
         return [USERS]
       case 'orders':

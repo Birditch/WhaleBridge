@@ -66,4 +66,15 @@ export interface Sale extends Order {
   trade: string
 }
 
+/** One line of the audit log. */
+export interface Audited {
+  action: string
+  user: number
+  subject: string
+  /** What the subject was called then. Empty in older records, and where the subject is a name itself. */
+  name: string
+  origin: string
+  at: string
+}
+
 export const toUser = (u: User): string => USERS + '/' + encodeURIComponent(u.id)

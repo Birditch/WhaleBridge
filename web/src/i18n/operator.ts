@@ -13,10 +13,6 @@ export interface OperatorMessages {
   tabs: { overview: string; traffic: string; users: string; orders: string; devices: string; audit: string }
   gateTitle: string
   gateBody: string
-  overviewSub: (since: string) => string
-  kpiOnlineDevices: string
-  kpiReachableServices: string
-  kpiReachableSub: (online: string, known: string) => string
   kpiActiveStreams: string
   kpiActiveStreamsSub: (waiting: string) => string
   kpiSlotCapacity: string
@@ -26,7 +22,6 @@ export interface OperatorMessages {
   factTotalStreams: string
   factToDevices: string
   factFromDevices: string
-  factWaiting: string
   factQueueTimeouts: string
   factMeanSetup: string
   factConnectedServices: string
@@ -194,6 +189,41 @@ export interface OperatorMessages {
   deviceNoServices: string
   serviceColWho: string
   serviceColMoved: string
+  statAccounts: string
+  statAccountsValue: (n: string) => string
+  statAccountsSub: (active: string, disabled: number) => string
+  statDevices: string
+  statDevicesValue: (online: string) => string
+  statDevicesSub: (total: string, ready: string) => string
+  statTrafficMore: string
+  statTodo: string
+  statTodoNone: string
+  statTodoNoneSub: string
+  statTodoCount: (n: string) => string
+  statTodoSub: string
+  todoRelay: string
+  todoQuota: string
+  todoLapsed: string
+  todoSlots: (percent: number) => string
+  todoWaiting: (n: number) => string
+  todoMore: (n: string) => string
+  topTitle: (period: string) => string
+  topNone: string
+  topAll: string
+  recentTitle: string
+  recentNone: string
+  recentAll: string
+  recentBy: string
+  partNow: string
+  runtimeLead: (since: string) => string
+  userTabsAria: string
+  userTabs: { overview: string; devices: string; events: string; more: string }
+  seenTabsAria: string
+  seenTabs: { overview: string; machine: string; events: string }
+  deviceIdentity: string
+  sortAria: string
+  sortUsers: { seen: string; traffic: string; devices: string; created: string; name: string }
+  sortDevices: { online: string; name: string; owner: string; seen: string }
   auditSub: (shown: string, total: string) => string
   auditColAction: string
   auditColUser: string
@@ -214,13 +244,9 @@ export const OPERATOR_MESSAGES: Record<Locale, OperatorMessages> = {
     notAllowedDocTitle: '无权访问',
     bannerNote: '当前处于管理员视图，操作会影响全站用户。管理员不可查看用户服务的对外访问地址。',
     navAria: '管理后台导航',
-    tabs: { overview: '运行概览', traffic: '流量', users: '用户管理', orders: '订单', devices: '全部设备', audit: '审计日志' },
+    tabs: { overview: '概览', traffic: '流量', users: '用户管理', orders: '订单', devices: '全部设备', audit: '审计日志' },
     gateTitle: '无权访问管理后台',
     gateBody: '当前账号没有管理员权限。请返回个人控制台管理你自己的设备与服务。',
-    overviewSub: (since) => `统计周期自 ${since} 起，仅展示服务运行与转发指标。`,
-    kpiOnlineDevices: '在线设备',
-    kpiReachableServices: '可访问服务',
-    kpiReachableSub: (online, known) => `已连上 ${online} / 共 ${known}`,
     kpiActiveStreams: '进行中的连接',
     kpiActiveStreamsSub: (waiting) => `当前排队 ${waiting}`,
     kpiSlotCapacity: '设备通道占用',
@@ -230,7 +256,6 @@ export const OPERATOR_MESSAGES: Record<Locale, OperatorMessages> = {
     factTotalStreams: '累计连接',
     factToDevices: '发往设备',
     factFromDevices: '来自设备',
-    factWaiting: '排队请求',
     factQueueTimeouts: '排队超时',
     factMeanSetup: '平均建立耗时',
     factConnectedServices: '已连接服务',
@@ -410,6 +435,41 @@ export const OPERATOR_MESSAGES: Record<Locale, OperatorMessages> = {
     deviceNoServices: '这台设备没有服务。',
     serviceColWho: '谁能访问',
     serviceColMoved: '流量',
+    statAccounts: '账号',
+    statAccountsValue: (n) => `${n} 个`,
+    statAccountsSub: (active, disabled) => `这个月 ${active} 个有流量` + (disabled ? `，${disabled} 个已停用` : ''),
+    statDevices: '设备',
+    statDevicesValue: (online) => `${online} 台在线`,
+    statDevicesSub: (total, ready) => `共 ${total} 台，${ready} 个服务可以访问`,
+    statTrafficMore: '看流量明细',
+    statTodo: '需要处理',
+    statTodoNone: '没有',
+    statTodoNoneSub: '额度、套餐和设备通道都正常',
+    statTodoCount: (n) => `${n} 项`,
+    statTodoSub: '列在下面',
+    todoRelay: '中继',
+    todoQuota: '这个月的流量用完了，也没有流量包',
+    todoLapsed: '套餐已经失效',
+    todoSlots: (percent) => `设备通道用了 ${percent}%`,
+    todoWaiting: (n) => `有 ${n} 个连接在排队`,
+    todoMore: (n) => `另外还有 ${n} 项没有列出。`,
+    topTitle: (period) => `${period} 用得最多的账号`,
+    topNone: '这个月还没有流量。',
+    topAll: '看全部用户',
+    recentTitle: '最近的操作',
+    recentNone: '还没有记录。',
+    recentAll: '看审计日志',
+    recentBy: '操作人',
+    partNow: '现在的负载',
+    runtimeLead: (since) => `下面的数字从门户这次启动（${since}）算起，重启之后重新计。`,
+    userTabsAria: '这个账号的各页',
+    userTabs: { overview: '概览', devices: '设备', events: '记录', more: '额度与资料' },
+    seenTabsAria: '这台设备的各页',
+    seenTabs: { overview: '概览', machine: '这台电脑', events: '记录' },
+    deviceIdentity: '登记与连接',
+    sortAria: '排序',
+    sortUsers: { seen: '最近活跃的在前', traffic: '流量多的在前', devices: '设备多的在前', created: '新加入的在前', name: '按用户名' },
+    sortDevices: { online: '在线的在前', name: '按设备名', owner: '按所属用户', seen: '最近连接的在前' },
     auditSub: (shown, total) =>
       (shown === total ? `最近 ${total} 条记录` : `筛选出 ${shown} / 最近 ${total} 条记录`) + '，保留 180 天。',
     auditColAction: '操作',
@@ -470,10 +530,6 @@ export const OPERATOR_MESSAGES: Record<Locale, OperatorMessages> = {
     tabs: { overview: 'Overview', traffic: 'Traffic', users: 'Users', orders: 'Orders', devices: 'Devices', audit: 'Audit' },
     gateTitle: 'Administrator access required',
     gateBody: 'Your account does not have administrator privileges. Return to your personal console to manage your devices and services.',
-    overviewSub: (since) => `Counters since ${since}. Operational relay telemetry only.`,
-    kpiOnlineDevices: 'Online devices',
-    kpiReachableServices: 'Reachable services',
-    kpiReachableSub: (online, known) => `${online} connected / ${known} known`,
     kpiActiveStreams: 'Active streams',
     kpiActiveStreamsSub: (waiting) => `${waiting} queued`,
     kpiSlotCapacity: 'Slot capacity',
@@ -483,7 +539,6 @@ export const OPERATOR_MESSAGES: Record<Locale, OperatorMessages> = {
     factTotalStreams: 'Total streams',
     factToDevices: 'Sent to devices',
     factFromDevices: 'From devices',
-    factWaiting: 'Queued requests',
     factQueueTimeouts: 'Queue timeouts',
     factMeanSetup: 'Mean setup latency',
     factConnectedServices: 'Connected services',
@@ -665,6 +720,41 @@ export const OPERATOR_MESSAGES: Record<Locale, OperatorMessages> = {
     deviceNoServices: 'This device has no services.',
     serviceColWho: 'Who can access',
     serviceColMoved: 'Traffic',
+    statAccounts: 'Accounts',
+    statAccountsValue: (n) => n,
+    statAccountsSub: (active, disabled) => `${active} moved traffic this month` + (disabled ? `, ${disabled} disabled` : ''),
+    statDevices: 'Devices',
+    statDevicesValue: (online) => `${online} online`,
+    statDevicesSub: (total, ready) => `${total} in all, ${ready} services reachable`,
+    statTrafficMore: 'Traffic in detail',
+    statTodo: 'Needs attention',
+    statTodoNone: 'Nothing',
+    statTodoNoneSub: 'Quotas, plans and device channels are fine',
+    statTodoCount: (n) => (n === '1' ? '1 item' : `${n} items`),
+    statTodoSub: 'Listed below',
+    todoRelay: 'Relay',
+    todoQuota: 'Month used up, no traffic pack left',
+    todoLapsed: 'Plan no longer applies',
+    todoSlots: (percent) => `${percent}% of device channels in use`,
+    todoWaiting: (n) => (n === 1 ? '1 connection is waiting' : `${n} connections are waiting`),
+    todoMore: (n) => `${n} more not listed.`,
+    topTitle: (period) => `Heaviest accounts in ${period}`,
+    topNone: 'No traffic yet this month.',
+    topAll: 'All users',
+    recentTitle: 'Latest operations',
+    recentNone: 'Nothing recorded yet.',
+    recentAll: 'Audit log',
+    recentBy: 'By',
+    partNow: 'Load right now',
+    runtimeLead: (since) => `The numbers below count from this start of the hub (${since}) and begin again after a restart.`,
+    userTabsAria: 'Pages of this account',
+    userTabs: { overview: 'Overview', devices: 'Devices', events: 'Records', more: 'Limits & details' },
+    seenTabsAria: 'Pages of this device',
+    seenTabs: { overview: 'Overview', machine: 'This computer', events: 'Records' },
+    deviceIdentity: 'Enrolment and connection',
+    sortAria: 'Sort by',
+    sortUsers: { seen: 'Latest activity first', traffic: 'Most traffic first', devices: 'Most devices first', created: 'Newest first', name: 'By login' },
+    sortDevices: { online: 'Online first', name: 'By device name', owner: 'By owner', seen: 'Latest connection first' },
     auditSub: (shown, total) =>
       (shown === total ? `Latest ${total} entries` : `Showing ${shown} of ${total} entries`) + '. Retained for 180 days.',
     auditColAction: 'Action',

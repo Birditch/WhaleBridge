@@ -1,46 +1,22 @@
 'use client'
-// Hub Administrator views: operational relay overview (zero host OS/Go/RAM/CPU/FD internals),
-// searchable & filterable users, devices, and audit log.
-import { useMemo, useState, type ReactNode } from 'react'
+// Hub Administrator lists: searchable & filterable users, devices, and audit log.
+import { useMemo, useState } from 'react'
 import { OPERATOR_MESSAGES } from '@/i18n/operator'
 import { useMessages, useSharedI18n } from '@/i18n/use-i18n'
 import { now } from '@/lib/api'
+import { byPresence, spent } from '@/lib/attention'
 import { aboutOf } from '@/lib/audit'
 import { currentLocale } from '@/lib/browser'
-import { ago, day, ms, num, size, time } from '@/lib/format'
+import { ago, day, num, size, stamp, time } from '@/lib/format'
 import { limitName, limitValue, LIMITS } from '@/lib/billing'
 import { presence } from '@/lib/meaning'
 import { toAccount, toDevice } from '@/lib/routes'
-import { Blank, Fact, LoadMore, On, Pending, Points, Stale, Table, Title } from '@/hub/pieces'
+import { Blank, LoadMore, On, Pending, Points, Stale, Table, Title } from '@/hub/pieces'
 import { ask, call, done, useMe, useSlot } from '@/hub/store'
+import { SearchIcon } from '@/parts/icons'
 import { adjust, givePack } from './adjust'
 import { auditActionOf, Subject } from './audit'
-import { ALL, AUDIT, OVERVIEW, toUser, USERS, type Owned, type User, type Users } from './data'
-import { Lookup } from './lookup'
-
-interface Overview {
-  since: string
-  devices: number
-  routes: number
-  routesOnline: number
-  routesReady: number
-  rttSecondsMean: number
-  streamsActive: number
-  streamsTotal: number
-  bytesUp: number
-  bytesDown: number
-  slots: number
-  limit: number
-  waiting: number
-  queueTimeoutsTotal: number
-  setupsTotal: number
-  setupSecondsTotal: number
-  anomaliesTotal: number
-  reconnectsTotal: number
-  failoversTotal: number
-  handshakesTotal: number
-  handshakesResumed: number
-}
+import { ALL, AUDIT, toUser, USERS, type Audited, type Owned, type User, type Users } from './data'
 
 export const Waiting = ({ title, path }: { title: string; path: string }) => (
   <>
@@ -49,141 +25,59 @@ export const Waiting = ({ title, path }: { title: string; path: string }) => (
   </>
 )
 
-const Part = ({ title, children }: { title: string; children: ReactNode }) => (
-  <section className="sect">
-    <h2>{title}</h2>
-    <div className="card pad">
-      <dl className="kv">{children}</dl>
-    </div>
-  </section>
-)
+/** A way to put a list in order, and what it is called. */
+export interface Sorting<K extends string> {
+  label: string
+  value: K
+  options: [id: K, label: string][]
+  on: (id: K) => void
+}
 
-export function FilterBar({
+/** What a list can be narrowed by: something typed, one of a few kinds, and the order it comes in. */
+export function FilterBar<K extends string = string>({
   query,
   onQuery,
   placeholder,
   filters,
   active,
   onFilter,
+  sort,
 }: {
   query: string
   onQuery: (v: string) => void
   placeholder: string
-  filters: [id: string, label: string][]
+  filters: [id: string, label: string, count?: number][]
   active: string
   onFilter: (id: string) => void
+  sort?: Sorting<K>
 }) {
+  const { locale } = useMessages(OPERATOR_MESSAGES)
   return (
     <div className="toolbar">
-      <input
-        type="search"
-        className="search-input"
-        value={query}
-        onChange={(e) => onQuery(e.target.value)}
-        placeholder={placeholder}
-        aria-label={placeholder}
-      />
-      <div className="filter-pills" role="group">
-        {filters.map(([id, label]) => (
-          <button
-            key={id}
-            type="button"
-            className="filter-pill"
-            aria-pressed={active === id}
-            onClick={() => onFilter(id)}
-          >
-            {label}
-          </button>
-        ))}
+      <label className="search">
+        <SearchIcon />
+        <input type="search" value={query} onChange={(e) => onQuery(e.target.value)} placeholder={placeholder} aria-label={placeholder} />
+      </label>
+      <div className="tools">
+        <div className="filter-pills" role="group">
+          {filters.map(([id, label, count]) => (
+            <button key={id} type="button" className="filter-pill" aria-pressed={active === id} onClick={() => onFilter(id)}>
+              {label}
+              {count !== undefined && <span className="count">{num(count, locale)}</span>}
+            </button>
+          ))}
+        </div>
+        {sort && (
+          <select aria-label={sort.label} value={sort.value} onChange={(e) => sort.on(e.target.value as K)}>
+            {sort.options.map(([id, label]) => (
+              <option key={id} value={id}>
+                {label}
+              </option>
+            ))}
+          </select>
+        )}
       </div>
     </div>
-  )
-}
-
-export function OverviewView() {
-  const { locale, t } = useMessages(OPERATOR_MESSAGES)
-  const { t: shared } = useSharedI18n()
-  const v = useSlot<Overview>(OVERVIEW).data
-  if (!v) return <Waiting title={t.tabs.overview} path={OVERVIEW} />
-
-  const slotRatio = v.limit > 0 ? Math.min(100, Math.round((v.slots / v.limit) * 100)) : 0
-  return (
-    <>
-      <Title sub={t.overviewSub(time(v.since))}>{t.tabs.overview}</Title>
-      <Stale paths={[OVERVIEW]} />
-      <Lookup />
-
-      <dl className="kpi-grid">
-        <div className="card kpi-card">
-          <dt>{t.kpiOnlineDevices}</dt>
-          <dd>{num(v.devices, locale)}</dd>
-        </div>
-        <div className="card kpi-card">
-          <dt>{t.kpiReachableServices}</dt>
-          <dd>
-            {num(v.routesReady, locale)}
-            <small>{t.kpiReachableSub(num(v.routesOnline, locale), num(v.routes, locale))}</small>
-          </dd>
-        </div>
-        <div className="card kpi-card">
-          <dt>{t.kpiActiveStreams}</dt>
-          <dd>
-            {num(v.streamsActive, locale)}
-            <small>{t.kpiActiveStreamsSub(num(v.waiting, locale))}</small>
-          </dd>
-        </div>
-        <div className="card kpi-card">
-          <dt>{t.kpiSlotCapacity}</dt>
-          <dd>
-            {`${num(v.slots, locale)} / ${num(v.limit, locale)}`}
-            {v.limit > 0 && (
-              <meter
-                min={0}
-                max={v.limit}
-                low={v.limit * 0.75}
-                high={v.limit * 0.9}
-                optimum={0}
-                value={Math.min(v.slots, v.limit)}
-                aria-label={t.kpiSlotAria}
-              />
-            )}
-            <small>{`${slotRatio}%`}</small>
-          </dd>
-        </div>
-      </dl>
-
-      <Part title={t.partTraffic}>
-        <Fact k={t.factTotalStreams}>{num(v.streamsTotal, locale)}</Fact>
-        <Fact k={t.factToDevices}>{size(v.bytesUp)}</Fact>
-        <Fact k={t.factFromDevices}>{size(v.bytesDown)}</Fact>
-        <Fact k={t.factWaiting} tone={v.waiting > 0 ? 'warn' : undefined}>
-          {num(v.waiting, locale)}
-        </Fact>
-        <Fact k={t.factQueueTimeouts} tone={v.queueTimeoutsTotal > 0 ? 'warn' : undefined}>
-          {num(v.queueTimeoutsTotal, locale)}
-        </Fact>
-        <Fact k={t.factMeanSetup}>
-          {v.setupsTotal ? ms((v.setupSecondsTotal / v.setupsTotal) * 1000, locale) : shared.common.noData}
-        </Fact>
-      </Part>
-
-      <Part title={t.partStability}>
-        <Fact k={t.factConnectedServices} more={t.factConnectedServicesMore}>
-          {`${num(v.routesOnline, locale)} / ${num(v.routes, locale)}`}
-        </Fact>
-        <Fact k={t.factMeanRtt}>
-          {v.rttSecondsMean ? ms(v.rttSecondsMean * 1000, locale) : shared.common.noData}
-        </Fact>
-        <Fact k={t.factAnomalies} more={t.factAnomaliesMore} tone={v.anomaliesTotal > 0 ? 'warn' : undefined}>
-          {num(v.anomaliesTotal, locale)}
-        </Fact>
-        <Fact k={t.factReconnects}>{num(v.reconnectsTotal, locale)}</Fact>
-        <Fact k={t.factFailovers}>{num(v.failoversTotal, locale)}</Fact>
-        <Fact k={t.factTlsHandshakes} more={t.factTlsResumed(num(v.handshakesResumed, locale))}>
-          {num(v.handshakesTotal, locale)}
-        </Fact>
-      </Part>
-    </>
   )
 }
 
@@ -213,9 +107,6 @@ export function toggle(u: User) {
     })
   }
 }
-
-/** Whether an account has used up its month and has no pack to go on with. */
-const over = (u: User) => u.limits.quota > 0 && u.bytes >= u.limits.quota && !u.spare
 
 /** The plan of an account and until when, or that it ran out. */
 export function PlanOf({ u, plans }: { u: User; plans: Users['plans'] }) {
@@ -252,7 +143,7 @@ export function TrafficCell({ u }: { u: User }) {
   return (
     <>
       {size(u.bytes)}
-      {over(u) ? (
+      {spent(u) ? (
         <On tone="err">{t.usersQuotaExhausted}</On>
       ) : (
         <small>{!quota ? t.usersQuotaNone : u.bytes >= quota ? t.usersOnPacks(size(quota)) : t.usersQuotaLimit(size(quota))}</small>
@@ -262,16 +153,17 @@ export function TrafficCell({ u }: { u: User }) {
   )
 }
 
-/** What an administrator can do to an account. */
-export function Acts({ u, all }: { u: User; all: Users }) {
+/** What an administrator can do to an account. In a row of a list the buttons are small. */
+export function Acts({ u, all, small }: { u: User; all: Users; small?: boolean }) {
   const { t } = useMessages(OPERATOR_MESSAGES)
   const me = useMe()
+  const sm = small ? 'sm' : undefined
   return (
     <>
-      <button type="button" aria-label={t.usersAdjustAria(u.login)} onClick={() => adjust(u, all)}>
+      <button type="button" className={sm} aria-label={t.usersAdjustAria(u.login)} onClick={() => adjust(u, all)}>
         {t.usersAdjustBtn}
       </button>
-      <button type="button" aria-label={t.usersPacksAria(u.login)} onClick={() => givePack(u)}>
+      <button type="button" className={sm} aria-label={t.usersPacksAria(u.login)} onClick={() => givePack(u)}>
         {t.usersPacksBtn}
       </button>
       {u.id === me.id ? (
@@ -279,7 +171,7 @@ export function Acts({ u, all }: { u: User; all: Users }) {
       ) : (
         <button
           type="button"
-          className={u.disabled ? undefined : 'risky'}
+          className={[sm, !u.disabled && 'risky'].filter(Boolean).join(' ') || undefined}
           aria-label={u.disabled ? t.usersEnableAria(u.login) : t.usersDisableAria(u.login)}
           onClick={() => toggle(u)}
         >
@@ -290,31 +182,45 @@ export function Acts({ u, all }: { u: User; all: Users }) {
   )
 }
 
+const USER_ORDER = {
+  seen: (a: User, b: User) => stamp(b.seen) - stamp(a.seen),
+  traffic: (a: User, b: User) => b.bytes - a.bytes,
+  devices: (a: User, b: User) => b.devices - a.devices || b.services - a.services,
+  created: (a: User, b: User) => stamp(b.created) - stamp(a.created),
+  name: () => 0,
+}
+type UserOrder = keyof typeof USER_ORDER
+const USER_ORDERS = Object.keys(USER_ORDER) as UserOrder[]
+
 export function UsersView() {
   const { locale, t } = useMessages(OPERATOR_MESSAGES)
   const j = useSlot<Users>(USERS).data
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState('all')
+  const [order, setOrder] = useState<UserOrder>('seen')
 
   const filtered = useMemo(() => {
     if (!j) return []
     const q = query.trim().toLowerCase()
-    return j.users.filter((u) => {
-      if (filter === 'active' && u.disabled) return false
-      if (filter === 'disabled' && !u.disabled) return false
-      if (filter === 'quota' && !over(u)) return false
-      if (!q) return true
-      return [u.login, u.name, u.note, String(u.id)].some((x) => x.toLowerCase().includes(q))
-    })
-  }, [j, query, filter])
+    return j.users
+      .filter((u) => {
+        if (filter === 'active' && u.disabled) return false
+        if (filter === 'disabled' && !u.disabled) return false
+        if (filter === 'quota' && !spent(u)) return false
+        if (!q) return true
+        return [u.login, u.name, u.note, String(u.id)].some((x) => x.toLowerCase().includes(q))
+      })
+      .sort((a, b) => USER_ORDER[order](a, b) || a.login.localeCompare(b.login))
+  }, [j, query, filter, order])
 
   if (!j) return <Waiting title={t.tabs.users} path={USERS} />
 
-  const filters: [string, string][] = [
-    ['all', t.filterAll],
-    ['active', t.filterActive],
-    ['disabled', t.filterDisabled],
-    ...(j.users.some((u) => u.limits.quota > 0) ? ([['quota', t.filterOverQuota]] as [string, string][]) : []),
+  const off = j.users.filter((u) => u.disabled).length
+  const filters: [string, string, number][] = [
+    ['all', t.filterAll, j.users.length],
+    ['active', t.filterActive, j.users.length - off],
+    ['disabled', t.filterDisabled, off],
+    ...(j.users.some((u) => u.limits.quota > 0) ? ([['quota', t.filterOverQuota, j.users.filter(spent).length]] as [string, string, number][]) : []),
   ]
 
   return (
@@ -328,6 +234,7 @@ export function UsersView() {
         filters={filters}
         active={filter}
         onFilter={setFilter}
+        sort={{ label: t.sortAria, value: order, options: USER_ORDERS.map((k) => [k, t.sortUsers[k]]), on: setOrder }}
       />
       {filtered.length ? (
         <div className="card">
@@ -362,8 +269,8 @@ export function UsersView() {
                   {ago(u.seen, now(), locale)}
                   <small>{t.usersFirstLogin(day(u.created))}</small>
                 </>,
-                <div key="acts" className="acts">
-                  <Acts u={u} all={j} />
+                <div key="acts" className="acts tight">
+                  <Acts u={u} all={j} small />
                 </div>,
               ],
             }))}
@@ -426,31 +333,48 @@ export function DeviceTable({ of, owned = false }: { of: Owned[]; owned?: boolea
   )
 }
 
+/** When a device was last there: since when it is connected, or when it was last seen. */
+const latest = (d: Owned): number => Math.max(stamp(d.since), stamp(d.seen))
+
+const DEVICE_ORDER = {
+  online: byPresence,
+  name: () => 0,
+  owner: (a: Owned, b: Owned) => a.owner.login.localeCompare(b.owner.login),
+  seen: (a: Owned, b: Owned) => latest(b) - latest(a),
+}
+type DeviceOrder = keyof typeof DEVICE_ORDER
+const DEVICE_ORDERS = Object.keys(DEVICE_ORDER) as DeviceOrder[]
+
 export function DevicesView() {
   const { locale, t } = useMessages(OPERATOR_MESSAGES)
   const devices = useSlot<{ devices: Owned[] }>(ALL).data?.devices
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState('all')
+  const [order, setOrder] = useState<DeviceOrder>('online')
 
   const filtered = useMemo(() => {
     if (!devices) return []
     const q = query.trim().toLowerCase()
-    return devices.filter((d) => {
-      if (filter === 'online' && !d.online) return false
-      if (filter === 'offline' && (d.online || d.vacant)) return false
-      if (filter === 'vacant' && !d.vacant) return false
-      if (!q) return true
-      return (
-        d.name.toLowerCase().includes(q) ||
-        d.id.toLowerCase().includes(q) ||
-        d.owner.login.toLowerCase().includes(q) ||
-        (d.platform || '').toLowerCase().includes(q) ||
-        (d.facts?.release || '').toLowerCase().includes(q)
-      )
-    })
-  }, [devices, query, filter])
+    return devices
+      .filter((d) => {
+        if (filter === 'online' && !d.online) return false
+        if (filter === 'offline' && (d.online || d.vacant)) return false
+        if (filter === 'vacant' && !d.vacant) return false
+        if (!q) return true
+        return (
+          d.name.toLowerCase().includes(q) ||
+          d.id.toLowerCase().includes(q) ||
+          d.owner.login.toLowerCase().includes(q) ||
+          (d.platform || '').toLowerCase().includes(q) ||
+          (d.facts?.release || '').toLowerCase().includes(q)
+        )
+      })
+      .sort((a, b) => DEVICE_ORDER[order](a, b) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
+  }, [devices, query, filter, order])
 
   if (!devices) return <Waiting title={t.tabs.devices} path={ALL} />
+  const on = devices.filter((d) => d.online).length
+  const vacant = devices.filter((d) => d.vacant).length
 
   return (
     <>
@@ -463,13 +387,14 @@ export function DevicesView() {
             onQuery={setQuery}
             placeholder={t.searchDevicesPlaceholder}
             filters={[
-              ['all', t.filterAll],
-              ['online', t.filterOnline],
-              ['offline', t.filterOffline],
-              ['vacant', t.filterVacant],
+              ['all', t.filterAll, devices.length],
+              ['online', t.filterOnline, on],
+              ['offline', t.filterOffline, devices.filter((d) => !d.online && !d.vacant).length],
+              ['vacant', t.filterVacant, vacant],
             ]}
             active={filter}
             onFilter={setFilter}
+            sort={{ label: t.sortAria, value: order, options: DEVICE_ORDERS.map((k) => [k, t.sortDevices[k]]), on: setOrder }}
           />
           {filtered.length ? (
             <div className="card">
@@ -486,16 +411,6 @@ export function DevicesView() {
   )
 }
 
-interface Entry {
-  action: string
-  user: number
-  subject: string
-  /** What the subject was called then. Empty in older records, and where the subject is a name itself. */
-  name: string
-  origin: string
-  at: string
-}
-
 function auditCategory(action: string): string {
   if (action === 'login' || action === 'logout' || action.startsWith('login.') || action.startsWith('cli.')) return 'auth'
   if (action.startsWith('device.')) return 'device'
@@ -509,7 +424,7 @@ function auditCategory(action: string): string {
 export function AuditView({ depth, deepen }: { depth: number; deepen: (depth: number) => void }) {
   const { locale, t } = useMessages(OPERATOR_MESSAGES)
   const path = AUDIT + depth
-  const entries = useSlot<{ entries: Entry[] }>(path).data?.entries
+  const entries = useSlot<{ entries: Audited[] }>(path).data?.entries
   const usersSlot = useSlot<Users>(USERS)
   const users = usersSlot.data?.users
   const [query, setQuery] = useState('')

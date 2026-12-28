@@ -543,38 +543,6 @@ a.me-chip:hover {
   letter-spacing: 0;
 }
 
-/* Operator Hero KPI Grid */
-.kpi-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 16px;
-  margin-bottom: 26px;
-}
-
-.kpi-card {
-  padding: 18px 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.kpi-card dd {
-  font-size: 24px;
-  font-weight: 720;
-  letter-spacing: -0.025em;
-  line-height: 1.2;
-  font-variant-numeric: tabular-nums;
-}
-
-.kpi-card dd small {
-  display: block;
-  margin-top: 6px;
-  font-size: 12.5px;
-  font-weight: 450;
-  letter-spacing: 0;
-  color: var(--ink2);
-}
-
 /* Whose is it */
 .lookup {
   margin-bottom: 26px;
@@ -619,10 +587,19 @@ a.me-chip:hover {
   margin-bottom: 16px;
 }
 
-.search-input {
-  flex: 1 1 240px;
-  max-width: 380px;
-  min-height: 38px;
+.toolbar .tools {
+  display: flex;
+  align-items: center;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+}
+
+.toolbar select {
+  min-height: 34px;
+  padding: 4px 10px;
+  font-size: 13px;
+  font-weight: 560;
+  color: var(--ink2);
 }
 
 .filter-pills {
@@ -892,14 +869,6 @@ td.n {
 }
 
 @media (min-width: 1100px) {
-  .users .acts {
-    flex-wrap: nowrap;
-    gap: 6px;
-    white-space: nowrap;
-  }
-  .users .acts button {
-    padding-inline: 11px;
-  }
   .users td:nth-child(5) {
     white-space: nowrap;
   }
@@ -1700,6 +1669,20 @@ dialog .foot {
   color: var(--tone);
 }
 
+/* "None" in the place of a number is as large as the number would be, and quieter. */
+.stats dd > .dim {
+  font: inherit;
+  letter-spacing: inherit;
+}
+
+.stats dd > .on {
+  display: flex;
+  width: max-content;
+  max-width: 100%;
+  margin-top: 6px;
+  letter-spacing: 0;
+}
+
 .stats dd.more,
 .stats dd small {
   display: block;
@@ -1799,6 +1782,98 @@ button.sm,
 .title .meta {
   margin-left: 10px;
   font-size: 13.5px;
+}
+
+/* Two short lists side by side */
+.duo {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 22px;
+}
+
+.duo > .sect {
+  display: flex;
+  flex-direction: column;
+}
+
+.duo .card {
+  flex: 1;
+}
+
+.ranks {
+  display: flex;
+  flex-direction: column;
+}
+
+.ranks li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 2px 12px;
+  padding: 11px 22px;
+}
+
+.ranks li + li {
+  border-top: 1px solid var(--line);
+}
+
+.ranks li > a,
+.ranks li > span {
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.ranks li > a {
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.ranks li > a:hover {
+  color: var(--acc);
+}
+
+.ranks li > b,
+.ranks li > time {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.ranks li > time {
+  color: var(--ink2);
+  font-size: 13px;
+}
+
+.ranks meter {
+  grid-column: 1 / -1;
+  height: 6px;
+  margin: 5px 0 3px;
+}
+
+.ranks li > small {
+  grid-column: 1 / -1;
+  overflow-wrap: anywhere;
+}
+
+/* The number something goes by in the records is for the full list. */
+.ranks small small {
+  display: none;
+}
+
+.ranks > p {
+  padding: 14px 22px;
+}
+
+.ranks > .all {
+  margin-top: auto;
+  padding: 11px 22px;
+  border-top: 1px solid var(--line);
+  font-size: 13.5px;
+  font-weight: 580;
+}
+
+.stats + .lead {
+  margin-top: -6px;
 }
 
 /* A box to type in, with a magnifier in it */
@@ -1915,8 +1990,8 @@ button.icon {
 }
 
 @media (max-width: 960px) {
-  .kpi-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .duo {
+    grid-template-columns: minmax(0, 1fr);
   }
   .kv {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1969,7 +2044,6 @@ button.icon {
   .plan {
     padding: 16px;
   }
-  .search-input,
   .search {
     max-width: none;
     width: 100%;
@@ -1988,7 +2062,9 @@ button.icon {
   }
   .attn h2,
   .attn li,
-  .attn > p {
+  .attn > p,
+  .ranks li,
+  .ranks > p {
     padding-inline: 16px;
   }
   button.sm,
@@ -2112,7 +2188,6 @@ button.icon {
 }
 
 @media (max-width: 520px) {
-  .kpi-grid,
   .pair {
     grid-template-columns: minmax(0, 1fr);
   }
