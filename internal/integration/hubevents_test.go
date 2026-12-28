@@ -561,16 +561,22 @@ func TestEventsWaitForTheDatabase(t *testing.T) {
 	must(t, r.hub.Store.Exec("PRAGMA query_only = ON"))
 	r.hub.Came(id, "127.0.0.1:4000", false)
 	r.hub.Went(id, tunnel.Cause{Code: "timeout", Text: "心跳应答超时"})
+	happened := time.Now()
 	r.hub.Settle(r.relay.Engine(), false)
 	if got := kinds(r.happened(alice, path)); got != "enrolled" {
 		t.Fatalf("写不进去的时候不应有新的：%s", got)
 	}
-	back := time.Now()
+	// The answer gives whole seconds, and an event is dated at least a
+	// millisecond after the one before it, which may carry it into a second
+	// the clock has not reached yet. So the database stays away for longer
+	// than the two together: an event dated when it was written is then two
+	// seconds late or more, and one dated when it happened one at the most.
+	time.Sleep(2100 * time.Millisecond)
 	must(t, r.hub.Store.Exec("PRAGMA query_only = OFF"))
 	r.hub.Settle(r.relay.Engine(), false)
 	list := r.happened(alice, path)
-	if kinds(list) != "enrolled online offline" || list[0].Detail != "心跳应答超时" || list[0].At.After(back) {
-		t.Fatalf("数据库恢复之后应当补上，时间是当时的：%s %+v", kinds(list), list[0])
+	if late := list[0].At.Unix() - happened.Unix(); kinds(list) != "enrolled online offline" || list[0].Detail != "心跳应答超时" || late > 1 {
+		t.Fatalf("数据库恢复之后应当补上，时间是当时的，却晚了 %d 秒：%s %+v", late, kinds(list), list[0])
 	}
 	// What is still waiting when the relay stops is written on the way out.
 	must(t, r.hub.Store.Exec("PRAGMA query_only = ON"))
