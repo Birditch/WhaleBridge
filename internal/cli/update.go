@@ -194,7 +194,7 @@ func byHomebrew(ctx context.Context, exe, offered string) error {
 func saidVersion(ctx context.Context, path string) string {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	out, e := exec.CommandContext(ctx, path, "version").Output() //nolint:gosec // G204: this same program, as its package manager has just installed it
+	out, e := exec.CommandContext(ctx, path, "version").Output()
 	if e != nil {
 		return ""
 	}
