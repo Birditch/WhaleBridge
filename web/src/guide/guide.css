@@ -551,10 +551,10 @@ main {
     padding: 12px 14px;
   }
   /* Room for the command: the button keeps its sign, and says what it does to a screen reader. */
-  .g-cmds .cmd button span {
+  .g-body .cmd button span {
     display: none;
   }
-  .g-cmds .cmd pre {
+  .g-body .cmd pre {
     padding: 11px 12px;
   }
   /* A table becomes a list of rows: the first cell names the row, and every
