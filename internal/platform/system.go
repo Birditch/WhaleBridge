@@ -202,7 +202,7 @@ func KeptBy() string {
 func UpgradeWith(packager string) string {
 	switch packager {
 	case "homebrew":
-		return "这份程序由 Homebrew 管理，更新请用：brew upgrade whalebridge"
+		return "这份程序是 Homebrew 装的，运行 whale update 就会让 Homebrew 来更新"
 	case "deb":
 		return "这份程序由 deb 包安装，更新请用系统的包管理器：sudo apt-get update && sudo apt-get install --only-upgrade whalebridge（没有添加软件源的话，安装新版的 .deb 包）"
 	case "rpm":
@@ -211,6 +211,29 @@ func UpgradeWith(packager string) string {
 		return "这份程序由 MSI 安装包安装，更新请安装新版的安装包"
 	}
 	return "这份程序由包管理器（" + packager + "）管理，更新请用它来做"
+}
+
+// Root reports whether this command has the rights of the administrator of a
+// Unix system. Tests replace it.
+var Root = func() bool { return os.Geteuid() == 0 }
+
+// Brew is the Homebrew that installed the program at exe: its own command,
+// what it calls the formula, and the path at which it keeps whichever version
+// of the program is installed. The command is the one in the prefix the
+// program is in and never another Homebrew that happens to be on the PATH,
+// which would know nothing of this formula. ok is false for a program
+// Homebrew did not install, and where that command is not there to be run;
+// the formula is named whenever the path has one.
+func Brew(exe string) (command, formula, link string, ok bool) {
+	prefix, formula, placed := BrewPlace(exe)
+	if !placed {
+		return "", "", "", false
+	}
+	command = filepath.Join(prefix, "bin", "brew")
+	if st, e := os.Stat(command); e != nil || st.IsDir() {
+		return "", formula, "", false
+	}
+	return command, formula, filepath.Join(prefix, "opt", formula, "bin", filepath.Base(exe)), true
 }
 
 // RemoveWith says how the program file itself goes, where a package manager
