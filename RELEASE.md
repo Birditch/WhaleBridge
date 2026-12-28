@@ -1,13 +1,13 @@
-## WhaleBridge 鲸桥 0.8.1
+## WhaleBridge 鲸桥 0.8.2
 
 把自己电脑上的服务安全地接出去：SSH、网页应用、HTTP 接口、WebSocket 应用、NAS 管理页、远程桌面，或者任何 TCP、UDP 服务。不需要公网 IP，不用在路由器上开端口。默认只有你自己账号里的其他设备能连。
 
 ### 这个版本变了什么
 
-这一版是 0.8.0 之后的视觉与排版精修更新，接口、配置和数据库均无变更。
+这一版是 0.8.1 之后的纯黑白 shadcn/ui 组件与动效视觉升级，接口、配置和数据库均无变更。
 
-- **「套餐与用量」改为 4 张平行卡片**（`Free`、`进阶版`、`专业版`、`旗舰版`），基础额度直接由 `Free` 卡片平行呈现，去除冗余的“没有套餐时：…”文案，同基线对齐价格与规格行，并拉开分类标题与卡片之间的呼吸间距。
-- **Apple iOS 26 风格液态玻璃光学升级**：在全站网页与中继本地控制台引入更晶透的极光底层折射、菲涅尔高光边缘、大圆角卡片、悬浮玻璃分段托盘与全站胶囊型液态玻璃按钮。
+- **纯黑白 shadcn/ui（Zinc / New York）组件体系**：移除液态玻璃磨砂与彩色光晕，覆盖首页、使用方法、CLI 批准页、个人控制台、管理后台及中继本地控制台（`console.html`），浅色/深色双主题均保持高对比度与克制精致的边框层次；保留「套餐与用量」4 张平行套餐卡片与清晰呼吸间距。
+- **全站细腻微动效**：新增卡片与 4 列套餐交错入场动效、弹窗缩放浮现、Toast 滑入、柱状图生长动画、实时同步脉冲环与按钮弹性按压水波纹反馈，并完整支持 `prefers-reduced-motion`。
 
 完整的清单在下面的变更记录里。从 0.3 的开发版或 0.2.0 升级，请先读 [docs/migration.md](docs/migration.md)。
 
@@ -27,8 +27,8 @@ whale login
 Linux 服务器，装成整台机器的服务，用下面的安装包，或者[添加 APT、YUM 软件源](docs/guide.md#aptyum-软件源)：
 
 ```sh
-sudo apt-get install ./whalebridge_0.8.1_amd64.deb        # Debian、Ubuntu
-sudo dnf install ./whalebridge-0.8.1-1.x86_64.rpm         # Fedora、RHEL 系
+sudo apt-get install ./whalebridge_0.8.2_amd64.deb        # Debian、Ubuntu
+sudo dnf install ./whalebridge-0.8.2-1.x86_64.rpm         # Fedora、RHEL 系
 sudo whale --system login
 ```
 
@@ -53,13 +53,13 @@ Scoop：`scoop bucket add birditch https://github.com/Birditch/scoop-bucket`，�
 | `whalebridge-darwin-arm64`、`whalebridge-darwin-amd64` | macOS 程序 |
 | `whalebridge-linux-arm64`、`whalebridge-linux-amd64` | Linux 程序 |
 | `whalebridge-windows-arm64.exe`、`whalebridge-windows-amd64.exe` | Windows 程序 |
-| `whalebridge_0.8.1_amd64.deb`、`whalebridge_0.8.1_arm64.deb` | Debian、Ubuntu 安装包。包本身没有签名 |
-| `whalebridge-0.8.1-1.x86_64.rpm`、`whalebridge-0.8.1-1.aarch64.rpm` | Fedora、RHEL 系安装包。包本身没有签名 |
-| `whalebridge-0.8.1-x64.msi`、`whalebridge-0.8.1-arm64.msi` | Windows 安装包，实验性，没有代码签名 |
+| `whalebridge_0.8.2_amd64.deb`、`whalebridge_0.8.2_arm64.deb` | Debian、Ubuntu 安装包。包本身没有签名 |
+| `whalebridge-0.8.2-1.x86_64.rpm`、`whalebridge-0.8.2-1.aarch64.rpm` | Fedora、RHEL 系安装包。包本身没有签名 |
+| `whalebridge-0.8.2-x64.msi`、`whalebridge-0.8.2-arm64.msi` | Windows 安装包，实验性，没有代码签名 |
 | `whalebridge-docker-linux-arm64.tar.gz`、`whalebridge-docker-linux-amd64.tar.gz` | 中继与门户的镜像归档，用 `docker load` 导入。没有推送到任何镜像仓库 |
-| `whalebridge-v0.8.1.tar.gz` | 完整包：六个程序、源码、文档和部署模板 |
+| `whalebridge-v0.8.2.tar.gz` | 完整包：六个程序、源码、文档和部署模板 |
 | `SETUP.md` | 完整包的说明：怎样核对、试运行，以及用它部署一套不带门户的中继 |
-| `whalebridge-0.8.1.cdx.json` | CycloneDX 格式的依赖清单：Go 模块，和构建门户网页用到的 npm 包 |
+| `whalebridge-0.8.2.cdx.json` | CycloneDX 格式的依赖清单：Go 模块，和构建门户网页用到的 npm 包 |
 | `whalebridge.rb` | Homebrew 公式。正式版发布到 `Birditch/homebrew-tap` |
 | `RELEASE.json`、`RELEASE.json.sig` | 自动更新用的清单和它的签名，给已安装的程序和自建的门户用 |
 | `SHA256SUMS`、`SHA256SUMS.sig` | 以上各文件的校验和，和它的签名 |

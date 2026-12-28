@@ -58,11 +58,13 @@ main {
 .g-hero {
   padding: 48px 0 40px;
   border-bottom: 1px solid var(--line);
-  background-color: var(--card);
-  background-image:
-    radial-gradient(ellipse 60% 90% at 12% -30%, color-mix(in srgb, var(--acc2) 13%, transparent), transparent 70%),
-    radial-gradient(color-mix(in srgb, var(--ink) 6%, transparent) 1px, transparent 1px);
-  background-size: 100% 100%, 24px 24px;
+  background-color: var(--bg);
+  background-image: radial-gradient(color-mix(in srgb, var(--ink) 7%, transparent) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+.g-hero > .wrap {
+  animation: ui-fade-up 0.3s var(--ease-out);
 }
 
 .g-eyebrow {
@@ -192,13 +194,13 @@ main {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 9px;
-  background: linear-gradient(135deg, var(--acc), var(--acc2));
+  width: 28px;
+  height: 28px;
+  border-radius: var(--r-sm);
+  background: var(--acc);
   color: var(--onacc);
-  font-size: 14px;
-  font-weight: 750;
+  font-size: 13.5px;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
   flex: none;
 }
