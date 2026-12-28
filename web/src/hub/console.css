@@ -330,10 +330,20 @@ a.me-chip:hover {
   }
   .side > .brand {
     flex: none;
+    flex-wrap: nowrap;
     max-width: none;
     height: auto;
     overflow: visible;
     padding: 0 8px 16px;
+  }
+  /* Beside the page there is room downwards, not sideways: a name and a badge that do not fit in one line
+     ("WhaleBridge" and "Admin") go one under the other, and stay beside the mark. */
+  .side > .brand .brand-text {
+    flex-wrap: wrap;
+    min-width: 0;
+    height: auto;
+    min-height: 36px;
+    gap: 2px 8px;
   }
   .side-foot .lang-switch {
     display: inline-flex;

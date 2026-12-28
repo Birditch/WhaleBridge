@@ -385,6 +385,7 @@ export function ListView() {
           <SearchIcon />
           <input
             type="search"
+            name="q"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={t.homeSearch}

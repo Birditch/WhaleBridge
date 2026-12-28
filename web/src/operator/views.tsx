@@ -56,7 +56,7 @@ export function FilterBar<K extends string = string>({
     <div className="toolbar">
       <label className="search">
         <SearchIcon />
-        <input type="search" value={query} onChange={(e) => onQuery(e.target.value)} placeholder={placeholder} aria-label={placeholder} />
+        <input type="search" name="q" value={query} onChange={(e) => onQuery(e.target.value)} placeholder={placeholder} aria-label={placeholder} />
       </label>
       <div className="tools">
         <div className="filter-pills" role="group">
@@ -68,7 +68,7 @@ export function FilterBar<K extends string = string>({
           ))}
         </div>
         {sort && (
-          <select aria-label={sort.label} value={sort.value} onChange={(e) => sort.on(e.target.value as K)}>
+          <select name="sort" aria-label={sort.label} value={sort.value} onChange={(e) => sort.on(e.target.value as K)}>
             {sort.options.map(([id, label]) => (
               <option key={id} value={id}>
                 {label}
