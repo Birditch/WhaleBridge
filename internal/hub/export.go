@@ -67,7 +67,7 @@ func (h *Hub) dossier(cfg *hubSettings, uid int64) (*dossier, error) {
 	if u == nil {
 		return nil, nil
 	}
-	x.account = userView(cfg, *u, h.tallies()[uid], keys, holding{h.spare(uid, x.at), h.packViews(uid, x.at)}, x.at)
+	x.account = userView(cfg, *u, h.tallies()[uid], keys, holding{h.spare(uid, x.at), h.packViews(uid, x.at), h.extraDevices(uid, x.at), h.devicePackViews(uid, x.at)}, x.at)
 	for _, d := range h.Devices {
 		if d.User == uid {
 			x.devices = append(x.devices, h.copyDevice(g, d))

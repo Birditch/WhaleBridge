@@ -6,29 +6,36 @@
 <style>
 :root{
   color-scheme:light dark;
-  --bg:light-dark(#f4f7f9,#070c11);
-  --paper:light-dark(#ffffff,#0e1720);
-  --sunk:light-dark(#eef3f6,#0a1118);
-  --glass:light-dark(rgba(255,255,255,.86),rgba(10,17,24,.84));
-  --ink:light-dark(#0d1b24,#edf3f7);
-  --sub:light-dark(#425563,#9bb0bf);
-  --line:light-dark(rgba(13,35,50,.1),rgba(148,198,224,.13));
-  --edge:light-dark(rgba(13,35,50,.22),rgba(148,198,224,.26));
+  --bg:light-dark(#eef4f8,#060b12);
+  --paper:light-dark(rgba(255,255,255,.72),rgba(13,22,33,.66));
+  --paper-solid:light-dark(#ffffff,#0e1824);
+  --sunk:light-dark(rgba(232,241,247,.62),rgba(10,18,28,.62));
+  --glass:light-dark(rgba(255,255,255,.74),rgba(10,18,28,.74));
+  --spec:light-dark(rgba(255,255,255,.88),rgba(255,255,255,.11));
+  --ripple:light-dark(rgba(7,100,120,.22),rgba(125,211,252,.28));
+  --ink:light-dark(#0c1a24,#edf4f8);
+  --sub:light-dark(#445968,#9ab0c0);
+  --line:light-dark(rgba(13,35,50,.11),rgba(148,198,224,.15));
+  --edge:light-dark(rgba(13,35,50,.20),rgba(148,198,224,.28));
   --accent:light-dark(#076478,#38bdf8);
-  --accent2:light-dark(#097990,#2dd4bf);
-  --accw:light-dark(#e3f4f8,rgba(56,189,248,.13));
-  --acc-border:light-dark(rgba(7,100,120,.28),rgba(56,189,248,.34));
+  --accent2:light-dark(#0d89a0,#2dd4bf);
+  --accw:light-dark(rgba(7,100,120,.11),rgba(56,189,248,.16));
+  --acc-border:light-dark(rgba(7,100,120,.28),rgba(56,189,248,.38));
   --on:light-dark(#ffffff,#041720);
   --ok:light-dark(#0b7344,#34d399);
-  --soft:light-dark(#e5f7ee,rgba(52,211,153,.13));
-  --ok-b:light-dark(rgba(11,115,68,.26),rgba(52,211,153,.3));
+  --soft:light-dark(rgba(11,115,68,.11),rgba(52,211,153,.15));
+  --ok-b:light-dark(rgba(11,115,68,.26),rgba(52,211,153,.32));
   --warn:light-dark(#9a5404,#fbbf24);
-  --sand:light-dark(#fef5e4,rgba(251,191,36,.13));
-  --warn-b:light-dark(rgba(154,84,4,.28),rgba(251,191,36,.32));
-  --sh-1:light-dark(rgba(10,26,38,.06),rgba(0,0,0,.38));
-  --sh-2:light-dark(rgba(10,26,38,.11),rgba(0,0,0,.55));
-  --shadow-sm:0 1px 2px var(--sh-1);
-  --shadow-md:0 8px 24px -6px var(--sh-2),0 2px 6px var(--sh-1);
+  --sand:light-dark(rgba(217,119,6,.12),rgba(251,191,36,.15));
+  --warn-b:light-dark(rgba(154,84,4,.28),rgba(251,191,36,.34));
+  --err:light-dark(#b42318,#f87171);
+  --err-bg:light-dark(rgba(180,35,24,.10),rgba(248,113,113,.15));
+  --err-b:light-dark(rgba(180,35,24,.26),rgba(248,113,113,.32));
+  --sh-1:light-dark(rgba(8,28,44,.07),rgba(0,0,0,.40));
+  --sh-2:light-dark(rgba(8,28,44,.14),rgba(0,0,0,.58));
+  --shadow-sm:0 2px 8px -2px var(--sh-1),inset 0 1px 0 var(--spec);
+  --shadow-md:0 16px 40px -12px var(--sh-2),0 2px 8px var(--sh-1),inset 0 1px 0 var(--spec);
+  --spring:cubic-bezier(.34,1.56,.64,1);
 }
 :root[data-theme=light]{color-scheme:light}
 :root[data-theme=dark]{color-scheme:dark}
@@ -36,91 +43,260 @@
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 *{box-sizing:border-box}
 body{
-  margin:0;background:var(--bg);color:var(--ink);
+  margin:0;
+  color:var(--ink);
+  background:
+    radial-gradient(960px 560px at 8% -8%,light-dark(rgba(14,165,233,.16),rgba(56,189,248,.13)),transparent 60%),
+    radial-gradient(840px 520px at 94% 4%,light-dark(rgba(20,184,166,.13),rgba(45,212,191,.10)),transparent 58%),
+    radial-gradient(700px 440px at 50% 108%,light-dark(rgba(7,100,120,.09),rgba(14,165,233,.08)),transparent 62%),
+    var(--bg);
+  background-attachment:fixed;
   font:15px/1.6 -apple-system,BlinkMacSystemFont,"SF Pro Text","Inter","PingFang SC","Noto Sans SC","Microsoft YaHei",system-ui,sans-serif;
-  -webkit-font-smoothing:antialiased;min-height:100vh;display:flex;flex-direction:column;
+  -webkit-font-smoothing:antialiased;
+  min-height:100vh;
+  display:flex;
+  flex-direction:column;
 }
 header{
   position:sticky;top:0;z-index:20;
-  background:var(--glass);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
-  border-top:3px solid var(--accent);
+  background:var(--glass);
+  -webkit-backdrop-filter:blur(22px) saturate(180%);
+  backdrop-filter:blur(22px) saturate(180%);
   border-bottom:1px solid var(--line);
+  box-shadow:0 4px 20px -10px var(--sh-1),inset 0 1px 0 var(--spec);
 }
-main,header>div{max-width:1120px;width:100%;margin:auto;padding:0 24px}
+main,header>div{max-width:1140px;width:100%;margin:auto;padding:0 24px}
 header>div,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
-header>div{min-height:62px;padding-block:8px}
+header>div{min-height:64px;padding-block:8px}
 h1,h2,h3,p{margin:0}
 h1{display:flex;align-items:center;gap:10px;font-size:18px;font-weight:720;letter-spacing:-.02em}
 .mark{
   display:inline-flex;align-items:center;justify-content:center;
-  width:36px;height:36px;border-radius:10px;
-  background:var(--accw);border:1px solid var(--acc-border);flex:none;
+  width:38px;height:38px;border-radius:12px;
+  background:var(--accw);border:1px solid var(--acc-border);
+  box-shadow:inset 0 1px 0 var(--spec);
+  flex:none;
 }
 .badge{
-  display:inline-flex;align-items:center;padding:2px 9px;border-radius:999px;
-  font-size:11.5px;font-weight:660;background:var(--accw);color:var(--accent);border:1px solid var(--acc-border);
+  display:inline-flex;align-items:center;padding:3px 10px;border-radius:999px;
+  font-size:11.5px;font-weight:660;
+  background:var(--accw);color:var(--accent);border:1px solid var(--acc-border);
+  box-shadow:inset 0 1px 0 var(--spec);
 }
 .tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.seg{display:inline-flex;padding:2px;border-radius:999px;background:var(--sunk);border:1px solid var(--line);gap:2px}
+.seg{
+  display:inline-flex;padding:3px;border-radius:999px;
+  background:var(--sunk);border:1px solid var(--line);gap:2px;
+  -webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);
+}
 .seg button{
-  border:0;background:transparent;box-shadow:none;padding:4px 10px;min-height:28px;
+  border:0;background:transparent;box-shadow:none;padding:4px 11px;min-height:28px;
   border-radius:999px;font-size:12px;font-weight:620;color:var(--sub);
 }
-.seg button[aria-pressed=true]{background:var(--paper);color:var(--accent);box-shadow:var(--shadow-sm)}
-main{padding-bottom:64px;flex:1}
-h2{font-size:18px;font-weight:700;letter-spacing:-.015em;margin:30px 0 12px}
-h3{font-size:17px;font-weight:660;overflow-wrap:anywhere}
+.seg button::before{display:none}
+.seg button[aria-pressed=true]{background:var(--paper-solid);color:var(--accent);box-shadow:var(--shadow-sm)}
+main{padding-bottom:72px;flex:1}
+h2{font-size:17.5px;font-weight:700;letter-spacing:-.015em;margin:28px 0 12px}
+h3{font-size:16.5px;font-weight:680;overflow-wrap:anywhere}
 small,p,label{color:var(--sub);font-size:13.5px}
-button,a,input{
-  font:inherit;border-radius:8px;border:1px solid var(--edge);
-  color:var(--ink);background:var(--paper);padding:7px 14px;
-  transition:border-color .15s ease,color .15s ease,background-color .15s ease;
+
+/* Liquid Glass interactive buttons & links */
+button,a.btn{
+  position:relative;overflow:hidden;isolation:isolate;
+  font:inherit;font-size:13.5px;font-weight:620;text-decoration:none;
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  border-radius:11px;border:1px solid var(--edge);
+  color:var(--ink);background:var(--paper);
+  -webkit-backdrop-filter:blur(14px) saturate(160%);
+  backdrop-filter:blur(14px) saturate(160%);
+  padding:7px 14px;cursor:pointer;
+  box-shadow:var(--shadow-sm);
+  transition:transform .26s var(--spring),border-color .18s ease,color .18s ease,background-color .18s ease,box-shadow .22s ease;
+  -webkit-tap-highlight-color:transparent;
 }
-button,a{cursor:pointer;font-size:13.5px;font-weight:600;text-decoration:none;display:inline-flex;align-items:center;gap:6px;box-shadow:var(--shadow-sm)}
-button:hover:not(:disabled),a:hover{border-color:var(--accent);color:var(--accent)}
-button:disabled{opacity:.52;cursor:not-allowed}
+button::before,a.btn::before{
+  content:"";position:absolute;inset:0 1px auto;height:48%;border-radius:inherit;
+  background:linear-gradient(180deg,var(--spec),transparent);
+  opacity:.52;pointer-events:none;z-index:0;
+}
+button::after,a.btn::after{
+  content:"";position:absolute;inset:-40%;border-radius:50%;
+  background:radial-gradient(circle,var(--ripple) 0%,transparent 65%);
+  transform:scale(2.2);opacity:0;pointer-events:none;z-index:0;
+  transition:transform .48s cubic-bezier(.16,1,.3,1),opacity .48s ease;
+}
+button:hover:not(:disabled),a.btn:hover{
+  border-color:var(--acc-border);color:var(--accent);
+  transform:translateY(-1px);
+  box-shadow:0 8px 20px -6px var(--sh-2),inset 0 1px 0 var(--spec);
+}
+button:active:not(:disabled),a.btn:active{
+  transform:translateY(1px) scale(.955);
+  transition-duration:.08s;
+}
+button:active:not(:disabled)::after,a.btn:active::after{
+  transform:scale(.15);opacity:1;transition:none;
+}
+button:disabled{opacity:.48;cursor:not-allowed;transform:none}
+button.primary,#save{
+  background:linear-gradient(135deg,var(--accent),var(--accent2));
+  color:var(--on);border-color:transparent;
+  box-shadow:0 6px 18px -6px var(--acc-border),inset 0 1px 0 rgba(255,255,255,.35);
+}
+button.primary:hover:not(:disabled),#save:hover:not(:disabled){color:var(--on);filter:brightness(1.06)}
+button.risky{color:var(--warn);border-color:var(--warn-b);background:var(--sand)}
+button.risky:hover:not(:disabled){color:var(--err);border-color:var(--err-b);background:var(--err-bg)}
+button.sm{padding:5px 11px;font-size:12.5px;border-radius:9px}
+
+input{
+  font:inherit;border-radius:10px;border:1px solid var(--edge);
+  color:var(--ink);background:var(--paper);padding:8px 13px;
+  -webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);
+  box-shadow:inset 0 1px 2px var(--sh-1);
+  transition:border-color .16s ease,box-shadow .16s ease;
+}
+input:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accw)}
+
+/* Glass Cards */
 article,section{
-  border:1px solid var(--line);border-radius:12px;background:var(--paper);
-  padding:20px 22px;margin-top:14px;box-shadow:var(--shadow-sm);
+  border:1px solid var(--line);border-radius:16px;background:var(--paper);
+  -webkit-backdrop-filter:blur(20px) saturate(170%);
+  backdrop-filter:blur(20px) saturate(170%);
+  padding:20px 22px;margin-top:14px;
+  box-shadow:var(--shadow-sm);
+  transition:border-color .2s ease,box-shadow .2s ease;
 }
-#summary{margin:28px 0 6px;font-size:clamp(22px,4vw,30px);letter-spacing:-.025em;font-weight:740}
+article:hover{border-color:var(--edge);box-shadow:0 12px 28px -12px var(--sh-2),inset 0 1px 0 var(--spec)}
+.hero-bar{margin-top:26px;display:flex;align-items:flex-end;justify-content:space-between;gap:14px;flex-wrap:wrap}
+#summary{font-size:clamp(22px,3.6vw,30px);letter-spacing:-.025em;font-weight:750;line-height:1.2}
+#hint{margin-top:6px}
+.live-ctrl{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.live-pill{
+  display:inline-flex;align-items:center;gap:7px;padding:5px 11px;border-radius:999px;
+  background:var(--paper);border:1px solid var(--line);font-size:12.5px;color:var(--sub);
+  -webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);
+  box-shadow:inset 0 1px 0 var(--spec);
+}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 3px var(--soft);flex:none}
+.dot.paused{background:var(--warn);box-shadow:0 0 0 3px var(--sand)}
+.dot.busy{animation:pulse .9s ease-in-out infinite}
+@keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.45;transform:scale(.82)}}
+.spin{animation:spin .85s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+
 b{font-variant-numeric:tabular-nums}
 em{
-  font-style:normal;font-size:12.5px;font-weight:620;display:inline-flex;
+  font-style:normal;font-size:12px;font-weight:650;display:inline-flex;align-items:center;
   padding:3px 11px;border-radius:999px;background:var(--soft);color:var(--ok);border:1px solid var(--ok-b);
 }
-.warn{background:var(--sand);color:var(--warn);border:1px solid var(--warn-b)}
-.metrics{margin:16px 0;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px}
-.metrics>div{padding:10px 12px;border-radius:8px;background:var(--sunk);border:1px solid var(--line)}
-.metrics b{display:block;margin-top:4px;font-size:16.5px;color:var(--ink)}
-.detail{border-top:1px solid var(--line);padding-top:13px;display:flex;gap:8px 22px;flex-wrap:wrap}
-#peers section{margin:0;border-radius:0;border-bottom:0;box-shadow:none}
-#peers section:first-child{border-radius:12px 12px 0 0}
-#peers section:last-child{border-bottom:1px solid var(--line);border-radius:0 0 12px 12px}
-#notice:not(:empty){padding:12px 16px;margin-top:18px;border-radius:10px;font-size:14px;font-weight:520}
-dialog{
-  background:var(--paper);color:var(--ink);border:1px solid var(--edge);
-  border-radius:16px;width:min(440px,94vw);padding:24px 26px;box-shadow:var(--shadow-md);
+em.warn{background:var(--sand);color:var(--warn);border:1px solid var(--warn-b)}
+em.off{background:var(--sunk);color:var(--sub);border:1px solid var(--line)}
+.cert-warn{
+  display:inline-flex;align-items:center;padding:2px 9px;border-radius:999px;margin-left:6px;
+  font-size:11.5px;font-weight:650;background:var(--sand);color:var(--warn);border:1px solid var(--warn-b);
 }
-dialog::backdrop{background:rgba(5,12,18,.6);backdrop-filter:blur(4px)}
-label,input{display:block;width:100%;margin:12px 0}
-input{font-size:15px}
+
+.metrics{margin:14px 0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.metrics.compact{grid-template-columns:repeat(7,minmax(0,1fr))}
+.metrics>div{
+  padding:11px 13px;border-radius:12px;background:var(--sunk);border:1px solid var(--line);
+  box-shadow:inset 0 1px 0 var(--spec);
+}
+.metrics b{display:block;margin-top:4px;font-size:16px;color:var(--ink)}
+
+/* Capacity meter */
+.cap-bar{margin:14px 0 8px}
+.cap-head{display:flex;justify-content:space-between;align-items:center;font-size:12.5px;color:var(--sub);margin-bottom:5px}
+meter{
+  display:block;width:100%;height:8px;border-radius:999px;overflow:hidden;border:0;
+  background:var(--sunk);
+}
+meter::-webkit-meter-bar{background:var(--sunk);border-radius:999px;border:1px solid var(--line)}
+meter::-webkit-meter-optimum-value{background:linear-gradient(90deg,var(--accent),var(--accent2));border-radius:999px}
+meter::-webkit-meter-suboptimum-value{background:var(--warn);border-radius:999px}
+meter::-webkit-meter-even-less-good-value{background:var(--err);border-radius:999px}
+
+/* Route toolbar */
+.toolbar{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;
+  margin-bottom:12px;
+}
+.search-box{position:relative;flex:1;min-width:220px;max-width:380px}
+.search-box input{width:100%;margin:0;padding:8px 13px 8px 34px;font-size:13.5px}
+.search-ico{
+  position:absolute;left:11px;top:50%;transform:translateY(-50%);
+  color:var(--sub);pointer-events:none;display:inline-flex;z-index:2;
+}
+.pills{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}
+.pill-btn{
+  padding:5px 12px;border-radius:999px;font-size:12.5px;font-weight:620;
+  background:var(--paper);border:1px solid var(--line);color:var(--sub);
+}
+.pill-btn[aria-pressed=true]{background:var(--accw);color:var(--accent);border-color:var(--acc-border)}
+.pill-btn .cnt{
+  display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;
+  padding:0 5px;border-radius:999px;font-size:11px;background:var(--sunk);color:var(--ink);
+}
+
+/* Collapsible technical details */
+details.more-details{border-top:1px solid var(--line);padding-top:11px;margin-top:6px}
+details.more-details>summary{
+  cursor:pointer;list-style:none;display:inline-flex;align-items:center;gap:6px;
+  font-size:12.5px;font-weight:620;color:var(--sub);user-select:none;
+}
+details.more-details>summary::-webkit-details-marker{display:none}
+details.more-details>summary:hover{color:var(--accent)}
+details.more-details[open]>summary svg{transform:rotate(90deg)}
+details.more-details>summary svg{transition:transform .2s ease}
+.detail{margin-top:10px;display:flex;gap:6px 20px;flex-wrap:wrap}
+
+#peers section{margin:0;border-radius:0;border-bottom:0;box-shadow:none}
+#peers section:first-child{border-radius:16px 16px 0 0}
+#peers section:last-child{border-bottom:1px solid var(--line);border-radius:0 0 16px 16px}
+#notice:not(:empty){
+  padding:12px 16px;margin-top:18px;border-radius:12px;font-size:13.5px;font-weight:560;
+  background:var(--sand);color:var(--warn);border:1px solid var(--warn-b);
+  -webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);
+}
+
+dialog{
+  background:var(--paper-solid);color:var(--ink);border:1px solid var(--edge);
+  border-radius:20px;width:min(450px,94vw);padding:24px 26px;box-shadow:var(--shadow-md);
+}
+dialog::backdrop{background:rgba(5,12,18,.56);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+form label,form input{display:block;width:100%;margin:10px 0}
+form input{font-size:15px}
 .chk{display:flex;align-items:center;gap:8px;margin:14px 0}
 .chk input{width:18px;height:18px;margin:0;accent-color:var(--accent)}
 .chk label{margin:0;width:auto;color:var(--ink);font-weight:560}
 form>.row{margin-top:22px;padding-top:16px;border-top:1px solid var(--line);justify-content:flex-end}
-#save{background:linear-gradient(135deg,var(--accent),var(--accent2));color:var(--on);border-color:transparent}
-#failure{color:var(--warn);font-weight:560}
-#peers h3{font-size:16px}
-footer{margin-top:32px;padding-top:16px;border-top:1px solid var(--line)}
+#failure{color:var(--err);font-weight:580;min-height:20px}
+#peers h3{font-size:15.5px}
+.empty-note{padding:20px;text-align:center;color:var(--sub);border:1px dashed var(--edge);border-radius:14px;background:var(--sunk)}
+
+#toast{
+  position:fixed;right:20px;bottom:20px;z-index:40;
+  padding:10px 16px;border-radius:12px;font-size:13.5px;font-weight:600;
+  background:var(--paper-solid);color:var(--ink);border:1px solid var(--acc-border);
+  box-shadow:var(--shadow-md);
+  opacity:0;transform:translateY(10px) scale(.96);pointer-events:none;
+  transition:opacity .2s ease,transform .24s var(--spring);
+}
+#toast.show{opacity:1;transform:translateY(0) scale(1)}
+
+footer{margin-top:36px;padding-top:16px;border-top:1px solid var(--line)}
 footer p+p{margin-top:4px}
-@media(max-width:860px){.metrics{grid-template-columns:repeat(3,minmax(0,1fr))}}
+
+@media(max-width:980px){.metrics.compact{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:720px){.metrics,.metrics.compact{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:560px){
   main,header>div{padding-inline:16px}
   article,section{padding:16px}
-  .metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
-  button{min-height:38px}
+  button,a.btn{min-height:38px}
   #summary{font-size:22px}
+}
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}
 }
 </style>
 <header>
@@ -130,10 +306,10 @@ footer p+p{margin-top:4px}
         <svg aria-hidden="true" width="24" height="20" viewBox="0 0 48 38">
           <path fill="var(--accent)" d="M3 23Q19 4 33 21Q35 15 31 10Q38 9 40 15Q43 10 48 11Q47 19 40 21Q36 34 18 33Q7 32 3 23"/>
           <g fill="none" stroke-width="2.4" stroke-linecap="round">
-            <path stroke="var(--paper)" d="M4 25Q12 33 26 27"/>
+            <path stroke="var(--paper-solid)" d="M4 25Q12 33 26 27"/>
             <path stroke="var(--accent2)" d="M21 9Q21 4 16 4M24 9Q24 3 29 2"/>
           </g>
-          <circle cx="12" cy="21" r="1.9" fill="var(--paper)"/>
+          <circle cx="12" cy="21" r="1.9" fill="var(--paper-solid)"/>
         </svg>
       </span>
       <b id="brandMain">鲸桥</b>
@@ -145,31 +321,68 @@ footer p+p{margin-top:4px}
         <button type="button" data-lang="en" aria-pressed="false">EN</button>
       </div>
       <button type="button" id="themeBtn" aria-label="切换主题"></button>
-      <a download="whalebridge-relay.json" href="/diagnose" id="exportBtn">导出诊断 ↓</a>
+      <a class="btn" download="whalebridge-relay.json" href="/diagnose" id="exportBtn">导出诊断 ↓</a>
     </div>
   </div>
 </header>
 <main>
-  <div id="notice" role="alert" class="warn"></div>
-  <div id="summary">正在读取连接状态…</div>
-  <div class="row"><p id="hint"></p><small id="clock"></small></div>
+  <div id="notice" role="alert"></div>
+  <div class="hero-bar">
+    <div>
+      <div id="summary">正在读取连接状态…</div>
+      <p id="hint"></p>
+    </div>
+    <div class="live-ctrl">
+      <span class="live-pill">
+        <span class="dot" id="liveDot" aria-hidden="true"></span>
+        <span id="clock"></span>
+      </span>
+      <button type="button" class="sm" id="autoBtn"></button>
+      <button type="button" class="sm" id="refreshBtn">
+        <svg id="refreshIco" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/>
+        </svg>
+        <span id="refreshLbl">刷新</span>
+      </button>
+    </div>
+  </div>
+
   <h2 id="hRelay">整个中继</h2>
   <section>
     <div id="all" class="metrics"></div>
+    <div id="globalCap" class="cap-bar" hidden>
+      <div class="cap-head"><span id="globalCapLbl">通道占用</span><b id="globalCapVal"></b></div>
+      <meter id="globalMeter" min="0" max="100" value="0"></meter>
+    </div>
     <p id="hubNote">通过门户登录的设备（编号 d-…）和它们的服务（编号 s-…）只计入这里的合计。请在门户的控制台里管理它们。</p>
   </section>
+
   <h2 id="hRoutes">配置文件里的线路</h2>
+  <div id="routeToolbar" class="toolbar" hidden>
+    <div class="search-box">
+      <span class="search-ico" aria-hidden="true">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>
+        </svg>
+      </span>
+      <input type="search" id="routeSearch" autocomplete="off" spellcheck="false">
+    </div>
+    <div class="pills" role="group" id="routeFilters"></div>
+  </div>
   <p id="none" hidden>bridge.yaml 里没有写线路。</p>
   <div id="routes"></div>
+
   <div id="certs">
     <h2 id="hCerts">配置文件里的身份</h2>
     <div id="peers"></div>
   </div>
+
   <footer>
     <p id="f1">每 5 秒刷新（页面隐藏时自动暂停）。目标探测只验证能否建立 TCP 连接，不代表程序本身工作正常。“正在直连”是中继安排好、此刻还连着的两台电脑：它们之间的数据不经过中继，不在连接数和流量里。</p>
     <p id="f2">本页仅用于本地中继运维；线路授权和目标由配置文件决定。诊断快照包含设备标识与别名，分享前请检查。</p>
   </footer>
 </main>
+<div id="toast" role="status" aria-live="polite"></div>
 <dialog id="editor" aria-labelledby="editName">
   <form id="form">
     <h3 id="editName"></h3>
@@ -177,7 +390,7 @@ footer p+p{margin-top:4px}
     <label id="capBox"><span id="lblCap">并发上限，含排队请求。0 表示沿用全局限制</span><input id="cap" type="number" min="0" step="1"></label>
     <div class="chk"><input id="pause" type="checkbox"><label for="pause" id="lblPause">暂停并断开相关连接</label></div>
     <p id="failure" role="alert"></p>
-    <div class="row"><button id="cancel" type="button">取消</button><button id="save">保存更改</button></div>
+    <div class="row"><button id="cancel" type="button">取消</button><button id="save" type="submit">保存更改</button></div>
   </form>
 </dialog>
 <script>
@@ -191,10 +404,19 @@ const I18N = {
     exportBtn: '导出诊断 ↓',
     theme: { '': '外观: 自动', light: '外观: 浅色', dark: '外观: 深色' },
     loading: '正在读取连接状态…',
+    refreshLbl: '立即刷新',
+    autoPause: '暂停刷新',
+    autoResume: '恢复刷新',
+    autoPausedState: '自动刷新已暂停',
+    countdown: s => s + 's 后刷新',
     hRelay: '整个中继',
+    globalCapLbl: '全局并发通道占用',
     hubNote: '通过门户登录的设备（编号 d-…）和它们的服务（编号 s-…）只计入这里的合计。请在门户的控制台里管理它们。',
     hRoutes: '配置文件里的线路',
+    searchPlaceholder: '搜索线路名、别名、设备或接入端 ID…',
+    filters: { all: '全部', ready: '就绪', issue: '异常/离线', paused: '已暂停' },
     noRoutes: 'bridge.yaml 里没有写线路。',
+    noMatch: '没有符合筛选条件的配置线路。',
     hCerts: '配置文件里的身份',
     f1: '每 5 秒刷新（页面隐藏时自动暂停）。目标探测只验证能否建立 TCP 连接，不代表程序本身工作正常。“正在直连”是中继安排好、此刻还连着的两台电脑：它们之间的数据不经过中继，不在连接数和流量里。',
     f2: '本页仅用于本地中继运维；线路授权和目标由配置文件决定。诊断快照包含设备标识与别名，分享前请检查。',
@@ -204,6 +426,14 @@ const I18N = {
     cancel: '取消',
     save: '保存更改',
     edit: '编辑',
+    pauseBtn: '暂停',
+    resumeBtn: '恢复',
+    techDetails: '连接与诊断明细',
+    routeCap: (used, cap, pct) => '并发占用 ' + used + ' / ' + cap + '（' + pct + '%）',
+    toastSaved: '更改已保存',
+    toastPaused: name => '已暂停 ' + name,
+    toastResumed: name => '已恢复 ' + name,
+    toastRefreshed: '状态已更新',
     conflict: '该项已有新版本，请关闭后重试。',
     invalidCap: '并发上限必须是不超过全局限制的非负整数。',
     saveErr: '保存失败，请检查字段和管理库。',
@@ -215,7 +445,7 @@ const I18N = {
     updatedAt: t => '更新于 ' + t,
     noneDate: '暂无',
     certWait: '证书待连接后读取',
-    certSoon: d => '⚠ 证书即将或已经到期 · ' + d,
+    certSoon: d => '证书即将或已到期 · ' + d,
     certExp: d => '证书到期 ' + d,
     allLabels: ['已连上的服务与线路', '其中可以访问', '活动 / 上限通道', '排队 / 累计连接', '正在直连', '启动以来的流量', '启动时间'],
     states: { paused: '已暂停', ready: '通道就绪', offline: '设备离线', target: t => '目标' + t, noslot: '暂无可用通道' },
@@ -245,10 +475,19 @@ const I18N = {
     exportBtn: 'Export diagnostics ↓',
     theme: { '': 'Theme: Auto', light: 'Theme: Light', dark: 'Theme: Dark' },
     loading: 'Loading relay status…',
+    refreshLbl: 'Refresh',
+    autoPause: 'Pause sync',
+    autoResume: 'Resume sync',
+    autoPausedState: 'Auto-refresh paused',
+    countdown: s => 'Next in ' + s + 's',
     hRelay: 'Relay overview',
+    globalCapLbl: 'Global slot utilization',
     hubNote: 'Hub-enrolled devices (d-…) and services (s-…) are counted in the totals above. Manage them in the hub web console.',
     hRoutes: 'Configured routes',
+    searchPlaceholder: 'Filter by route, alias, device, or access ID…',
+    filters: { all: 'All', ready: 'Ready', issue: 'Issue', paused: 'Paused' },
     noRoutes: 'No static routes configured in bridge.yaml.',
+    noMatch: 'No configured routes match this filter.',
     hCerts: 'Configured identities',
     f1: 'Refreshes every 5 seconds (pauses while tab is hidden). Target probes check TCP reachability only, not application health. “Direct” counts pairs of computers the relay has introduced and that are still connected: their data does not pass through the relay and is in none of the connection or traffic figures.',
     f2: 'Local relay operator console; route permissions and targets come from config files. Diagnostic exports contain device IDs and aliases—review before sharing.',
@@ -258,6 +497,14 @@ const I18N = {
     cancel: 'Cancel',
     save: 'Save changes',
     edit: 'Edit',
+    pauseBtn: 'Pause',
+    resumeBtn: 'Resume',
+    techDetails: 'Connection & probe details',
+    routeCap: (used, cap, pct) => 'Concurrency ' + used + ' / ' + cap + ' (' + pct + '%)',
+    toastSaved: 'Changes saved',
+    toastPaused: name => 'Paused ' + name,
+    toastResumed: name => 'Resumed ' + name,
+    toastRefreshed: 'Status refreshed',
     conflict: 'This entry was modified elsewhere. Close and try again.',
     invalidCap: 'Concurrency cap must be a non-negative integer within the global limit.',
     saveErr: 'Save failed. Check the fields and management database.',
@@ -269,7 +516,7 @@ const I18N = {
     updatedAt: t => 'Updated ' + t,
     noneDate: 'N/A',
     certWait: 'Certificate pending connection',
-    certSoon: d => '⚠ Cert expiring/expired · ' + d,
+    certSoon: d => 'Cert expiring/expired · ' + d,
     certExp: d => 'Cert expires ' + d,
     allLabels: ['Connected routes', 'Reachable', 'Active / Limit', 'Queued / Total', 'Direct connections', 'Total traffic', 'Started at'],
     states: { paused: 'Paused', ready: 'Ready', offline: 'Device offline', target: t => 'Target: ' + t, noslot: 'No idle slots' },
@@ -315,19 +562,45 @@ try {
 } catch {}
 
 let lastData = null, lastVitals = null, current = null, currentLimit = 0
+let autoSync = true, remain = 5, lastTimeStr = '', routeFilter = 'all', routeQuery = ''
+let toastTimer = null
+const openDetails = new Set()
+
 const T = () => I18N[lang]
 const date = v => !v || v.startsWith('0001') ? T().noneDate : new Date(v).toLocaleString(T().locale, { hour12: false })
-const expiry = v => !v ? T().certWait : (Date.parse(v) - Date.now() < 30 * 86400000 ? T().certSoon(date(v)) : T().certExp(date(v)))
+const isCertSoon = v => !!v && (Date.parse(v) - Date.now() < 30 * 86400000)
+const expiry = v => !v ? T().certWait : (isCertSoon(v) ? T().certSoon(date(v)) : T().certExp(date(v)))
 const mapTarget = v => T().targets[v] || v || T().targets['未知']
 const targetOK = v => v === '可达' || v === 'ok'
+
+function showToast(msg) {
+  const node = by('toast')
+  node.textContent = msg
+  node.classList.add('show')
+  if (toastTimer) clearTimeout(toastTimer)
+  toastTimer = setTimeout(() => node.classList.remove('show'), 2600)
+}
+
+function updateClockLabel() {
+  const t = T()
+  by('liveDot').classList.toggle('paused', !autoSync)
+  by('autoBtn').textContent = autoSync ? t.autoPause : t.autoResume
+  if (!lastTimeStr) {
+    by('clock').textContent = autoSync ? t.countdown(remain) : t.autoPausedState
+  } else {
+    by('clock').textContent = t.updatedAt(lastTimeStr) + ' · ' + (autoSync ? t.countdown(remain) : t.autoPausedState)
+  }
+}
 
 function applyStatic() {
   const t = T()
   document.documentElement.lang = lang === 'en' ? 'en' : 'zh-CN'
   document.title = t.docTitle
-  for (const id of ['brandMain', 'brandBadge', 'exportBtn', 'hRelay', 'hubNote', 'hRoutes', 'hCerts', 'f1', 'f2', 'lblAlias', 'lblCap', 'lblPause', 'cancel', 'save']) {
+  for (const id of ['brandMain', 'brandBadge', 'exportBtn', 'refreshLbl', 'hRelay', 'globalCapLbl', 'hubNote', 'hRoutes', 'hCerts', 'f1', 'f2', 'lblAlias', 'lblCap', 'lblPause', 'cancel', 'save']) {
     by(id).textContent = t[id]
   }
+  by('routeSearch').placeholder = t.searchPlaceholder
+  by('routeSearch').setAttribute('aria-label', t.searchPlaceholder)
   by('langGroup').setAttribute('aria-label', t.langAria)
   by('themeBtn').setAttribute('aria-label', t.themeAria)
   by('none').textContent = t.noRoutes
@@ -335,30 +608,72 @@ function applyStatic() {
   for (const btn of by('langGroup').querySelectorAll('button')) {
     btn.setAttribute('aria-pressed', String(btn.dataset.lang === lang))
   }
+  updateClockLabel()
   if (lastData && lastVitals) render(lastData, lastVitals)
   else by('summary').textContent = t.loading
 }
 
 for (const btn of by('langGroup').querySelectorAll('button')) {
-  btn.onclick = () => {
+  btn.addEventListener('click', () => {
     lang = btn.dataset.lang === 'en' ? 'en' : 'zh'
     try { localStorage.setItem('wb-lang', lang) } catch {}
     applyStatic()
-  }
+  })
 }
 
-by('themeBtn').onclick = () => {
+by('themeBtn').addEventListener('click', () => {
   theme = theme === '' ? 'light' : theme === 'light' ? 'dark' : ''
   if (theme) document.documentElement.dataset.theme = theme
   else delete document.documentElement.dataset.theme
   try { localStorage.setItem('wb-theme', theme) } catch {}
   applyStatic()
+})
+
+by('autoBtn').addEventListener('click', () => {
+  autoSync = !autoSync
+  if (autoSync) remain = 5
+  updateClockLabel()
+})
+
+by('refreshBtn').addEventListener('click', () => refresh(true))
+
+by('routeSearch').addEventListener('input', e => {
+  routeQuery = e.target.value.trim().toLowerCase()
+  if (lastData && lastVitals) renderRoutesAndPeers(lastData)
+})
+
+async function saveRule(rule) {
+  const res = await fetch('/rule', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Whale-Admin': 'edit' },
+    body: JSON.stringify(rule),
+  })
+  if (!res.ok) throw Error(res.status === 409 ? T().conflict : T().saveErr)
+}
+
+function quickPauseBtn(rule, labelName) {
+  const t = T()
+  const btn = el('button', rule.Paused ? t.resumeBtn : t.pauseBtn, rule.Paused ? 'sm' : 'sm risky')
+  btn.type = 'button'
+  btn.addEventListener('click', async () => {
+    btn.disabled = true
+    try {
+      await saveRule({ ...rule, Paused: !rule.Paused })
+      showToast(rule.Paused ? T().toastResumed(labelName) : T().toastPaused(labelName))
+      await refresh(false)
+    } catch (err) {
+      by('notice').textContent = err.message
+    } finally {
+      btn.disabled = false
+    }
+  })
+  return btn
 }
 
 function edit(rule, limit) {
-  const btn = el('button', T().edit)
+  const btn = el('button', T().edit, 'sm')
   btn.type = 'button'
-  btn.onclick = () => {
+  btn.addEventListener('click', () => {
     current = rule
     currentLimit = Number(limit) || 0
     const isPeer = rule.Key.startsWith('peer/')
@@ -372,12 +687,13 @@ function edit(rule, limit) {
     by('cap').value = String(Number(rule.Cap) || 0)
     by('pause').checked = !!rule.Paused
     by('editor').showModal()
-  }
+  })
   return btn
 }
 
-by('cancel').onclick = () => by('editor').close()
-by('form').onsubmit = async e => {
+by('cancel').addEventListener('click', () => by('editor').close())
+by('editor').addEventListener('click', e => { if (e.target === by('editor')) by('editor').close() })
+by('form').addEventListener('submit', async e => {
   e.preventDefault()
   if (!current) return
   const isPeer = current.Key.startsWith('peer/')
@@ -388,27 +704,139 @@ by('form').onsubmit = async e => {
   }
   by('save').disabled = true
   try {
-    const res = await fetch('/rule', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Whale-Admin': 'edit' },
-      body: JSON.stringify({ ...current, Alias: by('alias').value, Cap: capVal, Paused: by('pause').checked }),
-    })
-    if (!res.ok) throw Error(res.status === 409 ? T().conflict : T().saveErr)
+    await saveRule({ ...current, Alias: by('alias').value, Cap: capVal, Paused: by('pause').checked })
     by('editor').close()
-    await refresh()
+    showToast(T().toastSaved)
+    await refresh(false)
   } catch (err) {
     by('failure').textContent = err.message
   } finally {
     by('save').disabled = false
   }
+})
+
+function routeKind(r, rule) {
+  if (rule.Paused) return 'paused'
+  if (r.Ready) return 'ready'
+  return 'issue'
+}
+
+function chevronSvg() {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+  svg.setAttribute('width', '13')
+  svg.setAttribute('height', '13')
+  svg.setAttribute('viewBox', '0 0 24 24')
+  svg.setAttribute('fill', 'none')
+  svg.setAttribute('stroke', 'currentColor')
+  svg.setAttribute('stroke-width', '2.2')
+  svg.setAttribute('stroke-linecap', 'round')
+  svg.setAttribute('stroke-linejoin', 'round')
+  svg.setAttribute('aria-hidden', 'true')
+  const p = document.createElementNS('http://www.w3.org/2000/svg', 'path')
+  p.setAttribute('d', 'm9 18 6-6-6-6')
+  svg.append(p)
+  return svg
+}
+
+function renderRoutesAndPeers(data) {
+  const t = T()
+  const routes = data.Routes || [], rules = data.Rules || {}
+  const certificates = {}
+  for (const r of routes) { if (r.Expires) Object.assign(certificates, r.Expires) }
+
+  by('none').hidden = routes.length > 0
+  by('routeToolbar').hidden = routes.length === 0
+
+  const counts = { all: routes.length, ready: 0, issue: 0, paused: 0 }
+  for (const r of routes) {
+    const rule = rules['route/' + r.Name] || { Key: 'route/' + r.Name, Alias: '', Cap: 0, Paused: false }
+    counts[routeKind(r, rule)]++
+  }
+
+  by('routeFilters').replaceChildren(...['all', 'ready', 'issue', 'paused'].map(k => {
+    const btn = el('button', '', 'pill-btn')
+    btn.type = 'button'
+    btn.setAttribute('aria-pressed', String(routeFilter === k))
+    btn.append(document.createTextNode(t.filters[k] + ' '), el('span', String(counts[k]), 'cnt'))
+    btn.addEventListener('click', () => { routeFilter = k; renderRoutesAndPeers(data) })
+    return btn
+  }))
+
+  const shown = routes.filter(r => {
+    const rule = rules['route/' + r.Name] || { Key: 'route/' + r.Name, Alias: '', Cap: 0, Paused: false }
+    if (routeFilter !== 'all' && routeKind(r, rule) !== routeFilter) return false
+    if (!routeQuery) return true
+    const hay = [r.Name, rule.Alias || '', r.Device || '', ...(r.Access || [])].join(' ').toLowerCase()
+    return hay.includes(routeQuery)
+  })
+
+  if (routes.length > 0 && shown.length === 0) {
+    by('routes').replaceChildren(el('p', t.noMatch, 'empty-note'))
+  } else {
+    const cards = shown.map(r => {
+      const rule = rules['route/' + r.Name] || { Key: 'route/' + r.Name, Alias: '', Cap: 0, Paused: false }
+      const node = el('article')
+      const state = rule.Paused ? t.states.paused : r.Ready ? t.states.ready : !r.Online ? t.states.offline : !targetOK(r.Target) ? t.states.target(mapTarget(r.Target)) : t.states.noslot
+      const pillCls = rule.Paused ? 'off' : r.Ready ? '' : 'warn'
+      const title = rule.Alias || r.Name
+      node.append(
+        box('row',
+          box('', el('h3', title), el('small', r.Name + ' · ' + r.Device + ' → ' + (r.Access || []).join(t.sep))),
+          box('row', el('em', state, pillCls), quickPauseBtn(rule, title), edit(rule, data.Limit))
+        )
+      )
+      const rtt = r.Online && Number.isFinite(r.RTTms) ? r.RTTms.toFixed(1) + ' ms' : '—'
+      const vals = [r.Online ? t.online : t.offline, mapTarget(r.Target), [r.Active || 0, r.Spare || 0, r.Waiting || 0].join(' / '), r.Direct || 0, amount(r.Bytes || 0), rtt, r.Retries || 0]
+      node.append(box('metrics compact', ...t.metrics.map((k, i) => box('', el('small', k), el('b', vals[i])))))
+
+      const effCap = (rule.Cap && rule.Cap > 0) ? rule.Cap : (data.Limit || 0)
+      if (effCap > 0) {
+        const used = (r.Active || 0) + (r.Waiting || 0)
+        const pct = Math.min(100, Math.round((used / effCap) * 100))
+        const m = document.createElement('meter')
+        m.min = 0; m.max = effCap; m.low = effCap * 0.75; m.high = effCap * 0.9; m.optimum = 0; m.value = Math.min(used, effCap)
+        node.append(box('cap-bar', box('cap-head', el('span', t.routeCap(used, effCap, pct))), m))
+      }
+
+      const det = document.createElement('details')
+      det.className = 'more-details'
+      if (openDetails.has(r.Name)) det.open = true
+      det.addEventListener('toggle', () => {
+        if (det.open) openDetails.add(r.Name)
+        else openDetails.delete(r.Name)
+      })
+      const sum = document.createElement('summary')
+      sum.append(chevronSvg(), document.createTextNode(t.techDetails))
+      det.append(sum, box('detail', ...t.detail(r, date).map(s => el('small', s))))
+      node.append(det)
+      return node
+    })
+    by('routes').replaceChildren(...cards)
+  }
+
+  by('certs').hidden = !Object.keys(rules).some(k => k.startsWith('peer/'))
+  by('peers').replaceChildren(...Object.values(rules).filter(r => r && r.Key && r.Key.startsWith('peer/')).map(rule => {
+    const id = rule.Key.slice(5), node = el('section', '', 'row')
+    const role = routes.some(r => r.Device === id) ? t.roleDevice : t.roleAccess
+    const title = rule.Alias || id
+    const sub = el('small', role + ' · ' + id + ' · ' + expiry(certificates[id]))
+    if (isCertSoon(certificates[id])) sub.append(el('span', '⚠', 'cert-warn'))
+    node.append(
+      box('', el('h3', title), sub),
+      box('row', el('em', rule.Paused ? t.states.paused : t.authOk, rule.Paused ? 'off' : ''), quickPauseBtn(rule, title), edit(rule, data.Limit))
+    )
+    return node
+  }))
 }
 
 function render(data, v) {
   const t = T()
-  const routes = data.Routes || [], rules = data.Rules || {}
+  const routes = data.Routes || []
   by('notice').textContent = data.ReloadFailed ? t.reloadFail : ''
   by('summary').textContent = t.summary(v.devices || 0, routes.filter(r => r.Ready).length, routes.length)
-  const slotsStr = (v.streamsActive || 0) + ' / ' + (v.limit || data.Limit || 0)
+  const lim = v.limit || data.Limit || 0
+  const active = v.streamsActive || 0
+  const slotsStr = active + ' / ' + lim
   const queueStr = (v.waiting || 0) + ' / ' + (v.streamsTotal || 0)
   const allVals = [
     (v.routesOnline || 0) + ' / ' + (v.routes || 0),
@@ -420,54 +848,76 @@ function render(data, v) {
     date(v.since),
   ]
   by('all').replaceChildren(...t.allLabels.map((k, i) => box('', el('small', k), el('b', allVals[i]))))
-  by('none').hidden = routes.length > 0
-  by('hint').textContent = t.relayHint(data.Limit || v.limit || 0, expiry(data.Expires))
-  by('clock').textContent = t.updatedAt(new Date().toLocaleTimeString(t.locale))
-  const certificates = {}
-  const cards = routes.map(r => {
-    const rule = rules['route/' + r.Name] || { Key: 'route/' + r.Name, Alias: '', Cap: 0, Paused: false }
-    const node = el('article')
-    if (r.Expires) Object.assign(certificates, r.Expires)
-    const state = rule.Paused ? t.states.paused : r.Ready ? t.states.ready : !r.Online ? t.states.offline : !targetOK(r.Target) ? t.states.target(mapTarget(r.Target)) : t.states.noslot
-    node.append(box('row', box('', el('h3', rule.Alias || r.Name), el('small', r.Name + ' · ' + r.Device + ' → ' + (r.Access || []).join(t.sep))), box('row', el('em', state, r.Ready ? '' : 'warn'), edit(rule, data.Limit))))
-    const rtt = r.Online && Number.isFinite(r.RTTms) ? r.RTTms.toFixed(1) + ' ms' : '—'
-    const vals = [r.Online ? t.online : t.offline, mapTarget(r.Target), [r.Active || 0, r.Spare || 0, r.Waiting || 0].join(' / '), r.Direct || 0, amount(r.Bytes || 0), rtt, r.Retries || 0]
-    node.append(box('metrics', ...t.metrics.map((k, i) => box('', el('small', k), el('b', vals[i])))))
-    node.append(box('detail', ...t.detail(r, date).map(s => el('small', s))))
-    return node
-  })
-  by('routes').replaceChildren(...cards)
-  by('certs').hidden = !Object.keys(rules).some(k => k.startsWith('peer/'))
-  by('peers').replaceChildren(...Object.values(rules).filter(r => r && r.Key && r.Key.startsWith('peer/')).map(rule => {
-    const id = rule.Key.slice(5), node = el('section', '', 'row')
-    const role = routes.some(r => r.Device === id) ? t.roleDevice : t.roleAccess
-    node.append(box('', el('h3', rule.Alias || id), el('small', role + ' · ' + id + ' · ' + expiry(certificates[id]))), box('row', el('em', rule.Paused ? t.states.paused : t.authOk, rule.Paused ? 'warn' : ''), edit(rule, data.Limit)))
-    return node
-  }))
+
+  const capBox = by('globalCap')
+  if (lim > 0) {
+    const pct = Math.min(100, Math.round((active / lim) * 100))
+    capBox.hidden = false
+    by('globalCapVal').textContent = active + ' / ' + lim + ' (' + pct + '%)'
+    const m = by('globalMeter')
+    m.max = lim; m.low = lim * 0.75; m.high = lim * 0.9; m.optimum = 0; m.value = Math.min(active, lim)
+  } else {
+    capBox.hidden = true
+  }
+
+  const hint = by('hint')
+  hint.textContent = t.relayHint(data.Limit || v.limit || 0, expiry(data.Expires))
+  if (isCertSoon(data.Expires)) hint.append(el('span', '⚠', 'cert-warn'))
+
+  lastTimeStr = new Date().toLocaleTimeString(t.locale)
+  updateClockLabel()
+  renderRoutesAndPeers(data)
 }
 
 let generation = 0
-async function refresh() {
-  if (document.hidden) return
+async function refresh(manual) {
+  if (document.hidden && !manual) return
   const seq = ++generation
+  by('refreshBtn').disabled = true
+  by('refreshIco').classList.add('spin')
+  by('liveDot').classList.add('busy')
   try {
     const [data, v] = await Promise.all(['/diagnose', '/vitals'].map(async p => {
       const response = await fetch(p, { cache: 'no-store', signal: AbortSignal.timeout(4500) })
       if (!response.ok) throw Error()
       return response.json()
     }))
-    if (seq === generation) { lastData = data; lastVitals = v; render(data, v) }
+    if (seq === generation) {
+      lastData = data
+      lastVitals = v
+      remain = 5
+      render(data, v)
+      if (manual) showToast(T().toastRefreshed)
+    }
   } catch {
-    if (seq === generation) { by('notice').textContent = T().fetchFail; by('summary').textContent = T().unknownStatus }
+    if (seq === generation) {
+      by('notice').textContent = T().fetchFail
+      by('summary').textContent = T().unknownStatus
+    }
+  } finally {
+    if (seq === generation) {
+      by('refreshBtn').disabled = false
+      by('refreshIco').classList.remove('spin')
+      by('liveDot').classList.remove('busy')
+    }
   }
 }
 
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) refresh()
+  if (!document.hidden && autoSync) refresh(false)
 })
 
 applyStatic()
-refresh()
-setInterval(refresh, 5000)
+refresh(false)
+setInterval(() => {
+  if (!autoSync || document.hidden) return
+  remain--
+  if (remain <= 0) {
+    remain = 5
+    refresh(false)
+  } else {
+    updateClockLabel()
+  }
+}, 1000)
 </script>
 </html>

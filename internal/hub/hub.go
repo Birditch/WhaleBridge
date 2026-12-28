@@ -117,28 +117,29 @@ type Hub struct {
 	// Wmu serialises changes and is never taken by the relay's data path. mu
 	// guards the maps below and is only ever held for a few instructions, so a
 	// slow database cannot stall a connection that is being admitted.
-	Wmu       sync.Mutex
-	Mu        sync.RWMutex
-	Users     map[int64]*hubUser
-	Devices   map[string]*Device
-	Services  map[string]*Service
-	links     map[string]string           // secret of an address → service
-	hosts     map[string]string           // label of a public name → service
-	totals    map[string]hubCount         // traffic already written down, per route
-	marks     map[*tunnel.Tunnel]hubCount // how much of a live counter that includes
-	dirty     map[string]bool
-	Period    string                   // the month usage is counted for, as 2006-01
-	Usage     map[int64]int64          // bytes each account has moved in it
-	Owed      map[int64]bool           // accounts whose usage has changed since it was written down
-	capped    map[int64]bool           // accounts over their quota, whose streams have been closed
-	packs     map[int64][]*trafficPack // traffic beyond the month's allowance, per account, soonest to end first
-	spent     map[string]bool          // packs whose use has changed since it was written down
-	buckets   map[stretchKey]*stretch  // traffic of the hour and the day it is now, see traffic.go
-	reports   map[string]*reported     // what devices said went over direct connections, per service, see direct.go
-	known     map[string]*acquaintance // what is known of each device's computer, see facts.go
-	booking   sync.Mutex               // held while what is owed to the database is written down, see writeDown
-	diary     diary                    // what happened to devices, on its way to the database, see events.go
-	exhausted map[int64]bool           // accounts last said to have used up their month
+	Wmu         sync.Mutex
+	Mu          sync.RWMutex
+	Users       map[int64]*hubUser
+	Devices     map[string]*Device
+	Services    map[string]*Service
+	links       map[string]string           // secret of an address → service
+	hosts       map[string]string           // label of a public name → service
+	totals      map[string]hubCount         // traffic already written down, per route
+	marks       map[*tunnel.Tunnel]hubCount // how much of a live counter that includes
+	dirty       map[string]bool
+	Period      string                   // the month usage is counted for, as 2006-01
+	Usage       map[int64]int64          // bytes each account has moved in it
+	Owed        map[int64]bool           // accounts whose usage has changed since it was written down
+	capped      map[int64]bool           // accounts over their quota, whose streams have been closed
+	packs       map[int64][]*trafficPack // traffic beyond the month's allowance, per account, soonest to end first
+	devicePacks map[int64][]*devicePack  // annual extra device slots, per account, soonest to end first
+	spent       map[string]bool          // packs whose use has changed since it was written down
+	buckets     map[stretchKey]*stretch  // traffic of the hour and the day it is now, see traffic.go
+	reports     map[string]*reported     // what devices said went over direct connections, per service, see direct.go
+	known       map[string]*acquaintance // what is known of each device's computer, see facts.go
+	booking     sync.Mutex               // held while what is owed to the database is written down, see writeDown
+	diary       diary                    // what happened to devices, on its way to the database, see events.go
+	exhausted   map[int64]bool           // accounts last said to have used up their month
 
 	web      *http.Server
 	site     *webui.Site            // the pages
@@ -226,7 +227,7 @@ func openHub(cfg *hubSettings, relay *tunnel.Settings, dir string, svc *tunnel.S
 		Users: map[int64]*hubUser{}, Devices: map[string]*Device{}, Services: map[string]*Service{},
 		links: map[string]string{}, hosts: map[string]string{},
 		totals: map[string]hubCount{}, marks: map[*tunnel.Tunnel]hubCount{}, dirty: map[string]bool{},
-		Usage: map[int64]int64{}, Owed: map[int64]bool{}, capped: map[int64]bool{}, packs: map[int64][]*trafficPack{}, spent: map[string]bool{},
+		Usage: map[int64]int64{}, Owed: map[int64]bool{}, capped: map[int64]bool{}, packs: map[int64][]*trafficPack{}, devicePacks: map[int64][]*devicePack{}, spent: map[string]bool{},
 		buckets: map[stretchKey]*stretch{}, reports: map[string]*reported{}, known: map[string]*acquaintance{}, exhausted: map[int64]bool{},
 		diary: diary{hours: map[string]*eventHour{}, wake: make(chan struct{}, 1)},
 		Flows: map[string]hubFlow{}, Grants: map[string]*hubGrant{}, Polls: map[string]*hubGrant{}, Tickets: map[string]*Ticket{},
@@ -329,6 +330,20 @@ func (h *Hub) restore() error {
 		}
 		return nil
 	}, "SELECT id, uid, bytes, used, created, expires, source FROM wb_packs ORDER BY expires, id"); e != nil {
+		return e
+	}
+	if e := st.rows(func(r *sql.Rows) error {
+		p := &devicePack{}
+		var created, expires int64
+		if e := r.Scan(&p.ID, &p.User, &p.Count, &created, &expires, &p.Source); e != nil {
+			return e
+		}
+		p.Created, p.Expires = time.Unix(created, 0).UTC(), time.Unix(expires, 0).UTC()
+		if p.active(now) {
+			h.keepDevicePack(p)
+		}
+		return nil
+	}, "SELECT id, uid, count, created, expires, source FROM wb_device_packs ORDER BY expires, id"); e != nil {
 		return e
 	}
 	if e := st.rows(func(r *sql.Rows) error {

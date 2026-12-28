@@ -10,11 +10,11 @@ import {
   bytesOf, endOf, GIB, inUnit, limitName, limitValue, LIMITS, MIB, readLimits, sameLimits, TYPED, type Limit,
 } from '@/lib/billing'
 import { currentLocale } from '@/lib/browser'
-import { day, size } from '@/lib/format'
+import { day, num, size } from '@/lib/format'
 import type { Billing, Limits } from '@/lib/types'
 import { Points } from '@/hub/pieces'
 import { ask, BILLING, call, done, load, useSlot } from '@/hub/store'
-import { toUser, USERS, type Pack, type User, type Users } from './data'
+import { toUser, USERS, type DevicePack, type Pack, type User, type Users } from './data'
 
 const msgs = () => OPERATOR_MESSAGES[currentLocale()]
 
@@ -219,7 +219,7 @@ function PacksForm({ u }: { u: User }) {
           </label>
           <label className="f">
             {t.givePackDays}
-            <input name="days" inputMode="numeric" autoComplete="off" />
+            <input name="days" inputMode="numeric" defaultValue="365" autoComplete="off" />
           </label>
         </div>
       </fieldset>
@@ -243,6 +243,100 @@ export function givePack(u: User) {
       if (!/^\d{1,4}$/.test(days) || Number(days) < 1 || Number(days) > 3650) throw new Error(msgs().givePackDaysWrong)
       await call('POST', toUser(u) + '/packs', { bytes, days: Number(days) })
       await done(msgs().toastPackGiven(u.login, size(bytes)), USERS)
+    },
+  })
+}
+
+// --- Annual device slot packs ------------------------------------------------------------
+
+function takeDevicePack(u: User, p: DevicePack) {
+  const locale = currentLocale()
+  const m = msgs()
+  const count = num(p.count, locale)
+  ask({
+    title: m.takeDevicePackTitle(u.login, count),
+    body: (
+      <Points
+        of={[
+          ...(p.source === 'admin' ? [] : [m.takeDevicePackPaid(p.source)]),
+          ...m.takeDevicePackPoints,
+        ]}
+      />
+    ),
+    yes: m.takeDevicePackBtn,
+    tone: 'danger',
+    submit: async () => {
+      await call('DELETE', `${toUser(u)}/devices/${encodeURIComponent(p.id)}`)
+      await done(msgs().toastDevicePackTaken(u.login), USERS)
+    },
+  })
+}
+
+function DevicePacksForm({ u }: { u: User }) {
+  const { locale, t } = useMessages(OPERATOR_MESSAGES)
+  const list = u.devicePacks ?? []
+  return (
+    <>
+      {list.length ? (
+        <ul className="packs">
+          {list.map((p) => {
+            const c = num(p.count, locale)
+            return (
+              <li key={p.id} className="line">
+                <div>
+                  <b>{t.devicePackCount(c)}</b>
+                  <small>{t.packUntil(day(p.expires))}</small>
+                  <small>{p.source === 'admin' ? t.packFromAdmin : t.packFromOrder(p.source)}</small>
+                </div>
+                <button
+                  type="button"
+                  className="sm risky"
+                  aria-label={t.takeDevicePackAria(c, day(p.expires))}
+                  onClick={() => takeDevicePack(u, p)}
+                >
+                  {t.takeDevicePackBtn}
+                </button>
+              </li>
+            )
+          })}
+        </ul>
+      ) : (
+        <p className="dim">{t.devicePacksNone}</p>
+      )}
+      <fieldset className="f">
+        <legend>{list.length ? t.giveDevicePackMore : t.giveDevicePackHeading}</legend>
+        <small>{t.giveDevicePackNote}</small>
+        <div className="pair">
+          <label className="f">
+            {t.giveDevicePackCount}
+            <input name="count" inputMode="numeric" defaultValue="5" autoComplete="off" />
+          </label>
+          <label className="f">
+            {t.giveDevicePackDays}
+            <input name="days" inputMode="numeric" defaultValue="365" autoComplete="off" />
+          </label>
+        </div>
+      </fieldset>
+    </>
+  )
+}
+
+export function giveDevicePack(u: User) {
+  const m = msgs()
+  ask({
+    title: m.devicePacksTitle(u.login),
+    body: <DevicePacksForm u={u} />,
+    yes: m.giveDevicePackBtn,
+    tone: 'primary',
+    submit: async (f) => {
+      const countText = String(f.get('count')).trim()
+      const count = /^\d{1,3}$/.test(countText) ? Number(countText) : 0
+      if (count < 1 || count > 500) throw new Error(msgs().giveDevicePackCountWrong)
+      const daysText = String(f.get('days')).trim()
+      const days = /^\d{1,4}$/.test(daysText) ? Number(daysText) : 0
+      if (days < 1 || days > 3650) throw new Error(msgs().giveDevicePackDaysWrong)
+      await call('POST', toUser(u) + '/devices', { count, days })
+      await done(msgs().toastDevicePackGiven(u.login, num(count, currentLocale())), USERS)
     },
   })
 }

@@ -16,6 +16,7 @@ export interface OperatorMessages {
   kpiActiveStreams: string
   kpiActiveStreamsSub: (waiting: string) => string
   kpiSlotCapacity: string
+  kpiSlotSub: (percent: number) => string
   kpiSlotAria: string
   partTraffic: string
   partStability: string
@@ -33,6 +34,7 @@ export interface OperatorMessages {
   factFailovers: string
   factTlsHandshakes: string
   factTlsResumed: (n: string) => string
+  factTlsResumedRate: (n: string, percent: number) => string
   searchUsersPlaceholder: string
   searchOrdersPlaceholder: string
   searchDevicesPlaceholder: string
@@ -71,11 +73,14 @@ export interface OperatorMessages {
   usersPlanForGood: string
   usersLapsed: (id: string, name?: string) => string
   usersOwn: string
+  usersExtraDevices: (n: string) => string
   usersNote: (note: string) => string
   usersAdjustBtn: string
   usersAdjustAria: (login: string) => string
   usersPacksBtn: string
   usersPacksAria: (login: string) => string
+  usersDevicePacksBtn: string
+  usersDevicePacksAria: (login: string) => string
   usersFirstLogin: (d: string) => string
   usersSelf: string
   usersEnableBtn: string
@@ -131,7 +136,30 @@ export interface OperatorMessages {
   takePackPaid: (order: string) => string
   takePackPoints: [string, string]
   toastPackTaken: (login: string) => string
+  devicePacksTitle: (login: string) => string
+  devicePacksNone: string
+  devicePackCount: (n: string) => string
+  giveDevicePackHeading: string
+  giveDevicePackMore: string
+  giveDevicePackNote: string
+  giveDevicePackCount: string
+  giveDevicePackDays: string
+  giveDevicePackBtn: string
+  giveDevicePackCountWrong: string
+  giveDevicePackDaysWrong: string
+  toastDevicePackGiven: (login: string, count: string) => string
+  takeDevicePackBtn: string
+  takeDevicePackAria: (count: string, date: string) => string
+  takeDevicePackTitle: (login: string, count: string) => string
+  takeDevicePackPaid: (order: string) => string
+  takeDevicePackPoints: [string, string]
+  toastDevicePackTaken: (login: string) => string
   ordersSub: (shown: string, total: string) => string
+  ordersStatTotal: string
+  ordersStatPaid: string
+  ordersStatPending: string
+  ordersStatCancelled: string
+  ordersStatPaidSub: (revenue: string) => string
   ordersColWhat: string
   ordersColUser: string
   ordersColAmount: string
@@ -139,11 +167,16 @@ export interface OperatorMessages {
   ordersColTime: string
   ordersColTrade: string
   ordersPack: (size: string, days: number) => string
+  ordersDevices: (count: string, days: number) => string
   ordersPaidAt: (at: string) => string
   ordersLoadMore: string
   ordersEmptyTitle: string
   ordersEmptyBody: string
   devicesSub: (shown: string, total: string) => string
+  devicesStatOnline: string
+  devicesStatOffline: string
+  devicesStatVacant: string
+  devicesStatReady: string
   devicesColDevice: string
   devicesColUser: string
   devicesColState: string
@@ -168,6 +201,8 @@ export interface OperatorMessages {
   accountPlan: string
   accountLimits: string
   accountOwn: string
+  accountDevicePacks: string
+  accountTrafficPacks: string
   accountDevices: string
   accountNoDevices: string
   timelineLead: string
@@ -233,6 +268,10 @@ export interface OperatorMessages {
   auditLoadMore: string
   auditEmptyTitle: string
   auditEmptyBody: string
+  auditExtraDevices: (n: string) => string
+  paletteGroupNav: string
+  paletteGroupUsers: string
+  paletteGroupDevices: string
   auditActions: Record<string, string>
 }
 
@@ -250,6 +289,7 @@ export const OPERATOR_MESSAGES: Record<Locale, OperatorMessages> = {
     kpiActiveStreams: '进行中的连接',
     kpiActiveStreamsSub: (waiting) => `当前排队 ${waiting}`,
     kpiSlotCapacity: '设备通道占用',
+    kpiSlotSub: (percent) => `通道利用率 ${percent}%`,
     kpiSlotAria: '设备通道占用率',
     partTraffic: '连接与流量',
     partStability: '连通性与稳定性',
@@ -267,6 +307,7 @@ export const OPERATOR_MESSAGES: Record<Locale, OperatorMessages> = {
     factFailovers: '通道故障切换',
     factTlsHandshakes: 'TLS 握手',
     factTlsResumed: (n) => `其中会话恢复 ${n}`,
+    factTlsResumedRate: (n, percent) => `其中会话恢复 ${n}（${percent}%）`,
     searchUsersPlaceholder: '搜索用户名、昵称、备注或 ID…',
     searchOrdersPlaceholder: '搜索用户名、买了什么、订单号或交易号…',
     searchDevicesPlaceholder: '搜索设备名、ID、所属用户或系统…',
@@ -305,11 +346,14 @@ export const OPERATOR_MESSAGES: Record<Locale, OperatorMessages> = {
     usersPlanForGood: '长期',
     usersLapsed: (id, name) => (name ? `“${name}”已经到期` : `hub.yaml 里没有“${id}”这个套餐`),
     usersOwn: '单独设了额度',
+    usersExtraDevices: (n) => `+${n} 台扩容`,
     usersNote: (note) => `备注：${note}`,
     usersAdjustBtn: '调整',
     usersAdjustAria: (login) => `调整 ${login} 的套餐、额度和备注`,
     usersPacksBtn: '流量包',
     usersPacksAria: (login) => `${login} 的流量包`,
+    usersDevicePacksBtn: '设备扩容',
+    usersDevicePacksAria: (login) => `${login} 的年付设备扩容包`,
     usersFirstLogin: (d) => `首次登录 ${d}`,
     usersSelf: '当前账号',
     usersEnableBtn: '恢复',
@@ -376,20 +420,48 @@ export const OPERATOR_MESSAGES: Record<Locale, OperatorMessages> = {
     takePackPaid: (order) => `这是用户花钱买的（订单 ${order}）。这里只收回流量包，不会退钱，退款要到支付平台去办。`,
     takePackPoints: ['已经用掉的流量不会退回来。', '收回之后不能恢复，只能重新发一个。'],
     toastPackTaken: (login) => `已收回 ${login} 的流量包`,
+    devicePacksTitle: (login) => `${login} 的设备扩容`,
+    devicePacksNone: '现在没有生效中的年付设备扩容包。',
+    devicePackCount: (n) => `+${n} 台设备名额`,
+    giveDevicePackHeading: '发放设备扩容包',
+    giveDevicePackMore: '再发一个',
+    giveDevicePackNote: '叠加在基础额度或套餐的设备上限之上，按有效期（默认 365 天）生效。',
+    giveDevicePackCount: '增加设备数（台）',
+    giveDevicePackDays: '有效天数',
+    giveDevicePackBtn: '发放',
+    giveDevicePackCountWrong: '设备数请填 1 到 500 的整数。',
+    giveDevicePackDaysWrong: '有效天数请填 1 到 3650 的整数。',
+    toastDevicePackGiven: (login, count) => `已给 ${login} 发放 +${count} 台设备扩容`,
+    takeDevicePackBtn: '收回',
+    takeDevicePackAria: (count, date) => `收回 +${count} 台、${date} 到期的设备扩容包`,
+    takeDevicePackTitle: (login, count) => `收回 ${login} 的 +${count} 台设备扩容包？`,
+    takeDevicePackPaid: (order) => `这是用户花钱买的（订单 ${order}）。这里只收回名额，不会退钱，退款要到支付平台去办。`,
+    takeDevicePackPoints: ['设备上限会立即扣减对应名额，但已登录的设备不会被自动移除。', '收回之后不能恢复，只能重新发放。'],
+    toastDevicePackTaken: (login) => `已收回 ${login} 的设备扩容包`,
     ordersSub: (shown, total) => (shown === total ? `最近 ${total} 个订单。` : `筛选出 ${shown} / 最近 ${total} 个订单。`),
+    ordersStatTotal: '已载入订单',
+    ordersStatPaid: '已付款',
+    ordersStatPending: '待付款',
+    ordersStatCancelled: '已取消',
+    ordersStatPaidSub: (revenue) => `实收 ${revenue}`,
     ordersColWhat: '买了什么',
     ordersColUser: '用户',
     ordersColAmount: '金额',
     ordersColState: '状态',
     ordersColTime: '下单时间',
     ordersColTrade: '支付平台的交易号',
-    ordersPack: (size, days) => `${size} · ${days} 天`,
+    ordersPack: (size, days) => `${size} · ${days} 天有效`,
+    ordersDevices: (count, days) => `+${count} 台设备 · ${days} 天有效`,
     ordersPaidAt: (at) => `${at} 付款`,
     ordersLoadMore: '加载最近 500 个',
     ordersEmptyTitle: '还没有订单',
-    ordersEmptyBody: '有人买套餐或流量包之后，订单会显示在这里。',
+    ordersEmptyBody: '有人买套餐、设备扩容或流量包之后，订单会显示在这里。',
     devicesSub: (shown, total) =>
       (shown === total ? `共 ${total} 台设备` : `显示 ${shown} / 共 ${total} 台设备`) + '（只读视图，不展示服务访问地址）。',
+    devicesStatOnline: '在线设备',
+    devicesStatOffline: '离线设备',
+    devicesStatVacant: '待登录',
+    devicesStatReady: '就绪服务',
     devicesColDevice: '设备',
     devicesColUser: '所属用户',
     devicesColState: '状态',
@@ -414,6 +486,8 @@ export const OPERATOR_MESSAGES: Record<Locale, OperatorMessages> = {
     accountPlan: '套餐',
     accountLimits: '现在的额度',
     accountOwn: '单独为这个账号设的',
+    accountDevicePacks: '年付设备扩容',
+    accountTrafficPacks: '流量包',
     accountDevices: '这个账号的设备',
     accountNoDevices: '现在没有设备。',
     timelineLead: '人做过的操作保留 180 天，设备发生过的事保留 90 天，最近的在前。',
@@ -480,6 +554,10 @@ export const OPERATOR_MESSAGES: Record<Locale, OperatorMessages> = {
     auditLoadMore: '加载最近 500 条',
     auditEmptyTitle: '还没有记录',
     auditEmptyBody: '登录、设备登记与服务变更会记录在这里。',
+    auditExtraDevices: (n) => `+${n} 台设备`,
+    paletteGroupNav: '管理页面',
+    paletteGroupUsers: '用户账号',
+    paletteGroupDevices: '全部设备',
     auditActions: {
       'device.enrol': '设备登录',
       'device.replace': '设备被接替',
@@ -511,10 +589,13 @@ export const OPERATOR_MESSAGES: Record<Locale, OperatorMessages> = {
       'user.note': '改用户的备注',
       'user.pack': '发放流量包',
       'user.pack.delete': '收回流量包',
+      'user.device_pack': '发放设备扩容',
+      'user.device_pack.delete': '收回设备扩容',
       'user.export': '导出账号',
       'admin.lookup': '查到是谁的',
       'order.create': '下单',
       'order.paid': '订单付款',
+      'order.cancel': '取消订单',
       'login.denied': '网页登录被拒绝',
       login: '登录网页',
       logout: '退出网页',
@@ -533,6 +614,7 @@ export const OPERATOR_MESSAGES: Record<Locale, OperatorMessages> = {
     kpiActiveStreams: 'Active streams',
     kpiActiveStreamsSub: (waiting) => `${waiting} queued`,
     kpiSlotCapacity: 'Slot capacity',
+    kpiSlotSub: (percent) => `${percent}% utilized`,
     kpiSlotAria: 'Relay slot utilization',
     partTraffic: 'Traffic & Queue',
     partStability: 'Connectivity & Stability',
@@ -550,6 +632,7 @@ export const OPERATOR_MESSAGES: Record<Locale, OperatorMessages> = {
     factFailovers: 'Slot failovers',
     factTlsHandshakes: 'TLS handshakes',
     factTlsResumed: (n) => `${n} resumed`,
+    factTlsResumedRate: (n, percent) => `${n} resumed (${percent}%)`,
     searchUsersPlaceholder: 'Filter by login, name, note, or ID…',
     searchOrdersPlaceholder: 'Filter by login, item, order number, or trade number…',
     searchDevicesPlaceholder: 'Filter by device name, ID, owner, or platform…',
@@ -588,11 +671,14 @@ export const OPERATOR_MESSAGES: Record<Locale, OperatorMessages> = {
     usersPlanForGood: 'No end date',
     usersLapsed: (id, name) => (name ? `${name} has ended` : `No plan “${id}” in hub.yaml`),
     usersOwn: 'Own limits',
+    usersExtraDevices: (n) => `+${n} extra slots`,
     usersNote: (note) => `Note: ${note}`,
     usersAdjustBtn: 'Adjust',
     usersAdjustAria: (login) => `Adjust the plan, limits and note of ${login}`,
     usersPacksBtn: 'Packs',
     usersPacksAria: (login) => `Traffic packs of ${login}`,
+    usersDevicePacksBtn: 'Device slots',
+    usersDevicePacksAria: (login) => `Annual device slot packs of ${login}`,
     usersFirstLogin: (d) => `Joined ${d}`,
     usersSelf: 'Current account',
     usersEnableBtn: 'Enable',
@@ -660,7 +746,30 @@ export const OPERATOR_MESSAGES: Record<Locale, OperatorMessages> = {
     takePackPaid: (order) => `The user paid for it (order ${order}). This only takes the pack back. It refunds no money: that is done with the payment gateway.`,
     takePackPoints: ['Traffic already used is not given back.', 'This cannot be undone. You can only give a new pack.'],
     toastPackTaken: (login) => `Took back a traffic pack of ${login}`,
+    devicePacksTitle: (login) => `Device slot packs of ${login}`,
+    devicePacksNone: 'No active annual device slot packs.',
+    devicePackCount: (n) => `+${n} device slots`,
+    giveDevicePackHeading: 'Give a device slot pack',
+    giveDevicePackMore: 'Give another',
+    giveDevicePackNote: 'Stacks on top of the base or plan device limit for the validity period (default 365 days).',
+    giveDevicePackCount: 'Extra devices',
+    giveDevicePackDays: 'Valid for how many days',
+    giveDevicePackBtn: 'Give',
+    giveDevicePackCountWrong: 'Extra devices takes a whole number from 1 to 500.',
+    giveDevicePackDaysWrong: 'Days takes a whole number from 1 to 3650.',
+    toastDevicePackGiven: (login, count) => `Gave ${login} +${count} extra device slots`,
+    takeDevicePackBtn: 'Take back',
+    takeDevicePackAria: (count, date) => `Take back the +${count} device slot pack expiring ${date}`,
+    takeDevicePackTitle: (login, count) => `Take back +${count} device slots from ${login}?`,
+    takeDevicePackPaid: (order) => `The user paid for it (order ${order}). This only removes the slots and does not refund payment.`,
+    takeDevicePackPoints: ['The device cap decreases immediately, though existing enrolled devices stay online.', 'This cannot be undone. You can only grant a new pack.'],
+    toastDevicePackTaken: (login) => `Removed a device slot pack from ${login}`,
     ordersSub: (shown, total) => (shown === total ? `Latest ${total} order(s).` : `Showing ${shown} of ${total} order(s).`),
+    ordersStatTotal: 'Loaded orders',
+    ordersStatPaid: 'Paid',
+    ordersStatPending: 'Pending',
+    ordersStatCancelled: 'Cancelled',
+    ordersStatPaidSub: (revenue) => `Total ${revenue}`,
     ordersColWhat: 'Item',
     ordersColUser: 'User',
     ordersColAmount: 'Amount',
@@ -668,13 +777,18 @@ export const OPERATOR_MESSAGES: Record<Locale, OperatorMessages> = {
     ordersColTime: 'Ordered',
     ordersColTrade: 'Gateway trade number',
     ordersPack: (size, days) => `${size} · ${days} ${days === 1 ? 'day' : 'days'}`,
+    ordersDevices: (count, days) => `+${count} slots · ${days} ${days === 1 ? 'day' : 'days'}`,
     ordersPaidAt: (at) => `Paid ${at}`,
     ordersLoadMore: 'Load latest 500 orders',
     ordersEmptyTitle: 'No orders yet',
-    ordersEmptyBody: 'Orders appear here once somebody buys a plan or a traffic pack.',
+    ordersEmptyBody: 'Orders appear here once somebody buys a plan, device slots, or a traffic pack.',
     devicesSub: (shown, total) =>
       (shown === total ? `${total} device(s)` : `Showing ${shown} of ${total} device(s)`) +
       ' (read-only; service URLs are hidden from admins).',
+    devicesStatOnline: 'Online',
+    devicesStatOffline: 'Offline',
+    devicesStatVacant: 'Vacant',
+    devicesStatReady: 'Ready services',
     devicesColDevice: 'Device',
     devicesColUser: 'Owner',
     devicesColState: 'Status',
@@ -699,6 +813,8 @@ export const OPERATOR_MESSAGES: Record<Locale, OperatorMessages> = {
     accountPlan: 'Plan',
     accountLimits: 'Limits now',
     accountOwn: 'Set for this account alone',
+    accountDevicePacks: 'Annual device slot packs',
+    accountTrafficPacks: 'Traffic packs',
     accountDevices: 'Devices of this account',
     accountNoDevices: 'No devices now.',
     timelineLead: 'What people did is kept for 180 days, what happened to devices for 90. The latest comes first.',
@@ -765,6 +881,10 @@ export const OPERATOR_MESSAGES: Record<Locale, OperatorMessages> = {
     auditLoadMore: 'Load latest 500 entries',
     auditEmptyTitle: 'No audit entries yet',
     auditEmptyBody: 'Sign-ins, enrollments, and service changes are recorded here.',
+    auditExtraDevices: (n) => `+${n} devices`,
+    paletteGroupNav: 'Admin pages',
+    paletteGroupUsers: 'Accounts',
+    paletteGroupDevices: 'Devices',
     auditActions: {
       'device.enrol': 'Device enrolled',
       'device.replace': 'Device replaced',
@@ -796,10 +916,13 @@ export const OPERATOR_MESSAGES: Record<Locale, OperatorMessages> = {
       'user.note': 'User note changed',
       'user.pack': 'Traffic pack given',
       'user.pack.delete': 'Traffic pack taken back',
+      'user.device_pack': 'Device slots given',
+      'user.device_pack.delete': 'Device slots taken back',
       'user.export': 'Account exported',
       'admin.lookup': 'Looked up the owner',
       'order.create': 'Order placed',
       'order.paid': 'Order paid',
+      'order.cancel': 'Order cancelled',
       'login.denied': 'Web login denied',
       login: 'Web sign-in',
       logout: 'Web sign-out',

@@ -31,6 +31,8 @@ func (c *hubCall) me() {
 	used, period := h.Usage[u.ID], h.Period
 	now := time.Now()
 	spare := h.spare(u.ID, now)
+	extraDevs := h.extraDevices(u.ID, now)
+	eff := h.effectiveLimits(c.cfg, &u, now)
 	h.Mu.RUnlock()
 	var keys int
 	if h.Store.Row([]any{&keys}, "SELECT COUNT(*) FROM wb_keys WHERE uid = ?", u.ID) != nil {
@@ -38,8 +40,8 @@ func (c *hubCall) me() {
 		return
 	}
 	v := map[string]any{"id": u.ID, "login": u.Login, "name": u.Name, "avatar": u.Avatar, "admin": c.cfg.admin(&u),
-		"limits": limitsView(c.cfg.allowance(&u, now)), "plan": planView(c.cfg, &u, now),
-		"usage": map[string]any{"devices": devices, "services": services, "keys": keys, "bytes": used, "period": period, "spare": spare},
+		"limits": limitsView(eff), "plan": planView(c.cfg, &u, now),
+		"usage": map[string]any{"devices": devices, "services": services, "keys": keys, "bytes": used, "period": period, "spare": spare, "extraDevices": extraDevs},
 		"hub":   c.cfg.Origin, "relay": c.cfg.Relay, "tunnel": c.cfg.Tunnel.Domain}
 	if c.key == nil {
 		// What is kept of the person is for the person. An API key is a

@@ -1,5 +1,5 @@
 'use client'
-// Traffic: how much moved and when, and by which account, device and service. Choosing one of them shows only its own.
+// Traffic: how much moved and when, by account, device and service, with CSV export & share percentages.
 import { Fragment, useState, type ReactNode } from 'react'
 import { INSIGHT_MESSAGES } from '@/i18n/insight'
 import { useMessages, useSharedI18n } from '@/i18n/use-i18n'
@@ -9,15 +9,12 @@ import { toAccount, toDevice, toService, toTraffic, type Look } from '@/lib/rout
 import { busiest, dayAfter, directly, partly, relayed, stretchName, trafficPath, unkept, utcDay } from '@/lib/traffic'
 import type { Moved, Traffic } from '@/lib/types'
 import { Chart } from './chart'
-import { Pending, Stale, Table, Title, type Row } from './pieces'
+import { CsvCopy, Pending, Stale, Table, Title, type Row } from './pieces'
 import { useSlot } from './store'
 
-/** What the names of an account, a device and a service are, where the traffic itself does not say. */
 export type Names = Partial<Record<'user' | 'device' | 'service', (id: string) => string | undefined>>
 
-/** Which stretch shows its numbers: the busiest, until somebody chooses another, which all charts then show. */
 function usePicked({ series }: Traffic): (of: (m: Moved) => number) => { picked: number; pick: (i: number) => void } {
-  // By its time, not by its place: the window moves on while somebody looks.
   const [chosen, choose] = useState('')
   const at = series.findIndex((p) => p.at === chosen)
   return (of) => {
@@ -26,7 +23,6 @@ function usePicked({ series }: Traffic): (of: (m: Moved) => number) => { picked:
   }
 }
 
-/** What has to be known to read a chart: that nothing moved, or that nobody was counting yet. */
 function Remarks({ data }: { data: Traffic }) {
   const { t } = useMessages(INSIGHT_MESSAGES)
   const missing = unkept(data)
@@ -48,7 +44,11 @@ function Charts({ data, look }: { data: Traffic; look: Look }) {
       <div className="card pad">
         <h2>{t.relayedChart}</h2>
         <Chart data={data} way="relay" {...main}>
-          {data.span === 'day' && <a href={toTraffic({ ...look, day: utcDay(data.series[main.picked]!.at) })}>{t.byHour}</a>}
+          {data.span === 'day' && (
+            <a className="btn sm" href={toTraffic({ ...look, day: utcDay(data.series[main.picked]!.at) })}>
+              {t.byHour}
+            </a>
+          )}
         </Chart>
         <Remarks data={data} />
       </div>
@@ -65,13 +65,17 @@ function Charts({ data, look }: { data: Traffic; look: Look }) {
 
 function Figures({ m }: { m: Moved }) {
   const { locale, t } = useMessages(INSIGHT_MESSAGES)
+  const rel = relayed(m)
+  const dir = directly(m)
+  const total = rel + dir
+  const dirPct = total > 0 && dir > 0 ? Math.round((dir / total) * 100) : 0
   return (
     <dl className="card use">
       <div>
         <dt>{t.relayed}</dt>
         <dd>
-          {size(relayed(m))}
-          <small>{`${t.toDevice} ${size(m.up)} · ${t.fromDevice} ${size(m.down)}`}</small>
+          {size(rel)}
+          <small>{`↑ ${t.toDevice} ${size(m.up)} · ↓ ${t.fromDevice} ${size(m.down)}`}</small>
         </dd>
       </div>
       <div>
@@ -81,7 +85,8 @@ function Figures({ m }: { m: Moved }) {
       <div>
         <dt>{t.direct}</dt>
         <dd>
-          {size(directly(m))}
+          {size(dir)}
+          {dirPct > 0 && <span className="pill ok direct-pct">{dirPct}%</span>}
           <small>{t.directNote}</small>
         </dd>
       </div>
@@ -89,17 +94,25 @@ function Figures({ m }: { m: Moved }) {
   )
 }
 
-/** The numbers behind the columns, the latest first. Stretches in which nothing moved are left out. */
 function Numbers({ data }: { data: Traffic }) {
   const { locale, t } = useMessages(INSIGHT_MESSAGES)
   const rows = data.series.filter((p) => relayed(p) || directly(p) || p.streams).reverse()
   if (!rows.length) return null
+  const heads = [data.span === 'day' ? t.colDay : t.colWhen, t.toDevice, t.fromDevice, t.streams, t.direct]
   return (
     <details className="card numbers">
-      <summary>{t.numbers(data.span)}</summary>
+      <summary>
+        <span>{t.numbers(data.span)}</span>
+      </summary>
+      <div className="numbers-tools">
+        <CsvCopy
+          headers={heads}
+          rows={rows.map((p) => [stretchName(p.at, data.span), p.up, p.down, p.streams, directly(p)])}
+        />
+      </div>
       <Table
         name="moved"
-        heads={[data.span === 'day' ? t.colDay : t.colWhen, t.toDevice, t.fromDevice, t.streams, t.direct]}
+        heads={heads}
         rows={rows.map((p) => ({
           key: p.at,
           cells: [stretchName(p.at, data.span), size(p.up), size(p.down), num(p.streams, locale), directly(p) ? size(directly(p)) : '–'],
@@ -109,7 +122,6 @@ function Numbers({ data }: { data: Traffic }) {
   )
 }
 
-/** Who or what the traffic was of, the most first, each with its part of the whole as a bar. */
 function Shares<T extends Moved>({ title, head, list, whole, row, children }: {
   title: string
   head: string
@@ -129,17 +141,22 @@ function Shares<T extends Moved>({ title, head, list, whole, row, children }: {
           heads={[head, t.relayed, t.streams, t.direct]}
           rows={list.map((x): Row => {
             const { key, name } = row(x)
+            const total = relayed(x)
+            const pct = whole > 0 ? (total / whole) * 100 : 0
             return {
               key,
               cells: [
                 name,
                 <>
-                  {size(relayed(x))}
+                  <span className="share-head">
+                    <b>{size(total)}</b>
+                    {whole > 0 && <span className="dim">{pct >= 1 ? `${pct.toFixed(1)}%` : '< 1%'}</span>}
+                  </span>
                   <svg className="share" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true">
-                    <rect width="100" height="6" />
-                    <rect className="part" width={whole ? (relayed(x) / whole) * 100 : 0} height="6" />
+                    <rect width="100" height="6" rx="3" />
+                    <rect className="part" width={pct} height="6" rx="3" />
                   </svg>
-                  <small>{`${t.toDevice} ${size(x.up)} · ${t.fromDevice} ${size(x.down)}`}</small>
+                  <small>{`↑ ${size(x.up)} · ↓ ${size(x.down)}`}</small>
                 </>,
                 num(x.streams, locale),
                 directly(x) ? size(directly(x)) : '–',
@@ -235,7 +252,6 @@ const FIRST = 20
 function Answer({ data, look, admin }: { data: Traffic; look: Look; admin: boolean }) {
   const { t } = useMessages(INSIGHT_MESSAGES)
   const whole = relayed(data.totals)
-  /** A name, which leads to the page of its own if it has one. Under it what it belongs to, and the way to see only its traffic. */
   const named = (name: string, page: string | null, only: Partial<Look>, about: ReactNode[]) => (
     <>
       {page ? <a href={page}>{name}</a> : name}
@@ -254,7 +270,6 @@ function Answer({ data, look, admin }: { data: Traffic; look: Look; admin: boole
   )
   const whose = (o: { id: number; login: string } | null | undefined) =>
     admin && !look.user && o !== undefined && (o ? <a href={toAccount(o.id)}>{o.login || 'ID ' + o.id}</a> : t.ofRelay)
-  // The whole hub lists only the first of each, unless asked for more.
   const more = (n: number) =>
     admin && !look.user && !look.all && n >= FIRST ? (
       <p className="pad dim">
@@ -304,7 +319,6 @@ function Answer({ data, look, admin }: { data: Traffic; look: Look; admin: boole
             key: s.id,
             name: named(
               s.name,
-              // An administrator has no page of a service: what is on it is nobody else's business.
               s.removed || admin ? null : toService(s.id),
               { service: s.id },
               [!look.device && s.device && <a href={toDevice(s.device.id)}>{s.device.name}</a>, whose(s.owner), s.removed && t.removed],
@@ -327,20 +341,21 @@ function Glanced({ data }: { data: Traffic }) {
   )
 }
 
-/** The traffic of one account or one device, on its own page. */
 export function Glance({ base, look }: { base: string; look: Look }) {
   const { t } = useMessages(INSIGHT_MESSAGES)
   const { t: shared } = useSharedI18n()
   const { data, error } = useSlot<Traffic>(trafficPath(base, look))
   return (
     <section className="sect">
-      <h2>{t.glance(look.span)}</h2>
+      <div className="sect-head">
+        <h2>{t.glance(look.span)}</h2>
+        <a className="btn sm" href={toTraffic(look)}>
+          {t.glanceMore}
+        </a>
+      </div>
       <div className="card pad">
         {data ? <Glanced data={data} /> : <p role="status">{error ?? shared.common.loading}</p>}
         {data && directly(data.totals) > 0 && <p className="dim">{t.glanceDirect(size(directly(data.totals)))}</p>}
-        <p>
-          <a href={toTraffic(look)}>{t.glanceMore}</a>
-        </p>
       </div>
     </section>
   )

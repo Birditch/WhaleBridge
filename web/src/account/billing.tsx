@@ -1,5 +1,9 @@
 'use client'
-// What the account has now, what can be bought, and what was ordered.
+// Complete Billing & Usage workspace:
+// 1. Current usage & active holdings (plan, annual device add-ons, annual traffic packs)
+// 2. 3-category Liquid Glass shop: Monthly Plans · Yearly Extra Devices · 1-Year Traffic Packs
+// 3. Full payment flow: checkout modal with tactile presets, channel selection, return polling,
+//    resume payment (with channel switch), and cancel pending orders.
 import { useEffect, useState } from 'react'
 import { ACCOUNT_MESSAGES } from '@/i18n/account'
 import { useMessages } from '@/i18n/use-i18n'
@@ -11,9 +15,9 @@ import { currentLocale } from '@/lib/browser'
 import { day, num, size, span, stamp, time } from '@/lib/format'
 import type { Locale } from '@/lib/locale'
 import { web } from '@/lib/safe'
-import type { Billing, Held, Offer, Order, Plan } from '@/lib/types'
+import type { Billing, DeviceOffer, Held, Offer, Order, Plan } from '@/lib/types'
 import { Fact, On, Pending, Points, Stale, Table, Title } from '@/hub/pieces'
-import { ask, BILLING, call, load, refresh, useMe, useSlot } from '@/hub/store'
+import { ask, BILLING, call, done, load, refresh, useMe, useSlot } from '@/hub/store'
 import { Spent, Traffic } from './devices'
 
 const ORDERS = BILLING + '/orders'
@@ -25,11 +29,6 @@ const named = (of: Limit[], locale: Locale) => of.map((k) => limitName(k, locale
 const EVERY = 3000
 const LONGEST = 120_000
 
-/**
- * What became of the order somebody has just come back from paying. The
- * gateway tells the hub in its own time, so this asks until it has, and stops
- * asking after two minutes.
- */
 function Returned({ id }: { id: string }) {
   const { locale, t } = useMessages(ACCOUNT_MESSAGES)
   const [order, setOrder] = useState<Order | null>(null)
@@ -39,7 +38,6 @@ function Returned({ id }: { id: string }) {
     const end = Date.now() + LONGEST
     let timer: ReturnType<typeof setTimeout> | undefined
     let gone = false
-    // Seen to its end: loading the page again does not start over.
     const settle = () => history.replaceState(null, '', '#/billing')
     const look = async () => {
       try {
@@ -59,7 +57,6 @@ function Returned({ id }: { id: string }) {
           setAt('lost')
           return
         }
-        // Anything else may pass: ask again.
       }
       const over = Date.now() >= end
       setAt(over ? 'late' : 'waiting')
@@ -73,13 +70,20 @@ function Returned({ id }: { id: string }) {
   }, [id, round])
 
   if (at === 'asking') return null
-  if (at === 'paid' && order)
+  if (at === 'paid' && order) {
+    const body =
+      order.kind === 'plan'
+        ? t.backPaidPlan(orderTitle(order, locale))
+        : order.kind === 'devices'
+          ? t.backPaidDevices(orderTitle(order, locale))
+          : t.backPaidPack(orderTitle(order, locale))
     return (
       <div className="note ok" role="status">
         <b>{t.backPaidTitle}</b>
-        {(order.kind === 'plan' ? t.backPaidPlan : t.backPaidPack)(orderTitle(order, locale))}
+        {body}
       </div>
     )
+  }
   if (at === 'lost')
     return (
       <div className="note warn" role="status">
@@ -113,19 +117,22 @@ function Returned({ id }: { id: string }) {
   )
 }
 
-// --- Buying ----------------------------------------------------------------------------
+// --- Checkout & Payment Dialogs --------------------------------------------------------
 
-function Channels({ of }: { of: string[] }) {
+function Channels({ of, initial }: { of: string[]; initial?: string }) {
   const { locale, t } = useMessages(ACCOUNT_MESSAGES)
+  const chosen = initial && of.includes(initial) ? initial : of[0]
   return (
     <fieldset className="f">
       <legend>{t.dlgBuyChannel}</legend>
-      {of.map((c, i) => (
-        <label className="check" key={c}>
-          <input type="radio" name="channel" value={c} defaultChecked={i === 0} />
-          <span>{channelOf(c, locale)}</span>
-        </label>
-      ))}
+      <div className="pay-channels">
+        {of.map((c) => (
+          <label className="pay-channel" key={c}>
+            <input type="radio" name="channel" value={c} defaultChecked={c === chosen} />
+            <span>{channelOf(c, locale)}</span>
+          </label>
+        ))}
+      </div>
     </fieldset>
   )
 }
@@ -134,7 +141,8 @@ const Total = ({ amount }: { amount: string }) => {
   const { locale, t } = useMessages(ACCOUNT_MESSAGES)
   return (
     <p className="total">
-      {t.dlgBuyTotal} <output>{money(amount, locale)}</output>
+      <span>{t.dlgBuyTotal}</span>
+      <output>{money(amount, locale)}</output>
     </p>
   )
 }
@@ -142,10 +150,18 @@ const Total = ({ amount }: { amount: string }) => {
 function PlanForm({ p, most, channels, rules }: { p: Plan; most: number; channels: string[]; rules: string[] }) {
   const { t } = useMessages(ACCOUNT_MESSAGES)
   const [months, setMonths] = useState(1)
+  const quick = [1, 3, 6, 12].filter((n) => n <= most)
   return (
     <>
       <label className="f">
         {t.dlgBuyMonths}
+        <div className="quick-picks">
+          {quick.map((n) => (
+            <button key={n} type="button" className="quick-pick" aria-pressed={months === n} onClick={() => setMonths(n)}>
+              {t.months(n)}
+            </button>
+          ))}
+        </div>
         <select name="months" value={months} onChange={(e) => setMonths(Number(e.target.value))}>
           {Array.from({ length: most }, (_, i) => (
             <option key={i} value={i + 1}>
@@ -161,26 +177,99 @@ function PlanForm({ p, most, channels, rules }: { p: Plan; most: number; channel
   )
 }
 
-/** Writes the order down and leaves for the page where it is paid. */
-async function place(product: string, f: FormData) {
-  let pay: string
-  try {
-    pay = (
-      await call<{ pay: string }>('POST', ORDERS, {
-        product,
-        months: Number(f.get('months') ?? 1),
-        channel: String(f.get('channel')),
-      })
-    ).pay
-  } catch (e) {
-    // What is on offer has changed: show what it is now behind the dialog.
-    if (e instanceof HubError && (e.status === 404 || e.status === 409)) void load(BILLING)
-    throw e
-  }
-  const page = web(pay)
-  if (!page) throw new Error(ACCOUNT_MESSAGES[currentLocale()].payBadAddress)
-  location.assign(page)
-  return <Leaving to={page} />
+function DeviceOfferForm({
+  offer,
+  mostYears,
+  mostQty,
+  channels,
+}: {
+  offer: DeviceOffer
+  mostYears: number
+  mostQty: number
+  channels: string[]
+}) {
+  const { locale, t } = useMessages(ACCOUNT_MESSAGES)
+  const [years, setYears] = useState(1)
+  const [qty, setQty] = useState(1)
+  const totalSlots = offer.count * qty
+  const totalDays = offer.days * years
+  const quickYears = [1, 2, 3, 5].filter((n) => n <= mostYears)
+  return (
+    <>
+      <div className="pair">
+        <label className="f">
+          {t.dlgBuyYears}
+          <select name="years" value={years} onChange={(e) => setYears(Number(e.target.value))}>
+            {Array.from({ length: mostYears }, (_, i) => (
+              <option key={i} value={i + 1}>
+                {t.years(i + 1)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="f">
+          {t.dlgBuyQty}
+          <select name="quantity" value={qty} onChange={(e) => setQty(Number(e.target.value))}>
+            {Array.from({ length: mostQty }, (_, i) => (
+              <option key={i} value={i + 1}>
+                {t.qtyUnit(i + 1)}（+{num(offer.count * (i + 1), locale)}）
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <div className="quick-picks">
+        {quickYears.map((n) => (
+          <button key={n} type="button" className="quick-pick" aria-pressed={years === n} onClick={() => setYears(n)}>
+            {t.years(n)}
+          </button>
+        ))}
+      </div>
+      <Channels of={channels} />
+      <Total amount={times(offer.price, years * qty)} />
+      <Points of={[...t.ruleDevicePack(num(totalSlots, locale), totalDays), t.dlgBuyGateway]} />
+    </>
+  )
+}
+
+function PackOfferForm({
+  offer,
+  mostQty,
+  channels,
+  unlimited,
+}: {
+  offer: Offer
+  mostQty: number
+  channels: string[]
+  unlimited: boolean
+}) {
+  const { t } = useMessages(ACCOUNT_MESSAGES)
+  const [qty, setQty] = useState(1)
+  const quickQty = [1, 2, 3, 5].filter((n) => n <= mostQty)
+  return (
+    <>
+      <label className="f">
+        {t.dlgBuyQty}
+        <div className="quick-picks">
+          {quickQty.map((n) => (
+            <button key={n} type="button" className="quick-pick" aria-pressed={qty === n} onClick={() => setQty(n)}>
+              {t.qtyUnit(n)} · {size(offer.bytes * n)}
+            </button>
+          ))}
+        </div>
+        <select name="quantity" value={qty} onChange={(e) => setQty(Number(e.target.value))}>
+          {Array.from({ length: mostQty }, (_, i) => (
+            <option key={i} value={i + 1}>
+              {t.qtyUnit(i + 1)}（{size(offer.bytes * (i + 1))}）
+            </option>
+          ))}
+        </select>
+      </label>
+      <Channels of={channels} />
+      <Total amount={times(offer.price, qty)} />
+      <Points of={[...(unlimited ? [t.packUseless] : []), ...t.rulePack(offer.days), t.dlgBuyGateway]} />
+    </>
+  )
 }
 
 function Leaving({ to }: { to: string }) {
@@ -196,6 +285,31 @@ function Leaving({ to }: { to: string }) {
       </div>
     </div>
   )
+}
+
+async function openPayment(promise: Promise<{ pay: string }>) {
+  let pay: string
+  try {
+    pay = (await promise).pay
+  } catch (e) {
+    if (e instanceof HubError && (e.status === 404 || e.status === 409)) void load(BILLING)
+    throw e
+  }
+  const page = web(pay)
+  if (!page) throw new Error(ACCOUNT_MESSAGES[currentLocale()].payBadAddress)
+  location.assign(page)
+  return <Leaving to={page} />
+}
+
+function place(product: string, f: FormData) {
+  const body: Record<string, unknown> = {
+    product,
+    channel: String(f.get('channel')),
+  }
+  if (f.has('months')) body.months = Number(f.get('months'))
+  if (f.has('years')) body.years = Number(f.get('years'))
+  if (f.has('quantity')) body.quantity = Number(f.get('quantity'))
+  return openPayment(call<{ pay: string }>('POST', ORDERS, body))
 }
 
 function buyPlan(p: Plan, b: Billing) {
@@ -224,20 +338,72 @@ function buyPlan(p: Plan, b: Billing) {
   })
 }
 
+function buyDeviceOffer(o: DeviceOffer, b: Billing) {
+  const m = ACCOUNT_MESSAGES[currentLocale()]
+  ask({
+    title: m.dlgBuyTitle(o.name),
+    body: (
+      <DeviceOfferForm
+        offer={o}
+        mostYears={b.mostYears ?? 10}
+        mostQty={b.mostQuantity ?? 20}
+        channels={b.channels}
+      />
+    ),
+    yes: m.dlgBuyYes,
+    tone: 'primary',
+    submit: (f) => place(o.id, f),
+  })
+}
+
 function buyPack(o: Offer, b: Billing) {
   const m = ACCOUNT_MESSAGES[currentLocale()]
   ask({
     title: m.dlgBuyTitle(o.name),
     body: (
-      <>
-        <Channels of={b.channels} />
-        <Total amount={o.price} />
-        <Points of={[...(b.limits.quota ? [] : [m.packUseless]), ...m.rulePack(o.days), m.dlgBuyGateway]} />
-      </>
+      <PackOfferForm
+        offer={o}
+        mostQty={b.mostQuantity ?? 20}
+        channels={b.channels}
+        unlimited={!b.limits.quota}
+      />
     ),
     yes: m.dlgBuyYes,
     tone: 'primary',
     submit: (f) => place(o.id, f),
+  })
+}
+
+function resumePay(o: Order, b: Billing) {
+  const locale = currentLocale()
+  const m = ACCOUNT_MESSAGES[locale]
+  ask({
+    title: m.dlgResumePayTitle(orderTitle(o, locale)),
+    body: (
+      <>
+        <Channels of={b.channels} initial={o.channel} />
+        <Total amount={o.amount} />
+        <Points of={[m.dlgBuyGateway]} />
+      </>
+    ),
+    yes: m.dlgResumePayYes,
+    tone: 'primary',
+    submit: (f) => openPayment(call<{ pay: string }>('POST', `${ORDERS}/${encodeURIComponent(o.id)}/pay`, { channel: String(f.get('channel')) })),
+  })
+}
+
+function cancelOrder(o: Order) {
+  const locale = currentLocale()
+  const m = ACCOUNT_MESSAGES[locale]
+  ask({
+    title: m.dlgCancelOrderTitle(orderTitle(o, locale)),
+    body: <Points of={m.dlgCancelOrderPoints} />,
+    yes: m.dlgCancelOrderYes,
+    tone: 'danger',
+    submit: async () => {
+      await call('POST', `${ORDERS}/${encodeURIComponent(o.id)}/cancel`, {})
+      await done(ACCOUNT_MESSAGES[currentLocale()].toastOrderCancelled, BILLING)
+    },
   })
 }
 
@@ -248,6 +414,8 @@ function Having({ b }: { b: Billing }) {
   const { usage: u } = useMe()
   const l = b.limits
   const own = alone(b)
+  const extraDevs = b.extraDevices ?? 0
+  const devPacks = b.devicePacks ?? []
   const fact = (k: Limit) => <Fact k={limitName(k, locale)}>{limitValue(k, l[k], locale)}</Fact>
   return (
     <section className="sect">
@@ -259,15 +427,27 @@ function Having({ b }: { b: Billing }) {
             <p>{untilWhen(b.plan, locale)}</p>
             {own.length > 0 && <p>{t.haveAlone(named(own, locale))}</p>}
           </div>
+          {b.plan && <span className="pill acc">{t.shopMonthlyBadge}</span>}
         </div>
         <dl className="use">
           <div>
             <dt>{limitName('devices', locale)}</dt>
-            <dd>{t.limitUsed(num(u.devices, locale), num(l.devices, locale))}</dd>
+            <dd>
+              {t.limitUsed(num(u.devices, locale), num(l.devices, locale))}
+              {l.devices > 0 && (
+                <meter min={0} max={l.devices} low={l.devices * 0.8} high={l.devices * 0.95} optimum={0} value={Math.min(u.devices, l.devices)} aria-hidden="true" />
+              )}
+              {extraDevs > 0 && <small>{t.haveExtraDevices(num(extraDevs, locale))}</small>}
+            </dd>
           </div>
           <div>
             <dt>{limitName('keys', locale)}</dt>
-            <dd>{t.limitUsed(num(u.keys, locale), num(l.keys, locale))}</dd>
+            <dd>
+              {t.limitUsed(num(u.keys, locale), num(l.keys, locale))}
+              {l.keys > 0 && (
+                <meter min={0} max={l.keys} low={l.keys * 0.8} high={l.keys * 0.95} optimum={0} value={Math.min(u.keys, l.keys)} aria-hidden="true" />
+              )}
+            </dd>
           </div>
           <div>
             <dt>{t.usageTraffic(u.period)}</dt>
@@ -283,20 +463,38 @@ function Having({ b }: { b: Billing }) {
             {fact('rate')}
           </dl>
         </div>
-        {b.packs.map((p, i) => (
-          <div className="line" key={i}>
-            <div>
-              <h3>{t.havePack(size(p.bytes - p.used))}</h3>
-              <p>{t.havePackBody(size(p.bytes), day(p.expires))}</p>
-            </div>
+        {(devPacks.length > 0 || b.packs.length > 0) && (
+          <div className="holding-packs">
+            {devPacks.map((dp, i) => (
+              <div className="holding-pack" key={`dp-${i}`}>
+                <div className="holding-pack-top">
+                  <b>{t.haveDevicePack(num(dp.count, locale))}</b>
+                  <span className="pill acc">{t.shopYearlyBadge}</span>
+                </div>
+                <small>{t.haveDevicePackBody(day(dp.expires), span(Math.max(0, (stamp(dp.expires) - now()) / 1000), locale))}</small>
+              </div>
+            ))}
+            {b.packs.map((p, i) => {
+              const left = Math.max(0, p.bytes - p.used)
+              const pctLeft = p.bytes > 0 ? Math.round((left / p.bytes) * 100) : 0
+              return (
+                <div className="holding-pack" key={`pk-${i}`}>
+                  <div className="holding-pack-top">
+                    <b>{t.havePack(size(left))}</b>
+                    <span className="pill ok">{pctLeft}%</span>
+                  </div>
+                  <meter min={0} max={p.bytes} low={p.bytes * 0.8} high={p.bytes * 0.95} optimum={0} value={p.used} aria-hidden="true" />
+                  <small>{t.havePackBody(size(p.bytes), day(p.expires))}</small>
+                </div>
+              )
+            })}
           </div>
-        ))}
+        )}
       </div>
     </section>
   )
 }
 
-/** Until when a plan is held, in a sentence. */
 function untilWhen(plan: Held | null, locale: Locale): string {
   const m = ACCOUNT_MESSAGES[locale]
   if (!plan) return m.haveNoPlanBody
@@ -314,7 +512,7 @@ function PlanCard({ p, b }: { p: Plan; b: Billing }) {
     <li className="card plan" aria-current={mine ? 'true' : undefined}>
       <div className="line">
         <h3>{p.name}</h3>
-        {mine && <span className="tag">{t.planYours}</span>}
+        <span className={mine ? 'tag' : 'pill acc'}>{mine ? t.planYours : t.shopMonthlyBadge}</span>
       </div>
       {p.note && <p className="dim">{p.note}</p>}
       <p className="price">
@@ -339,7 +537,7 @@ function PlanCard({ p, b }: { p: Plan; b: Billing }) {
         ) : (
           <button
             type="button"
-            className={b.plan && !mine ? undefined : 'primary'}
+            className="primary"
             aria-label={t.buyAria(what, p.name)}
             onClick={() => buyPlan(p, b)}
           >
@@ -350,47 +548,142 @@ function PlanCard({ p, b }: { p: Plan; b: Billing }) {
   )
 }
 
+type ShopCategory = 'plans' | 'devices' | 'packs'
+
 function Buying({ b }: { b: Billing }) {
   const { locale, t } = useMessages(ACCOUNT_MESSAGES)
-  const nothing = !b.plans.length && !b.offers.length
+  const devOffers = b.deviceOffers ?? []
+  const nothing = !b.plans.length && !devOffers.length && !b.offers.length
+
+  const categories: { id: ShopCategory; label: string; sub: string; badge: string; count: number }[] = [
+    ...(b.plans.length ? [{ id: 'plans' as const, label: t.shopTabPlans, sub: t.shopTabPlansSub, badge: t.shopMonthlyBadge, count: b.plans.length }] : []),
+    ...(devOffers.length ? [{ id: 'devices' as const, label: t.shopTabDevices, sub: t.shopTabDevicesSub, badge: t.shopYearlyBadge, count: devOffers.length }] : []),
+    ...(b.offers.length ? [{ id: 'packs' as const, label: t.shopTabPacks, sub: t.shopTabPacksSub, badge: t.shopAnnualValidBadge(b.offers[0]?.days ?? 365), count: b.offers.length }] : []),
+  ]
+  const [cat, setCat] = useState<ShopCategory>(categories[0]?.id ?? 'plans')
+  const activeCat = categories.some((c) => c.id === cat) ? cat : (categories[0]?.id ?? 'plans')
+
   return (
     <>
       {(!b.open || nothing) && (
         <p className="note">{b.open ? t.buyNothing : nothing ? t.offerClosedEmpty : t.offerClosed}</p>
       )}
-      {b.plans.length > 0 && (
+      {!nothing && (
         <section className="sect">
-          <h2>{b.open ? t.buyHeading : t.offerHeading}</h2>
-          {b.open && <p className="dim lead">{t.buyIntro}</p>}
-          <ul className="plans">
-            {b.plans.map((p) => (
-              <PlanCard key={p.id} p={p} b={b} />
-            ))}
-          </ul>
-        </section>
-      )}
-      {b.offers.length > 0 && (
-        <section className="sect">
-          <h2>{t.packsHeading}</h2>
-          <p className="dim lead">{t.packsIntro}</p>
-          {!b.limits.quota && <p className="note">{t.packUseless}</p>}
-          <div className="card rows">
-            {b.offers.map((o) => (
-              <div className="line" key={o.id}>
-                <div>
-                  <h3>{o.name}</h3>
-                  <p>{t.packBody(size(o.bytes), o.days)}</p>
-                  {o.note && <p>{o.note}</p>}
-                </div>
-                <p className="price">{money(o.price, locale)}</p>
-                {b.open && (
-                  <button type="button" aria-label={t.buyAria(t.planBuyBtn, o.name)} onClick={() => buyPack(o, b)}>
-                    {t.planBuyBtn}
-                  </button>
-                )}
-              </div>
-            ))}
-          </div>
+          {categories.length > 1 && (
+            <div className="shop-tabs" role="tablist" aria-label={t.buyHeading}>
+              {categories.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  role="tab"
+                  className="shop-tab"
+                  aria-selected={activeCat === c.id}
+                  onClick={() => setCat(c.id)}
+                >
+                  <span className="shop-tab-top">
+                    <b>{c.label}</b>
+                    <span className="pill acc">{c.badge}</span>
+                  </span>
+                  <small>{c.sub}</small>
+                </button>
+              ))}
+            </div>
+          )}
+
+          {activeCat === 'plans' && b.plans.length > 0 && (
+            <div>
+              <h2>{b.open ? t.buyHeading : t.offerHeading}</h2>
+              {b.open && <p className="dim lead">{t.buyIntro}</p>}
+              <ul className="plans">
+                {b.plans.map((p) => (
+                  <PlanCard key={p.id} p={p} b={b} />
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {activeCat === 'devices' && devOffers.length > 0 && (
+            <div>
+              <h2>{t.devOffersHeading}</h2>
+              <p className="dim lead">{t.devOffersIntro}</p>
+              <ul className="plans">
+                {devOffers.map((o) => (
+                  <li key={o.id} className="card plan">
+                    <div className="line">
+                      <h3>{o.name}</h3>
+                      <span className="pill acc">{t.shopYearlyBadge}</span>
+                    </div>
+                    {o.note && <p className="dim">{o.note}</p>}
+                    <p className="price">
+                      {money(o.price, locale)}
+                      <small>{t.devPerYear}</small>
+                    </p>
+                    <dl>
+                      <div>
+                        <dt>{limitName('devices', locale)}</dt>
+                        <dd>{t.devSlotsUnit(num(o.count, locale))}</dd>
+                      </div>
+                      <div>
+                        <dt>{t.dlgBuyYears}</dt>
+                        <dd>{t.shopAnnualValidBadge(o.days)}</dd>
+                      </div>
+                    </dl>
+                    {b.open && (
+                      <button
+                        type="button"
+                        className="primary"
+                        aria-label={t.buyAria(t.planBuyBtn, o.name)}
+                        onClick={() => buyDeviceOffer(o, b)}
+                      >
+                        {t.planBuyBtn}
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {activeCat === 'packs' && b.offers.length > 0 && (
+            <div>
+              <h2>{t.packsHeading}</h2>
+              <p className="dim lead">{t.packsIntro}</p>
+              {!b.limits.quota && <p className="note">{t.packUseless}</p>}
+              <ul className="plans">
+                {b.offers.map((o) => (
+                  <li key={o.id} className="card plan">
+                    <div className="line">
+                      <h3>{o.name}</h3>
+                      <span className="pill ok">{t.shopAnnualValidBadge(o.days)}</span>
+                    </div>
+                    {o.note && <p className="dim">{o.note}</p>}
+                    <p className="price">{money(o.price, locale)}</p>
+                    <dl>
+                      <div>
+                        <dt>{t.packQuotaLabel}</dt>
+                        <dd>{size(o.bytes)}</dd>
+                      </div>
+                      <div>
+                        <dt>{t.keysColExpiry}</dt>
+                        <dd>{t.packBody(size(o.bytes), o.days)}</dd>
+                      </div>
+                    </dl>
+                    {b.open && (
+                      <button
+                        type="button"
+                        className="primary"
+                        aria-label={t.buyAria(t.planBuyBtn, o.name)}
+                        onClick={() => buyPack(o, b)}
+                      >
+                        {t.planBuyBtn}
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </section>
       )}
     </>
@@ -400,6 +693,14 @@ function Buying({ b }: { b: Billing }) {
 function Orders({ b }: { b: Billing }) {
   const { locale, t } = useMessages(ACCOUNT_MESSAGES)
   if (!b.open && !b.orders.length) return null
+  const hasActions = b.open && b.orders.some((o) => o.status === 'pending')
+  const heads = [
+    t.ordersColWhat,
+    t.ordersColAmount,
+    t.ordersColState,
+    t.ordersColTime,
+    ...(hasActions ? [t.ordersColActions] : []),
+  ]
   return (
     <section className="sect">
       <h2>{t.ordersHeading}</h2>
@@ -407,13 +708,16 @@ function Orders({ b }: { b: Billing }) {
         <div className="card">
           <Table
             name="orders"
-            heads={[t.ordersColWhat, t.ordersColAmount, t.ordersColState, t.ordersColTime]}
+            heads={heads}
             rows={b.orders.map((o) => {
               const s = orderState(o.status, locale)
               return {
                 key: o.id,
                 cells: [
-                  orderTitle(o, locale),
+                  <>
+                    {orderTitle(o, locale)}
+                    <small className="mono">{o.id}</small>
+                  </>,
                   <>
                     {money(o.amount, locale)}
                     <small>{channelOf(o.channel, locale)}</small>
@@ -425,6 +729,24 @@ function Orders({ b }: { b: Billing }) {
                     {time(o.created)}
                     {o.paid && <small>{t.ordersPaidAt(time(o.paid))}</small>}
                   </>,
+                  ...(hasActions
+                    ? [
+                        o.status === 'pending' ? (
+                          <div key="acts" className="acts tight">
+                            <button type="button" className="sm primary" onClick={() => resumePay(o, b)}>
+                              {t.orderResumePayBtn}
+                            </button>
+                            <button type="button" className="sm risky" onClick={() => cancelOrder(o)}>
+                              {t.orderCancelBtn}
+                            </button>
+                          </div>
+                        ) : (
+                          <span key="none" className="dim">
+                            –
+                          </span>
+                        ),
+                      ]
+                    : []),
                 ],
               }
             })}
@@ -442,8 +764,7 @@ export function BillingView({ order }: { order?: string }) {
   const { t } = useMessages(ACCOUNT_MESSAGES)
   const { usage } = useMe()
   const { data } = useSlot<Billing>(BILLING)
-  const sells = data?.open && data.plans.length + data.offers.length > 0
-  // The number leaves the address once the order is settled; what is said about it stays.
+  const sells = data?.open && data.plans.length + (data.deviceOffers?.length ?? 0) + data.offers.length > 0
   const [back, setBack] = useState(order)
   if (order && order !== back) setBack(order)
   return (

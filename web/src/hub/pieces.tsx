@@ -3,10 +3,12 @@
 import { useState, type ReactNode } from 'react'
 import { useSharedI18n } from '@/i18n/use-i18n'
 import { onServer } from '@/lib/api'
+import { toCsv } from '@/lib/csv'
 import { time } from '@/lib/format'
 import type { Tone } from '@/lib/meaning'
 import { CopyCommand } from '@/parts/command'
-import { hasData, load, poll, toast, useHub, useSlot } from './store'
+import { DownloadIcon } from '@/parts/icons'
+import { copy, hasData, load, poll, toast, useHub, useSlot } from './store'
 
 export const On = ({ tone, children }: { tone: Tone; children: ReactNode }) => (
   <span className="on" data-s={tone}>
@@ -26,6 +28,30 @@ export function Command({ text, label, focus }: { text: string; label?: string; 
         toast(ok ? t.common.copiedNamed(what) : pre ? t.common.copyManualSelected : t.common.copyManualOpenService)
       }}
     />
+  )
+}
+
+/** Copies a structured table as formula-safe CSV straight to clipboard. */
+export function CsvCopy({
+  headers,
+  rows,
+  className = 'sm',
+}: {
+  headers: readonly string[]
+  rows: readonly (readonly (string | number | null | undefined)[])[]
+  className?: string
+}) {
+  const { t } = useSharedI18n()
+  if (!rows.length) return null
+  return (
+    <button
+      type="button"
+      className={className}
+      onClick={() => void copy(toCsv(headers, rows), t.common.csvCopied)}
+    >
+      <DownloadIcon className="icon-xs" />
+      <span>{t.common.copyCsv}</span>
+    </button>
   )
 }
 
@@ -80,9 +106,21 @@ export const Tabs = ({ label, items }: { label: string; items: { href: string; t
 /** A row of figures: what there is, at a glance. */
 export const Stats = ({ children }: { children: ReactNode }) => <dl className="card stats">{children}</dl>
 
-export const Stat = ({ k, more, tone, children }: { k: string; more?: ReactNode; tone?: Tone; children: ReactNode }) => (
-  <div data-s={tone}>
-    <dt>{k}</dt>
+export const Stat = ({
+  k,
+  more,
+  tone,
+  href,
+  children,
+}: {
+  k: string
+  more?: ReactNode
+  tone?: Tone
+  href?: string
+  children: ReactNode
+}) => (
+  <div data-s={tone} className={href ? 'stat-link' : undefined}>
+    <dt>{href ? <a href={href}>{k}</a> : k}</dt>
     <dd>{children}</dd>
     {more && <dd className="more">{more}</dd>}
   </div>
@@ -106,10 +144,23 @@ export const Blank = ({ title, text, children }: { title: string; text: string; 
   </div>
 )
 
+export const PendingSkeleton = ({ label }: { label: string }) => (
+  <div className="skel-stack" role="status" aria-label={label}>
+    <span className="sr">{label}</span>
+    <div className="skel-kpis" aria-hidden="true">
+      <div className="skel-box skel-kpi" />
+      <div className="skel-box skel-kpi" />
+      <div className="skel-box skel-kpi" />
+      <div className="skel-box skel-kpi" />
+    </div>
+    <div className="skel-box skel-card" aria-hidden="true" />
+  </div>
+)
+
 function Retry() {
   const { t } = useSharedI18n()
   return (
-    <button type="button" onClick={() => void poll()}>
+    <button type="button" onClick={() => void poll(true)}>
       {t.common.retryNow}
     </button>
   )
@@ -142,7 +193,7 @@ export function Pending({ path }: { path: string }) {
       <Retry />
     </Blank>
   ) : (
-    <p role="status">{t.common.loading}</p>
+    <PendingSkeleton label={t.common.loading} />
   )
 }
 

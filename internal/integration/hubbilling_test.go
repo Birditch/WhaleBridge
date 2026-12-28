@@ -67,6 +67,9 @@ func shopStage(t *testing.T, tune func(*hub.Config)) *shop {
 			{ID: "plus", Name: "进阶版", Price: "9.90", Limits: hub.Grant{Devices: count(3), Quota: gib(50)}},
 			{ID: "pro", Name: "专业版", Price: "19.80", Limits: hub.Grant{Devices: count(10), Quota: gib(0)}},
 		}
+		c.Billing.Devices = []hub.DeviceOffer{
+			{ID: "dev2", Name: "+2 台设备（年付）", Price: "24.00", Count: 2, Days: 365},
+		}
 		c.Billing.Packs = []hub.Pack{{ID: "p2", Name: "2 MB 流量包", Price: "5.00", Bytes: 2 << 20, Days: 30}}
 	})
 	return s
@@ -590,5 +593,138 @@ func TestBillingConfig(t *testing.T) {
 	must(t, os.WriteFile(filepath.Join(dir, "epay.key"), []byte("这不是密钥"), 0600))
 	if _, e := hub.Load(dir); e == nil || strings.Contains(e.Error(), "这不是密钥") {
 		t.Fatalf("坏的密钥应当被拒绝，并且报错里不带它的内容：%v", e)
+	}
+}
+
+// Annual device slot packs stack on top of base/plan limits, survive restarts,
+// and pending orders can be resumed or cancelled cleanly.
+func TestAnnualDeviceSlotsAndOrderLifecycle(t *testing.T) {
+	s := shopStage(t, nil)
+	alice := browser()
+	s.signIn(alice, 2001, "alice", "")
+	captain := browser()
+	s.signIn(captain, 1, "captain", "")
+	key := s.newKey(alice, "enroll")
+	_, e := s.device(key, "one", false)
+	must(t, e)
+	_, e = s.device(key, "two", false)
+	refused(t, e, 409, "quota")
+
+	// Buy +2 annual device slots for 2 years × quantity 1 = 48.00 yuan.
+	var created struct {
+		Order struct {
+			ID, Kind, Status, Amount string
+			Devices, Years, Days     int64
+		}
+		Pay string
+	}
+	if code := s.do(alice, "POST", "/api/v1/billing/orders", map[string]any{
+		"product": "dev2", "years": 2, "quantity": 1, "channel": "alipay",
+	}, &created); code != 201 {
+		t.Fatalf("下单设备扩容包返回 %d", code)
+	}
+	if created.Order.Kind != "devices" || created.Order.Amount != "48.00" || created.Order.Devices != 2 || created.Order.Years != 2 || created.Order.Days != 730 {
+		t.Fatalf("设备扩容订单内容不对：%+v", created.Order)
+	}
+
+	// Resume payment with a different channel before paying.
+	var resumed struct {
+		Order struct{ ID, Channel, Status string }
+		Pay   string
+	}
+	if code := s.do(alice, "POST", "/api/v1/billing/orders/"+created.Order.ID+"/pay", map[string]any{"channel": "wxpay"}, &resumed); code != 200 || resumed.Order.Channel != "wxpay" || !strings.Contains(resumed.Pay, "type=wxpay") {
+		t.Fatalf("继续支付并切换渠道失败：%d %+v", code, resumed)
+	}
+
+	// Settle via signed gateway notification.
+	if code, body := s.reports(s.platform, paid(created.Order.ID, "48.00")); code != 200 || body != "success" {
+		t.Fatalf("设备扩容包付款通知返回 %d %s", code, body)
+	}
+
+	var seen struct {
+		Limits       struct{ Devices int }
+		ExtraDevices int
+		DevicePacks  []struct {
+			Count   int
+			Expires string
+		}
+		DeviceOffers []struct {
+			ID, Price   string
+			Count, Days int
+		}
+	}
+	if code := s.do(alice, "GET", "/api/v1/billing", nil, &seen); code != 200 || seen.Limits.Devices != 3 || seen.ExtraDevices != 2 || len(seen.DevicePacks) != 1 || len(seen.DeviceOffers) != 1 {
+		t.Fatalf("购买设备扩容后额度不对：%d %+v", code, seen)
+	}
+	if _, e := s.device(key, "two", false); e != nil {
+		t.Fatalf("购买设备扩容后应当能登记第二台设备：%v", e)
+	}
+	if _, e := s.device(key, "three", false); e != nil {
+		t.Fatalf("购买设备扩容后应当能登记第三台设备：%v", e)
+	}
+	_, e = s.device(key, "four", false)
+	refused(t, e, 409, "quota")
+
+	// Restart preserves annual device packs.
+	s.restart(nil)
+	seen = struct {
+		Limits       struct{ Devices int }
+		ExtraDevices int
+		DevicePacks  []struct {
+			Count   int
+			Expires string
+		}
+		DeviceOffers []struct {
+			ID, Price   string
+			Count, Days int
+		}
+	}{}
+	if code := s.do(alice, "GET", "/api/v1/billing", nil, &seen); code != 200 || seen.Limits.Devices != 3 || seen.ExtraDevices != 2 || len(seen.DevicePacks) != 1 {
+		t.Fatalf("重启后设备扩容应当保留：%d %+v", code, seen)
+	}
+
+	// Create and cancel a pending pack order with quantity=3.
+	var packOrder struct {
+		Order struct {
+			ID, Status, Amount    string
+			Bytes, Days, Quantity int64
+		}
+	}
+	if code := s.do(alice, "POST", "/api/v1/billing/orders", map[string]any{
+		"product": "p2", "quantity": 3, "channel": "alipay",
+	}, &packOrder); code != 201 || packOrder.Order.Amount != "15.00" || packOrder.Order.Bytes != 6<<20 {
+		t.Fatalf("多份流量包下单不对：%d %+v", code, packOrder)
+	}
+	var cancelled struct{ Status string }
+	if code := s.do(alice, "POST", "/api/v1/billing/orders/"+packOrder.Order.ID+"/cancel", map[string]any{}, &cancelled); code != 200 || cancelled.Status != "cancelled" {
+		t.Fatalf("取消待付款订单失败：%d %+v", code, cancelled)
+	}
+	if code := s.do(alice, "POST", "/api/v1/billing/orders/"+packOrder.Order.ID+"/pay", map[string]any{}, nil); code != 409 {
+		t.Fatalf("已取消订单不应继续发起付款：%d", code)
+	}
+
+	// Admin grants and revokes annual device pack.
+	var adminUser struct {
+		Limits       struct{ Devices int }
+		ExtraDevices int
+		DevicePacks  []struct {
+			ID, Source string
+			Count      int
+		}
+	}
+	if code := s.do(captain, "POST", "/api/v1/admin/users/2001/devices", map[string]any{"count": 5, "days": 365}, &adminUser); code != 200 || adminUser.ExtraDevices != 7 || adminUser.Limits.Devices != 8 {
+		t.Fatalf("管理员发放设备扩容失败：%d %+v", code, adminUser)
+	}
+	var adminPackID string
+	for _, dp := range adminUser.DevicePacks {
+		if dp.Source == "admin" {
+			adminPackID = dp.ID
+		}
+	}
+	if adminPackID == "" {
+		t.Fatalf("未找到管理员发放的设备扩容包：%+v", adminUser.DevicePacks)
+	}
+	if code := s.do(captain, "DELETE", "/api/v1/admin/users/2001/devices/"+adminPackID, nil, &adminUser); code != 200 || adminUser.ExtraDevices != 2 || adminUser.Limits.Devices != 3 {
+		t.Fatalf("管理员收回设备扩容失败：%d %+v", code, adminUser)
 	}
 }

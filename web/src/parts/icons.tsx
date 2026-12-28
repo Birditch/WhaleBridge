@@ -67,6 +67,26 @@ export const CheckIcon = (props: IconProps) => (
   </svg>
 )
 
+export const CheckCircleIcon = (props: IconProps) => (
+  <svg {...base(props)}>
+    <circle cx="12" cy="12" r="10" />
+    <path d="m9 12 2 2 4-4" />
+  </svg>
+)
+
+export const XCircleIcon = (props: IconProps) => (
+  <svg {...base(props)}>
+    <circle cx="12" cy="12" r="10" />
+    <path d="m15 9-6 6M9 9l6 6" />
+  </svg>
+)
+
+export const XIcon = (props: IconProps) => (
+  <svg {...base(props)}>
+    <path d="M18 6 6 18M6 6l12 12" />
+  </svg>
+)
+
 export const ShieldIcon = (props: IconProps) => (
   <svg {...base(props)}>
     <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
@@ -171,6 +191,18 @@ export const ArrowRightIcon = (props: IconProps) => (
   </svg>
 )
 
+export const ChevronDownIcon = (props: IconProps) => (
+  <svg {...base(props)}>
+    <path d="m6 9 6 6 6-6" />
+  </svg>
+)
+
+export const ChevronRightIcon = (props: IconProps) => (
+  <svg {...base(props)}>
+    <path d="m9 18 6-6-6-6" />
+  </svg>
+)
+
 export const ExternalIcon = (props: IconProps) => (
   <svg {...base(props)}>
     <path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
@@ -191,6 +223,14 @@ export const GridIcon = (props: IconProps) => (
     <rect x="13.5" y="3" width="7.5" height="7.5" rx="1.6" />
     <rect x="3" y="13.5" width="7.5" height="7.5" rx="1.6" />
     <rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.6" />
+  </svg>
+)
+
+export const LayersIcon = (props: IconProps) => (
+  <svg {...base(props)}>
+    <polygon points="12 2 2 7 12 12 22 7 12 2" />
+    <polyline points="2 17 12 22 22 17" />
+    <polyline points="2 12 12 17 22 12" />
   </svg>
 )
 
@@ -256,5 +296,68 @@ export const UserIcon = (props: IconProps) => (
   <svg {...base(props)}>
     <circle cx="12" cy="8" r="4" />
     <path d="M4 20.5c.8-4 3.9-6 8-6s7.2 2 8 6" />
+  </svg>
+)
+
+export const RefreshIcon = (props: IconProps) => (
+  <svg {...base(props)}>
+    <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+    <path d="M3 3v5h5" />
+    <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
+    <path d="M16 16h5v5" />
+  </svg>
+)
+
+export const ZapIcon = (props: IconProps) => (
+  <svg {...base(props)}>
+    <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
+  </svg>
+)
+
+export const ActivityIcon = (props: IconProps) => (
+  <svg {...base(props)}>
+    <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
+  </svg>
+)
+
+export const SlidersIcon = (props: IconProps) => (
+  <svg {...base(props)}>
+    <line x1="4" y1="21" x2="4" y2="14" />
+    <line x1="4" y1="10" x2="4" y2="3" />
+    <line x1="12" y1="21" x2="12" y2="12" />
+    <line x1="12" y1="8" x2="12" y2="3" />
+    <line x1="20" y1="21" x2="20" y2="16" />
+    <line x1="20" y1="12" x2="20" y2="3" />
+    <line x1="1" y1="14" x2="7" y2="14" />
+    <line x1="9" y1="8" x2="15" y2="8" />
+    <line x1="17" y1="16" x2="23" y2="16" />
+  </svg>
+)
+
+export const ClockIcon = (props: IconProps) => (
+  <svg {...base(props)}>
+    <circle cx="12" cy="12" r="10" />
+    <polyline points="12 6 12 12 16 14" />
+  </svg>
+)
+
+export const PlusIcon = (props: IconProps) => (
+  <svg {...base(props)}>
+    <line x1="12" y1="5" x2="12" y2="19" />
+    <line x1="5" y1="12" x2="19" y2="12" />
+  </svg>
+)
+
+export const DownloadIcon = (props: IconProps) => (
+  <svg {...base(props)}>
+    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+    <polyline points="7 10 12 15 17 10" />
+    <line x1="12" y1="15" x2="12" y2="3" />
+  </svg>
+)
+
+export const EditIcon = (props: IconProps) => (
+  <svg {...base(props)}>
+    <path d="M17 3a2.85 2.85 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
   </svg>
 )

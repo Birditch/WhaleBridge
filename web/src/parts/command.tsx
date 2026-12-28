@@ -1,5 +1,5 @@
 'use client'
-// Unified copyable command block shared across landing page, scenarios, and consoles.
+// Unified copyable command block shared across landing page, scenarios, guide, and consoles.
 import { useEffect, useRef, useState } from 'react'
 import { useSharedI18n } from '@/i18n/use-i18n'
 import { CheckIcon, CopyIcon } from './icons'
@@ -42,7 +42,7 @@ export function CopyCommand({ text, label, kind = 'shell', focus, onCopied }: Pr
   }
 
   return (
-    <div className={kind === 'config' ? 'cmd cmd-config' : 'cmd'}>
+    <div className={kind === 'config' ? 'cmd cmd-config' : 'cmd'} data-state={state !== 'idle' ? state : undefined}>
       <pre tabIndex={0} ref={pre}>
         {text}
       </pre>

@@ -11,7 +11,7 @@ import { signin } from '@/lib/routes'
 import type { Me, Request } from '@/lib/types'
 import { Brand } from '@/parts/brand'
 import { Footer } from '@/parts/footer'
-import { GithubIcon } from '@/parts/icons'
+import { ArrowRightIcon, CheckCircleIcon, ClockIcon, GithubIcon, ShieldIcon, XCircleIcon } from '@/parts/icons'
 import { LangToggle, ThemeToggle } from '@/parts/theme'
 
 type State =
@@ -24,10 +24,23 @@ type State =
   | { at: 'refused' }
 
 const CODE_FORMAT = /^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/
+const CODE_TTL_MS = 10 * 60 * 1000
 const requestAt = (code: string) => '/api/v1/cli/request?code=' + encodeURIComponent(code)
 
 const reason = (e: unknown) =>
   e instanceof HubError && !e.status ? APPROVE_MESSAGES[currentLocale()].networkErr : messageOf(e)
+
+function formatInput(raw: string): string {
+  const clean = raw.toUpperCase().replace(/[^0-9A-Z]/g, '').slice(0, 8)
+  return clean.length > 4 ? clean.slice(0, 4) + '-' + clean.slice(4) : clean
+}
+
+function formatClock(ms: number): string {
+  const sec = Math.max(0, Math.ceil(ms / 1000))
+  const m = Math.floor(sec / 60)
+  const s = sec % 60
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+}
 
 async function lookUp(code: string, notice = ''): Promise<State> {
   try {
@@ -39,6 +52,25 @@ async function lookUp(code: string, notice = ''): Promise<State> {
     if (status === 404) return { at: 'expired', why: notice || messageOf(e) }
     return { at: 'unreadable', why: reason(e) }
   }
+}
+
+function Stepper({ active }: { active: 1 | 2 | 3 }) {
+  const { t } = useMessages(APPROVE_MESSAGES)
+  const items = [
+    [1, t.stepEnter],
+    [2, t.stepReview],
+    [3, t.stepDone],
+  ] as const
+  return (
+    <ol className="stepper" aria-hidden="true">
+      {items.map(([n, label]) => (
+        <li key={n} data-state={n < active ? 'done' : n === active ? 'now' : 'todo'}>
+          <span className="stepper-dot">{n}</span>
+          <span>{label}</span>
+        </li>
+      ))}
+    </ol>
+  )
 }
 
 export function ApprovePage() {
@@ -88,8 +120,7 @@ export function Approve() {
   return CODE_FORMAT.test(code) ? <Decision code={code} /> : <Ask />
 }
 
-/** One step of the approval flow. Focuses the heading once on step mount, never on language switch. */
-function Step({ title, focus = true, children }: { title: string; focus?: boolean; children?: ReactNode }) {
+function Step({ title, stage, focus = true, children }: { title: string; stage: 1 | 2 | 3; focus?: boolean; children?: ReactNode }) {
   const { t: shared } = useSharedI18n()
   const head = useRef<HTMLHeadingElement>(null)
   useTitle(title + shared.brand.pageSuffix)
@@ -98,6 +129,7 @@ function Step({ title, focus = true, children }: { title: string; focus?: boolea
   }, [focus])
   return (
     <>
+      <Stepper active={stage} />
       <h1 tabIndex={-1} ref={head}>
         {title}
       </h1>
@@ -108,11 +140,12 @@ function Step({ title, focus = true, children }: { title: string; focus?: boolea
 
 function Ask() {
   const { t } = useMessages(APPROVE_MESSAGES)
+  const [val, setVal] = useState('')
   const [wrong, setWrong] = useState('')
   const input = useRef<HTMLInputElement>(null)
   useEffect(() => input.current?.focus(), [])
   return (
-    <Step title={t.enterCodeTitle} focus={false}>
+    <Step title={t.enterCodeTitle} stage={1} focus={false}>
       <p>
         {t.enterCodeLeadBefore}
         <code>whale login</code>
@@ -122,7 +155,7 @@ function Ask() {
         noValidate
         onSubmit={(e) => {
           e.preventDefault()
-          const code = tidy(input.current?.value ?? '')
+          const code = tidy(val)
           if (CODE_FORMAT.test(code)) return location.assign('/link?code=' + encodeURIComponent(code))
           setWrong(t.codeInvalid)
           input.current?.focus()
@@ -133,11 +166,16 @@ function Ask() {
           <input
             ref={input}
             name="code"
+            value={val}
+            onChange={(e) => {
+              setVal(formatInput(e.target.value))
+              if (wrong) setWrong('')
+            }}
             placeholder="ABCD-EFGH"
             autoComplete="off"
             autoCapitalize="characters"
             spellCheck={false}
-            maxLength={20}
+            maxLength={9}
             aria-describedby="err"
           />
         </label>
@@ -145,7 +183,10 @@ function Ask() {
           {wrong}
         </p>
         <div className="acts">
-          <button className="primary">{t.continueBtn}</button>
+          <button className="primary">
+            <span>{t.continueBtn}</span>
+            <ArrowRightIcon className="icon-sm" />
+          </button>
         </div>
       </form>
     </Step>
@@ -171,10 +212,10 @@ function Decision({ code }: { code: string }) {
 
   switch (state.at) {
     case 'reading':
-      return <Step key="reading" title={t.readingTitle} />
+      return <Step key="reading" stage={2} title={t.readingTitle} />
     case 'signin':
       return (
-        <Step key="signin" title={t.signInTitle}>
+        <Step key="signin" stage={2} title={t.signInTitle}>
           <p>{t.signInLead}</p>
           <div className="acts">
             <a className="btn primary" href={signin('/link?code=' + encodeURIComponent(code))}>
@@ -186,11 +227,11 @@ function Decision({ code }: { code: string }) {
       )
     case 'expired':
       return (
-        <Step key="expired" title={t.expiredTitle}>
+        <Step key="expired" stage={1} title={t.expiredTitle}>
           <p role="alert">{state.why || t.expiredDefault}</p>
           <p className="dim">{t.expiredHint}</p>
           <div className="acts">
-            <a className="btn" href="/link">
+            <a className="btn primary" href="/link">
               {t.enterAnotherCode}
             </a>
           </div>
@@ -198,7 +239,7 @@ function Decision({ code }: { code: string }) {
       )
     case 'unreadable':
       return (
-        <Step key="unreadable" title={t.unreadableTitle}>
+        <Step key="unreadable" stage={2} title={t.unreadableTitle}>
           <p role="alert">{state.why}</p>
           <div className="acts">
             <button type="button" className="primary" onClick={() => void again()}>
@@ -209,19 +250,31 @@ function Decision({ code }: { code: string }) {
       )
     case 'approved':
       return (
-        <Step key="approved" title={t.approvedTitle}>
-          <p>{t.approvedBody(state.name)}</p>
+        <Step key="approved" stage={3} title={t.approvedTitle}>
+          <div className="result-hero ok">
+            <CheckCircleIcon className="icon-md" />
+            <p>{t.approvedBody(state.name)}</p>
+          </div>
           <div className="acts">
             <a className="btn primary" href="/app">
-              {shared.plain.openConsole}
+              <span>{shared.plain.openConsole}</span>
+              <ArrowRightIcon className="icon-sm" />
             </a>
           </div>
         </Step>
       )
     case 'refused':
       return (
-        <Step key="refused" title={t.refusedTitle}>
-          <p>{t.refusedBody}</p>
+        <Step key="refused" stage={3} title={t.refusedTitle}>
+          <div className="result-hero">
+            <XCircleIcon className="icon-md" />
+            <p>{t.refusedBody}</p>
+          </div>
+          <div className="acts">
+            <a className="btn" href="/app">
+              {shared.plain.openConsole}
+            </a>
+          </div>
         </Step>
       )
     case 'review':
@@ -236,7 +289,7 @@ function Decision({ code }: { code: string }) {
   }
 }
 
-function Row({ k, more, action, children }: { k: string; more?: string; action?: ReactNode; children: string }) {
+function Row({ k, more, badge, action, children }: { k: string; more?: string; badge?: ReactNode; action?: ReactNode; children: string }) {
   const { t: shared } = useSharedI18n()
   return (
     <div>
@@ -244,6 +297,7 @@ function Row({ k, more, action, children }: { k: string; more?: string; action?:
       <dd>
         <div className="row-val">
           <span>{children || shared.common.notProvided}</span>
+          {badge}
           {action}
         </div>
         {more && <small>{more}</small>}
@@ -272,11 +326,18 @@ function Review({
   const [sure, setSure] = useState(false)
   const [busy, setBusy] = useState(false)
   const [wrong, setWrong] = useState('')
+  const [leftMs, setLeftMs] = useState(() => (until ? Math.max(0, until - now()) : 0))
 
   useEffect(() => {
     if (!until) return
-    const timer = setTimeout(() => become({ at: 'expired' }), Math.max(0, until - now()))
-    return () => clearTimeout(timer)
+    const tick = () => {
+      const rem = Math.max(0, until - now())
+      setLeftMs(rem)
+      if (rem <= 0) become({ at: 'expired' })
+    }
+    tick()
+    const id = setInterval(tick, 1000)
+    return () => clearInterval(id)
   }, [until, become])
 
   async function switchAccount() {
@@ -317,8 +378,10 @@ function Review({
     }
   }
 
+  const urgent = leftMs > 0 && leftMs < 120_000
+
   return (
-    <Step title={t.reviewTitle}>
+    <Step title={t.reviewTitle} stage={2}>
       {notice && (
         <div className="note warn" role="alert">
           {notice}
@@ -328,6 +391,15 @@ function Review({
         <small>{t.codeHeading}</small>
         <b>{q.code}</b>
         <small>{t.codeMustMatch}</small>
+        {until > 0 && (
+          <div className="code-ttl">
+            <span className={urgent ? 'pill warn' : 'pill acc'}>
+              <ClockIcon className="icon-xs" />
+              <span>{t.countdownLeft(formatClock(leftMs))}</span>
+            </span>
+            <progress value={Math.min(CODE_TTL_MS, leftMs)} max={CODE_TTL_MS} data-tone={urgent ? 'warn' : undefined} aria-hidden="true" />
+          </div>
+        )}
       </div>
       <Outcome q={q} />
       <dl className="info">
@@ -344,15 +416,26 @@ function Review({
         <Row k={t.rowDeviceClaims}>{q.name}</Row>
         <Row k={t.rowSystem}>{q.platform}</Row>
         {q.version && <Row k={t.rowVersion}>{q.version}</Row>}
-        <Row k={t.rowFrom} more={q.same_origin ? t.rowFromSame : t.rowFromDifferent}>
+        <Row
+          k={t.rowFrom}
+          badge={
+            <span className={q.same_origin ? 'pill ok' : 'pill warn'}>
+              {q.same_origin ? t.originSamePill : t.originDiffPill}
+            </span>
+          }
+          more={q.same_origin ? t.rowFromSame : t.rowFromDifferent}
+        >
           {q.from}
         </Row>
         {until > 0 && <Row k={t.rowExpiresAt}>{clockTime(until, locale)}</Row>}
       </dl>
       {p && <p>{t.grantSummary}</p>}
-      <div className="note warn">
-        <b>{t.phishingTitle}</b>
-        {t.phishingBody}
+      <div className="note warn phish">
+        <ShieldIcon className="icon-sm" />
+        <div>
+          <b>{t.phishingTitle}</b>
+          {t.phishingBody}
+        </div>
       </div>
       {takes && (
         <label className="check">

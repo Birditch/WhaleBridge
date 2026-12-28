@@ -176,18 +176,24 @@ export function OverviewView() {
       <Stats>
         <Stat
           k={t.statAccounts}
+          href="#/users"
           more={t.statAccountsSub(num(users.filter((u) => u.bytes > 0).length, locale), users.filter((u) => u.disabled).length)}
         >
           {t.statAccountsValue(num(users.length, locale))}
         </Stat>
-        <Stat k={t.statDevices} more={t.statDevicesSub(num(sum((u) => u.devices), locale), num(v.routesReady, locale))}>
+        <Stat
+          k={t.statDevices}
+          href="#/devices"
+          more={t.statDevicesSub(num(sum((u) => u.devices), locale), num(v.routesReady, locale))}
+        >
           {t.statDevicesValue(num(v.devices, locale))}
         </Stat>
-        <Stat k={t.usersColTraffic(all.period)} more={<a href={toTraffic({ span: 'day' })}>{t.statTrafficMore}</a>}>
+        <Stat k={t.usersColTraffic(all.period)} href={toTraffic({ span: 'day' })} more={t.statTrafficMore}>
           {size(sum((u) => u.bytes))}
         </Stat>
         <Stat
           k={t.statTodo}
+          href={wrong[0]?.href ?? (wrong.length ? '#/users' : undefined)}
           tone={wrong.some((x) => x.tone === 'err') ? 'err' : wrong.length ? 'warn' : 'ok'}
           more={wrong.length ? t.statTodoSub : t.statTodoNoneSub}
         >
@@ -208,7 +214,11 @@ export function OverviewView() {
           <Stat k={t.kpiActiveStreams} more={t.kpiActiveStreamsSub(num(v.waiting, locale))} tone={v.waiting > 0 ? 'warn' : undefined}>
             {num(v.streamsActive, locale)}
           </Stat>
-          <Stat k={t.kpiSlotCapacity}>
+          <Stat
+            k={t.kpiSlotCapacity}
+            more={v.limit > 0 ? t.kpiSlotSub(Math.round((v.slots / v.limit) * 100)) : undefined}
+            tone={v.limit > 0 && v.slots / v.limit >= 0.9 ? 'err' : v.limit > 0 && v.slots / v.limit >= 0.75 ? 'warn' : undefined}
+          >
             {`${num(v.slots, locale)} / ${num(v.limit, locale)}`}
             {v.limit > 0 && (
               <meter
@@ -248,7 +258,14 @@ export function OverviewView() {
         </Fact>
         <Fact k={t.factReconnects}>{num(v.reconnectsTotal, locale)}</Fact>
         <Fact k={t.factFailovers}>{num(v.failoversTotal, locale)}</Fact>
-        <Fact k={t.factTlsHandshakes} more={t.factTlsResumed(num(v.handshakesResumed, locale))}>
+        <Fact
+          k={t.factTlsHandshakes}
+          more={
+            v.handshakesTotal > 0
+              ? t.factTlsResumedRate(num(v.handshakesResumed, locale), Math.round((v.handshakesResumed / v.handshakesTotal) * 100))
+              : t.factTlsResumed(num(v.handshakesResumed, locale))
+          }
+        >
           {num(v.handshakesTotal, locale)}
         </Fact>
       </Part>

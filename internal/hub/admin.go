@@ -43,14 +43,19 @@ func (h *Hub) tallies() map[int64]tally {
 }
 
 // userView is an account as whoever runs the hub sees it: what it holds and
-// has used, what it may, and why it may: the plan it has and what was set
-// for it alone.
+// has used, what it may, and why it may: the plan it has, active annual
+// device packs, and what was set for it alone.
 func userView(cfg *hubSettings, u hubUser, t tally, keys int, held holding, now time.Time) map[string]any {
+	eff := cfg.allowance(&u, now)
+	eff.Devices += held.extraDevices
 	v := map[string]any{"id": u.ID, "login": u.Login, "name": u.Name, "avatar": u.Avatar, "created": tunnel.Stamp(u.Created), "seen": tunnel.Stamp(u.Seen),
 		"disabled": u.Disabled, "admin": cfg.admin(&u), "devices": t.devices, "services": t.services, "keys": keys, "bytes": t.bytes, "spare": held.spare,
-		"limits": limitsView(cfg.allowance(&u, now)), "plan": planView(cfg, &u, now), "note": u.Note, "packs": held.packs}
+		"extraDevices": held.extraDevices, "limits": limitsView(eff), "plan": planView(cfg, &u, now), "note": u.Note, "packs": held.packs, "devicePacks": held.devicePacks}
 	if held.packs == nil {
 		v["packs"] = []any{}
+	}
+	if held.devicePacks == nil {
+		v["devicePacks"] = []any{}
 	}
 	if !u.Own.empty() {
 		v["own"] = u.Own
@@ -64,11 +69,13 @@ func userView(cfg *hubSettings, u hubUser, t tally, keys int, held holding, now 
 	return u.origins(v)
 }
 
-// holding is the traffic an account has in packs: what is left in all of
-// them, and each of them.
+// holding is the traffic and annual device slots an account holds beyond its
+// base/plan allowance.
 type holding struct {
-	spare int64
-	packs []any
+	spare        int64
+	packs        []any
+	extraDevices int
+	devicePacks  []any
 }
 
 func (c *hubCall) listUsers() {
@@ -93,8 +100,8 @@ func (c *hubCall) listUsers() {
 	}
 	owns, period := h.tallies(), h.Period
 	now, held := time.Now(), map[int64]holding{}
-	for uid := range h.packs {
-		held[uid] = holding{h.spare(uid, now), h.packViews(uid, now)}
+	for _, u := range users {
+		held[u.ID] = holding{h.spare(u.ID, now), h.packViews(u.ID, now), h.extraDevices(u.ID, now), h.devicePackViews(u.ID, now)}
 	}
 	h.Mu.RUnlock()
 	// By when they came, and by number among those of the same second, so
@@ -157,7 +164,7 @@ func (c *hubCall) showUser(uid int64) {
 	u := h.Users[uid]
 	var view map[string]any
 	if u != nil {
-		view = userView(c.cfg, *u, h.tallies()[uid], keys, holding{h.spare(uid, now), h.packViews(uid, now)}, now)
+		view = userView(c.cfg, *u, h.tallies()[uid], keys, holding{h.spare(uid, now), h.packViews(uid, now), h.extraDevices(uid, now), h.devicePackViews(uid, now)}, now)
 	}
 	h.Mu.RUnlock()
 	if view == nil {
@@ -325,6 +332,87 @@ func (c *hubCall) takePack() {
 	h.Mu.Unlock()
 	h.Wmu.Unlock()
 	h.Audit(c.user.ID, "user.pack.delete", strconv.FormatInt(uid, 10)+" "+id, h.loginOf(uid), c.from)
+	c.showUser(uid)
+}
+
+// grantDevicePack gives an account extra device slots for a number of days
+// (default 365 = 1 year), stacked on top of its base/plan device limit.
+func (c *hubCall) grantDevicePack() {
+	if !c.admin() {
+		return
+	}
+	var in struct {
+		Count int `json:"count"`
+		Days  int `json:"days"`
+	}
+	if !c.body(&in) {
+		return
+	}
+	if in.Days == 0 {
+		in.Days = 365
+	}
+	uid, e := strconv.ParseInt(c.r.PathValue("id"), 10, 64)
+	if e != nil || in.Count < 1 || in.Count > 500 || in.Days < 1 || in.Days > 3650 {
+		c.fail(refusal(422, "invalid", "请给出设备数（1 到 500 台）和有效天数（1 到 3650 天）。"))
+		return
+	}
+	h := c.h
+	h.Wmu.Lock()
+	h.Mu.RLock()
+	known := h.Users[uid] != nil
+	h.Mu.RUnlock()
+	if !known {
+		h.Wmu.Unlock()
+		c.fail(refusal(404, "not_found", "找不到这个用户。"))
+		return
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	p := &devicePack{ID: "dp" + serial(8), User: uid, Count: in.Count, Created: now, Expires: now.AddDate(0, 0, in.Days), Source: "admin"}
+	if h.Store.Exec("INSERT INTO wb_device_packs (id, uid, count, created, expires, source) VALUES (?, ?, ?, ?, ?, ?)",
+		p.ID, p.User, p.Count, p.Created.Unix(), p.Expires.Unix(), p.Source) != nil {
+		h.Wmu.Unlock()
+		c.fail(errUnavailable)
+		return
+	}
+	h.Mu.Lock()
+	h.keepDevicePack(p)
+	h.Mu.Unlock()
+	h.Wmu.Unlock()
+	h.Audit(c.user.ID, "user.device_pack", strconv.FormatInt(uid, 10)+" "+strconv.Itoa(in.Count), h.loginOf(uid), c.from)
+	c.showUser(uid)
+}
+
+// takeDevicePack removes an annual device slot pack from an account.
+func (c *hubCall) takeDevicePack() {
+	if !c.admin() {
+		return
+	}
+	uid, e := strconv.ParseInt(c.r.PathValue("id"), 10, 64)
+	id := c.r.PathValue("pack")
+	if e != nil || id == "" {
+		c.fail(refusal(422, "invalid", "请给出用户 ID 和设备扩容包的 ID。"))
+		return
+	}
+	h := c.h
+	h.Wmu.Lock()
+	h.Mu.RLock()
+	at := slices.IndexFunc(h.devicePacks[uid], func(p *devicePack) bool { return p.ID == id })
+	h.Mu.RUnlock()
+	if at < 0 {
+		h.Wmu.Unlock()
+		c.fail(refusal(404, "not_found", "这个账号没有这个设备扩容包，可能已经过期或被收回。"))
+		return
+	}
+	if h.Store.Exec("DELETE FROM wb_device_packs WHERE id = ? AND uid = ?", id, uid) != nil {
+		h.Wmu.Unlock()
+		c.fail(errUnavailable)
+		return
+	}
+	h.Mu.Lock()
+	h.devicePacks[uid] = slices.DeleteFunc(h.devicePacks[uid], func(p *devicePack) bool { return p.ID == id })
+	h.Mu.Unlock()
+	h.Wmu.Unlock()
+	h.Audit(c.user.ID, "user.device_pack.delete", strconv.FormatInt(uid, 10)+" "+id, h.loginOf(uid), c.from)
 	c.showUser(uid)
 }
 

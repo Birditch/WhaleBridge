@@ -8,6 +8,8 @@ test('a record says which account, device or service it is about', () => {
   assert.deepEqual(aboutOf('admin.lookup', '2001'), { what: 'account', id: 2001 })
   assert.deepEqual(aboutOf('user.pack', '2001 53687091200'), { what: 'account', id: 2001, bytes: 53687091200 })
   assert.deepEqual(aboutOf('user.pack.delete', '2001 pk00112233'), { what: 'account', id: 2001 })
+  assert.deepEqual(aboutOf('user.device_pack', '2001 5'), { what: 'account', id: 2001, devices: 5 })
+  assert.deepEqual(aboutOf('user.device_pack.delete', '2001 dp00112233'), { what: 'account', id: 2001 })
   assert.deepEqual(aboutOf('device.rename', 'd-1'), { what: 'device', id: 'd-1' })
   assert.deepEqual(aboutOf('service.mode.public', 's-1'), { what: 'service', id: 's-1' })
 })

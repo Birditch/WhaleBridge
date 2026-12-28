@@ -1,6 +1,6 @@
 'use client'
-// Traffic as columns: what came from the device below, what went to it on top. The numbers of one column
-// stand above the chart, and the arrow keys go through them; the same numbers are in a table beside it.
+// Traffic as stacked columns: what came from the device below, what went to it on top.
+// Crisp interactive column selection with keyboard + pointer support.
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { INSIGHT_MESSAGES } from '@/i18n/insight'
 import { useMessages } from '@/i18n/use-i18n'
@@ -16,24 +16,20 @@ const WAYS = {
   direct: { all: directly, to: (m: Moved) => m.directUp, from: (m: Moved) => m.directDown },
 }
 
-/** The room for the numbers of the axis, above the columns, and for the times under them. */
-const LEFT = 62
-const TOP = 10
-const UNDER = 24
+const LEFT = 64
+const TOP = 12
+const UNDER = 26
 
-/** A column with its upper corners rounded. */
 const capped = (x: number, y: number, w: number, h: number): string => {
-  const r = Math.min(4, w / 2, h)
+  const r = Math.min(4.5, w / 2, h)
   return `M${x} ${y + h}V${y + r}Q${x} ${y} ${x + r} ${y}H${x + w - r}Q${x + w} ${y} ${x + w} ${y + r}V${y + h}Z`
 }
 
 export function Chart({ data, way, picked, pick, children }: {
   data: Traffic
   way: Way
-  /** The number of the column whose numbers are shown. */
   picked: number
   pick: (i: number) => void
-  /** Stands beside the numbers of the column. */
   children?: ReactNode
 }) {
   const { locale, t } = useMessages(INSIGHT_MESSAGES)
@@ -49,10 +45,10 @@ export function Chart({ data, way, picked, pick, children }: {
 
   const { series, span } = data
   const of = WAYS[way]
-  const height = way === 'relay' ? 180 : 96
+  const height = way === 'relay' ? 186 : 104
   const wide = Math.max(0, width - LEFT)
   const each = wide / series.length
-  const bar = Math.max(2, Math.min(24, each * 0.7))
+  const bar = Math.max(3, Math.min(26, each * 0.68))
   const { top, ticks } = scale(Math.max(0, ...series.map(of.all)))
   const y = (v: number) => TOP + height - (v / top) * height
   const dark = unkept(data) * each
@@ -61,8 +57,8 @@ export function Chart({ data, way, picked, pick, children }: {
   const name = stretchName(p.at, span) + (partly(p.at, data) ? ` · ${t.partly}` : '') + (unfinished(p.at, span, now()) ? ` · ${t.going}` : '')
   const kept = picked >= unkept(data)
   const parts = [
-    [t.toDevice, t.onTop, size(of.to(p)), 'to'],
-    [t.fromDevice, t.below, size(of.from(p)), 'from'],
+    [t.toDevice, '↑', size(of.to(p)), 'to'],
+    [t.fromDevice, '↓', size(of.from(p)), 'from'],
   ] as const
   const streams = way === 'relay' && t.streamCount(num(p.streams, locale), p.streams === 1)
 
@@ -81,20 +77,20 @@ export function Chart({ data, way, picked, pick, children }: {
     <div className="chart">
       <div className="readout">
         <div>
-          <b>{name}</b>
+          <b className="readout-time">{name}</b>
           {kept ? (
             <>
-              {parts.map(([k, where, v, cls]) => (
-                <span key={cls}>
+              {parts.map(([k, dir, v, cls]) => (
+                <span key={cls} className="readout-chip">
                   <i className={'swatch ' + cls} aria-hidden="true" />
-                  {k}
-                  <small>{where}</small> <b>{v}</b>
+                  <span>{dir} {k}</span>
+                  <b>{v}</b>
                 </span>
               ))}
-              {streams && <span>{streams}</span>}
+              {streams && <span className="pill">{streams}</span>}
             </>
           ) : (
-            <span>{t.notKept}</span>
+            <span className="dim">{t.notKept}</span>
           )}
         </div>
         {children}
@@ -125,11 +121,11 @@ export function Chart({ data, way, picked, pick, children }: {
                 )}
               </>
             )}
-            <rect className="picked" x={LEFT + picked * each} y={TOP} width={each} height={height} />
+            <rect className="picked" x={LEFT + picked * each} y={TOP} width={each} height={height} rx={5} />
             {ticks.map((k) => (
               <g key={k.at}>
                 <line x1={LEFT} x2={width} y1={Math.round(y(k.at)) + 0.5} y2={Math.round(y(k.at)) + 0.5} />
-                <text x={LEFT - 8} y={y(k.at) + 4} textAnchor="end">
+                <text x={LEFT - 10} y={y(k.at) + 4} textAnchor="end">
                   {k.label}
                 </text>
               </g>
@@ -137,14 +133,13 @@ export function Chart({ data, way, picked, pick, children }: {
             {series.map((s, i) => {
               if (!of.all(s)) return null
               const x = LEFT + i * each + (each - bar) / 2
-              // However little it was, it can be seen that something moved.
-              const from = of.from(s) && Math.max(1, (of.from(s) / top) * height)
-              const to = of.to(s) && Math.max(1, (of.to(s) / top) * height)
+              const from = of.from(s) && Math.max(1.5, (of.from(s) / top) * height)
+              const to = of.to(s) && Math.max(1.5, (of.to(s) / top) * height)
               const gap = from > 3 && to > 3 ? 2 : 0
               const base = TOP + height
               return (
-                <g key={s.at}>
-                  {from > 0 && (to > 0 ? <rect className="from" x={x} y={base - from} width={bar} height={from} /> : <path className="from" d={capped(x, base - from, bar, from)} />)}
+                <g key={s.at} className={i === picked ? 'bar-active' : 'bar-item'}>
+                  {from > 0 && (to > 0 ? <rect className="from" x={x} y={base - from} width={bar} height={from} rx={1.5} /> : <path className="from" d={capped(x, base - from, bar, from)} />)}
                   {to > 0 && <path className="to" d={capped(x, base - from - to, bar, to - gap)} />}
                 </g>
               )
@@ -153,7 +148,7 @@ export function Chart({ data, way, picked, pick, children }: {
               const x = LEFT + (m.i + 0.5) * each
               const end = x > width - 18
               return (
-                <text key={m.i} x={end ? width : x} y={TOP + height + 17} textAnchor={end ? 'end' : 'middle'}>
+                <text key={m.i} x={end ? width : x} y={TOP + height + 18} textAnchor={end ? 'end' : 'middle'}>
                   {m.label}
                 </text>
               )

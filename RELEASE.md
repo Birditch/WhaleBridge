@@ -1,19 +1,19 @@
-## WhaleBridge 鲸桥 0.7.1
+## WhaleBridge 鲸桥 0.8.0
 
 把自己电脑上的服务安全地接出去：SSH、网页应用、HTTP 接口、WebSocket 应用、NAS 管理页、远程桌面，或者任何 TCP、UDP 服务。不需要公网 IP，不用在路由器上开端口。默认只有你自己账号里的其他设备能连。
 
 ### 这个版本变了什么
 
-这一版是 0.7.0 之后的一次小更新，改的是用起来顺不顺手的地方。电脑上的程序和门户之间的接口、配置和数据库都没有变。0.7.0 带来的流量明细、设备事件和账号页，见 [0.7.0 的发布说明](https://github.com/Birditch/WhaleBridge/releases/tag/v0.7.0)。
+这一版把全部网页与中继本地控制台升级为统一的**液态玻璃（Liquid Glass）视觉与触觉交互体系**，补全了**「套餐与用量」三种计费形态（月付套餐、年付设备数扩容、年有效期流量包）与完整支付生命周期**，并新增全局 `⌘K` 跳转、交互式命令生成器与 CSV 导出，同时修复了一处直连重连时序问题。
 
-- **Homebrew 装的程序，`whale update` 直接让 Homebrew 来更新。** 以前只显示一句“更新请用：brew upgrade whalebridge”，要人自己再敲一遍，而且刚发布的版本 Homebrew 往往还不知道，照着敲也更新不了。现在它自己运行 `brew update` 和 `brew upgrade whalebridge`，Homebrew 说的话原样显示，装好以后后台服务在空闲时自己换用。**从 0.7.0 或更早的版本升到这一版，仍然要自己敲一次** `brew update && brew upgrade whalebridge`，之后才是一条命令。后台服务仍然不会自己经 Homebrew 更新。
-- **服务可以在控制台的列表里直接暂停、恢复、删除**，不用先点进它自己的页面。“地址”一栏给出能直接用的东西：网页地址和复制按钮、要保密的地址的复制按钮，或者 `whale connect` 的整条命令。
-- **控制台先说要紧的。** 首页顶上是四个数字：几台在线、几个服务可以访问、本月流量、有几项需要注意；目标没在运行、设备没有接出、没有机器登录、证书到期这些事单独列出来。可以按名字搜设备和服务，可以只看在线的或有问题的。设备的页面分成“概览 / 这台电脑 / 记录 / 设置”。导航在左侧，本月流量一直看得到；手机上还是顶部一排。
-- **管理后台的首页说清门户上有什么。** 原来的“运行概览”只有中继的运行计数，现在叫“概览”：有多少账号和设备、本月流量、有什么要处理（流量用完又没有流量包的账号、套餐失效的账号、设备通道快占满、有连接在排队），再是全站 24 小时流量、用得最多的账号和最近的操作。账号页和设备页分了页签，用户和设备列表可以选排序。
-- **官网多了一页“使用方法”**（门户的 `/guide`）：从安装写到卸载，按顺序九步，每条命令可以一键复制，中英文都有。自己搭的门户升级之后也有这一页，页面里的安装和登录命令写的是它自己的地址。
-- **修了网页的四处毛病**：手机上页眉两侧没有留边、英文下或登录后变成三行；页眉的毛玻璃效果在 Chrome、Firefox、Edge 里一直没有生效（0.6.0 起就是这样）；英文下打开带位置的链接落点不对；英文下浏览器标签上的标题变回了中文（首页和批准登录页 0.6.0 起就是这样）。
+- **全站液态玻璃界面与按钮触觉反馈**：覆盖官网首页、使用方法页、CLI 批准页、个人控制台、管理后台和中继本地控制台，深浅双主题自适应；所有按钮点击具备镜面高光、弹性按压与水波纹反馈，同时严格保持 `style-src 'self'` CSP 与零外部资源。
+- **完整的「套餐与用量」与支付闭环**：
+  - 支持**月付套餐**、**年付设备数扩容（`billing.devices`，按年叠加设备名额、到期不删已有设备）**与**年有效期流量包**三类商品，个人控制台分为三标签商城与结算弹窗（含快捷时长/数量选择与支付宝/微信渠道卡片）。
+  - 待付款订单支持**继续支付（可切换支付渠道并重新签名跳转）**与**主动取消**；管理后台新增按账号发放/收回年付设备扩容包与订单汇总统计。
+- **效率与可观测性升级**：个人端与管理端各自独立的全局 `⌘K` / `Ctrl+K` 命令面板、实时同步状态栏与骨架屏加载；个人控制台新增按设备/全部服务切换、服务行一键探测、交互式命令生成器与拓扑流视图；管理后台支持 KPI 点击下钻、表格防公式注入 CSV 导出；指南页支持全章节即时搜索，CLI 批准页新增 3 步进度条与倒计时；中继本地控制台新增线路搜索筛选、并发占用条与一键暂停/恢复。
+- **直连重连修复**：修复了一条刚建好就断的直连在极端时序下未按退避停顿而立刻重约的问题（0.5.0 起存在）。
 
-电脑上的程序没有不兼容的变化：0.4.0 起的每个正式版本，都拿发布出去的那一份程序对着这一版的门户跑过登录、接出服务和 `whale pair`。自己运行门户的，这一版升级不用动数据库和配置，退回 0.7.0 也一样；nginx 不用改。
+电脑上的程序没有不兼容的变化。门户数据库启动时自动创建 `wb_device_packs` 表，不改动原有表结构与 schema 版本号；未配置 `billing.devices` 时现有 `hub.yaml` 与 nginx 无需修改。
 
 完整的清单在下面的变更记录里。从 0.3 的开发版或 0.2.0 升级，请先读 [docs/migration.md](docs/migration.md)。
 
@@ -33,8 +33,8 @@ whale login
 Linux 服务器，装成整台机器的服务，用下面的安装包，或者[添加 APT、YUM 软件源](docs/guide.md#aptyum-软件源)：
 
 ```sh
-sudo apt-get install ./whalebridge_0.7.1_amd64.deb        # Debian、Ubuntu
-sudo dnf install ./whalebridge-0.7.1-1.x86_64.rpm         # Fedora、RHEL 系
+sudo apt-get install ./whalebridge_0.8.0_amd64.deb        # Debian、Ubuntu
+sudo dnf install ./whalebridge-0.8.0-1.x86_64.rpm         # Fedora、RHEL 系
 sudo whale --system login
 ```
 
@@ -59,13 +59,13 @@ Scoop：`scoop bucket add birditch https://github.com/Birditch/scoop-bucket`，�
 | `whalebridge-darwin-arm64`、`whalebridge-darwin-amd64` | macOS 程序 |
 | `whalebridge-linux-arm64`、`whalebridge-linux-amd64` | Linux 程序 |
 | `whalebridge-windows-arm64.exe`、`whalebridge-windows-amd64.exe` | Windows 程序 |
-| `whalebridge_0.7.1_amd64.deb`、`whalebridge_0.7.1_arm64.deb` | Debian、Ubuntu 安装包。包本身没有签名 |
-| `whalebridge-0.7.1-1.x86_64.rpm`、`whalebridge-0.7.1-1.aarch64.rpm` | Fedora、RHEL 系安装包。包本身没有签名 |
-| `whalebridge-0.7.1-x64.msi`、`whalebridge-0.7.1-arm64.msi` | Windows 安装包，实验性，没有代码签名 |
+| `whalebridge_0.8.0_amd64.deb`、`whalebridge_0.8.0_arm64.deb` | Debian、Ubuntu 安装包。包本身没有签名 |
+| `whalebridge-0.8.0-1.x86_64.rpm`、`whalebridge-0.8.0-1.aarch64.rpm` | Fedora、RHEL 系安装包。包本身没有签名 |
+| `whalebridge-0.8.0-x64.msi`、`whalebridge-0.8.0-arm64.msi` | Windows 安装包，实验性，没有代码签名 |
 | `whalebridge-docker-linux-arm64.tar.gz`、`whalebridge-docker-linux-amd64.tar.gz` | 中继与门户的镜像归档，用 `docker load` 导入。没有推送到任何镜像仓库 |
-| `whalebridge-v0.7.1.tar.gz` | 完整包：六个程序、源码、文档和部署模板 |
+| `whalebridge-v0.8.0.tar.gz` | 完整包：六个程序、源码、文档和部署模板 |
 | `SETUP.md` | 完整包的说明：怎样核对、试运行，以及用它部署一套不带门户的中继 |
-| `whalebridge-0.7.1.cdx.json` | CycloneDX 格式的依赖清单：Go 模块，和构建门户网页用到的 npm 包 |
+| `whalebridge-0.8.0.cdx.json` | CycloneDX 格式的依赖清单：Go 模块，和构建门户网页用到的 npm 包 |
 | `whalebridge.rb` | Homebrew 公式。正式版发布到 `Birditch/homebrew-tap` |
 | `RELEASE.json`、`RELEASE.json.sig` | 自动更新用的清单和它的签名，给已安装的程序和自建的门户用 |
 | `SHA256SUMS`、`SHA256SUMS.sig` | 以上各文件的校验和，和它的签名 |
@@ -106,7 +106,7 @@ ssh-keygen -Y verify -f allowed_signers -I whalebridge-release \
 - **直连上的数据不计流量、不计额度、不受限速。** 暂停服务、吊销设备、停用账号、额度用完仍然会立刻断开它。不想要这样的运营者在中继上写 `direct: off`。
 - **UDP 服务经中继时是装在 TCP 连接里送的。** 线路丢包时后面的数据报会跟着等。对延迟敏感的用法（游戏、语音）要直连才是 UDP 本来的样子。
 - **没有多中继。** TCP 和 UDP 服务只能私有访问。
-- **收款没有接过真实的支付平台。** 套餐、流量包和订单只用测试里扮演的易支付平台验证过。上线前请用一笔最小金额的真实订单走一遍，见[运维手册](docs/operations.md#套餐流量包与收款)。还没付款的订单不能重新支付，要另下一单。
+- **收款没有接过真实的支付平台。** 套餐、年付设备扩容、流量包与订单续付/取消流程只用测试和预览里带 RSA 签名的模拟易支付平台验证过。上线前请用一笔最小金额的真实订单走一遍，见[运维手册](docs/operations.md#套餐流量包与收款)。
 - **经 Homebrew 更新没有在真实的 Mac 上跑过。** 在 Homebrew 自己的 Linux 容器里走通过：只检查、以 root 运行被拒、Homebrew 那里还没有新版本、真的从旧版本装到 0.7.0；那一次用的是本机搭的 tap。0.7.1 发布之后，在同样的容器里从真实的 tap 装过一遍，`brew test` 通过；让 `whale update` 经真实的 tap 把 0.7.1 更新到更新的版本，要等下一个版本发布才走得到。macOS 上 Homebrew 的目录不同（`/opt/homebrew`），代码按程序所在的位置找 `brew`，两种目录测试里都有，真机没有人跑过；更新之后后台服务自己换用新程序这一步，在 Homebrew 的安装上也只有自动化测试走过。
 - **重新排过的控制台和管理后台只在 Chrome 里看过**，手机是用 Chrome 模拟的宽度，对着的是本机起的门户和合成的账号。列表没有分页，账号或设备有几百个时会很长。
 - **0.7.0 加的流量、设备和账号页面只在 Chrome 里看过**，对着的是本机起的门户和合成的账号。导出一个账号的文件中途断开时浏览器不留下残缺的文件，这一点只用本机的一个小服务器试过，没有在真实的门户和 nginx 后面试过；超过 500 行的导出没有从浏览器里看过。

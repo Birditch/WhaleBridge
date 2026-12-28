@@ -434,7 +434,7 @@ func (h *Hub) fits(u *hubUser, g *hubGrant) *hubError {
 	returning := g.resume != "" && back != nil && back.User == u.ID && back.Fingerprint == ""
 	d, n := h.owned(u.ID, g.name), h.count(u.ID)
 	taken := d != nil && d.Fingerprint != ""
-	limit := h.Cfg.Load().allowance(u, time.Now()).Devices
+	limit := h.effectiveLimits(h.Cfg.Load(), u, time.Now()).Devices
 	h.Mu.RUnlock()
 	switch {
 	case returning, taken && g.replace:

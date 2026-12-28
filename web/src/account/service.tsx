@@ -12,7 +12,7 @@ import { direct, MODE, modeOf, offers, protoOf, reach, verdict, WIDTH } from '@/
 import { toDevice, toTraffic } from '@/lib/routes'
 import { masked, ref, safeToken, web } from '@/lib/safe'
 import type { Mode, Service } from '@/lib/types'
-import { CopyIcon, ExternalIcon } from '@/parts/icons'
+import { ActivityIcon, CopyIcon, EditIcon, ExternalIcon, ZapIcon } from '@/parts/icons'
 import { Act, Back, Command, Fact, On, Pending, Stale, Title } from '@/hub/pieces'
 import { copy, DEVICES, useDevices, useMe, useSlot } from '@/hub/store'
 import { limit, narrow, pause, probe, readdress, removeService, renameService, resume } from './actions'
@@ -106,7 +106,7 @@ function Access({ s }: { s: Service }) {
           {secret ? t.addressSecretDesc : s.mode === 'login' ? t.addressLoginDesc : t.addressPublicDesc}
         </p>
         {page && (
-          <a className="btn" href={page} target="_blank" rel="noopener noreferrer">
+          <a className="btn primary" href={page} target="_blank" rel="noopener noreferrer">
             <span>{shared.common.open}</span>
             <ExternalIcon className="icon-sm" />
           </a>
@@ -233,7 +233,10 @@ function Running({ s }: { s: Service }) {
         <a className="btn" href={toTraffic({ service: s.id })}>
           {insight.glanceMore}
         </a>
-        <Act run={() => probe(s)}>{t.probeBtn}</Act>
+        <Act className="primary" run={() => probe(s)}>
+          <ActivityIcon className="icon-xs" />
+          <span>{t.probeBtn}</span>
+        </Act>
       </div>
     </div>
   )
@@ -243,8 +246,9 @@ export function ServiceView({ id }: { id: string }) {
   const { locale, t } = useMessages(ACCOUNT_MESSAGES)
   const { t: shared } = useSharedI18n()
   const { data } = useSlot(DEVICES)
+  const devices = useDevices()
   const signin = loginCommand(useOrigin())
-  const d = useDevices().find((d) => d.services.some((s) => s.id === id))
+  const d = devices.find((d) => d.services.some((s) => s.id === id))
   const s = d?.services.find((s) => s.id === id)
   if (!d || !s)
     return (
@@ -254,15 +258,29 @@ export function ServiceView({ id }: { id: string }) {
       </div>
     )
   const v = verdict(s, signin, locale)
+  const [modeName] = modeOf(s.mode, locale)
+  const directCount = Number(s.direct) || 0
   return (
     <div>
       <Back href={toDevice(d.id)}>{d.name}</Back>
       <Title
-        sub={<On tone={v.tone}>{v.label}</On>}
+        sub={
+          <>
+            <On tone={v.tone}>{v.label}</On>
+            <span className="meta">
+              {protoOf(s.proto)} · {modeName}
+            </span>
+          </>
+        }
         acts={
           <>
+            <Act run={() => probe(s)}>
+              <ActivityIcon className="icon-xs" />
+              <span>{t.probeBtn}</span>
+            </Act>
             <button type="button" onClick={() => renameService(s)}>
-              {shared.common.rename}
+              <EditIcon className="icon-xs" />
+              <span>{shared.common.rename}</span>
             </button>
             {s.paused ? (
               <Act key="resume" className="primary" run={() => resume(s)}>
@@ -279,6 +297,30 @@ export function ServiceView({ id }: { id: string }) {
         {s.name}
       </Title>
       <Stale paths={[DEVICES]} />
+      <div className="card svc-flow">
+        <div className="svc-node">
+          <b>{t.svcFlowClient}</b>
+          <small>{s.mode === 'private' ? reach(s, devices, locale) : modeName}</small>
+        </div>
+        <div className="svc-hop">→</div>
+        <div className="svc-node svc-node-mid">
+          <b>{t.svcFlowRelay}</b>
+          <small>
+            {`${num(s.pool.active, locale)} active · ${num(s.pool.idle, locale)} idle`}
+          </small>
+          {directCount > 0 && (
+            <span className="pill ok">
+              <ZapIcon className="icon-xs" />
+              {t.svcFlowDirect(num(directCount, locale))}
+            </span>
+          )}
+        </div>
+        <div className="svc-hop">→</div>
+        <div className="svc-node">
+          <b>{d.name}</b>
+          <small>{t.svcFlowDevice} · {protoOf(s.proto)}</small>
+        </div>
+      </div>
       <div className={'note' + (v.tone === 'err' || v.tone === 'warn' ? ' ' + v.tone : '')}>
         {v.text}
         {v.command && <Command text={v.command} />}

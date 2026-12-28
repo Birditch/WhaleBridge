@@ -17,8 +17,20 @@ import { Events, Machine, Seen } from '@/hub/machine'
 import { Act, Back, Blank, Command, Fact, On, Pending, Stale, Stat, Stats, Table, Tabs, Title } from '@/hub/pieces'
 import { copy, DEVICES, eventsOf, TRAFFIC, useDevices, useMe, useSlot } from '@/hub/store'
 import { Glance } from '@/hub/traffic'
-import { AlertIcon, CopyIcon, SearchIcon } from '@/parts/icons'
-import { pause, removeDevice, removeService, renameDevice, resume, revokeDevice } from './actions'
+import { CommandBuilder } from '@/parts/builder'
+import {
+  ActivityIcon,
+  AlertIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  CopyIcon,
+  EditIcon,
+  LayersIcon,
+  PlusIcon,
+  SearchIcon,
+  ServerIcon,
+} from '@/parts/icons'
+import { pause, probe, removeDevice, removeService, renameDevice, resume, revokeDevice } from './actions'
 
 export function Home() {
   const { t } = useMessages(ACCOUNT_MESSAGES)
@@ -41,7 +53,6 @@ function More() {
   return <a href="#/billing">{t.usageMore}</a>
 }
 
-/** The traffic of the month against its limit, and what is left in packs. In short, it leaves out how the month is counted. */
 export function Traffic({ short }: { short?: boolean }) {
   const { t } = useMessages(ACCOUNT_MESSAGES)
   const { usage: u, limits } = useMe()
@@ -66,7 +77,6 @@ export function Traffic({ short }: { short?: boolean }) {
   )
 }
 
-/** Says that the month's traffic is used up, whether packs carry the account on, and what can be done. */
 export function Spent({ children }: { children: ReactNode }) {
   const { t } = useMessages(ACCOUNT_MESSAGES)
   const { limits, usage } = useMe()
@@ -81,7 +91,6 @@ export function Spent({ children }: { children: ReactNode }) {
   )
 }
 
-/** How a service is reached, in the least room: an address to open, an address to copy, or the command to copy. */
 function Where({ s }: { s: Service }) {
   const { t } = useMessages(ACCOUNT_MESSAGES)
   const open = web(s.address)
@@ -119,12 +128,14 @@ function Where({ s }: { s: Service }) {
   )
 }
 
-/** What can be done to a service without opening its page: stop it for a while, start it again, take it away. */
 function RowActs({ s }: { s: Service }) {
   const { t } = useMessages(ACCOUNT_MESSAGES)
   const { t: shared } = useSharedI18n()
   return (
     <div className="acts tight">
+      <Act className="sm" aria-label={t.svcProbeAria(s.name)} run={() => probe(s)}>
+        {t.svcProbeShort}
+      </Act>
       {s.paused ? (
         <Act className="sm primary" aria-label={t.svcResumeAria(s.name)} run={() => resume(s)}>
           {t.svcResumeShort}
@@ -141,7 +152,7 @@ function RowActs({ s }: { s: Service }) {
   )
 }
 
-function Services({ of }: { of: Service[] }) {
+function Services({ of, showDevice = false }: { of: Service[]; showDevice?: boolean }) {
   const { locale, t } = useMessages(ACCOUNT_MESSAGES)
   const devices = useDevices()
   const signin = loginCommand(useOrigin())
@@ -158,7 +169,15 @@ function Services({ of }: { of: Service[] }) {
           cells: [
             <>
               <a href={toService(s.id)}>{s.name}</a>
-              <small>{protoOf(s.proto)}</small>
+              <small>
+                {showDevice && (
+                  <>
+                    <a href={toDevice(s.device.id)}>{s.device.name}</a>
+                    {' · '}
+                  </>
+                )}
+                {protoOf(s.proto)}
+              </small>
             </>,
             <On key="on" tone={v.tone}>
               {v.label}
@@ -185,13 +204,12 @@ function Services({ of }: { of: Service[] }) {
 
 function Adding({ d }: { d: Device }) {
   const { t } = useMessages(ACCOUNT_MESSAGES)
+  const me = useMe()
   return (
     <details>
       <summary>{t.addServiceSummary}</summary>
       <p>{t.addServiceIntro(d.name)}</p>
-      {ADD.map((c) => (
-        <Command key={c} text={c} />
-      ))}
+      <CommandBuilder deviceName={d.name} webAvailable={!!me.tunnel} compact />
       <p>
         {t.addServiceFooterBefore}
         <code>whale service templates</code>
@@ -211,23 +229,43 @@ function Offered({ d }: { d: Device }) {
   )
 }
 
-function DeviceCard({ d }: { d: Device }) {
+function DeviceCard({ d, collapsed, onToggle }: { d: Device; collapsed: boolean; onToggle: () => void }) {
   const { locale, t } = useMessages(ACCOUNT_MESSAGES)
   const { t: shared } = useSharedI18n()
   const p = presence(d, now(), locale)
+  const ready = d.services.filter((s) => s.state === 'ready').length
+  const bytes = d.services.reduce((n, s) => n + s.traffic.up + s.traffic.down, 0)
   return (
     <section className="card dev">
       <div className="top">
+        <button
+          type="button"
+          className="ghost dev-toggle"
+          aria-expanded={!collapsed}
+          aria-label={collapsed ? t.expandDeviceAria(d.name) : t.collapseDeviceAria(d.name)}
+          onClick={onToggle}
+        >
+          {collapsed ? <ChevronRightIcon className="icon-sm" /> : <ChevronDownIcon className="icon-sm" />}
+        </button>
         <h2>
           <a href={toDevice(d.id)}>{d.name}</a>
         </h2>
         <On tone={p.tone}>{p.label}</On>
-        <small>{[p.more, d.platform, d.version && 'whale ' + d.version].filter(Boolean).join(' · ')}</small>
+        <div className="dev-pills">
+          {d.online && d.rttMs != null && <span className="pill acc mono">{ms(d.rttMs, locale)}</span>}
+          {d.services.length > 0 && (
+            <span className={ready === d.services.length ? 'pill ok' : 'pill'}>
+              {ready}/{d.services.length}
+            </span>
+          )}
+          {bytes > 0 && <span className="pill">{size(bytes)}</span>}
+          <small>{[p.more, d.platform, d.version && 'whale ' + d.version].filter(Boolean).join(' · ')}</small>
+        </div>
         <a className="btn sm" href={toDevice(d.id)} aria-label={t.manageDeviceAria(d.name)}>
           {shared.common.manage}
         </a>
       </div>
-      <Offered d={d} />
+      {!collapsed && <Offered d={d} />}
     </section>
   )
 }
@@ -274,7 +312,8 @@ function Steps() {
 }
 
 const SHOWN = 4
-type Show = 'all' | 'online' | 'trouble'
+type Show = 'all' | 'online' | 'offline' | 'trouble'
+type ViewMode = 'devices' | 'services'
 
 export function ListView() {
   const { locale, t } = useMessages(ACCOUNT_MESSAGES)
@@ -284,8 +323,11 @@ export function ListView() {
   const signin = loginCommand(useOrigin())
   const [query, setQuery] = useState('')
   const [show, setShow] = useState<Show>('all')
+  const [viewMode, setViewMode] = useState<ViewMode>('devices')
   const [adding, setAdding] = useState(false)
+  const [folded, setFolded] = useState<Record<string, boolean>>({})
   const sorted = useMemo(() => [...devices].sort(byPresence), [devices])
+
   if (!data)
     return (
       <div>
@@ -308,28 +350,45 @@ export function ListView() {
 
   const wrong = troubles(sorted, signin, now(), locale)
   const bad = new Set(wrong.map((w) => w.device))
-  const services = devices.flatMap((d) => d.services)
+  const services = sorted.flatMap((d) => d.services)
   const ready = services.filter((s) => verdict(s, signin, locale).tone === 'ok').length
   const online = devices.filter((d) => d.online).length
+  const offline = devices.filter((d) => !d.online).length
   const q = query.trim().toLowerCase()
+
   const shown = sorted.flatMap((d) => {
     if (show === 'online' && !d.online) return []
+    if (show === 'offline' && d.online) return []
     if (show === 'trouble' && !bad.has(d.id)) return []
     if (!q || d.name.toLowerCase().includes(q)) return [d]
     const named = d.services.filter((s) => s.name.toLowerCase().includes(q))
     return named.length ? [{ ...d, services: named }] : []
   })
+
+  const shownServices = shown
+    .flatMap((d) => d.services)
+    .filter((s) => {
+      if (show === 'trouble') {
+        const tone = verdict(s, signin, locale).tone
+        return tone === 'err' || tone === 'warn'
+      }
+      return true
+    })
+
   const filters: [Show, string, number][] = [
     ['all', t.homeFilterAll, devices.length],
     ['online', t.homeFilterOnline, online],
+    ['offline', t.homeFilterOffline, offline],
     ['trouble', t.homeFilterTrouble, bad.size],
   ]
+
   return (
     <div>
       <Title
         acts={
           <button type="button" className={adding ? undefined : 'primary'} aria-expanded={adding} onClick={() => setAdding(!adding)}>
-            {adding ? t.homeAddDeviceClose : t.homeAddDevice}
+            <PlusIcon className="icon-sm" />
+            <span>{adding ? t.homeAddDeviceClose : t.homeAddDevice}</span>
           </button>
         }
       >
@@ -352,7 +411,7 @@ export function ListView() {
         <Stat k={t.usageServices} more={t.statServicesSub(num(services.length, locale))}>
           {t.statReady(num(ready, locale))}
         </Stat>
-        <Stat k={t.usageTraffic(usage.period)} more={<More />}>
+        <Stat k={t.usageTraffic(usage.period)} href="#/billing" more={<More />}>
           <Traffic short />
         </Stat>
         <Stat
@@ -392,17 +451,56 @@ export function ListView() {
             aria-label={t.homeSearch}
           />
         </label>
-        <div className="filter-pills" role="group" aria-label={t.homeFilterAria}>
-          {filters.map(([id, label, n]) => (
-            <button key={id} type="button" className="filter-pill" aria-pressed={show === id} onClick={() => setShow(id)}>
-              {label}
-              <span className="count">{num(n, locale)}</span>
+        <div className="tools">
+          <div className="filter-pills" role="group" aria-label={t.homeFilterAria}>
+            {filters.map(([id, label, n]) => (
+              <button key={id} type="button" className="filter-pill" aria-pressed={show === id} onClick={() => setShow(id)}>
+                {label}
+                <span className="count">{num(n, locale)}</span>
+              </button>
+            ))}
+          </div>
+          <div className="seg-switch" role="group" aria-label={t.titles.list}>
+            <button type="button" aria-pressed={viewMode === 'devices'} onClick={() => setViewMode('devices')}>
+              <ServerIcon className="icon-xs" />
+              <span>{t.viewByDevice}</span>
             </button>
-          ))}
+            <button type="button" aria-pressed={viewMode === 'services'} onClick={() => setViewMode('services')}>
+              <LayersIcon className="icon-xs" />
+              <span>{t.viewAllServices}</span>
+            </button>
+          </div>
         </div>
       </div>
-      {shown.length ? (
-        shown.map((d) => <DeviceCard key={d.id} d={d} />)
+
+      {viewMode === 'services' ? (
+        shownServices.length ? (
+          <div className="card">
+            <Services of={shownServices} showDevice />
+          </div>
+        ) : (
+          <div className="card pad none-found">
+            <p className="dim">{t.homeNoMatch}</p>
+            <button
+              type="button"
+              onClick={() => {
+                setQuery('')
+                setShow('all')
+              }}
+            >
+              {t.homeClear}
+            </button>
+          </div>
+        )
+      ) : shown.length ? (
+        shown.map((d) => (
+          <DeviceCard
+            key={d.id}
+            d={d}
+            collapsed={!!folded[d.id]}
+            onToggle={() => setFolded((f) => ({ ...f, [d.id]: !f[d.id] }))}
+          />
+        ))
       ) : (
         <div className="card pad none-found">
           <p className="dim">{t.homeNoMatch}</p>
@@ -421,7 +519,6 @@ export function ListView() {
   )
 }
 
-/** A device that was taken out of the account leaves its records behind. */
 function Gone({ id, depth, deepen }: { id: string; depth: number; deepen: (depth: number) => void }) {
   const { t } = useMessages(ACCOUNT_MESSAGES)
   const { t: insight } = useMessages(INSIGHT_MESSAGES)
@@ -463,6 +560,12 @@ export function DeviceView({ id, tab, depth, deepen }: { id: string; tab: Device
             <On tone={p.tone}>{p.label}</On>
             <span className="meta">{[p.more, d.platform, d.version && 'whale ' + d.version].filter(Boolean).join(' · ')}</span>
           </>
+        }
+        acts={
+          <button type="button" onClick={() => renameDevice(d)}>
+            <EditIcon className="icon-xs" />
+            <span>{shared.common.rename}</span>
+          </button>
         }
       >
         {d.name}
@@ -577,3 +680,5 @@ export function DeviceView({ id, tab, depth, deepen }: { id: string; tab: Device
     </div>
   )
 }
+
+export { ActivityIcon }

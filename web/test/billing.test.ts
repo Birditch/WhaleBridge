@@ -47,6 +47,7 @@ test('what was set for one account alone is told apart from its plan', () => {
   assert.deepEqual(alone({ base, plans: [plus], plan: null, limits: base }), [])
   assert.deepEqual(alone({ base, plans: [plus], plan: held, limits: plus.limits }), [])
   assert.deepEqual(alone({ base, plans: [plus], plan: held, limits: { ...plus.limits, devices: 20 } }), ['devices'])
+  assert.deepEqual(alone({ base, plans: [plus], plan: held, limits: { ...plus.limits, devices: 15 }, extraDevices: 5 }), [])
   assert.deepEqual(alone({ base, plans: [plus], plan: null, limits: { ...base, rate: MIB } }), ['rate'])
 })
 
@@ -58,12 +59,17 @@ test('ways of paying go by the names people know', () => {
 
 test('orders', () => {
   assert.deepEqual(orderState('paid'), { tone: 'ok', label: '已付款' })
+  assert.deepEqual(orderState('pending'), { tone: 'warn', label: '待付款' })
   assert.equal(orderState('pending', 'en').label, 'Not paid yet')
+  assert.deepEqual(orderState('cancelled'), { tone: 'off', label: '已取消' })
+  assert.equal(orderState('cancelled', 'en').label, 'Cancelled')
   assert.equal(orderState('refunded').label, 'refunded')
   const plan = { kind: 'plan', title: '进阶版 2 个月', months: 2 }
   assert.equal(orderTitle(plan), '进阶版 2 个月')
   assert.equal(orderTitle(plan, 'en'), '进阶版, 2 months')
   assert.equal(orderTitle({ kind: 'plan', title: 'Plus 1 个月', months: 1 }, 'en'), 'Plus, 1 month')
+  assert.equal(orderTitle({ kind: 'devices', title: '+5 台设备 2 年', months: 2, years: 2 }, 'en'), '+5 台设备, 2 years')
+  assert.equal(orderTitle({ kind: 'devices', title: '+5 台设备 1 年', months: 1, years: 1 }, 'en'), '+5 台设备, 1 year')
   assert.equal(orderTitle({ kind: 'pack', title: '50 GB', months: 1 }, 'en'), '50 GB')
 })
 

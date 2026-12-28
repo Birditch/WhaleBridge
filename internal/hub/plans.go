@@ -16,8 +16,10 @@ import (
 // What an account may hold and use is settled in three steps: hub.yaml gives
 // everybody the same, a plan the account holds changes some of it while the
 // plan lasts, and an administrator can set any of it for one account alone.
-// Traffic packs stand apart from the three: they are used once the month's
-// allowance is gone, and what is left of one carries over into the next month.
+// Traffic packs and annual device slot packs stand apart from the three:
+// traffic packs are used once the month's allowance is gone (and carry over
+// until they expire), while device packs stack extra device slots on top of
+// the account's limit until their annual term expires.
 
 // Grant names the limits that differ from what everybody has. One it does
 // not name stays as it is.
@@ -68,12 +70,13 @@ func (g *Grant) onto(l Limits) Limits {
 }
 
 // BillingConfig is what a hub offers beyond what every account gets, and how
-// it is paid for. Plans and packs can be listed without a payment gateway:
-// an administrator then gives them out by hand.
+// it is paid for. Plans, annual device packs, and traffic packs can be listed
+// without a payment gateway: an administrator then gives them out by hand.
 type BillingConfig struct {
-	Epay  EpayConfig `yaml:",omitempty"`
-	Plans []Plan     `yaml:",omitempty"`
-	Packs []Pack     `yaml:",omitempty"`
+	Epay    EpayConfig    `yaml:",omitempty"`
+	Plans   []Plan        `yaml:",omitempty"`
+	Devices []DeviceOffer `yaml:",omitempty"`
+	Packs   []Pack        `yaml:",omitempty"`
 }
 
 // EpayConfig names the payment gateway. Its two keys are in files beside
@@ -93,6 +96,18 @@ type Plan struct {
 	Price  string // yuan for one month
 	Limits Grant
 	fen    int64
+}
+
+// DeviceOffer is extra device slots bought by the year: stacked on top of the
+// account's device limit while valid.
+type DeviceOffer struct {
+	ID    string
+	Name  string
+	Note  string `yaml:",omitempty"`
+	Price string // yuan for one year
+	Count int    // extra device slots per unit (1..500)
+	Days  int    `yaml:",omitempty"` // validity days per year, default 365
+	fen   int64
 }
 
 // Pack is traffic bought once: used after the month's allowance, until it is
@@ -124,7 +139,7 @@ func (b *BillingConfig) check() error {
 		fen, ok := epay.Fen(price)
 		switch {
 		case !validProduct.MatchString(id) || seen[id]:
-			return 0, errors.New("hub.yaml billing 里每个套餐和流量包要有一个不重复的 id：小写字母、数字和连字符，最多 24 个")
+			return 0, errors.New("hub.yaml billing 里每个套餐、设备扩容包和流量包要有一个不重复的 id：小写字母、数字和连字符，最多 24 个")
 		case name == "" || !label(name, 40) || !label(note, 120):
 			return 0, errors.New("hub.yaml billing 的 " + id + " 请填写 name（最多 40 个字），note 最多 120 个字")
 		case !ok || fen < 1 || fen > 9_999_999:
@@ -141,6 +156,19 @@ func (b *BillingConfig) check() error {
 		}
 		if p.Limits.empty() || !p.Limits.valid() {
 			return errors.New("hub.yaml billing 的套餐 " + p.ID + " 请在 limits 里写它改变的额度：devices 1..1000、services 1..64、keys 1..100、streams 1..4096、quota 和 rate 同上面的 limits")
+		}
+	}
+	for i := range b.Devices {
+		d := &b.Devices[i]
+		var e error
+		if d.fen, e = product(d.ID, d.Name, d.Note, d.Price); e != nil {
+			return e
+		}
+		if d.Days == 0 {
+			d.Days = 365
+		}
+		if d.Count < 1 || d.Count > 500 || d.Days < 1 || d.Days > 3650 {
+			return errors.New("hub.yaml billing 的设备扩容包 " + d.ID + " 请填写 count（增加设备数，1..500）和 days（每年有效天数，默认 365，1..3650）")
 		}
 	}
 	for i := range b.Packs {
@@ -164,16 +192,25 @@ func (b *BillingConfig) check() error {
 	return nil
 }
 
-// Shop says what this hub has on offer: how many plans and packs hub.yaml
-// lists, and whether they can be paid for here.
+// Shop says what this hub has on offer: how many plans and add-on packs
+// hub.yaml lists, and whether they can be paid for here.
 func (s *hubSettings) Shop() (open bool, plans, packs int) {
-	return s.pay != nil, len(s.Billing.Plans), len(s.Billing.Packs)
+	return s.pay != nil, len(s.Billing.Plans), len(s.Billing.Packs) + len(s.Billing.Devices)
 }
 
 func (s *hubSettings) plan(id string) *Plan {
 	for i := range s.Billing.Plans {
 		if s.Billing.Plans[i].ID == id {
 			return &s.Billing.Plans[i]
+		}
+	}
+	return nil
+}
+
+func (s *hubSettings) deviceOffer(id string) *DeviceOffer {
+	for i := range s.Billing.Devices {
+		if s.Billing.Devices[i].ID == id {
+			return &s.Billing.Devices[i]
 		}
 	}
 	return nil
@@ -198,14 +235,23 @@ func (s *hubSettings) planOf(u *hubUser, now time.Time) *Plan {
 	return s.plan(u.Plan)
 }
 
-// allowance is what an account may hold and use at a moment. The caller
-// holds mu, or has a copy of the user.
+// allowance is what an account may hold and use at a moment from base limits,
+// its monthly plan, and per-account overrides. The caller holds mu, or has a
+// copy of the user.
 func (s *hubSettings) allowance(u *hubUser, now time.Time) Limits {
 	l := s.Limits
 	if p := s.planOf(u, now); p != nil {
 		l = p.Limits.onto(l)
 	}
 	return u.Own.onto(l)
+}
+
+// effectiveLimits is allowance plus any active annual device slot packs.
+// The caller holds mu.
+func (h *Hub) effectiveLimits(cfg *hubSettings, u *hubUser, now time.Time) Limits {
+	l := cfg.allowance(u, now)
+	l.Devices += h.extraDevices(u.ID, now)
+	return l
 }
 
 // allowed is the allowance of the account a route belongs to: a service's,
@@ -221,7 +267,7 @@ func (h *Hub) allowed(route string) Limits {
 		uid = d.User
 	}
 	if u := h.Users[uid]; u != nil {
-		return cfg.allowance(u, time.Now())
+		return h.effectiveLimits(cfg, u, time.Now())
 	}
 	return cfg.Limits
 }
@@ -286,4 +332,50 @@ func (h *Hub) keep(p *trafficPack) {
 	list := append(h.packs[p.User], p)
 	slices.SortStableFunc(list, func(a, b *trafficPack) int { return a.Expires.Compare(b.Expires) })
 	h.packs[p.User] = list
+}
+
+// devicePack is extra device slots an account holds beyond its base/plan limit,
+// billed by the year.
+type devicePack struct {
+	ID      string
+	User    int64
+	Count   int
+	Created time.Time
+	Expires time.Time
+	Source  string // the order that paid for it, or admin
+}
+
+func (p *devicePack) active(now time.Time) bool {
+	return now.Before(p.Expires) && p.Count > 0
+}
+
+// extraDevices returns the total active extra device slots for an account.
+// The caller holds mu.
+func (h *Hub) extraDevices(uid int64, now time.Time) (n int) {
+	for _, p := range h.devicePacks[uid] {
+		if p.active(now) {
+			n += p.Count
+		}
+	}
+	return n
+}
+
+// devicePackViews lists the active annual device slot packs of an account.
+// The caller holds mu.
+func (h *Hub) devicePackViews(uid int64, now time.Time) []any {
+	list := []any{}
+	for _, p := range h.devicePacks[uid] {
+		if p.active(now) {
+			list = append(list, map[string]any{"id": p.ID, "count": p.Count, "expires": tunnel.Stamp(p.Expires), "source": p.Source})
+		}
+	}
+	return list
+}
+
+// keepDevicePack puts a device slot pack among its account's, soonest to end first.
+// The caller holds mu for writing.
+func (h *Hub) keepDevicePack(p *devicePack) {
+	list := append(h.devicePacks[p.User], p)
+	slices.SortStableFunc(list, func(a, b *devicePack) int { return a.Expires.Compare(b.Expires) })
+	h.devicePacks[p.User] = list
 }

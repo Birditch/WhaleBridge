@@ -16,6 +16,7 @@ import { Back, Blank, Fact, On, Pending, Stale, Stat, Stats, Table, Tabs, Title 
 import { useSlot } from '@/hub/store'
 import { Glance } from '@/hub/traffic'
 import { auditActionOf, Subject } from './audit'
+import { giveDevicePack, givePack } from './adjust'
 import { devicesOf, exportOf, timelineOf, TRAFFIC, USERS, type Owned, type User, type Users } from './data'
 import { Acts, DeviceTable, PlanOf, TrafficCell } from './views'
 
@@ -61,7 +62,13 @@ function Timeline({ u, users, devices, depth, deepen }: {
     const own = about.what === 'account' ? about.id === u.id : e.by?.id === u.id && e.detail === u.login
     return [
       auditActionOf(e.kind, locale) ?? <code>{e.kind}</code>,
-      own ? (about.what === 'account' && about.bytes ? size(about.bytes) : '–') : <Subject key="on" e={{ action: e.kind, subject: e.detail, name: e.name }} who={(id) => users.find((x) => x.id === id)?.login} devices={devices} />,
+      own
+        ? about.what === 'account' && about.bytes
+          ? size(about.bytes)
+          : about.what === 'account' && about.devices
+            ? t.auditExtraDevices(num(about.devices, locale))
+            : '–'
+        : <Subject key="on" e={{ action: e.kind, subject: e.detail, name: e.name }} who={(id) => users.find((x) => x.id === id)?.login} devices={devices} />,
       !e.by ? '–' : e.by.id === u.id ? t.timelineSelf : <a key="who" href={toAccount(e.by.id)}>{e.by.login || 'ID ' + e.by.id}</a>,
       origin,
       time(e.at),
@@ -155,7 +162,15 @@ export function AccountView({ id, tab, depth, deepen }: { id: string; tab: UserT
             <Stat k={t.usersColTraffic(all.period)}>
               <TrafficCell u={u} />
             </Stat>
-            <Stat k={t.usersColResources} more={t.usersKeysCount(num(u.keys, locale))}>
+            <Stat
+              k={t.usersColResources}
+              more={
+                <>
+                  {t.usersKeysCount(num(u.keys, locale))}
+                  {(u.extraDevices ?? 0) > 0 && ` · ${t.usersExtraDevices(num(u.extraDevices ?? 0, locale))}`}
+                </>
+              }
+            >
               {t.usersResources(num(u.devices, locale), num(u.services, locale))}
             </Stat>
             <Stat k={t.usersColActivity} more={t.usersFirstLogin(day(u.created))}>
@@ -186,11 +201,72 @@ export function AccountView({ id, tab, depth, deepen }: { id: string; tab: UserT
             <div className="card pad">
               <dl className="kv">
                 {LIMITS.map((k) => (
-                  <Fact key={k} k={limitName(k, locale)} more={u.own?.[k] !== undefined && t.accountOwn}>
+                  <Fact
+                    key={k}
+                    k={limitName(k, locale)}
+                    more={
+                      k === 'devices' && (u.extraDevices ?? 0) > 0
+                        ? [u.own?.[k] !== undefined && t.accountOwn, t.usersExtraDevices(num(u.extraDevices ?? 0, locale))]
+                            .filter(Boolean)
+                            .join(' · ')
+                        : u.own?.[k] !== undefined && t.accountOwn
+                    }
+                  >
                     {limitValue(k, u.limits[k], locale)}
                   </Fact>
                 ))}
               </dl>
+            </div>
+          </section>
+          <section className="sect">
+            <h2>{t.accountDevicePacks}</h2>
+            <div className="card rows">
+              {(u.devicePacks ?? []).length ? (
+                (u.devicePacks ?? []).map((p) => (
+                  <div key={p.id} className="line">
+                    <div>
+                      <b>{t.devicePackCount(num(p.count, locale))}</b>
+                      <small>
+                        {t.packUntil(day(p.expires))} · {p.source === 'admin' ? t.packFromAdmin : t.packFromOrder(p.source)}
+                      </small>
+                    </div>
+                  </div>
+                ))
+              ) : (
+                <p className="dim">{t.devicePacksNone}</p>
+              )}
+              <div className="line">
+                <button type="button" className="sm" onClick={() => giveDevicePack(u)}>
+                  {t.usersDevicePacksBtn}
+                </button>
+              </div>
+            </div>
+          </section>
+          <section className="sect">
+            <h2>{t.accountTrafficPacks}</h2>
+            <div className="card rows">
+              {u.packs.length ? (
+                u.packs.map((p) => {
+                  const left = Math.max(0, p.bytes - p.used)
+                  return (
+                    <div key={p.id} className="line">
+                      <div>
+                        <b>{left ? t.packLeft(size(left), size(p.bytes)) : t.packUsedUp(size(p.bytes))}</b>
+                        <small>
+                          {t.packUntil(day(p.expires))} · {p.source === 'admin' ? t.packFromAdmin : t.packFromOrder(p.source)}
+                        </small>
+                      </div>
+                    </div>
+                  )
+                })
+              ) : (
+                <p className="dim">{t.packsNone}</p>
+              )}
+              <div className="line">
+                <button type="button" className="sm" onClick={() => givePack(u)}>
+                  {t.usersPacksBtn}
+                </button>
+              </div>
             </div>
           </section>
           <section className="sect">

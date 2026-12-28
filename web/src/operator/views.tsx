@@ -11,10 +11,10 @@ import { ago, day, num, size, stamp, time } from '@/lib/format'
 import { limitName, limitValue, LIMITS } from '@/lib/billing'
 import { presence } from '@/lib/meaning'
 import { toAccount, toDevice } from '@/lib/routes'
-import { Blank, LoadMore, On, Pending, Points, Stale, Table, Title } from '@/hub/pieces'
+import { Blank, CsvCopy, LoadMore, On, Pending, Points, Stale, Stat, Stats, Table, Title } from '@/hub/pieces'
 import { ask, call, done, useMe, useSlot } from '@/hub/store'
 import { SearchIcon } from '@/parts/icons'
-import { adjust, givePack } from './adjust'
+import { adjust, giveDevicePack, givePack } from './adjust'
 import { auditActionOf, Subject } from './audit'
 import { ALL, AUDIT, toUser, USERS, type Audited, type Owned, type User, type Users } from './data'
 
@@ -127,6 +127,7 @@ function PlanCell({ u, plans }: { u: User; plans: Users['plans'] }) {
   return (
     <>
       <PlanOf u={u} plans={plans} />
+      {(u.extraDevices ?? 0) > 0 && <span className="pill ok">{t.usersExtraDevices(num(u.extraDevices ?? 0, locale))}</span>}
       {own.length > 0 && (
         <>
           <span className="pill acc">{t.usersOwn}</span>
@@ -162,6 +163,9 @@ export function Acts({ u, all, small }: { u: User; all: Users; small?: boolean }
     <>
       <button type="button" className={sm} aria-label={t.usersAdjustAria(u.login)} onClick={() => adjust(u, all)}>
         {t.usersAdjustBtn}
+      </button>
+      <button type="button" className={sm} aria-label={t.usersDevicePacksAria(u.login)} onClick={() => giveDevicePack(u)}>
+        {t.usersDevicePacksBtn}
       </button>
       <button type="button" className={sm} aria-label={t.usersPacksAria(u.login)} onClick={() => givePack(u)}>
         {t.usersPacksBtn}
@@ -225,7 +229,24 @@ export function UsersView() {
 
   return (
     <>
-      <Title sub={t.usersSub(num(filtered.length, locale), num(j.users.length, locale))}>{t.tabs.users}</Title>
+      <Title
+        sub={t.usersSub(num(filtered.length, locale), num(j.users.length, locale))}
+        acts={
+          <CsvCopy
+            headers={['ID', t.usersColUser, t.usersColPlan, t.usersColResources, t.usersColTraffic(j.period), t.usersColActivity]}
+            rows={filtered.map((u) => [
+              u.id,
+              u.login,
+              u.plan ? u.plan.name : t.usersNoPlan,
+              `${u.devices}/${u.limits.devices} (+${u.extraDevices ?? 0}), ${u.services} svc`,
+              size(u.bytes),
+              u.seen,
+            ])}
+          />
+        }
+      >
+        {t.tabs.users}
+      </Title>
       <Stale paths={[USERS]} />
       <FilterBar
         query={query}
@@ -374,14 +395,43 @@ export function DevicesView() {
 
   if (!devices) return <Waiting title={t.tabs.devices} path={ALL} />
   const on = devices.filter((d) => d.online).length
+  const offline = devices.filter((d) => !d.online && !d.vacant).length
   const vacant = devices.filter((d) => d.vacant).length
+  const readyServices = devices.reduce((n, d) => n + d.services.filter((s) => s.state === 'ready').length, 0)
 
   return (
     <>
-      <Title sub={t.devicesSub(num(filtered.length, locale), num(devices.length, locale))}>{t.tabs.devices}</Title>
+      <Title
+        sub={t.devicesSub(num(filtered.length, locale), num(devices.length, locale))}
+        acts={
+          <CsvCopy
+            headers={[t.devicesColDevice, t.deviceId, t.devicesColUser, t.devicesColState, t.devicesColSystem, t.devicesColServices]}
+            rows={filtered.map((d) => [
+              d.name,
+              d.id,
+              d.owner.login,
+              d.online ? t.filterOnline : d.vacant ? t.filterVacant : t.filterOffline,
+              d.facts?.release || d.platform || '',
+              `${d.services.length} (${d.services.filter((s) => s.state === 'ready').length} ready)`,
+            ])}
+          />
+        }
+      >
+        {t.tabs.devices}
+      </Title>
       <Stale paths={[ALL]} />
       {devices.length ? (
         <>
+          <Stats>
+            <Stat k={t.devicesStatOnline} tone={on > 0 ? 'ok' : undefined}>
+              {num(on, locale)}
+            </Stat>
+            <Stat k={t.devicesStatOffline} tone={offline > 0 ? 'warn' : undefined}>
+              {num(offline, locale)}
+            </Stat>
+            <Stat k={t.devicesStatVacant}>{num(vacant, locale)}</Stat>
+            <Stat k={t.devicesStatReady}>{num(readyServices, locale)}</Stat>
+          </Stats>
           <FilterBar
             query={query}
             onQuery={setQuery}
@@ -389,7 +439,7 @@ export function DevicesView() {
             filters={[
               ['all', t.filterAll, devices.length],
               ['online', t.filterOnline, on],
-              ['offline', t.filterOffline, devices.filter((d) => !d.online && !d.vacant).length],
+              ['offline', t.filterOffline, offline],
               ['vacant', t.filterVacant, vacant],
             ]}
             active={filter}
@@ -460,7 +510,23 @@ export function AuditView({ depth, deepen }: { depth: number; deepen: (depth: nu
 
   return (
     <>
-      <Title sub={t.auditSub(num(filtered.length, locale), num(entries.length, locale))}>{t.tabs.audit}</Title>
+      <Title
+        sub={t.auditSub(num(filtered.length, locale), num(entries.length, locale))}
+        acts={
+          <CsvCopy
+            headers={[t.auditColAction, t.auditColUser, t.auditColSubject, t.auditColOrigin, t.auditColTime]}
+            rows={filtered.map((e) => [
+              auditActionOf(e.action, locale) ?? e.action,
+              userMap.get(e.user) ?? `ID ${e.user}`,
+              e.name ? `${e.name} (${e.subject})` : e.subject,
+              e.origin,
+              e.at,
+            ])}
+          />
+        }
+      >
+        {t.tabs.audit}
+      </Title>
       <Stale paths={[path, USERS]} />
       {entries.length ? (
         <>

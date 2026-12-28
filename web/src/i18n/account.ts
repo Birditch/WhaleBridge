@@ -244,6 +244,7 @@ export interface AccountMessages {
   buyAria: (what: string, name: string) => string
   packsHeading: string
   packsIntro: string
+  packQuotaLabel: string
   packBody: (size: string, days: number) => string
   packUseless: string
   dlgBuyTitle: (name: string) => string
@@ -318,6 +319,61 @@ export interface AccountMessages {
   settingsRenameTitle: string
   settingsRenameDesc: string
   sectionIdentity: string
+  // Upgraded dashboard, service flow, keys, profile, and complete 3-category billing shop
+  viewByDevice: string
+  viewAllServices: string
+  homeFilterOffline: string
+  svcProbeShort: string
+  svcProbeAria: (name: string) => string
+  collapseDeviceAria: (name: string) => string
+  expandDeviceAria: (name: string) => string
+  svcFlowClient: string
+  svcFlowRelay: string
+  svcFlowDevice: string
+  svcFlowDirect: (n: string) => string
+  keysStatTotal: string
+  keysStatActive: string
+  keysStatExpiring: string
+  keysStatUnused: string
+  meRoleMember: string
+  meRoleAdmin: string
+  meEndpointsHeading: string
+  meHubUrl: string
+  meRelayAddr: string
+  meTunnelDomain: string
+  shopTabPlans: string
+  shopTabPlansSub: string
+  shopTabDevices: string
+  shopTabDevicesSub: string
+  shopTabPacks: string
+  shopTabPacksSub: string
+  shopMonthlyBadge: string
+  shopYearlyBadge: string
+  shopAnnualValidBadge: (days: number) => string
+  haveExtraDevices: (n: string) => string
+  haveDevicePack: (n: string) => string
+  haveDevicePackBody: (date: string, left: string) => string
+  devOffersHeading: string
+  devOffersIntro: string
+  devPerYear: string
+  devSlotsUnit: (n: string) => string
+  dlgBuyYears: string
+  years: (n: number) => string
+  dlgBuyQty: string
+  qtyUnit: (n: number) => string
+  ruleDevicePack: (slots: string, days: number) => [string, string]
+  backPaidDevices: (title: string) => string
+  ordersColActions: string
+  orderResumePayBtn: string
+  orderCancelBtn: string
+  dlgResumePayTitle: (title: string) => string
+  dlgResumePayYes: string
+  dlgCancelOrderTitle: (title: string) => string
+  dlgCancelOrderPoints: [string, string]
+  dlgCancelOrderYes: string
+  toastOrderCancelled: string
+  paletteDevices: string
+  paletteServices: string
 }
 
 export const ACCOUNT_MESSAGES: Record<Locale, AccountMessages> = {
@@ -603,6 +659,7 @@ export const ACCOUNT_MESSAGES: Record<Locale, AccountMessages> = {
     buyAria: (what, name) => `${what}：${name}`,
     packsHeading: '流量包',
     packsIntro: '每月的额度用完之后，接着用流量包。这个月没用完的，下个月还能用，到期为止。',
+    packQuotaLabel: '包含流量',
     packBody: (size, days) => `${size}，买后 ${days} 天内有效。`,
     packUseless: '你现在的流量没有上限，用不到流量包。',
     dlgBuyTitle: (name) => `购买“${name}”`,
@@ -676,6 +733,63 @@ export const ACCOUNT_MESSAGES: Record<Locale, AccountMessages> = {
     settingsRenameTitle: '改名',
     settingsRenameDesc: '命令里用名字指代这台设备，改名后写在脚本里的旧名字会失效。',
     sectionIdentity: '登记与连接',
+    viewByDevice: '按设备',
+    viewAllServices: '全部服务',
+    homeFilterOffline: '离线',
+    svcProbeShort: '探测',
+    svcProbeAria: (name) => `探测服务 ${name}`,
+    collapseDeviceAria: (name) => `折叠设备 ${name}`,
+    expandDeviceAria: (name) => `展开设备 ${name}`,
+    svcFlowClient: '访问端',
+    svcFlowRelay: '鲸桥中继',
+    svcFlowDevice: '提供服务的设备',
+    svcFlowDirect: (n) => `${n} 台正在 QUIC 直连`,
+    keysStatTotal: '已创建密钥',
+    keysStatActive: '有效中',
+    keysStatExpiring: '即将过期',
+    keysStatUnused: '尚未使用',
+    meRoleMember: '标准成员',
+    meRoleAdmin: '门户管理员',
+    meEndpointsHeading: '接入节点与配置',
+    meHubUrl: '门户地址',
+    meRelayAddr: '中继地址',
+    meTunnelDomain: '网页隧道域名',
+    shopTabPlans: '月付套餐',
+    shopTabPlansSub: '按月提升设备数、并发与月度流量额度',
+    shopTabDevices: '设备数扩容（年付）',
+    shopTabDevicesSub: '按年叠加设备配额，到期不删除已有设备',
+    shopTabPacks: '流量包（年有效期）',
+    shopTabPacksSub: '月度额度用完自动接续，有效期内跨月结转',
+    shopMonthlyBadge: '月付',
+    shopYearlyBadge: '年付',
+    shopAnnualValidBadge: (days) => (days >= 365 ? `${Math.round(days / 365)} 年有效` : `${days} 天有效`),
+    haveExtraDevices: (n) => `含年付设备扩容 +${n} 台`,
+    haveDevicePack: (n) => `年付设备扩容 +${n} 台`,
+    haveDevicePackBody: (date, left) => `${date} 到期（剩余 ${left}）`,
+    devOffersHeading: '购买额外设备数（年付）',
+    devOffersIntro: '在你的基础额度或月付套餐之上直接叠加设备上限，按年计费，付款确认后立即生效。',
+    devPerYear: ' / 年',
+    devSlotsUnit: (n) => `+${n} 台设备`,
+    dlgBuyYears: '购买年限',
+    years: (n) => `${n} 年`,
+    dlgBuyQty: '购买份数',
+    qtyUnit: (n) => `${n} 份`,
+    ruleDevicePack: (slots, days) => [
+      `付款确认后立即增加 ${slots} 台设备额度，有效期 ${days} 天。`,
+      '可与基础额度及月付套餐叠加；到期后已有设备保留，仅限制新增设备。',
+    ],
+    backPaidDevices: (title) => `你购买的“${title}”已到账，设备上限已立即增加。`,
+    ordersColActions: '操作',
+    orderResumePayBtn: '继续支付',
+    orderCancelBtn: '取消',
+    dlgResumePayTitle: (title) => `继续支付“${title}”`,
+    dlgResumePayYes: '前往支付',
+    dlgCancelOrderTitle: (title) => `取消待付款订单“${title}”？`,
+    dlgCancelOrderPoints: ['取消后该订单将关闭，如需购买可随时重新下单。', '如果你已在支付平台扣款成功，到账后系统仍会自动为你开通。'],
+    dlgCancelOrderYes: '确认取消订单',
+    toastOrderCancelled: '订单已取消',
+    paletteDevices: '设备',
+    paletteServices: '服务',
   },
   en: {
     tabDevices: 'Devices & Services',
@@ -963,6 +1077,7 @@ export const ACCOUNT_MESSAGES: Record<Locale, AccountMessages> = {
     buyAria: (what, name) => `${what}: ${name}`,
     packsHeading: 'Traffic packs',
     packsIntro: 'A pack is used once your traffic for the month runs out. What is left carries over to the next month, until the pack expires.',
+    packQuotaLabel: 'Included traffic',
     packBody: (size, days) => `${size}, valid for ${days} ${days === 1 ? 'day' : 'days'} after you buy it.`,
     packUseless: 'Your traffic has no limit at the moment, so you do not need a pack.',
     dlgBuyTitle: (name) => `Buy ${name}`,
@@ -1041,5 +1156,62 @@ export const ACCOUNT_MESSAGES: Record<Locale, AccountMessages> = {
     settingsRenameTitle: 'Rename',
     settingsRenameDesc: 'Commands refer to the device by name. Scripts that use the old name stop working after a rename.',
     sectionIdentity: 'Enrolment and connection',
+    viewByDevice: 'By device',
+    viewAllServices: 'All services',
+    homeFilterOffline: 'Offline',
+    svcProbeShort: 'Probe',
+    svcProbeAria: (name) => `Probe service ${name}`,
+    collapseDeviceAria: (name) => `Collapse device ${name}`,
+    expandDeviceAria: (name) => `Expand device ${name}`,
+    svcFlowClient: 'Visitor',
+    svcFlowRelay: 'WhaleBridge Relay',
+    svcFlowDevice: 'Host device',
+    svcFlowDirect: (n) => `${n} direct via QUIC`,
+    keysStatTotal: 'Total keys',
+    keysStatActive: 'Active',
+    keysStatExpiring: 'Expiring soon',
+    keysStatUnused: 'Never used',
+    meRoleMember: 'Member',
+    meRoleAdmin: 'Hub Admin',
+    meEndpointsHeading: 'Hub & Relay endpoints',
+    meHubUrl: 'Hub URL',
+    meRelayAddr: 'Relay address',
+    meTunnelDomain: 'Web tunnel domain',
+    shopTabPlans: 'Monthly Plans',
+    shopTabPlansSub: 'Boost devices, concurrency & monthly quota',
+    shopTabDevices: 'Extra Devices (Yearly)',
+    shopTabDevicesSub: 'Stack additional device slots billed annually',
+    shopTabPacks: 'Traffic Packs (1-Year)',
+    shopTabPacksSub: 'Carry over across months when monthly quota runs out',
+    shopMonthlyBadge: 'Monthly',
+    shopYearlyBadge: 'Yearly',
+    shopAnnualValidBadge: (days) => (days >= 365 ? `${Math.round(days / 365)}-year validity` : `${days}-day validity`),
+    haveExtraDevices: (n) => `Includes +${n} annual device slot(s)`,
+    haveDevicePack: (n) => `Annual device add-on (+${n} slots)`,
+    haveDevicePackBody: (date, left) => `Expires ${date} (${left} left)`,
+    devOffersHeading: 'Buy extra device slots (Yearly)',
+    devOffersIntro: 'Stacks directly on top of your base or plan device limit. Billed annually and active immediately upon payment.',
+    devPerYear: ' / year',
+    devSlotsUnit: (n) => `+${n} devices`,
+    dlgBuyYears: 'Duration (years)',
+    years: (n) => (n === 1 ? '1 year' : `${n} years`),
+    dlgBuyQty: 'Quantity',
+    qtyUnit: (n) => `${n}×`,
+    ruleDevicePack: (slots, days) => [
+      `Adds +${slots} device slot(s) immediately upon confirmation, valid for ${days} days.`,
+      'Stacks with base limits and monthly plans; existing devices stay even after expiry.',
+    ],
+    backPaidDevices: (title) => `Your order “${title}” is active and your device limit has been increased.`,
+    ordersColActions: 'Actions',
+    orderResumePayBtn: 'Pay now',
+    orderCancelBtn: 'Cancel',
+    dlgResumePayTitle: (title) => `Resume payment for “${title}”`,
+    dlgResumePayYes: 'Proceed to pay',
+    dlgCancelOrderTitle: (title) => `Cancel pending order “${title}”?`,
+    dlgCancelOrderPoints: ['The unpaid order will be closed. You can place a new order anytime.', 'If you already completed payment at the gateway, your purchase will still be credited once confirmed.'],
+    dlgCancelOrderYes: 'Cancel order',
+    toastOrderCancelled: 'Order cancelled',
+    paletteDevices: 'Devices',
+    paletteServices: 'Services',
   },
 }

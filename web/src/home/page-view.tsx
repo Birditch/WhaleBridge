@@ -1,11 +1,13 @@
 'use client'
-// Public landing page: usage scenarios, access modes, quick start, security model, platforms.
+// Public landing page: usage scenarios, access modes, interactive command builder, security model, platforms.
 // Deliberately exposes ZERO live server metrics, versions, uptime, or host information.
+import { useEffect, useState } from 'react'
 import { HOME_MESSAGES } from '@/i18n/home'
 import { useMessages, useSharedI18n } from '@/i18n/use-i18n'
 import { useLanding, useTitle } from '@/lib/browser'
 import type { Mode } from '@/lib/types'
 import { Brand } from '@/parts/brand'
+import { CommandBuilder } from '@/parts/builder'
 import { Footer } from '@/parts/footer'
 import {
   ArrowRightIcon,
@@ -18,11 +20,44 @@ import {
   ServerIcon,
   ShieldIcon,
   UserCheckIcon,
+  ZapIcon,
 } from '@/parts/icons'
 import { LangToggle, ThemeToggle } from '@/parts/theme'
 import { KINDS_BY_LOCALE, MODES_BY_LOCALE, PLATFORMS_BY_LOCALE } from './content'
 import { Enter, HeaderEnter, Invite, Notice, NoWeb, Source, Steps } from './live'
 import { Scenarios } from './scenarios'
+import { useSummary } from './summary'
+
+const SECTIONS = ['scenarios', 'modes', 'start', 'trust', 'platforms'] as const
+
+function useSectionSpy(): string {
+  const [active, setActive] = useState('')
+  useEffect(() => {
+    let raf = 0
+    const check = () => {
+      raf = 0
+      const line = Math.max(150, innerHeight * 0.28)
+      let current = ''
+      for (const id of SECTIONS) {
+        const el = document.getElementById(id)
+        if (el && el.getBoundingClientRect().top <= line) current = id
+      }
+      setActive(current)
+    }
+    const onScroll = () => {
+      if (!raf) raf = requestAnimationFrame(check)
+    }
+    check()
+    addEventListener('scroll', onScroll, { passive: true })
+    addEventListener('resize', onScroll)
+    return () => {
+      removeEventListener('scroll', onScroll)
+      removeEventListener('resize', onScroll)
+      cancelAnimationFrame(raf)
+    }
+  }, [])
+  return active
+}
 
 function ModeIcon({ mode }: { mode: Mode }) {
   switch (mode) {
@@ -40,6 +75,8 @@ function ModeIcon({ mode }: { mode: Mode }) {
 export function HomePage() {
   const { locale, t } = useMessages(HOME_MESSAGES)
   const { t: shared } = useSharedI18n()
+  const summary = useSummary().data
+  const activeSec = useSectionSpy()
   const modes = MODES_BY_LOCALE[locale]
   const kinds = KINDS_BY_LOCALE[locale]
   const platforms = PLATFORMS_BY_LOCALE[locale]
@@ -47,6 +84,14 @@ export function HomePage() {
   useLanding()
 
   useTitle(t.docTitle)
+
+  const navItems: [id: string, label: string][] = [
+    ['scenarios', t.navScenarios],
+    ['modes', t.navModes],
+    ['start', t.navStart],
+    ['trust', t.navTrust],
+    ['platforms', t.navPlatforms],
+  ]
 
   return (
     <>
@@ -57,11 +102,11 @@ export function HomePage() {
         <div className="wrap bar">
           <Brand />
           <nav className="home-nav" aria-label={t.navAria}>
-            <a href="#scenarios">{t.navScenarios}</a>
-            <a href="#modes">{t.navModes}</a>
-            <a href="#start">{t.navStart}</a>
-            <a href="#trust">{t.navTrust}</a>
-            <a href="#platforms">{t.navPlatforms}</a>
+            {navItems.map(([id, label]) => (
+              <a key={id} href={`#${id}`} aria-current={activeSec === id ? 'true' : undefined}>
+                {label}
+              </a>
+            ))}
             <a href="/guide">{t.navGuide}</a>
           </nav>
           <div className="bar-tools">
@@ -134,6 +179,13 @@ export function HomePage() {
                   </div>
                 </li>
               </ol>
+              <div className="path-direct">
+                <span className="pill ok">
+                  <ZapIcon className="icon-xs" />
+                  <span>{t.pathDirectBadge}</span>
+                </span>
+                <small>{t.pathDirectDesc}</small>
+              </div>
             </div>
           </div>
         </div>
@@ -192,6 +244,9 @@ export function HomePage() {
               <p className="lead">{t.startLead}</p>
             </div>
             <Steps />
+            <div className="home-builder">
+              <CommandBuilder webAvailable={summary?.web !== false} />
+            </div>
             <div className="card kinds">
               <h3>{t.kindsHeading}</h3>
               <dl>

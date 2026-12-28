@@ -96,11 +96,15 @@ func (h *Hub) handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/admin/overview", h.wrap(needSession, (*hubCall).overview))
 	mux.HandleFunc("POST /api/v1/admin/users/{id}/packs", h.wrap(needSession, (*hubCall).grantPack))
 	mux.HandleFunc("DELETE /api/v1/admin/users/{id}/packs/{pack}", h.wrap(needSession, (*hubCall).takePack))
+	mux.HandleFunc("POST /api/v1/admin/users/{id}/devices", h.wrap(needSession, (*hubCall).grantDevicePack))
+	mux.HandleFunc("DELETE /api/v1/admin/users/{id}/devices/{pack}", h.wrap(needSession, (*hubCall).takeDevicePack))
 	mux.HandleFunc("GET /api/v1/admin/orders", h.wrap(needSession, (*hubCall).listOrders))
 	// What an account holds beyond the limits of everybody, and buying more.
 	mux.HandleFunc("GET /api/v1/billing", h.wrap(needSession, (*hubCall).billing))
 	mux.HandleFunc("POST /api/v1/billing/orders", h.wrap(needSession, (*hubCall).buy))
 	mux.HandleFunc("GET /api/v1/billing/orders/{id}", h.wrap(needSession, (*hubCall).orderState))
+	mux.HandleFunc("POST /api/v1/billing/orders/{id}/pay", h.wrap(needSession, (*hubCall).payOrder))
+	mux.HandleFunc("POST /api/v1/billing/orders/{id}/cancel", h.wrap(needSession, (*hubCall).cancelOrder))
 	// The payment gateway reports here, and sends the person back here. Its
 	// signature is what is believed, not who is asking.
 	mux.HandleFunc("GET /api/v1/billing/epay/notify", h.wrap(needNone, (*hubCall).epayNotify))

@@ -37,6 +37,12 @@ export interface ApproveMessages {
   rowFromSame: string
   rowFromDifferent: string
   rowExpiresAt: string
+  countdownLeft: (mmss: string) => string
+  stepEnter: string
+  stepReview: string
+  stepDone: string
+  originSamePill: string
+  originDiffPill: string
   grantSummary: string
   phishingTitle: string
   phishingBody: string
@@ -99,6 +105,12 @@ export const APPROVE_MESSAGES: Record<Locale, ApproveMessages> = {
     rowFromSame: '和你现在的网络地址相同',
     rowFromDifferent: '和你现在的网络地址不同。你在远程机器上运行 whale login 时这是正常的，否则请拒绝。',
     rowExpiresAt: '有效期至',
+    countdownLeft: (mmss) => `剩余 ${mmss}`,
+    stepEnter: '输入验证码',
+    stepReview: '核对设备',
+    stepDone: '完成',
+    originSamePill: '同一网络',
+    originDiffPill: '远程设备',
     grantSummary: '批准后，这台设备能看到你账号里的设备和服务，能连接允许它访问的私有服务，也能提供自己的服务并决定谁可以访问。',
     phishingTitle: '不是你自己发起的，请拒绝',
     phishingBody: '只有你刚刚亲手运行了 whale login 才应该批准。别人发来的链接或验证码，一律拒绝。',
@@ -160,6 +172,12 @@ export const APPROVE_MESSAGES: Record<Locale, ApproveMessages> = {
     rowFromSame: 'Matches your current network address',
     rowFromDifferent: 'Differs from your current network address. Normal when running whale login on a remote machine—otherwise refuse.',
     rowExpiresAt: 'Expires at',
+    countdownLeft: (mmss) => `${mmss} left`,
+    stepEnter: 'Enter code',
+    stepReview: 'Verify device',
+    stepDone: 'Done',
+    originSamePill: 'Same network',
+    originDiffPill: 'Remote host',
     grantSummary: 'Once approved, this device can view devices and services in your account, connect to private services it is allowed to reach, and expose its own services.',
     phishingTitle: 'Did not start this yourself? Refuse it',
     phishingBody: 'Only approve if you just ran whale login yourself. Refuse any link or code sent to you by someone else.',

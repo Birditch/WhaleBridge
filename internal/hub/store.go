@@ -56,6 +56,8 @@ CREATE TABLE IF NOT EXISTS wb_accounts (uid BIGINT PRIMARY KEY, plan TEXT NOT NU
  own TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS wb_packs (id TEXT PRIMARY KEY, uid BIGINT NOT NULL, bytes BIGINT NOT NULL, used BIGINT NOT NULL DEFAULT 0,
  created BIGINT NOT NULL, expires BIGINT NOT NULL, source TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS wb_device_packs (id TEXT PRIMARY KEY, uid BIGINT NOT NULL, count BIGINT NOT NULL,
+ created BIGINT NOT NULL, expires BIGINT NOT NULL, source TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS wb_orders (id TEXT PRIMARY KEY, uid BIGINT NOT NULL, kind TEXT NOT NULL, product TEXT NOT NULL, title TEXT NOT NULL,
  months BIGINT NOT NULL, bytes BIGINT NOT NULL DEFAULT 0, days BIGINT NOT NULL DEFAULT 0, amount BIGINT NOT NULL, channel TEXT NOT NULL,
  status TEXT NOT NULL, trade TEXT NOT NULL DEFAULT '', created BIGINT NOT NULL, paid BIGINT NOT NULL DEFAULT 0);
@@ -85,6 +87,7 @@ CREATE INDEX IF NOT EXISTS wb_traffic_hours_uid ON wb_traffic_hours (uid, at);
 CREATE INDEX IF NOT EXISTS wb_traffic_days_at ON wb_traffic_days (at);
 CREATE INDEX IF NOT EXISTS wb_traffic_days_uid ON wb_traffic_days (uid, at);
 CREATE INDEX IF NOT EXISTS wb_packs_uid ON wb_packs (uid);
+CREATE INDEX IF NOT EXISTS wb_device_packs_uid ON wb_device_packs (uid);
 CREATE INDEX IF NOT EXISTS wb_orders_uid ON wb_orders (uid, created);
 CREATE INDEX IF NOT EXISTS wb_sessions_uid ON wb_sessions (uid);
 CREATE INDEX IF NOT EXISTS wb_keys_uid ON wb_keys (uid);

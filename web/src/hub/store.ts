@@ -1,5 +1,5 @@
 'use client'
-// Shared console state: signed-in identity, polled endpoint cache, dialog, and toast.
+// Shared console state: signed-in identity, polled endpoint cache, live sync status, dialog, and toast.
 import type { ReactNode } from 'react'
 import { useSyncExternalStore } from 'react'
 import { SHARED_MESSAGES } from '@/i18n/shared'
@@ -42,12 +42,14 @@ interface State {
   error: string | null
   /** The session has ended, or there was none. */
   out: boolean
+  syncing: boolean
+  syncedAt: number
   slots: Record<string, Slot<unknown>>
   toast: { text: string; n: number } | null
   sheet: (SheetSpec & { id: number }) | null
 }
 
-const first: State = { me: null, error: null, out: false, slots: {}, toast: null, sheet: null }
+const first: State = { me: null, error: null, out: false, syncing: false, syncedAt: 0, slots: {}, toast: null, sheet: null }
 let state = first
 const listeners = new Set<() => void>()
 
@@ -86,7 +88,7 @@ function ended() {
   clearTimeout(timer)
   turn++
   meAt = 0
-  set({ out: true, me: null, slots: {}, sheet: null })
+  set({ out: true, me: null, syncing: false, slots: {}, sheet: null })
 }
 
 export async function call<T>(method: string, path: string, body?: unknown, wait?: number): Promise<T> {
@@ -137,15 +139,16 @@ function schedule() {
   }
 }
 
-export async function poll(): Promise<void> {
+export async function poll(force = false): Promise<void> {
   clearTimeout(timer)
   if (state.out || !state.me) return
   const paths = needs(state.me)
-  if (paths.length === 0) return
-  if (document.hidden && paths.every(hasData)) return
+  if (paths.length === 0 && !force) return
+  if (!force && document.hidden && paths.every(hasData)) return
   const mine = ++turn
-  const tasks: Promise<unknown>[] = paths.filter((p) => !fresh(p)).map(load)
-  if (Date.now() - meAt >= ME_FRESH_MS) {
+  set({ syncing: true })
+  const tasks: Promise<unknown>[] = paths.filter((p) => force || !fresh(p)).map(load)
+  if (force || Date.now() - meAt >= ME_FRESH_MS) {
     tasks.push(
       call<Me>('GET', ME).then(
         (me) => {
@@ -160,6 +163,7 @@ export async function poll(): Promise<void> {
   }
   await Promise.all(tasks)
   if (state.out || mine !== turn) return
+  set({ syncing: false, syncedAt: Date.now() })
   schedule()
 }
 
@@ -168,7 +172,7 @@ export async function start(): Promise<void> {
   try {
     const me = await call<Me>('GET', ME)
     meAt = Date.now()
-    set({ me, error: null })
+    set({ me, error: null, syncedAt: Date.now() })
   } catch (e) {
     if (!state.out) set({ error: messageOf(e) })
   }
@@ -205,6 +209,7 @@ export const dismiss = (id?: number): void => {
 export async function refresh(path: string): Promise<void> {
   const mine = ++turn
   clearTimeout(timer)
+  set({ syncing: true })
   await Promise.all([
     load(path),
     call<Me>('GET', ME).then(
@@ -217,7 +222,10 @@ export async function refresh(path: string): Promise<void> {
       () => {},
     ),
   ])
-  if (!state.out && mine === turn) schedule()
+  if (!state.out && mine === turn) {
+    set({ syncing: false, syncedAt: Date.now() })
+    schedule()
+  }
 }
 
 /** After a mutation: shows what it changed, and says that it is done. */

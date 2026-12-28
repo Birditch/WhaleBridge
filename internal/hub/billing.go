@@ -16,17 +16,21 @@ import (
 	"whalebridge/internal/tunnel"
 )
 
-// An order is written down before anybody is sent to pay, and becomes a plan
-// or a pack only when the payment gateway says, with its signature, that the
-// money for exactly this order has arrived. That report can come more than
-// once and from two directions, the gateway's own call and the person's
-// browser coming back: whichever is first gives what was bought, once.
+// An order is written down before anybody is sent to pay, and becomes a plan,
+// an annual device slot pack, or a traffic pack only when the payment gateway
+// says, with its signature, that the money for exactly this order has arrived.
+// That report can come more than once and from two directions, the gateway's
+// own call and the person's browser coming back: whichever is first gives what
+// was bought, once.
 
 const (
-	orderPending = "pending"
-	orderPaid    = "paid"
+	orderPending   = "pending"
+	orderPaid      = "paid"
+	orderCancelled = "cancelled"
 
-	mostMonths = 36
+	mostMonths   = 36
+	mostYears    = 10
+	mostQuantity = 20
 )
 
 func limitsView(l Limits) map[string]any {
@@ -47,8 +51,9 @@ func planView(cfg *hubSettings, u *hubUser, now time.Time) any {
 }
 
 // An order holds what was bought as it stood when the order was made: the
-// price, and for a pack how much traffic and for how long. What hub.yaml
-// says later does not change what somebody has already been sent to pay for.
+// price, and for packs how much traffic/devices and for how long. What
+// hub.yaml says later does not change what somebody has already been sent to
+// pay for.
 type order struct {
 	ID, Kind, Product, Title, Channel, Status, Trade string
 	User, Months, Bytes, Days, Amount                int64
@@ -61,8 +66,14 @@ func (o *order) view() map[string]any {
 	if !o.Paid.IsZero() {
 		v["paid"] = tunnel.Stamp(o.Paid)
 	}
-	if o.Kind == "pack" {
+	switch o.Kind {
+	case "pack":
 		v["bytes"], v["days"] = o.Bytes, o.Days
+		if o.Months > 1 {
+			v["quantity"] = o.Months
+		}
+	case "devices":
+		v["devices"], v["years"], v["days"] = o.Bytes, max(int64(1), o.Months), o.Days
 	}
 	return v
 }
@@ -118,10 +129,21 @@ func (c *hubCall) billing() {
 			packs = append(packs, map[string]any{"bytes": p.Bytes, "used": p.Used, "expires": tunnel.Stamp(p.Expires)})
 		}
 	}
+	devicePacks := []any{}
+	for _, p := range h.devicePacks[u.ID] {
+		if p.active(now) {
+			devicePacks = append(devicePacks, map[string]any{"count": p.Count, "expires": tunnel.Stamp(p.Expires)})
+		}
+	}
+	extraDevs := h.extraDevices(u.ID, now)
+	eff := h.effectiveLimits(cfg, &u, now)
 	h.Mu.RUnlock()
-	plans, offers := []any{}, []any{}
+	plans, deviceOffers, offers := []any{}, []any{}, []any{}
 	for _, p := range cfg.Billing.Plans {
 		plans = append(plans, map[string]any{"id": p.ID, "name": p.Name, "note": p.Note, "price": epay.Yuan(p.fen), "limits": limitsView(p.Limits.onto(cfg.Limits))})
+	}
+	for _, d := range cfg.Billing.Devices {
+		deviceOffers = append(deviceOffers, map[string]any{"id": d.ID, "name": d.Name, "note": d.Note, "price": epay.Yuan(d.fen), "count": d.Count, "days": d.Days})
 	}
 	for _, p := range cfg.Billing.Packs {
 		offers = append(offers, map[string]any{"id": p.ID, "name": p.Name, "note": p.Note, "price": epay.Yuan(p.fen), "bytes": p.Bytes, "days": p.Days})
@@ -135,17 +157,23 @@ func (c *hubCall) billing() {
 	if cfg.pay != nil {
 		channels = cfg.Billing.Epay.Channels
 	}
-	c.json(200, map[string]any{"open": cfg.pay != nil, "channels": channels, "plans": plans, "offers": offers,
-		"plan": planView(cfg, &u, now), "limits": limitsView(cfg.allowance(&u, now)), "base": limitsView(cfg.Limits),
-		"packs": packs, "orders": recent, "mostMonths": mostMonths})
+	c.json(200, map[string]any{
+		"open": cfg.pay != nil, "channels": channels,
+		"plans": plans, "deviceOffers": deviceOffers, "offers": offers,
+		"plan": planView(cfg, &u, now), "limits": limitsView(eff), "base": limitsView(cfg.Limits),
+		"extraDevices": extraDevs, "packs": packs, "devicePacks": devicePacks, "orders": recent,
+		"mostMonths": mostMonths, "mostYears": mostYears, "mostQuantity": mostQuantity,
+	})
 }
 
 // buy writes an order down and answers with where to pay for it.
 func (c *hubCall) buy() {
 	var in struct {
-		Product string `json:"product"`
-		Months  int64  `json:"months"`
-		Channel string `json:"channel"`
+		Product  string `json:"product"`
+		Months   int64  `json:"months"`
+		Years    int64  `json:"years"`
+		Quantity int64  `json:"quantity"`
+		Channel  string `json:"channel"`
 	}
 	if !c.body(&in) {
 		return
@@ -156,7 +184,7 @@ func (c *hubCall) buy() {
 		return
 	}
 	o := &order{User: c.user.ID, Product: in.Product, Channel: in.Channel, Status: orderPending, Created: now.Truncate(time.Second), Months: 1}
-	plan, pack := cfg.plan(in.Product), cfg.pack(in.Product)
+	plan, devOffer, pack := cfg.plan(in.Product), cfg.deviceOffer(in.Product), cfg.pack(in.Product)
 	switch {
 	case !validChannel.MatchString(in.Channel) || !contains(cfg.Billing.Epay.Channels, in.Channel):
 		c.fail(refusal(422, "invalid", "请选择一种支付方式。"))
@@ -175,10 +203,49 @@ func (c *hubCall) buy() {
 			return
 		}
 		o.Kind, o.Months, o.Amount, o.Title = "plan", in.Months, plan.fen*in.Months, fmt.Sprintf("%s %d 个月", plan.Name, in.Months)
+	case devOffer != nil:
+		years := in.Years
+		if years == 0 && in.Months > 0 {
+			years = in.Months
+		}
+		if years == 0 {
+			years = 1
+		}
+		qty := in.Quantity
+		if qty == 0 {
+			qty = 1
+		}
+		if years < 1 || years > mostYears {
+			c.fail(refusal(422, "invalid", fmt.Sprintf("设备扩容一次可以买 1 到 %d 年。", mostYears)))
+			return
+		}
+		if qty < 1 || qty > mostQuantity {
+			c.fail(refusal(422, "invalid", fmt.Sprintf("一次最多购买 %d 份。", mostQuantity)))
+			return
+		}
+		slots := int64(devOffer.Count) * qty
+		days := int64(devOffer.Days) * years
+		title := fmt.Sprintf("%s %d 年", devOffer.Name, years)
+		if qty > 1 {
+			title = fmt.Sprintf("%s ×%d %d 年", devOffer.Name, qty, years)
+		}
+		o.Kind, o.Months, o.Bytes, o.Days, o.Amount, o.Title = "devices", years, slots, days, devOffer.fen*qty*years, title
 	case pack != nil:
-		o.Kind, o.Amount, o.Title, o.Bytes, o.Days = "pack", pack.fen, pack.Name, pack.Bytes, int64(pack.Days)
+		qty := in.Quantity
+		if qty == 0 {
+			qty = 1
+		}
+		if qty < 1 || qty > mostQuantity {
+			c.fail(refusal(422, "invalid", fmt.Sprintf("一次最多购买 %d 份。", mostQuantity)))
+			return
+		}
+		title := pack.Name
+		if qty > 1 {
+			title = fmt.Sprintf("%s ×%d", pack.Name, qty)
+		}
+		o.Kind, o.Months, o.Amount, o.Title, o.Bytes, o.Days = "pack", qty, pack.fen*qty, title, pack.Bytes*qty, int64(pack.Days)
 	default:
-		c.fail(refusal(404, "not_found", "没有这个套餐或流量包，可能已经下架。请刷新页面。"))
+		c.fail(refusal(404, "not_found", "没有这个商品，可能已经下架。请刷新页面。"))
 		return
 	}
 	if !h.Meter.Allow("order/"+strconv.FormatInt(c.user.ID, 10), 12, time.Hour) {
@@ -201,6 +268,99 @@ func (c *hubCall) buy() {
 	}
 	h.Audit(c.user.ID, "order.create", o.ID+" "+o.Product, o.Title, c.from)
 	c.json(201, map[string]any{"order": o.view(), "pay": link})
+}
+
+// payOrder signs a fresh gateway payment URL for an unpaid pending order,
+// allowing the user to resume paying or switch payment channels.
+func (c *hubCall) payOrder() {
+	var in struct {
+		Channel string `json:"channel"`
+	}
+	if c.r.ContentLength > 0 && !c.body(&in) {
+		return
+	}
+	h, cfg, now := c.h, c.cfg, time.Now().UTC()
+	if cfg.pay == nil {
+		c.fail(refusal(409, "closed", "这个门户没有开通购买。"))
+		return
+	}
+	id := c.r.PathValue("id")
+	o, e := scanOrder(func(dest ...any) error {
+		return h.Store.Row(dest, "SELECT "+orderColumns+" FROM wb_orders WHERE id = ? AND uid = ?", id, c.user.ID)
+	})
+	switch {
+	case errors.Is(e, sql.ErrNoRows):
+		c.fail(refusal(404, "not_found", "没有这个订单。"))
+		return
+	case e != nil:
+		c.fail(errUnavailable)
+		return
+	case o.Status != orderPending:
+		c.fail(refusal(409, "conflict", "这个订单已经结束，不能继续付款。"))
+		return
+	}
+	channel := o.Channel
+	if in.Channel != "" {
+		if !validChannel.MatchString(in.Channel) || !contains(cfg.Billing.Epay.Channels, in.Channel) {
+			c.fail(refusal(422, "invalid", "请选择一种支付方式。"))
+			return
+		}
+		channel = in.Channel
+	}
+	if !h.Meter.Allow("order/"+strconv.FormatInt(c.user.ID, 10), 20, time.Hour) {
+		c.fail(refusal(429, "rate_limited", "操作过于频繁，请稍后再试。"))
+		return
+	}
+	if channel != o.Channel {
+		if h.Store.Exec("UPDATE wb_orders SET channel = ? WHERE id = ? AND uid = ? AND status = ?", channel, o.ID, c.user.ID, orderPending) != nil {
+			c.fail(errUnavailable)
+			return
+		}
+		o.Channel = channel
+	}
+	link, e := cfg.pay.PayURL(epay.Order{ID: o.ID, Channel: o.Channel, Title: o.Title, Fen: o.Amount,
+		Notify: cfg.Origin + "/api/v1/billing/epay/notify", Return: cfg.Origin + "/billing/return"}, now)
+	if e != nil {
+		c.fail(errUnavailable)
+		return
+	}
+	c.json(200, map[string]any{"order": o.view(), "pay": link})
+}
+
+// cancelOrder closes an unpaid pending order on the user's request.
+// If the gateway later sends a valid signed payment confirmation for that
+// order, settle still honours the received money.
+func (c *hubCall) cancelOrder() {
+	h := c.h
+	id := c.r.PathValue("id")
+	h.Wmu.Lock()
+	o, e := scanOrder(func(dest ...any) error {
+		return h.Store.Row(dest, "SELECT "+orderColumns+" FROM wb_orders WHERE id = ? AND uid = ?", id, c.user.ID)
+	})
+	if errors.Is(e, sql.ErrNoRows) {
+		h.Wmu.Unlock()
+		c.fail(refusal(404, "not_found", "没有这个订单。"))
+		return
+	}
+	if e != nil {
+		h.Wmu.Unlock()
+		c.fail(errUnavailable)
+		return
+	}
+	if o.Status != orderPending {
+		h.Wmu.Unlock()
+		c.fail(refusal(409, "conflict", "只有待付款的订单可以取消。"))
+		return
+	}
+	if h.Store.Exec("UPDATE wb_orders SET status = ? WHERE id = ? AND uid = ? AND status = ?", orderCancelled, o.ID, c.user.ID, orderPending) != nil {
+		h.Wmu.Unlock()
+		c.fail(errUnavailable)
+		return
+	}
+	o.Status = orderCancelled
+	h.Wmu.Unlock()
+	h.Audit(c.user.ID, "order.cancel", o.ID+" "+o.Product, o.Title, c.from)
+	c.json(200, o.view())
 }
 
 // serial is a random number in hexadecimal: only letters and digits, which
@@ -243,7 +403,8 @@ var (
 )
 
 // settle gives what a paid order bought, once: the order changes from
-// waiting to paid in the same change that hands out the plan or the pack.
+// waiting to paid in the same change that hands out the plan, annual device
+// slots, or traffic pack.
 func (h *Hub) settle(n epay.Notice, origin string) error {
 	h.Wmu.Lock()
 	defer h.Wmu.Unlock()
@@ -273,9 +434,12 @@ func (h *Hub) settle(n epay.Notice, origin string) error {
 	}
 	var until time.Time
 	var pack *trafficPack
+	var devPack *devicePack
 	switch o.Kind {
 	case "plan":
 		until = extended(cfg, &was, o.Product, int(o.Months), now)
+	case "devices":
+		devPack = &devicePack{ID: "dp" + serial(8), User: o.User, Count: int(o.Bytes), Created: now, Expires: now.AddDate(0, 0, int(o.Days)), Source: o.ID}
 	case "pack":
 		// What the order says, not what hub.yaml says now: the pack may have
 		// been changed or taken off the list since, and the money has arrived
@@ -292,14 +456,21 @@ func (h *Hub) settle(n epay.Notice, origin string) error {
 			return run("INSERT INTO wb_packs (id, uid, bytes, used, created, expires, source) VALUES (?, ?, ?, 0, ?, ?, ?)",
 				pack.ID, pack.User, pack.Bytes, pack.Created.Unix(), pack.Expires.Unix(), pack.Source)
 		}
+		if devPack != nil {
+			return run("INSERT INTO wb_device_packs (id, uid, count, created, expires, source) VALUES (?, ?, ?, ?, ?, ?)",
+				devPack.ID, devPack.User, devPack.Count, devPack.Created.Unix(), devPack.Expires.Unix(), devPack.Source)
+		}
 		return h.saveAccount(run, o.User, o.Product, until, was.Own, was.Note)
 	}); e != nil {
 		return e
 	}
 	h.Mu.Lock()
-	if pack != nil {
+	switch {
+	case pack != nil:
 		h.keep(pack)
-	} else {
+	case devPack != nil:
+		h.keepDevicePack(devPack)
+	default:
 		u.Plan, u.PlanUntil = o.Product, until
 	}
 	delete(h.capped, o.User)
@@ -309,7 +480,7 @@ func (h *Hub) settle(n epay.Notice, origin string) error {
 		h.svc.Journal.Add("info", "", "", "order_paid", "订单 "+o.ID+" 已付款："+o.Title)
 		// The plan is written on the account all the same. It gives nothing
 		// until hub.yaml lists it again, and somebody has paid for it.
-		if pack == nil && cfg.plan(o.Product) == nil {
+		if pack == nil && devPack == nil && cfg.plan(o.Product) == nil {
 			h.svc.Journal.Add("warn", "", "", "plan_missing", "订单 "+o.ID+" 买的套餐 "+o.Product+" 已经不在 hub.yaml 里：钱已收到，套餐记在了账号上，但要等 hub.yaml 里重新有它才起作用")
 		}
 	}

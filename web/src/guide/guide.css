@@ -1,6 +1,58 @@
-/* The guide: one column to read, its steps numbered down a rail, the contents beside it. */
+/* The guide: one column to read, its steps numbered down a rail, reading progress, and live filter. */
 main {
   padding-bottom: 80px;
+}
+
+.g-progress {
+  height: 2.5px;
+  border-radius: 0;
+  background: transparent;
+}
+
+.g-progress::-webkit-progress-bar {
+  background: transparent;
+}
+
+.g-search-bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  max-width: 520px;
+  margin-top: 22px;
+}
+
+.g-search-bar > svg {
+  position: absolute;
+  left: 13px;
+  color: var(--ink3);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.g-search-bar input {
+  width: 100%;
+  padding-left: 38px;
+  padding-right: 36px;
+  border-radius: var(--r-pill);
+}
+
+.g-search-bar button {
+  position: absolute;
+  right: 5px;
+  min-height: 28px;
+  width: 28px;
+  padding: 0;
+  border-radius: var(--r-pill);
+  z-index: 2;
+}
+
+.g-empty {
+  padding: 28px 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
 }
 
 .g-hero {

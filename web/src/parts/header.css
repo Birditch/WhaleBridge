@@ -10,33 +10,36 @@
 .home-nav a {
   color: var(--ink2);
   text-decoration: none;
-  padding: 6px 11px;
+  padding: 6px 12px;
   border-radius: var(--r-pill);
-  font-weight: 540;
+  font-weight: 560;
   white-space: nowrap;
+  border: 1px solid transparent;
 }
 
 .home-nav a:hover {
   color: var(--acc);
-  background: var(--accw);
+  background: var(--glass-btn);
+  border-color: var(--line);
 }
 
-.home-nav a[aria-current='page'] {
+.home-nav a[aria-current='page'],
+.home-nav a[aria-current='true'] {
   color: var(--acc);
   background: var(--accw);
-  font-weight: 620;
+  border-color: var(--acc-border);
+  box-shadow: inset 0 1px 0 var(--glass-hi);
+  font-weight: 640;
 }
 
 .header-cta {
   min-height: 34px;
-  padding: 4px 13px;
+  padding: 4px 14px;
   font-size: 13px;
   border-radius: var(--r-pill);
 }
 
 @media (max-width: 720px) {
-  /* Above and below only: the space at the sides is the wrap's, and the
-     shorthand would take it away. */
   .bar {
     padding-block: 8px;
     column-gap: 10px;
@@ -44,12 +47,6 @@
   .brand small {
     display: none;
   }
-  /* Two rows and no more, whatever the language and whoever is signed in:
-     the mark and the buttons, then the links. The name is the one thing that
-     gives way. Where it does not fit beside the buttons it wraps under the
-     mark, out of the one line the brand is high, and is not seen; the link
-     keeps its name for a screen reader. Without this the buttons wrap
-     instead, and the header covers the heading a link has jumped to. */
   .bar > .brand {
     flex: 1 1 36px;
     min-width: 36px;
@@ -74,18 +71,12 @@
   }
 }
 
-/* On a phone the arrow of "open the console" gives way as well: the words are
-   the widest thing in the row. */
 @media (max-width: 400px) {
   .header-cta span + svg {
     display: none;
   }
 }
 
-/* Narrower still, the buttons of somebody signed in no longer fit beside the
-   mark, and the header is three rows high. There it stays at the top of the
-   page instead of following the reader down a small screen; the pages that
-   have this header keep a heading a link jumps to clear of nothing. */
 @media (max-width: 350px) {
   body > header {
     position: static;

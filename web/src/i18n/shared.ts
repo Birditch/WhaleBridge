@@ -13,11 +13,17 @@ export interface SharedMessages {
     loading: string
     retry: string
     retryNow: string
+    refresh: string
+    refreshing: string
+    syncedJustNow: string
+    syncedAt: (at: string) => string
     copy: string
     copied: string
     selected: string
     copiedCmdStatus: string
     selectedCmdStatus: string
+    copyCsv: string
+    csvCopied: string
     cancel: string
     save: string
     submitBusy: string
@@ -28,6 +34,7 @@ export interface SharedMessages {
     rename: string
     pause: string
     revoke: string
+    clear: string
     commandLabel: string
     copyLabel: (label: string, text: string) => string
     copiedNamed: (label: string) => string
@@ -49,6 +56,36 @@ export interface SharedMessages {
     sessionExpired: string
     secondsUnit: string
     loadMoreFailed: string
+  }
+  palette: {
+    trigger: string
+    triggerAria: string
+    placeholder: string
+    empty: string
+    hintNav: string
+    hintSelect: string
+    hintClose: string
+    groupPages: string
+    groupActions: string
+    groupPrefs: string
+    switchTheme: string
+    switchLang: string
+  }
+  builder: {
+    heading: string
+    lead: string
+    presetAria: string
+    fieldName: string
+    fieldTarget: string
+    fieldTargetPlaceholder: string
+    fieldMode: string
+    hostLabel: string
+    clientLabel: string
+    lanAutoNote: string
+    orcaNote: string
+    browserNote: string
+    linkNote: string
+    presets: Record<'ssh' | 'web' | 'api' | 'db' | 'orca' | 'nas' | 'rdp' | 'udp', string>
   }
   frame: {
     signInTitle: string
@@ -89,11 +126,17 @@ export const SHARED_MESSAGES: Record<Locale, SharedMessages> = {
       loading: '正在读取…',
       retry: '重试',
       retryNow: '立即重试',
+      refresh: '刷新',
+      refreshing: '同步中…',
+      syncedJustNow: '已同步 · 刚刚',
+      syncedAt: (at) => `已同步 · ${at}`,
       copy: '复制',
       copied: '已复制',
       selected: '已选中',
       copiedCmdStatus: '命令已复制',
       selectedCmdStatus: '浏览器不允许自动复制，命令已选中，请手动复制',
+      copyCsv: '复制 CSV',
+      csvCopied: 'CSV 表格已复制到剪贴板',
       cancel: '取消',
       save: '保存',
       submitBusy: '正在提交…',
@@ -104,6 +147,7 @@ export const SHARED_MESSAGES: Record<Locale, SharedMessages> = {
       rename: '改名',
       pause: '暂停',
       revoke: '吊销',
+      clear: '清空',
       commandLabel: '命令',
       copyLabel: (label, text) => `复制${label}：${text}`,
       copiedNamed: (label) => `${label}已复制`,
@@ -125,6 +169,45 @@ export const SHARED_MESSAGES: Record<Locale, SharedMessages> = {
       sessionExpired: '登录已过期，请重新登录。',
       secondsUnit: '秒',
       loadMoreFailed: '没有读到更多记录，请重试。',
+    },
+    palette: {
+      trigger: '快速跳转',
+      triggerAria: '打开快速跳转面板（快捷键 Command+K 或 Ctrl+K）',
+      placeholder: '搜索设备、服务、页面或快捷操作…',
+      empty: '没有找到匹配项',
+      hintNav: '上下选择',
+      hintSelect: '回车打开',
+      hintClose: '关闭',
+      groupPages: '页面导航',
+      groupActions: '快捷操作',
+      groupPrefs: '外观与语言',
+      switchTheme: '切换外观主题（自动 / 浅色 / 深色）',
+      switchLang: '切换界面语言（中文 / English）',
+    },
+    builder: {
+      heading: '命令生成器',
+      lead: '选择服务类型、端口和访问方式，自动生成可直接运行的接出与连接命令。',
+      presetAria: '选择服务模板',
+      fieldName: '服务名',
+      fieldTarget: '本机端口或局域网地址',
+      fieldTargetPlaceholder: '如 3000 或 192.168.1.20:5000',
+      fieldMode: '访问方式',
+      hostLabel: '1. 在提供服务的设备上运行',
+      clientLabel: '2. 在另一台设备或浏览器中访问',
+      lanAutoNote: '检测到局域网地址，已自动添加 --allow-lan',
+      orcaNote: 'Orca 会自动检测本机服务端口，无需手动填写端口。',
+      browserNote: '浏览器直接打开生成的 HTTPS 地址即可，无需安装 whale。',
+      linkNote: '将生成的 WSS 密钥地址填入支持 WebSocket 的应用即可。',
+      presets: {
+        ssh: 'SSH',
+        web: '网页应用',
+        api: 'HTTP 接口',
+        db: '数据库 / TCP',
+        orca: 'Orca',
+        nas: '局域网 NAS',
+        rdp: '远程桌面',
+        udp: 'UDP / 游戏',
+      },
     },
     frame: {
       signInTitle: '请先登录',
@@ -163,11 +246,17 @@ export const SHARED_MESSAGES: Record<Locale, SharedMessages> = {
       loading: 'Loading…',
       retry: 'Retry',
       retryNow: 'Retry now',
+      refresh: 'Refresh',
+      refreshing: 'Syncing…',
+      syncedJustNow: 'Synced · just now',
+      syncedAt: (at) => `Synced · ${at}`,
       copy: 'Copy',
       copied: 'Copied',
       selected: 'Selected',
       copiedCmdStatus: 'Command copied to clipboard',
       selectedCmdStatus: 'Clipboard access blocked. Command selected—press Ctrl/Cmd+C to copy.',
+      copyCsv: 'Copy CSV',
+      csvCopied: 'CSV table copied to clipboard',
       cancel: 'Cancel',
       save: 'Save',
       submitBusy: 'Submitting…',
@@ -178,6 +267,7 @@ export const SHARED_MESSAGES: Record<Locale, SharedMessages> = {
       rename: 'Rename',
       pause: 'Pause',
       revoke: 'Revoke',
+      clear: 'Clear',
       commandLabel: 'command',
       copyLabel: (label, text) => `Copy ${label}: ${text}`,
       copiedNamed: (label) => `Copied ${label}`,
@@ -199,6 +289,45 @@ export const SHARED_MESSAGES: Record<Locale, SharedMessages> = {
       sessionExpired: 'Session expired. Please sign in again.',
       secondsUnit: 's',
       loadMoreFailed: 'Could not load more records. Try again.',
+    },
+    palette: {
+      trigger: 'Quick jump',
+      triggerAria: 'Open quick jump palette (Command+K or Ctrl+K)',
+      placeholder: 'Search devices, services, pages, or actions…',
+      empty: 'No matching results',
+      hintNav: 'Navigate',
+      hintSelect: 'Open',
+      hintClose: 'Close',
+      groupPages: 'Navigation',
+      groupActions: 'Quick actions',
+      groupPrefs: 'Appearance & Language',
+      switchTheme: 'Cycle theme (Auto / Light / Dark)',
+      switchLang: 'Switch language (中文 / English)',
+    },
+    builder: {
+      heading: 'Command builder',
+      lead: 'Pick a service type, port, and access mode to generate ready-to-run host and client commands.',
+      presetAria: 'Choose service preset',
+      fieldName: 'Service name',
+      fieldTarget: 'Local port or LAN host:port',
+      fieldTargetPlaceholder: 'e.g. 3000 or 192.168.1.20:5000',
+      fieldMode: 'Access mode',
+      hostLabel: '1. Run on the host device',
+      clientLabel: '2. Connect from another device or browser',
+      lanAutoNote: 'LAN host detected — --allow-lan added automatically',
+      orcaNote: 'Orca detects its local service port automatically.',
+      browserNote: 'Open the generated HTTPS URL in any browser—no whale install required.',
+      linkNote: 'Paste the generated WSS secret URL into any WebSocket-capable app.',
+      presets: {
+        ssh: 'SSH',
+        web: 'Web app',
+        api: 'HTTP API',
+        db: 'Database / TCP',
+        orca: 'Orca',
+        nas: 'LAN NAS',
+        rdp: 'Remote Desktop',
+        udp: 'UDP / Game',
+      },
     },
     frame: {
       signInTitle: 'Sign in required',

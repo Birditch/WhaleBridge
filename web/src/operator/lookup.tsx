@@ -2,11 +2,12 @@
 // Whose is it: an address, a device or a name, and the way to the account and the device it belongs to.
 import { useState, type FormEvent } from 'react'
 import { OPERATOR_MESSAGES } from '@/i18n/operator'
-import { useMessages } from '@/i18n/use-i18n'
+import { useMessages, useSharedI18n } from '@/i18n/use-i18n'
 import { messageOf } from '@/lib/api'
 import { modeOf, protoOf } from '@/lib/meaning'
 import { toAccount, toDevice } from '@/lib/routes'
 import { call } from '@/hub/store'
+import { SearchIcon, XIcon } from '@/parts/icons'
 import { LOOKUP } from './data'
 
 interface Match {
@@ -23,6 +24,7 @@ interface Match {
  */
 export function Lookup() {
   const { locale, t } = useMessages(OPERATOR_MESSAGES)
+  const { t: shared } = useSharedI18n()
   const [busy, setBusy] = useState(false)
   const [found, setFound] = useState<Match[] | null>(null)
   const [error, setError] = useState('')
@@ -64,8 +66,23 @@ export function Lookup() {
           spellCheck={false}
           maxLength={300}
         />
+        {q && (
+          <button
+            type="button"
+            className="ghost icon"
+            aria-label={shared.common.clear}
+            onClick={() => {
+              setQ('')
+              setFound(null)
+              setError('')
+            }}
+          >
+            <XIcon className="icon-xs" />
+          </button>
+        )}
         <button type="submit" className="primary" disabled={busy || !q.trim()}>
-          {t.lookupBtn}
+          <SearchIcon className="icon-xs" />
+          <span>{t.lookupBtn}</span>
         </button>
       </div>
       <small id="lookup-note">{t.lookupNote}</small>
@@ -75,15 +92,15 @@ export function Lookup() {
         {found && found.length > 0 && (
           <ul>
             {found.map((m) => {
-              const [kind, name, more] =
+              const [kind, pillClass, name, more] =
                 m.what === 'service' && m.service
-                  ? [t.lookupService, m.service.name, `${protoOf(m.service.proto)} · ${modeOf(m.service.mode, locale)[0]}`]
+                  ? [t.lookupService, 'pill acc', m.service.name, `${protoOf(m.service.proto)} · ${modeOf(m.service.mode, locale)[0]}`]
                   : m.what === 'device'
-                    ? [t.lookupDevice, null, '']
-                    : [t.lookupAccount, null, '']
+                    ? [t.lookupDevice, 'pill ok', null, '']
+                    : [t.lookupAccount, 'pill', null, '']
               return (
                 <li key={m.what + (m.service?.id ?? m.device?.id ?? m.account.id)}>
-                  <span className="dim">{kind}</span>
+                  <span className={pillClass}>{kind}</span>
                   {name && <b>{name}</b>}
                   {more && <span className="dim">{more}</span>}
                   {m.device && (

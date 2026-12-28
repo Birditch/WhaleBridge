@@ -2,13 +2,22 @@ package integration
 
 import (
 	"bytes"
+	"crypto"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/base64"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,6 +26,7 @@ import (
 	"time"
 
 	"whalebridge/internal/agent"
+	"whalebridge/internal/epay"
 	"whalebridge/internal/hub"
 	"whalebridge/internal/hubapi"
 	"whalebridge/internal/logs"
@@ -55,13 +65,65 @@ func TestPreview(t *testing.T) {
 	})
 	accounts := map[string]int64{"mia": 7001, "nova": 7002, "quinn": 7003, "captain": 7004}
 
-	// The stand-in for GitHub, and the preview's own few addresses.
+	// Stand-in RSA payment gateway for previewing the full billing & checkout lifecycle.
+	platformKey, e := rsa.GenerateKey(rand.Reader, 2048)
+	must(t, e)
+	merchantKey, e := rsa.GenerateKey(rand.Reader, 2048)
+	must(t, e)
+	pubDER, e := x509.MarshalPKIXPublicKey(&platformKey.PublicKey)
+	must(t, e)
+	privDER, e := x509.MarshalPKCS8PrivateKey(merchantKey)
+	must(t, e)
+	relayDir := filepath.Join(r.root, "kit", "relay")
+	must(t, os.WriteFile(filepath.Join(relayDir, "epay.pub"), []byte(base64.StdEncoding.EncodeToString(pubDER)+"\n"), 0600))
+	must(t, os.WriteFile(filepath.Join(relayDir, "epay.key"), pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: privDER}), 0600))
+	signNotice := func(fields map[string]string) url.Values {
+		fields["timestamp"] = strconv.FormatInt(time.Now().Unix(), 10)
+		digest := sha256.Sum256([]byte(epay.Content(fields)))
+		sig, err := rsa.SignPKCS1v15(rand.Reader, platformKey, crypto.SHA256, digest[:])
+		must(t, err)
+		q := url.Values{"sign": {base64.StdEncoding.EncodeToString(sig)}, "sign_type": {"RSA"}}
+		for k, v := range fields {
+			q.Set(k, v)
+		}
+		return q
+	}
+
+	// The stand-in for GitHub, interactive RSA checkout gateway, and preview helpers.
 	var mu sync.Mutex
 	who := "mia"
 	quit := make(chan struct{})
 	var once sync.Once
 	stand := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
 		switch path := q.URL.Path; {
+		case path == "/api/pay/submit":
+			v := q.URL.Query()
+			ch := v.Get("type")
+			chName := map[string]string{"alipay": "支付宝 Alipay", "wxpay": "微信支付 WeChat Pay"}[ch]
+			if chName == "" {
+				chName = ch
+			}
+			confirmURL := "/api/pay/confirm?" + v.Encode()
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			fmt.Fprintf(w, `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>模拟收银台 · 鲸桥预览</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:radial-gradient(circle at 20%% 10%%,#0ea5e933,transparent 45%%),#071018;color:#eef4f8;font:15px/1.6 system-ui,sans-serif}.card{width:min(440px,92vw);padding:28px;border-radius:20px;background:rgba(14,25,36,.78);border:1px solid rgba(148,198,226,.22);backdrop-filter:blur(20px);box-shadow:0 24px 60px rgba(0,0,0,.5)}h1{margin:0 0 8px;font-size:21px}.price{font-size:34px;font-weight:800;color:#38bdf8;margin:14px 0}dl{margin:16px 0;padding:12px 14px;border-radius:12px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08)}dt{font-size:12px;color:#8fa8ba}dd{margin:2px 0 10px;font-weight:600}.acts{display:flex;gap:10px;margin-top:20px}a{flex:1;text-align:center;text-decoration:none;padding:11px 16px;border-radius:12px;font-weight:650}.ok{background:linear-gradient(135deg,#0891b2,#2dd4bf);color:#041720}.no{background:rgba(255,255,255,.08);color:#dce7f0;border:1px solid rgba(255,255,255,.14)}</style><div class="card"><h1>鲸桥 · 模拟支付收银台</h1><p style="color:#9bb0bf;margin:0">RSA 签名已就绪，点击下方按钮模拟真实支付网关回调。</p><div class="price">¥%s</div><dl><dt>商品</dt><dd>%s</dd><dt>订单号</dt><dd>%s</dd><dt>支付方式</dt><dd>%s</dd></dl><div class="acts"><a class="no" href="%s/app#/billing">取消返回</a><a class="ok" href="%s">确认支付</a></div></div></html>`,
+				html.EscapeString(v.Get("money")), html.EscapeString(v.Get("name")), html.EscapeString(v.Get("out_trade_no")), html.EscapeString(chName), html.EscapeString(r.base), html.EscapeString(confirmURL))
+		case path == "/api/pay/confirm":
+			v := q.URL.Query()
+			notice := signNotice(map[string]string{
+				"pid":          v.Get("pid"),
+				"trade_no":     "SIM" + v.Get("out_trade_no"),
+				"out_trade_no": v.Get("out_trade_no"),
+				"type":         v.Get("type"),
+				"name":         v.Get("name"),
+				"money":        v.Get("money"),
+				"trade_status": epay.Paid,
+			})
+			if notifyURL := v.Get("notify_url"); notifyURL != "" {
+				if resp, err := http.Get(notifyURL + "?" + notice.Encode()); err == nil {
+					resp.Body.Close()
+				}
+			}
+			http.Redirect(w, q, v.Get("return_url")+"?"+notice.Encode(), http.StatusSeeOther)
 		case path == "/authorize":
 			mu.Lock()
 			code := strconv.FormatInt(accounts[who], 10) + ":" + who
@@ -110,6 +172,26 @@ func TestPreview(t *testing.T) {
 		}
 	}))
 	defer stand.Close()
+	r.reconfigure(func(c *hub.Config) {
+		c.Billing.Epay.URL = stand.URL + "/"
+		c.Billing.Epay.PID = "1001"
+		c.Billing.Epay.Channels = []string{"alipay", "wxpay"}
+		c.Billing.Plans = []hub.Plan{
+			{ID: "plus", Name: "进阶版", Note: "适合个人多设备与日常远程开发", Price: "19.90", Limits: hub.Grant{Devices: count(12), Services: count(16), Streams: count(64), Quota: gib(100)}},
+			{ID: "pro", Name: "专业版", Note: "高并发团队与重度流量场景，含更高连接并发", Price: "49.90", Limits: hub.Grant{Devices: count(30), Services: count(32), Keys: count(30), Streams: count(256), Quota: gib(500)}},
+			{ID: "studio", Name: "旗舰不限流量", Note: "不限制每月转发流量，适合自建集群与多端协作", Price: "99.00", Limits: hub.Grant{Devices: count(60), Services: count(64), Keys: count(50), Streams: count(512), Quota: gib(0)}},
+		}
+		c.Billing.Devices = []hub.DeviceOffer{
+			{ID: "dev-1", Name: "+1 台设备额度", Note: "按年叠加在现有设备上限之上，到期不删已有设备", Price: "12.00", Count: 1, Days: 365},
+			{ID: "dev-5", Name: "+5 台设备扩容包", Note: "适合工作室与多台开发机，按年计费更划算", Price: "48.00", Count: 5, Days: 365},
+			{ID: "dev-20", Name: "+20 台设备集群包", Note: "满足服务器集群与多地节点接入需求", Price: "168.00", Count: 20, Days: 365},
+		}
+		c.Billing.Packs = []hub.Pack{
+			{ID: "pack-100g", Name: "100 GiB 流量包", Note: "月度额度用完后自动接续，1 年有效期内跨月结转", Price: "15.00", Bytes: 100 << 30, Days: 365},
+			{ID: "pack-500g", Name: "500 GiB 流量包", Note: "大额年有效流量池，适合备份与大文件传输", Price: "59.00", Bytes: 500 << 30, Days: 365},
+			{ID: "pack-2t", Name: "2 TiB 流量包", Note: "超大容量年度流量包，单价最低", Price: "189.00", Bytes: 2 << 40, Days: 365},
+		}
+	})
 	point := func() {
 		r.hub.Endpoint.Authorize, r.hub.Endpoint.Token, r.hub.Endpoint.User = stand.URL+"/authorize", stand.URL+"/token", stand.URL+"/user"
 	}
@@ -243,7 +325,19 @@ func TestPreview(t *testing.T) {
 	}
 	change(mia, "DELETE", "/api/v1/devices/"+tablet.State.Device.ID, nil)
 	change(mia, "PATCH", "/api/v1/services/"+db, map[string]any{"name": "database"})
-	change(captain, "POST", "/api/v1/admin/users/7001/packs", map[string]any{"bytes": 50 << 30, "days": 90})
+	change(captain, "POST", "/api/v1/admin/users/7001/packs", map[string]any{"bytes": 50 << 30, "days": 365})
+	change(captain, "POST", "/api/v1/admin/users/7001/devices", map[string]any{"count": 2, "days": 365})
+	// Seed a realistic paid plan order + a pending order so both order flows are visible right away.
+	var demoOrd struct {
+		Order struct{ ID string }
+	}
+	if code := r.do(mia, "POST", "/api/v1/billing/orders", map[string]any{"product": "pack-100g", "quantity": 1, "channel": "alipay"}, &demoOrd); code == 201 {
+		n := signNotice(map[string]string{"pid": "1001", "trade_no": "SIM" + demoOrd.Order.ID, "out_trade_no": demoOrd.Order.ID, "type": "alipay", "name": "100 GiB 流量包", "money": "15.00", "trade_status": epay.Paid})
+		if resp, err := http.Get(r.base + "/api/v1/billing/epay/notify?" + n.Encode()); err == nil {
+			resp.Body.Close()
+		}
+	}
+	_ = r.do(mia, "POST", "/api/v1/billing/orders", map[string]any{"product": "dev-5", "years": 1, "quantity": 1, "channel": "wxpay"}, nil)
 
 	code, pending := r.beginFrom("", map[string]any{"name": "new-server", "platform": "linux/amd64", "version": version.Current})
 	if code != 201 {

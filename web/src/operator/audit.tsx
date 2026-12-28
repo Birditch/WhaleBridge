@@ -1,7 +1,8 @@
 // What the audit log says, in words, with ways to what it is about. Loaded exclusively by /admin.
 import { OPERATOR_MESSAGES } from '@/i18n/operator'
+import { useMessages } from '@/i18n/use-i18n'
 import { aboutOf } from '@/lib/audit'
-import { size } from '@/lib/format'
+import { num, size } from '@/lib/format'
 import { DEFAULT_LOCALE, type Locale } from '@/lib/locale'
 import { toAccount, toDevice } from '@/lib/routes'
 import type { Device } from '@/lib/types'
@@ -33,10 +34,18 @@ export function Subject({ e, who, devices = [] }: {
   who: (id: number) => string | undefined
   devices?: Device[]
 }) {
+  const { locale, t } = useMessages(OPERATOR_MESSAGES)
   const a = aboutOf(e.action, e.subject)
   switch (a.what) {
     case 'account':
-      return <Named name={e.name || who(a.id)} id={'ID ' + a.id} href={toAccount(a.id)} more={a.bytes ? size(a.bytes) : undefined} />
+      return (
+        <Named
+          name={e.name || who(a.id)}
+          id={'ID ' + a.id}
+          href={toAccount(a.id)}
+          more={a.bytes ? size(a.bytes) : a.devices ? t.auditExtraDevices(num(a.devices, locale)) : undefined}
+        />
+      )
     case 'device':
       return <Named name={e.name || devices.find((d) => d.id === a.id)?.name} id={a.id} href={toDevice(a.id)} />
     case 'service': {

@@ -126,8 +126,8 @@ export interface Me extends Origins {
   /** What this account may hold and use, its plan and what was set for it alone included. */
   limits: Limits
   plan: Held | null
-  /** spare is what is left in the account's traffic packs. */
-  usage: { devices: number; services: number; keys: number; bytes: number; period: string; spare: number }
+  /** spare is what is left in the account's traffic packs; extraDevices is active annual device slots. */
+  usage: { devices: number; services: number; keys: number; bytes: number; period: string; spare: number; extraDevices?: number }
 }
 
 /** A plan on offer. The price is in yuan for one month, the limits are what an account has while it holds the plan. */
@@ -139,7 +139,17 @@ export interface Plan {
   limits: Limits
 }
 
-/** A traffic pack on offer. */
+/** Extra device slots on offer, billed by the year. */
+export interface DeviceOffer {
+  id: string
+  name: string
+  note: string
+  price: string
+  count: number
+  days: number
+}
+
+/** A traffic pack on offer (typically 365-day annual validity). */
 export interface Offer {
   id: string
   name: string
@@ -158,6 +168,10 @@ export interface Order {
   /** What a pack holds and how long it lasts, as it was when it was ordered. */
   bytes?: number
   days?: number
+  quantity?: number
+  /** Extra device slots and years when kind === 'devices'. */
+  devices?: number
+  years?: number
   amount: string
   channel: string
   status: string
@@ -170,14 +184,20 @@ export interface Billing {
   open: boolean
   channels: string[]
   plans: Plan[]
+  deviceOffers?: DeviceOffer[]
   offers: Offer[]
   plan: Held | null
   limits: Limits
   /** What every account has without a plan. */
   base: Limits
+  /** Active annual extra device slots stacked onto limits.devices. */
+  extraDevices?: number
   packs: { bytes: number; used: number; expires: string }[]
+  devicePacks?: { count: number; expires: string }[]
   orders: Order[]
   mostMonths: number
+  mostYears?: number
+  mostQuantity?: number
 }
 
 export interface Key {

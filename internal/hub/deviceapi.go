@@ -255,8 +255,8 @@ func (m *deviceCall) status() {
 		u = *live
 	}
 	spare := h.spare(u.ID, now)
+	l := h.effectiveLimits(m.cfg, &u, now)
 	h.Mu.RUnlock()
-	l := m.cfg.allowance(&u, now)
 	view := cp.view(false, true)
 	// Back to the one who said it: what differs from it is said again.
 	view["facts"] = factsView(cp.known.latest, cp.known.latestAt)

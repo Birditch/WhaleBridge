@@ -43,12 +43,15 @@ export const differing = (a: Limits, b: Limits): Limit[] => LIMITS.filter((k) =>
 
 /**
  * The limits an administrator set for this account alone, as far as they can
- * be told: what it has is not what its plan, or everybody's share, gives.
- * Such a limit stands above any plan, so buying one does not change it.
+ * be told: what it has (excluding stacked annual device packs) is not what its
+ * plan, or everybody's share, gives. Such a limit stands above any plan, so
+ * buying one does not change it.
  */
-export function alone(b: Pick<Billing, 'limits' | 'base' | 'plan' | 'plans'>): Limit[] {
+export function alone(b: Pick<Billing, 'limits' | 'base' | 'plan' | 'plans' | 'extraDevices'>): Limit[] {
   const held = b.plan && b.plans.find((p) => p.id === b.plan?.id)
-  return differing(b.limits, held ? held.limits : b.base)
+  const extra = b.extraDevices ?? 0
+  const adjusted: Limits = extra ? { ...b.limits, devices: Math.max(0, b.limits.devices - extra) } : b.limits
+  return differing(adjusted, held ? held.limits : b.base)
 }
 
 // --- Money -------------------------------------------------------------------------
@@ -83,15 +86,24 @@ export const channelOf = (channel: string, locale: Locale = DEFAULT_LOCALE): str
 export function orderState(status: string, locale: Locale = DEFAULT_LOCALE): { tone: Tone; label: string } {
   const en = locale === 'en'
   if (status === 'paid') return { tone: 'ok', label: en ? 'Paid' : '已付款' }
-  if (status === 'pending') return { tone: 'off', label: en ? 'Not paid yet' : '待付款' }
+  if (status === 'pending') return { tone: 'warn', label: en ? 'Not paid yet' : '待付款' }
+  if (status === 'cancelled') return { tone: 'off', label: en ? 'Cancelled' : '已取消' }
   return { tone: 'off', label: status }
 }
 
-/** What was bought. The hub writes the months of a plan in Chinese behind its name. */
-export function orderTitle(o: Pick<Order, 'kind' | 'title' | 'months'>, locale: Locale = DEFAULT_LOCALE): string {
-  const tail = ` ${o.months} 个月`
-  if (locale !== 'en' || o.kind !== 'plan' || !o.title.endsWith(tail)) return o.title
-  return `${o.title.slice(0, -tail.length)}, ${o.months} ${o.months === 1 ? 'month' : 'months'}`
+/** What was bought. Translates Chinese duration suffixes on plan and annual device orders in EN locale. */
+export function orderTitle(o: Pick<Order, 'kind' | 'title' | 'months' | 'years'>, locale: Locale = DEFAULT_LOCALE): string {
+  if (locale !== 'en') return o.title
+  if (o.kind === 'plan') {
+    const tail = ` ${o.months} 个月`
+    if (o.title.endsWith(tail)) return `${o.title.slice(0, -tail.length)}, ${o.months} ${o.months === 1 ? 'month' : 'months'}`
+  }
+  if (o.kind === 'devices') {
+    const yrs = o.years ?? o.months
+    const tail = ` ${yrs} 年`
+    if (o.title.endsWith(tail)) return `${o.title.slice(0, -tail.length)}, ${yrs} ${yrs === 1 ? 'year' : 'years'}`
+  }
+  return o.title
 }
 
 // --- Sizes as people type them -------------------------------------------------------

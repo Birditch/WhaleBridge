@@ -29,6 +29,14 @@ export interface Pack {
   source: string
 }
 
+/** Annual extra device slots an account holds beyond its base/plan limit. */
+export interface DevicePack {
+  id: string
+  count: number
+  expires: string
+  source: string
+}
+
 export interface User extends Partial<Origins> {
   id: number
   login: string
@@ -41,6 +49,9 @@ export interface User extends Partial<Origins> {
   /** What is left in its packs. */
   spare: number
   packs: Pack[]
+  /** Active annual extra device slots stacked onto limits.devices. */
+  extraDevices?: number
+  devicePacks?: DevicePack[]
   /** What it may hold and use, all told. */
   limits: Limits
   /** What was set for this account alone. */

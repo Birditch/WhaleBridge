@@ -32,6 +32,8 @@ export interface HomeMessages {
   pathHopRightB: string
   pathDeviceTitle: string
   pathDeviceSub: string
+  pathDirectBadge: string
+  pathDirectDesc: string
   scenariosHeading: string
   scenariosLead: string
   scenariosTabAria: string
@@ -118,6 +120,8 @@ export const HOME_MESSAGES: Record<Locale, HomeMessages> = {
     pathHopRightB: '由设备主动出站',
     pathDeviceTitle: '你的设备',
     pathDeviceSub: 'whale 仅连向你点名的本机或局域网端口',
+    pathDirectBadge: 'QUIC 端到端直连',
+    pathDirectDesc: '同一账号的两台电脑打得通时自动直连，不经中继转发，延迟更低且不消耗中继流量',
     scenariosHeading: '常见使用场景与接入方法',
     scenariosLead:
       '按实际场景选择接入方式——从远程连接 Orca、SSH 开发调试、HTTP/HTTPS 网页与 API，到数据库、局域网 NAS 和远程桌面，一条命令即可接出。',
@@ -219,6 +223,8 @@ export const HOME_MESSAGES: Record<Locale, HomeMessages> = {
     pathHopRightB: 'Outbound from device',
     pathDeviceTitle: 'Your device',
     pathDeviceSub: 'whale connects only to the local or LAN port you named',
+    pathDirectBadge: 'Direct QUIC bypass',
+    pathDirectDesc: 'When two of your own computers can reach each other, traffic flows directly over QUIC with lower latency and zero relay quota',
     scenariosHeading: 'Usage scenarios & how to connect',
     scenariosLead:
       'Step-by-step guides for real workflows—remote Orca coding, SSH & Remote-SSH editors, HTTP/HTTPS web apps & APIs, databases, LAN NAS panels, and remote desktops.',

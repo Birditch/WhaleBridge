@@ -4,14 +4,16 @@
 import { useState } from 'react'
 import { OPERATOR_MESSAGES } from '@/i18n/operator'
 import { useMessages, useSharedI18n } from '@/i18n/use-i18n'
+import { spent } from '@/lib/attention'
 import { useHash } from '@/lib/browser'
-import { operatorRoute, type OperatorRoute } from '@/lib/routes'
+import { operatorRoute, toAccount, toDevice, type OperatorRoute } from '@/lib/routes'
 import { lately, trafficPath } from '@/lib/traffic'
 import { Frame } from '@/hub/frame'
+import type { PaletteItem } from '@/hub/palette'
 import { FEW } from '@/hub/pieces'
 import { useMe, useSlot } from '@/hub/store'
 import { TrafficView } from '@/hub/traffic'
-import { ChartIcon, GridIcon, ListIcon, ReceiptIcon, ServerIcon, ShieldIcon, UsersIcon } from '@/parts/icons'
+import { ChartIcon, GridIcon, ListIcon, ReceiptIcon, ServerIcon, ShieldIcon, UserIcon, UsersIcon } from '@/parts/icons'
 import { AccountView } from './account'
 import { ALL, AUDIT, devicesOf, eventsOf, ORDERS, OVERVIEW, timelineOf, TRAFFIC, USERS, type Owned, type Users } from './data'
 import { DeviceView } from './device'
@@ -43,6 +45,55 @@ export function Operator() {
   const devices = useSlot<{ devices: Owned[] }>(ALL).data?.devices
   const device = route.view === 'device' ? devices?.find((d) => d.id === route.id) : undefined
   const name = route.view === 'user' ? users?.find((u) => String(u.id) === route.id)?.login : device?.name
+
+  const buildPalette = (me: { admin: boolean }): PaletteItem[] => {
+    if (!me.admin) return []
+    const items: PaletteItem[] = [
+      ...TAB_DEFS.map(([v, href, icon]) => ({
+        id: `tab:${v}`,
+        group: t.paletteGroupNav,
+        title: t.tabs[v],
+        href,
+        icon,
+        keywords: `${v} admin ${href}`,
+      })),
+      {
+        id: 'switch:app',
+        group: t.paletteGroupNav,
+        title: t.backToConsole,
+        href: '/app',
+        icon: <UserIcon className="icon-sm" />,
+        keywords: 'console personal account 个人控制台',
+      },
+    ]
+    for (const u of users ?? []) {
+      items.push({
+        id: `user:${u.id}`,
+        group: t.paletteGroupUsers,
+        title: u.login,
+        subtitle: [u.name !== u.login ? u.name : '', `ID ${u.id}`, u.note].filter(Boolean).join(' · '),
+        href: toAccount(u.id),
+        icon: <UserIcon className="icon-sm" />,
+        badge: u.disabled ? t.usersDisabledTag : spent(u) ? t.usersQuotaExhausted : u.plan?.name,
+        tone: u.disabled ? 'pause' : spent(u) ? 'err' : u.plan ? 'ok' : undefined,
+        keywords: `${u.login} ${u.name} ${u.note} ${u.id}`,
+      })
+    }
+    for (const d of devices ?? []) {
+      items.push({
+        id: `dev:${d.id}`,
+        group: t.paletteGroupDevices,
+        title: d.name,
+        subtitle: `${d.owner.login} · ${d.id}`,
+        href: toDevice(d.id),
+        icon: <ServerIcon className="icon-sm" />,
+        badge: d.online ? t.filterOnline : d.vacant ? t.filterVacant : t.filterOffline,
+        tone: d.online ? 'ok' : d.vacant ? 'warn' : 'off',
+        keywords: `${d.name} ${d.id} ${d.owner.login} ${d.platform ?? ''}`,
+      })
+    }
+    return items
+  }
 
   const needs = ((): string[] => {
     switch (route.view) {
@@ -80,6 +131,7 @@ export function Operator() {
           ? TAB_DEFS.map(([v, href, icon]) => ({ href, text: t.tabs[v], current: v === tab, icon }))
           : []
       }
+      palette={(me) => buildPalette(me)}
       aside={(me) =>
         me.admin && (
           <p className="side-note">

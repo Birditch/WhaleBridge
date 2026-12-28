@@ -117,7 +117,7 @@ func (h *Hub) enrol(u *hubUser, ask enrolAsk, origin string) (*Device, []byte, *
 	taken := d == nil && h.owned(u.ID, name) != nil
 	held := d != nil && d.Fingerprint != ""
 	n := h.count(u.ID)
-	limit := h.Cfg.Load().allowance(u, time.Now()).Devices
+	limit := h.effectiveLimits(h.Cfg.Load(), u, time.Now()).Devices
 	h.Mu.RUnlock()
 	switch {
 	case ask.place != "" && d == nil:
