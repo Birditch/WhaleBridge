@@ -1949,6 +1949,10 @@ button.sm,
   border-top: 1px solid var(--line);
 }
 
+.adding {
+  margin-bottom: 18px;
+}
+
 .none-found {
   display: flex;
   align-items: center;

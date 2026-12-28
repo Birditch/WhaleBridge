@@ -197,7 +197,7 @@ function PacksForm({ u }: { u: User }) {
               </div>
               <button
                 type="button"
-                className="risky"
+                className="sm risky"
                 aria-label={t.takePackAria(size(p.bytes), day(p.expires))}
                 onClick={() => takePack(u, p)}
               >

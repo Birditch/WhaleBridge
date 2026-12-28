@@ -182,7 +182,7 @@ export function KeysView() {
                 <button
                   key="drop"
                   type="button"
-                  className="risky"
+                  className="sm risky"
                   aria-label={t.keysRevokeAria(k.name)}
                   onClick={() => dropKey(k)}
                 >

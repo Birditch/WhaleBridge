@@ -30,7 +30,8 @@ function SideUse() {
       <span>{t.usageTraffic(u.period)}</span>
       <b>{q ? `${size(u.bytes)} / ${size(q)}` : size(u.bytes)}</b>
       {q > 0 && (
-        <meter min={0} max={q} low={q * 0.8} high={q * 0.95} optimum={0} value={Math.min(u.bytes, q)} aria-label={t.usageQuotaAria} />
+        // The line above says the same in words: read out, the bar would only add a number of bytes.
+        <meter min={0} max={q} low={q * 0.8} high={q * 0.95} optimum={0} value={Math.min(u.bytes, q)} aria-hidden="true" />
       )}
       {u.spare > 0 && <small>{t.usageSpare(size(u.spare))}</small>}
     </a>

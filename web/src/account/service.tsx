@@ -12,7 +12,7 @@ import { direct, MODE, modeOf, offers, protoOf, reach, verdict, WIDTH } from '@/
 import { toDevice, toTraffic } from '@/lib/routes'
 import { masked, ref, safeToken, web } from '@/lib/safe'
 import type { Mode, Service } from '@/lib/types'
-import { ExternalIcon } from '@/parts/icons'
+import { CopyIcon, ExternalIcon } from '@/parts/icons'
 import { Act, Back, Command, Fact, On, Pending, Stale, Title } from '@/hub/pieces'
 import { copy, DEVICES, useDevices, useMe, useSlot } from '@/hub/store'
 import { limit, narrow, pause, probe, readdress, removeService, renameService, resume } from './actions'
@@ -97,7 +97,8 @@ function Access({ s }: { s: Service }) {
             copy(address, t.addressCopied, { reveal: () => flushSync(() => show(true)), pre: () => pre.current })
           }
         >
-          {shared.common.copy}
+          <CopyIcon />
+          <span>{shared.common.copy}</span>
         </button>
       </div>
       <div className="line">

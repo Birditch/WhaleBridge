@@ -340,7 +340,7 @@ export function ListView() {
         <More />
       </Spent>
       {adding && (
-        <div className="card pad">
+        <div className="card pad adding">
           <h2>{t.addAnotherDevice}</h2>
           <Steps />
         </div>
