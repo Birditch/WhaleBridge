@@ -845,6 +845,13 @@ section {
   }
 }
 
+/* The header does not follow the reader on a screen this narrow, see parts/header.css. */
+@media (max-width: 350px) {
+  section {
+    scroll-margin-top: 16px;
+  }
+}
+
 @media (forced-colors: active) {
   .hero h1 .hero-accent {
     background: none;
