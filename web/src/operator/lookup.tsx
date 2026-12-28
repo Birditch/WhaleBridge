@@ -49,6 +49,7 @@ export function Lookup() {
       <div className="ask">
         <input
           type="text"
+          name="lookup"
           value={q}
           onChange={(e) => {
             setQ(e.target.value)
