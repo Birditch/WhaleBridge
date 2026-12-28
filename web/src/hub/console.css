@@ -843,16 +843,26 @@ td.n {
     table-layout: fixed;
   }
   .svc th:nth-child(1) {
-    width: 17%;
+    width: 16%;
   }
   .svc th:nth-child(2) {
-    width: 19%;
+    width: 17%;
   }
   .svc th:nth-child(3) {
-    width: 23%;
+    width: 19%;
   }
   .svc th:nth-child(5) {
-    width: 14%;
+    width: 12%;
+  }
+  .svc th:nth-child(6) {
+    width: 178px;
+  }
+  .svc th:last-child,
+  .svc td:last-child {
+    text-align: right;
+  }
+  .svc td:last-child .acts {
+    justify-content: flex-end;
   }
   .shares,
   .moved {
@@ -896,6 +906,9 @@ td.n {
 }
 
 .link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   border: 0;
   background: none;
   box-shadow: none;
@@ -1656,6 +1669,251 @@ dialog .foot {
   }
 }
 
+/* Numbers at the top of a page: what there is, at a glance */
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  margin-bottom: 18px;
+  overflow: hidden;
+}
+
+/* Every cell draws the line above and to the left of it, and the card cuts off those on its own edge. */
+.stats > div {
+  min-width: 0;
+  margin: -1px 0 0 -1px;
+  padding: 16px 22px 18px;
+  border: solid var(--line);
+  border-width: 1px 0 0 1px;
+}
+
+.stats dd {
+  margin-top: 4px;
+  font-size: 21px;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.stats [data-s] > dd:first-of-type {
+  color: var(--tone);
+}
+
+.stats dd.more,
+.stats dd small {
+  display: block;
+  margin-top: 4px;
+  font-size: 13px;
+  font-weight: 450;
+  line-height: 1.45;
+  letter-spacing: 0;
+  color: var(--ink2);
+}
+
+/* The pages inside one thing: a device, an account */
+.tabs {
+  display: flex;
+  gap: 2px;
+  margin: -4px 0 22px;
+  box-shadow: inset 0 -1px 0 var(--line);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.tabs a {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-bottom: 2px solid transparent;
+  color: var(--ink2);
+  font-size: 14px;
+  font-weight: 580;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.tabs a:hover {
+  color: var(--ink);
+}
+
+.tabs a[aria-current] {
+  color: var(--acc);
+  border-bottom-color: var(--acc);
+  font-weight: 650;
+}
+
+.shell-admin .tabs a[aria-current] {
+  color: var(--warn);
+  border-bottom-color: var(--warn);
+}
+
+.count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  background: var(--sunk);
+  color: var(--ink2);
+  font-size: 11.5px;
+  font-weight: 650;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+[aria-current] > .count,
+[aria-pressed='true'] > .count {
+  background: var(--card);
+  border-color: color-mix(in srgb, currentColor 32%, transparent);
+  color: inherit;
+}
+
+.filter-pill {
+  gap: 7px;
+}
+
+/* Buttons that sit in a row of a list */
+button.sm,
+.btn.sm {
+  min-height: 30px;
+  padding: 3px 11px;
+  border-radius: 7px;
+  font-size: 13px;
+  box-shadow: none;
+}
+
+.acts.tight {
+  gap: 6px;
+  flex-wrap: nowrap;
+}
+
+.title .meta {
+  margin-left: 10px;
+  font-size: 13.5px;
+}
+
+/* A box to type in, with a magnifier in it */
+.search {
+  position: relative;
+  display: block;
+  flex: 1 1 240px;
+  max-width: 380px;
+}
+
+.search svg {
+  position: absolute;
+  left: 11px;
+  top: 50%;
+  translate: 0 -50%;
+  width: 16px;
+  height: 16px;
+  color: var(--ink3);
+  pointer-events: none;
+}
+
+.search input {
+  width: 100%;
+  padding-left: 35px;
+}
+
+/* What wants a look */
+.attn {
+  margin-bottom: 18px;
+  overflow: hidden;
+  border-color: var(--warn-border);
+}
+
+.attn h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 22px;
+  background: var(--warnw);
+  color: var(--warn);
+  font-size: 14px;
+}
+
+.attn h2 svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
+.attn li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 14px;
+  flex-wrap: wrap;
+  padding: 10px 22px;
+  border-top: 1px solid var(--line);
+}
+
+.attn li a {
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.attn li a:hover {
+  color: var(--acc);
+}
+
+.attn > p {
+  padding: 10px 22px;
+  border-top: 1px solid var(--line);
+}
+
+.none-found {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.none-found > * {
+  margin-top: 0;
+}
+
+td .link {
+  white-space: normal;
+  text-align: left;
+}
+
+/* An address in one line: what does not fit is cut off, and the whole of it is one press away. */
+.addr {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.addr a {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+button.icon {
+  flex: none;
+  min-height: 28px;
+  width: 28px;
+  padding: 0;
+  border-radius: 7px;
+}
+
 @media (max-width: 960px) {
   .kpi-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1711,9 +1969,40 @@ dialog .foot {
   .plan {
     padding: 16px;
   }
-  .search-input {
+  .search-input,
+  .search {
     max-width: none;
     width: 100%;
+  }
+  .search {
+    flex-basis: 100%;
+  }
+  .stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .stats > div {
+    padding: 14px 16px;
+  }
+  .stats dd {
+    font-size: 18px;
+  }
+  .attn h2,
+  .attn li,
+  .attn > p {
+    padding-inline: 16px;
+  }
+  button.sm,
+  .btn.sm {
+    min-height: 36px;
+    padding-inline: 14px;
+  }
+  button.icon {
+    min-height: 36px;
+    width: 36px;
+  }
+  .title .meta {
+    display: block;
+    margin: 6px 0 0;
   }
   .dev > .top,
   .dev > .none,
@@ -1780,6 +2069,45 @@ dialog .foot {
   .link {
     min-height: 32px;
     justify-content: start;
+  }
+  /* A service on a phone is a small card: its name beside its state, who gets in beside the traffic, and the
+     address beside what can be done to it. */
+  .svc tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: 'name state' 'who traffic' 'address acts';
+    align-items: center;
+    gap: 10px 12px;
+  }
+  .svc tbody th {
+    grid-area: name;
+    margin: 0;
+  }
+  .svc td {
+    display: block;
+    margin: 0;
+    min-width: 0;
+  }
+  .svc td::before {
+    content: none;
+  }
+  .svc td:nth-child(2) {
+    grid-area: state;
+    justify-self: end;
+  }
+  .svc td:nth-child(3) {
+    grid-area: who;
+  }
+  .svc td:nth-child(4) {
+    grid-area: address;
+  }
+  .svc td:nth-child(5) {
+    grid-area: traffic;
+    text-align: right;
+  }
+  .svc td:nth-child(6) {
+    grid-area: acts;
+    justify-self: end;
   }
 }
 

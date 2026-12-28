@@ -82,7 +82,7 @@ export function Account() {
     >
       {() =>
         route.view === 'device' ? (
-          <DeviceView key={route.id} id={route.id} depth={depth} deepen={setDepth} />
+          <DeviceView key={route.id} id={route.id} tab={route.tab} depth={depth} deepen={setDepth} />
         ) : route.view === 'service' ? (
           <ServiceView key={route.id} id={route.id} />
         ) : route.view === 'keys' ? (

@@ -283,6 +283,41 @@ export interface AccountMessages {
   ordersColTime: string
   ordersPaidAt: (at: string) => string
   ordersPendingNote: string
+  // The list of devices: what there is at a glance, what needs a look, and what can be done from the row.
+  svcColActions: string
+  svcDeleteShort: string
+  svcResumeShort: string
+  svcPauseAria: (name: string) => string
+  svcResumeAria: (name: string) => string
+  svcDeleteAria: (name: string) => string
+  copyConnect: string
+  copyConnectAria: (name: string) => string
+  copyConnectToast: string
+  homeAddDevice: string
+  homeAddDeviceClose: string
+  statOnline: (n: string) => string
+  statDevicesSub: (all: string, max: string) => string
+  statReady: (n: string) => string
+  statServicesSub: (all: string) => string
+  statAttention: string
+  statAttentionNone: string
+  statAttentionNoneSub: string
+  statAttentionCount: (n: string) => string
+  statAttentionSub: string
+  attentionTitle: string
+  attentionMore: (n: string) => string
+  homeSearch: string
+  homeFilterAria: string
+  homeFilterAll: string
+  homeFilterOnline: string
+  homeFilterTrouble: string
+  homeNoMatch: string
+  homeClear: string
+  devTabsAria: string
+  devTabs: { overview: string; machine: string; events: string; settings: string }
+  settingsRenameTitle: string
+  settingsRenameDesc: string
+  sectionIdentity: string
 }
 
 export const ACCOUNT_MESSAGES: Record<Locale, AccountMessages> = {
@@ -607,6 +642,40 @@ export const ACCOUNT_MESSAGES: Record<Locale, AccountMessages> = {
     ordersColTime: '下单时间',
     ordersPaidAt: (at) => `${at} 付款`,
     ordersPendingNote: '没有付款的订单不用管，想买的话重新买一次。已经付了款的，支付平台确认后会变成“已付款”。',
+    svcColActions: '操作',
+    svcDeleteShort: '删除',
+    svcResumeShort: '恢复',
+    svcPauseAria: (name) => `暂停服务 ${name}`,
+    svcResumeAria: (name) => `恢复服务 ${name}`,
+    svcDeleteAria: (name) => `删除服务 ${name}`,
+    copyConnect: '复制连接命令',
+    copyConnectAria: (name) => `复制连接 ${name} 的命令`,
+    copyConnectToast: '连接命令已复制，在你的另一台设备上运行',
+    homeAddDevice: '添加设备',
+    homeAddDeviceClose: '收起',
+    statOnline: (n) => `${n} 台在线`,
+    statDevicesSub: (all, max) => `共 ${all} 台，最多 ${max} 台`,
+    statReady: (n) => `${n} 个可以访问`,
+    statServicesSub: (all) => `共 ${all} 个`,
+    statAttention: '需要注意',
+    statAttentionNone: '没有',
+    statAttentionNoneSub: '设备和服务都正常',
+    statAttentionCount: (n) => `${n} 项`,
+    statAttentionSub: '列在下面',
+    attentionTitle: '需要注意',
+    attentionMore: (n) => `还有 ${n} 项，用“有问题”筛选查看`,
+    homeSearch: '搜设备或服务的名字',
+    homeFilterAria: '筛选设备',
+    homeFilterAll: '全部',
+    homeFilterOnline: '在线',
+    homeFilterTrouble: '有问题',
+    homeNoMatch: '没有符合的设备或服务。',
+    homeClear: '清除筛选',
+    devTabsAria: '这台设备的各页',
+    devTabs: { overview: '概览', machine: '这台电脑', events: '记录', settings: '设置' },
+    settingsRenameTitle: '改名',
+    settingsRenameDesc: '命令里用名字指代这台设备，改名后写在脚本里的旧名字会失效。',
+    sectionIdentity: '登记与连接',
   },
   en: {
     tabDevices: 'Devices & Services',
@@ -938,5 +1007,39 @@ export const ACCOUNT_MESSAGES: Record<Locale, AccountMessages> = {
     ordersColTime: 'Ordered',
     ordersPaidAt: (at) => `Paid ${at}`,
     ordersPendingNote: 'You can ignore orders you did not pay for, and simply buy again. Orders you did pay for change to “Paid” once the payment is confirmed.',
+    svcColActions: 'Actions',
+    svcDeleteShort: 'Delete',
+    svcResumeShort: 'Resume',
+    svcPauseAria: (name) => `Pause service ${name}`,
+    svcResumeAria: (name) => `Resume service ${name}`,
+    svcDeleteAria: (name) => `Delete service ${name}`,
+    copyConnect: 'Copy connect command',
+    copyConnectAria: (name) => `Copy the command that connects to ${name}`,
+    copyConnectToast: 'Command copied. Run it on another device of yours',
+    homeAddDevice: 'Add device',
+    homeAddDeviceClose: 'Close',
+    statOnline: (n) => `${n} online`,
+    statDevicesSub: (all, max) => `${all} in all, up to ${max}`,
+    statReady: (n) => `${n} reachable`,
+    statServicesSub: (all) => `${all} in all`,
+    statAttention: 'Needs attention',
+    statAttentionNone: 'Nothing',
+    statAttentionNoneSub: 'Devices and services are fine',
+    statAttentionCount: (n) => `${n} ${n === '1' ? 'item' : 'items'}`,
+    statAttentionSub: 'Listed below',
+    attentionTitle: 'Needs attention',
+    attentionMore: (n) => `${n} more: filter by “With problems” to see them`,
+    homeSearch: 'Search devices or services by name',
+    homeFilterAria: 'Filter devices',
+    homeFilterAll: 'All',
+    homeFilterOnline: 'Online',
+    homeFilterTrouble: 'With problems',
+    homeNoMatch: 'No device or service matches.',
+    homeClear: 'Clear filter',
+    devTabsAria: 'Pages of this device',
+    devTabs: { overview: 'Overview', machine: 'This computer', events: 'History', settings: 'Settings' },
+    settingsRenameTitle: 'Rename',
+    settingsRenameDesc: 'Commands refer to the device by name. Scripts that use the old name stop working after a rename.',
+    sectionIdentity: 'Enrolment and connection',
   },
 }

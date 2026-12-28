@@ -65,6 +65,29 @@ export const Title = ({ sub, acts, children }: { sub?: ReactNode; acts?: ReactNo
   </div>
 )
 
+/** The pages of one thing, each with an address of its own. */
+export const Tabs = ({ label, items }: { label: string; items: { href: string; text: string; current: boolean; count?: number }[] }) => (
+  <nav className="tabs" aria-label={label}>
+    {items.map((i) => (
+      <a key={i.href} href={i.href} aria-current={i.current ? 'page' : undefined}>
+        {i.text}
+        {i.count !== undefined && <span className="count">{i.count}</span>}
+      </a>
+    ))}
+  </nav>
+)
+
+/** A row of figures: what there is, at a glance. */
+export const Stats = ({ children }: { children: ReactNode }) => <dl className="card stats">{children}</dl>
+
+export const Stat = ({ k, more, tone, children }: { k: string; more?: ReactNode; tone?: Tone; children: ReactNode }) => (
+  <div data-s={tone}>
+    <dt>{k}</dt>
+    <dd>{children}</dd>
+    {more && <dd className="more">{more}</dd>}
+  </div>
+)
+
 export const Fact = ({ k, more, tone, children }: { k: string; more?: ReactNode; tone?: Tone; children: ReactNode }) => (
   <div>
     <dt>{k}</dt>
