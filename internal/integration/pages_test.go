@@ -31,6 +31,7 @@ func stagePages() fstest.MapFS {
 	}
 	return fstest.MapFS{
 		"index.html":                   page("首页"),
+		"guide.html":                   page("使用方法"),
 		"app.html":                     page("控制台"),
 		"link.html":                    page("批准设备登录"),
 		"admin.html":                   page("中继管理"),

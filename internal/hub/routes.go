@@ -16,6 +16,7 @@ import (
 func (h *Hub) handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", h.document("/"))
+	mux.HandleFunc("GET /guide", h.document("/guide"))
 	mux.HandleFunc("GET /app", h.document("/app"))
 	mux.HandleFunc("GET /link", h.document("/link"))
 	mux.HandleFunc("GET /admin", h.adminDocument("/admin"))

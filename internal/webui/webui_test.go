@@ -225,7 +225,7 @@ func TestEmbeddedSite(t *testing.T) {
 	if s.Missing() == nil {
 		t.Fatal("没有“找不到这个页面”的页面")
 	}
-	for _, at := range []string{"/", "/app", "/link", "/admin"} {
+	for _, at := range []string{"/", "/guide", "/app", "/link", "/admin"} {
 		page := s.Find(at)
 		if page == nil || page.Policy == "" {
 			t.Fatalf("程序里没有页面 %s", at)

@@ -42,7 +42,7 @@ func TestHubServesPages(t *testing.T) {
 	r := hubStage(t, func(c *hub.Config) { c.Tunnel.Domain = "tunnel.example" })
 	policy := stagePolicy()
 
-	for at, title := range map[string]string{"/": "首页", "/app": "控制台", "/link?code=ABCD-EFGH": "批准设备登录"} {
+	for at, title := range map[string]string{"/": "首页", "/guide": "使用方法", "/app": "控制台", "/link?code=ABCD-EFGH": "批准设备登录"} {
 		res, body := r.raw("GET", at)
 		h := res.Header
 		if res.StatusCode != 200 || !strings.Contains(string(body), "<title>"+title+"</title>") {
@@ -169,7 +169,7 @@ func TestHubServesPages(t *testing.T) {
 
 	// A name under the tunnel domain is a service's. The hub's pages and their
 	// files are never served there, whatever path is asked for.
-	for _, at := range []string{"/", "/app", "/admin", "/_next/static/chunks/stage.js"} {
+	for _, at := range []string{"/", "/guide", "/app", "/admin", "/_next/static/chunks/stage.js"} {
 		res, body := r.raw("GET", at, "Host", "abc-12345678.tunnel.example", "Accept", "text/html")
 		if res.StatusCode == 200 || strings.Contains(string(body), "<title>") || bytes.Contains(body, []byte("whale stage")) || res.Header.Get("Content-Security-Policy") == policy {
 			t.Fatalf("服务的域名上不应当出现门户的页面：%s 得到 %d", at, res.StatusCode)
@@ -185,7 +185,7 @@ func TestHubWithoutPages(t *testing.T) {
 	t.Cleanup(func() { hub.Pages = built })
 	r := hubStage(t, nil)
 
-	for _, at := range []string{"/", "/app", "/link"} {
+	for _, at := range []string{"/", "/guide", "/app", "/link"} {
 		res, body := r.raw("GET", at)
 		if res.StatusCode != 503 || !strings.Contains(string(body), "网页控制台暂不可用") || res.Header.Get("Content-Security-Policy") != hub.PlainPolicy ||
 			res.Header.Get("Cache-Control") != "no-store" || res.Header.Get("X-Frame-Options") != "DENY" {
