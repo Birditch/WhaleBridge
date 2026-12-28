@@ -6,13 +6,15 @@
 <style>
 :root{
   color-scheme:light dark;
-  --bg:light-dark(#eef4f8,#060b12);
-  --paper:light-dark(rgba(255,255,255,.72),rgba(13,22,33,.66));
-  --paper-solid:light-dark(#ffffff,#0e1824);
-  --sunk:light-dark(rgba(232,241,247,.62),rgba(10,18,28,.62));
-  --glass:light-dark(rgba(255,255,255,.74),rgba(10,18,28,.74));
-  --spec:light-dark(rgba(255,255,255,.88),rgba(255,255,255,.11));
-  --ripple:light-dark(rgba(7,100,120,.22),rgba(125,211,252,.28));
+  --bg:light-dark(#edf4fb,#040914);
+  --paper:light-dark(rgba(255,255,255,.62),rgba(255,255,255,.06));
+  --paper-solid:light-dark(#ffffff,#0c1728);
+  --sunk:light-dark(rgba(218,232,246,.56),rgba(6,13,25,.56));
+  --glass:light-dark(rgba(248,252,255,.64),rgba(10,20,36,.6));
+  --spec:light-dark(rgba(255,255,255,.96),rgba(255,255,255,.3));
+  --rim:light-dark(rgba(255,255,255,.86),rgba(255,255,255,.18));
+  --caustic:light-dark(rgba(6,116,140,.12),rgba(125,211,252,.19));
+  --ripple:light-dark(rgba(6,118,145,.26),rgba(165,232,255,.4));
   --ink:light-dark(#0c1a24,#edf4f8);
   --sub:light-dark(#445968,#9ab0c0);
   --line:light-dark(rgba(13,35,50,.11),rgba(148,198,224,.15));
@@ -46,9 +48,10 @@ body{
   margin:0;
   color:var(--ink);
   background:
-    radial-gradient(960px 560px at 8% -8%,light-dark(rgba(14,165,233,.16),rgba(56,189,248,.13)),transparent 60%),
-    radial-gradient(840px 520px at 94% 4%,light-dark(rgba(20,184,166,.13),rgba(45,212,191,.10)),transparent 58%),
-    radial-gradient(700px 440px at 50% 108%,light-dark(rgba(7,100,120,.09),rgba(14,165,233,.08)),transparent 62%),
+    radial-gradient(980px 580px at 10% -6%,light-dark(rgba(56,189,248,.26),rgba(37,99,235,.28)),transparent 62%),
+    radial-gradient(860px 520px at 92% 6%,light-dark(rgba(45,212,191,.22),rgba(6,182,212,.22)),transparent 60%),
+    radial-gradient(760px 480px at 72% 82%,light-dark(rgba(129,140,248,.16),rgba(99,102,241,.18)),transparent 62%),
+    radial-gradient(680px 440px at 18% 96%,light-dark(rgba(14,165,233,.14),rgba(20,184,166,.15)),transparent 64%),
     var(--bg);
   background-attachment:fixed;
   font:15px/1.6 -apple-system,BlinkMacSystemFont,"SF Pro Text","Inter","PingFang SC","Noto Sans SC","Microsoft YaHei",system-ui,sans-serif;
@@ -100,17 +103,17 @@ h2{font-size:17.5px;font-weight:700;letter-spacing:-.015em;margin:28px 0 12px}
 h3{font-size:16.5px;font-weight:680;overflow-wrap:anywhere}
 small,p,label{color:var(--sub);font-size:13.5px}
 
-/* Liquid Glass interactive buttons & links */
+/* Apple iOS 26 Liquid Glass Capsule Buttons */
 button,a.btn{
   position:relative;overflow:hidden;isolation:isolate;
   font:inherit;font-size:13.5px;font-weight:620;text-decoration:none;
   display:inline-flex;align-items:center;justify-content:center;gap:6px;
-  border-radius:11px;border:1px solid var(--edge);
+  border-radius:999px;border:1px solid var(--rim);
   color:var(--ink);background:var(--paper);
-  -webkit-backdrop-filter:blur(14px) saturate(160%);
-  backdrop-filter:blur(14px) saturate(160%);
-  padding:7px 14px;cursor:pointer;
-  box-shadow:var(--shadow-sm);
+  -webkit-backdrop-filter:blur(22px) saturate(210%);
+  backdrop-filter:blur(22px) saturate(210%);
+  padding:7px 16px;cursor:pointer;
+  box-shadow:inset 0 1.2px 0.6px var(--spec),inset 0 -1px 1px var(--caustic),0 4px 14px -4px var(--sh-1);
   transition:transform .26s var(--spring),border-color .18s ease,color .18s ease,background-color .18s ease,box-shadow .22s ease;
   -webkit-tap-highlight-color:transparent;
 }
@@ -157,14 +160,14 @@ input{
 }
 input:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accw)}
 
-/* Glass Cards */
+/* Optical Apple iOS 26 Liquid Glass Cards */
 article,section{
-  border:1px solid var(--line);border-radius:16px;background:var(--paper);
-  -webkit-backdrop-filter:blur(20px) saturate(170%);
-  backdrop-filter:blur(20px) saturate(170%);
-  padding:20px 22px;margin-top:14px;
-  box-shadow:var(--shadow-sm);
-  transition:border-color .2s ease,box-shadow .2s ease;
+  border:1px solid var(--rim);border-radius:22px;background:var(--paper);
+  -webkit-backdrop-filter:blur(28px) saturate(210%);
+  backdrop-filter:blur(28px) saturate(210%);
+  padding:22px 24px;margin-top:16px;
+  box-shadow:inset 0 1px 0.6px var(--spec),inset 0 -1px 1px var(--caustic),0 14px 36px -14px var(--sh-2);
+  transition:border-color .2s ease,box-shadow .2s ease,transform .22s var(--spring);
 }
 article:hover{border-color:var(--edge);box-shadow:0 12px 28px -12px var(--sh-2),inset 0 1px 0 var(--spec)}
 .hero-bar{margin-top:26px;display:flex;align-items:flex-end;justify-content:space-between;gap:14px;flex-wrap:wrap}

@@ -9,7 +9,7 @@ import { ACCOUNT_MESSAGES } from '@/i18n/account'
 import { useMessages } from '@/i18n/use-i18n'
 import { HubError, now } from '@/lib/api'
 import {
-  alone, channelOf, differing, limitName, limitValue, money, orderState, orderTitle, times, type Limit,
+  alone, channelOf, differing, limitName, limitValue, LIMITS, money, orderState, orderTitle, times, type Limit,
 } from '@/lib/billing'
 import { currentLocale } from '@/lib/browser'
 import { day, num, size, span, stamp, time } from '@/lib/format'
@@ -502,38 +502,69 @@ function untilWhen(plan: Held | null, locale: Locale): string {
   return m.haveUntil(day(plan.until), span(Math.max(0, (stamp(plan.until) - now()) / 1000), locale))
 }
 
-function PlanCard({ p, b }: { p: Plan; b: Billing }) {
+function FreePlanCard({ b, rows }: { b: Billing; rows: readonly Limit[] }) {
+  const { locale, t } = useMessages(ACCOUNT_MESSAGES)
+  const mine = !b.plan
+  return (
+    <li className="card plan plan-free" aria-current={mine ? 'true' : undefined}>
+      <div className="line">
+        <h3>{t.planFreeName}</h3>
+        <span className={mine ? 'tag' : 'pill'}>{mine ? t.planFreeCurrent : t.planFreeBadge}</span>
+      </div>
+      <p className="plan-note dim">{t.planFreeNote}</p>
+      <p className="price">
+        {t.planFreePrice}
+        <small>{' · ' + t.planFreeSub}</small>
+      </p>
+      <dl>
+        {rows.map((k) => (
+          <div key={k}>
+            <dt>{t.planSpec[k]}</dt>
+            <dd>{limitValue(k, b.base[k], locale)}</dd>
+          </div>
+        ))}
+      </dl>
+      {b.open && (
+        <div className="plan-foot">
+          <span className={mine ? 'plan-state active' : 'plan-state'}>{mine ? t.planFreeCurrent : t.planFreeSub}</span>
+        </div>
+      )}
+    </li>
+  )
+}
+
+function PlanCard({ p, b, rows }: { p: Plan; b: Billing; rows: readonly Limit[] }) {
   const { locale, t } = useMessages(ACCOUNT_MESSAGES)
   const mine = b.plan?.id === p.id
   const forGood = mine && !b.plan?.until
   const what = mine ? t.planRenewBtn : b.plan ? t.planSwitchBtn : t.planBuyBtn
-  const differs = differing(p.limits, b.base)
   return (
     <li className="card plan" aria-current={mine ? 'true' : undefined}>
       <div className="line">
         <h3>{p.name}</h3>
         <span className={mine ? 'tag' : 'pill acc'}>{mine ? t.planYours : t.shopMonthlyBadge}</span>
       </div>
-      {p.note && <p className="dim">{p.note}</p>}
+      <p className="plan-note dim">{p.note || '\u00A0'}</p>
       <p className="price">
         {money(p.price, locale)}
         <small>{t.planPerMonth}</small>
       </p>
       <dl>
-        {differs.map((k) => (
-          <div key={k}>
-            <dt>{limitName(k, locale)}</dt>
-            <dd>
-              {limitValue(k, p.limits[k], locale)}
-              <small>{t.planInstead(limitValue(k, b.base[k], locale))}</small>
-            </dd>
-          </div>
-        ))}
+        {rows.map((k) => {
+          const boosted = p.limits[k] !== b.base[k]
+          return (
+            <div key={k}>
+              <dt>{t.planSpec[k]}</dt>
+              <dd data-up={boosted ? 'true' : undefined}>{limitValue(k, p.limits[k], locale)}</dd>
+            </div>
+          )
+        })}
       </dl>
-      <p className="dim">{t.planRest}</p>
       {b.open &&
         (forGood ? (
-          <p className="dim">{t.planYoursForGood}</p>
+          <div className="plan-foot">
+            <span className="plan-state active">{t.planYoursForGood}</span>
+          </div>
         ) : (
           <button
             type="button"
@@ -555,8 +586,13 @@ function Buying({ b }: { b: Billing }) {
   const devOffers = b.deviceOffers ?? []
   const nothing = !b.plans.length && !devOffers.length && !b.offers.length
 
+  // Show rate row only when base or at least one plan sets a rate cap, keeping every card cleanly aligned.
+  const showRate = b.base.rate > 0 || b.plans.some((p) => p.limits.rate > 0)
+  const planRows: readonly Limit[] = showRate ? LIMITS : LIMITS.filter((k) => k !== 'rate')
+  const planColsClass = b.plans.length + 1 === 4 ? 'plans plans-4' : b.plans.length + 1 === 3 ? 'plans plans-3' : 'plans'
+
   const categories: { id: ShopCategory; label: string; sub: string; badge: string; count: number }[] = [
-    ...(b.plans.length ? [{ id: 'plans' as const, label: t.shopTabPlans, sub: t.shopTabPlansSub, badge: t.shopMonthlyBadge, count: b.plans.length }] : []),
+    ...(b.plans.length ? [{ id: 'plans' as const, label: t.shopTabPlans, sub: t.shopTabPlansSub, badge: t.shopMonthlyBadge, count: b.plans.length + 1 }] : []),
     ...(devOffers.length ? [{ id: 'devices' as const, label: t.shopTabDevices, sub: t.shopTabDevicesSub, badge: t.shopYearlyBadge, count: devOffers.length }] : []),
     ...(b.offers.length ? [{ id: 'packs' as const, label: t.shopTabPacks, sub: t.shopTabPacksSub, badge: t.shopAnnualValidBadge(b.offers[0]?.days ?? 365), count: b.offers.length }] : []),
   ]
@@ -566,7 +602,7 @@ function Buying({ b }: { b: Billing }) {
   return (
     <>
       {(!b.open || nothing) && (
-        <p className="note">{b.open ? t.buyNothing : nothing ? t.offerClosedEmpty : t.offerClosed}</p>
+        <p className="note shop-notice">{b.open ? t.buyNothing : nothing ? t.offerClosedEmpty : t.offerClosed}</p>
       )}
       {!nothing && (
         <section className="sect">
@@ -592,37 +628,38 @@ function Buying({ b }: { b: Billing }) {
           )}
 
           {activeCat === 'plans' && b.plans.length > 0 && (
-            <div>
+            <div className="shop-panel">
               <h2>{b.open ? t.buyHeading : t.offerHeading}</h2>
               {b.open && <p className="dim lead">{t.buyIntro}</p>}
-              <ul className="plans">
+              <ul className={planColsClass}>
+                <FreePlanCard b={b} rows={planRows} />
                 {b.plans.map((p) => (
-                  <PlanCard key={p.id} p={p} b={b} />
+                  <PlanCard key={p.id} p={p} b={b} rows={planRows} />
                 ))}
               </ul>
             </div>
           )}
 
           {activeCat === 'devices' && devOffers.length > 0 && (
-            <div>
+            <div className="shop-panel">
               <h2>{t.devOffersHeading}</h2>
               <p className="dim lead">{t.devOffersIntro}</p>
-              <ul className="plans">
+              <ul className={devOffers.length === 3 ? 'plans plans-3' : 'plans'}>
                 {devOffers.map((o) => (
                   <li key={o.id} className="card plan">
                     <div className="line">
                       <h3>{o.name}</h3>
                       <span className="pill acc">{t.shopYearlyBadge}</span>
                     </div>
-                    {o.note && <p className="dim">{o.note}</p>}
+                    <p className="plan-note dim">{o.note || '\u00A0'}</p>
                     <p className="price">
                       {money(o.price, locale)}
                       <small>{t.devPerYear}</small>
                     </p>
                     <dl>
                       <div>
-                        <dt>{limitName('devices', locale)}</dt>
-                        <dd>{t.devSlotsUnit(num(o.count, locale))}</dd>
+                        <dt>{t.planSpec.devices}</dt>
+                        <dd data-up="true">{t.devSlotsUnit(num(o.count, locale))}</dd>
                       </div>
                       <div>
                         <dt>{t.dlgBuyYears}</dt>
@@ -646,27 +683,27 @@ function Buying({ b }: { b: Billing }) {
           )}
 
           {activeCat === 'packs' && b.offers.length > 0 && (
-            <div>
+            <div className="shop-panel">
               <h2>{t.packsHeading}</h2>
               <p className="dim lead">{t.packsIntro}</p>
               {!b.limits.quota && <p className="note">{t.packUseless}</p>}
-              <ul className="plans">
+              <ul className={b.offers.length === 3 ? 'plans plans-3' : 'plans'}>
                 {b.offers.map((o) => (
                   <li key={o.id} className="card plan">
                     <div className="line">
                       <h3>{o.name}</h3>
                       <span className="pill ok">{t.shopAnnualValidBadge(o.days)}</span>
                     </div>
-                    {o.note && <p className="dim">{o.note}</p>}
+                    <p className="plan-note dim">{o.note || '\u00A0'}</p>
                     <p className="price">{money(o.price, locale)}</p>
                     <dl>
                       <div>
                         <dt>{t.packQuotaLabel}</dt>
-                        <dd>{size(o.bytes)}</dd>
+                        <dd data-up="true">{size(o.bytes)}</dd>
                       </div>
                       <div>
                         <dt>{t.keysColExpiry}</dt>
-                        <dd>{t.packBody(size(o.bytes), o.days)}</dd>
+                        <dd>{t.shopAnnualValidBadge(o.days)}</dd>
                       </div>
                     </dl>
                     {b.open && (

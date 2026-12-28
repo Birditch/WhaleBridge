@@ -1,4 +1,5 @@
 // Personal console (/app) i18n strings. Loaded exclusively by /app.
+import type { Limit } from '@/lib/billing'
 import type { Locale } from '@/lib/locale'
 
 export interface AccountMessages {
@@ -234,6 +235,13 @@ export interface AccountMessages {
   offerClosed: string
   offerClosedEmpty: string
   planPerMonth: string
+  planFreeName: string
+  planFreeNote: string
+  planFreePrice: string
+  planFreeSub: string
+  planFreeBadge: string
+  planFreeCurrent: string
+  planSpec: Record<Limit, string>
   planInstead: (value: string) => string
   planRest: string
   planYours: string
@@ -649,10 +657,24 @@ export const ACCOUNT_MESSAGES: Record<Locale, AccountMessages> = {
     offerClosed: '这里不能在网上买套餐和流量包。想要的话，请联系管理这个门户的人给你开通。',
     offerClosedEmpty: '这里不能在网上买套餐和流量包。需要更多额度的话，请联系管理这个门户的人。',
     planPerMonth: ' / 月',
+    planFreeName: 'Free',
+    planFreeNote: '默认自带的基础额度，注册即可使用',
+    planFreePrice: '免费',
+    planFreeSub: '默认包含',
+    planFreeBadge: '基础版',
+    planFreeCurrent: '当前方案',
+    planSpec: {
+      devices: '设备数',
+      services: '每设备服务',
+      keys: 'API 密钥',
+      streams: '单服务并发',
+      quota: '每月流量',
+      rate: '单流速率',
+    },
     planInstead: (value) => `没有套餐时：${value}`,
     planRest: '其他的和没有套餐时一样。',
-    planYours: '你现在的套餐',
-    planYoursForGood: '你长期拥有这个套餐，不用再买。',
+    planYours: '当前方案',
+    planYoursForGood: '长期拥有此套餐，无需续费。',
     planBuyBtn: '购买',
     planRenewBtn: '续费',
     planSwitchBtn: '换成这个套餐',
@@ -1067,10 +1089,24 @@ export const ACCOUNT_MESSAGES: Record<Locale, AccountMessages> = {
     offerClosed: 'Plans and traffic packs cannot be bought online here. To get one, ask whoever runs this hub.',
     offerClosedEmpty: 'Plans and traffic packs cannot be bought online here. If you need more, ask whoever runs this hub.',
     planPerMonth: ' / month',
+    planFreeName: 'Free',
+    planFreeNote: 'Included by default for every account, ready to use',
+    planFreePrice: 'Free',
+    planFreeSub: 'Included',
+    planFreeBadge: 'Default',
+    planFreeCurrent: 'Current plan',
+    planSpec: {
+      devices: 'Devices',
+      services: 'Services / device',
+      keys: 'API keys',
+      streams: 'Streams / service',
+      quota: 'Monthly traffic',
+      rate: 'Speed / stream',
+    },
     planInstead: (value) => `Without a plan: ${value}`,
     planRest: 'Everything else is the same as without a plan.',
-    planYours: 'Your plan',
-    planYoursForGood: 'You have this plan with no end date, so there is nothing to buy.',
+    planYours: 'Current plan',
+    planYoursForGood: 'Active with no end date, no renewal needed.',
     planBuyBtn: 'Buy',
     planRenewBtn: 'Renew',
     planSwitchBtn: 'Switch to this plan',

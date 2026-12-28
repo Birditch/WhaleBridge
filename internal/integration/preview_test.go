@@ -179,7 +179,7 @@ func TestPreview(t *testing.T) {
 		c.Billing.Plans = []hub.Plan{
 			{ID: "plus", Name: "进阶版", Note: "适合个人多设备与日常远程开发", Price: "19.90", Limits: hub.Grant{Devices: count(12), Services: count(16), Streams: count(64), Quota: gib(100)}},
 			{ID: "pro", Name: "专业版", Note: "高并发团队与重度流量场景，含更高连接并发", Price: "49.90", Limits: hub.Grant{Devices: count(30), Services: count(32), Keys: count(30), Streams: count(256), Quota: gib(500)}},
-			{ID: "studio", Name: "旗舰不限流量", Note: "不限制每月转发流量，适合自建集群与多端协作", Price: "99.00", Limits: hub.Grant{Devices: count(60), Services: count(64), Keys: count(50), Streams: count(512), Quota: gib(0)}},
+			{ID: "studio", Name: "旗舰版", Note: "不限制每月转发流量，适合自建集群与多端协作", Price: "99.00", Limits: hub.Grant{Devices: count(60), Services: count(64), Keys: count(50), Streams: count(512), Quota: gib(0)}},
 		}
 		c.Billing.Devices = []hub.DeviceOffer{
 			{ID: "dev-1", Name: "+1 台设备额度", Note: "按年叠加在现有设备上限之上，到期不删已有设备", Price: "12.00", Count: 1, Days: 365},

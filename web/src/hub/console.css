@@ -147,8 +147,8 @@ main:focus {
   gap: 10px;
   color: var(--ink2);
   text-decoration: none;
-  padding: 8px 12px;
-  border-radius: 11px;
+  padding: 9px 14px;
+  border-radius: var(--r-pill);
   border: 1px solid transparent;
   font-size: 13.5px;
   font-weight: 560;
@@ -167,16 +167,21 @@ main:focus {
 .side-help a:hover {
   color: var(--acc);
   background: var(--glass-btn);
-  border-color: var(--line);
-  box-shadow: inset 0 1px 0 var(--glass-hi);
+  border-color: var(--glass-rim-soft);
+  box-shadow: inset 0 1px 0.5px var(--glass-hi);
 }
 
 #nav a[aria-current] {
   color: var(--acc);
-  background: linear-gradient(180deg, color-mix(in srgb, var(--accw) 140%, var(--card-solid)), var(--accw));
+  background:
+    linear-gradient(155deg, color-mix(in srgb, var(--glass-hi) 30%, transparent) 0%, transparent 48%),
+    color-mix(in srgb, var(--accw) 85%, var(--card));
   font-weight: 660;
-  border-color: var(--acc-border);
-  box-shadow: inset 0 1px 0 var(--glass-hi), 0 4px 14px -6px color-mix(in srgb, var(--acc) 38%, transparent);
+  border-color: var(--glass-rim);
+  box-shadow:
+    inset 0 1.2px 0.6px var(--glass-hi),
+    inset 0 -1px 0.8px var(--glass-caustic),
+    0 6px 18px -6px color-mix(in srgb, var(--acc) 45%, transparent);
 }
 
 #nav a[aria-current] svg {
@@ -422,11 +427,11 @@ a.me-chip:hover {
     padding: 18px 14px 14px;
     overflow-y: auto;
     border-bottom: 0;
-    border-right: 1px solid var(--line);
-    background: var(--glass);
-    -webkit-backdrop-filter: blur(22px) saturate(180%);
-    backdrop-filter: blur(22px) saturate(180%);
-    box-shadow: inset -1px 0 0 var(--inset-hi);
+    border-right: 1px solid var(--glass-rim-soft);
+    background: linear-gradient(180deg, color-mix(in srgb, var(--glass-hi) 12%, var(--glass)), var(--glass));
+    -webkit-backdrop-filter: blur(30px) saturate(210%);
+    backdrop-filter: blur(30px) saturate(210%);
+    box-shadow: inset -1px 0 0 var(--glass-rim-soft), 6px 0 28px -16px var(--sh-2);
   }
   .side > .brand {
     flex: none;
@@ -463,8 +468,8 @@ a.me-chip:hover {
     min-height: 100vh;
   }
   main.wrap {
-    max-width: 1240px;
-    padding-inline: 34px;
+    max-width: 1280px;
+    padding-inline: 36px;
   }
   #nav {
     order: 0;
@@ -1268,7 +1273,7 @@ td.n {
 }
 
 .sect {
-  margin-top: 30px;
+  margin-top: 34px;
 }
 
 .sect-head {
@@ -1277,16 +1282,16 @@ td.n {
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
-  margin-bottom: 12px;
+  margin-bottom: 16px;
 }
 
 .sect > h2 {
-  margin-bottom: 12px;
-  font-size: 17px;
+  margin-bottom: 16px;
+  font-size: 18px;
 }
 
 .sect-head h2 {
-  font-size: 17px;
+  font-size: 18px;
 }
 
 .pad {
@@ -1384,27 +1389,39 @@ td.n {
    ========================================================================= */
 .lead {
   max-width: 62em;
-  margin-bottom: 12px;
+  margin-bottom: 16px;
 }
 
-.sect > .note {
-  margin-bottom: 12px;
+.sect > .note,
+.shop-panel > .note {
+  margin-bottom: 16px;
+}
+
+.shop-notice {
+  margin-top: 24px;
 }
 
 .card + .lead {
-  margin-top: 14px;
+  margin-top: 16px;
 }
 
 .sect + .note {
-  margin-top: 18px;
+  margin-top: 22px;
 }
 
-/* 3-Category Liquid Glass Shop Tabs */
+/* 3-Category Apple iOS 26 Liquid Glass Segmented Tray */
 .shop-tabs {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-  margin-bottom: 18px;
+  gap: 8px;
+  padding: 6px;
+  border-radius: 24px;
+  background: var(--sunk);
+  -webkit-backdrop-filter: blur(24px) saturate(200%);
+  backdrop-filter: blur(24px) saturate(200%);
+  border: 1px solid var(--glass-rim-soft);
+  box-shadow: inset 0 1px 3px var(--sh-1), inset 0 -1px 0 var(--glass-rim-soft);
+  margin-bottom: 30px;
 }
 
 .shop-tab {
@@ -1412,11 +1429,27 @@ td.n {
   flex-direction: column;
   align-items: flex-start;
   text-align: left;
-  gap: 4px;
+  gap: 5px;
   padding: 15px 18px;
   min-height: 78px;
-  border-radius: var(--r-md);
+  border-radius: 18px;
+  border-color: transparent;
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
   white-space: normal;
+}
+
+.shop-tab::before {
+  opacity: 0;
+}
+
+.shop-tab:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--glass-btn) 75%, transparent);
+  border-color: var(--glass-rim-soft);
+  transform: none;
+  box-shadow: inset 0 1px 0 var(--glass-hi);
 }
 
 .shop-tab-top {
@@ -1436,49 +1469,115 @@ td.n {
 .shop-tab small {
   font-size: 12.5px;
   font-weight: 480;
-  line-height: 1.45;
+  line-height: 1.48;
 }
 
 .shop-tab[aria-selected='true'] {
-  border-color: var(--acc);
-  background: linear-gradient(155deg, color-mix(in srgb, var(--accw) 145%, var(--card-solid)), var(--card));
+  border-color: var(--glass-rim);
+  background:
+    linear-gradient(155deg, color-mix(in srgb, var(--glass-hi) 32%, transparent) 0%, transparent 45%),
+    color-mix(in srgb, var(--accw) 75%, var(--card));
+  -webkit-backdrop-filter: blur(24px) saturate(210%);
+  backdrop-filter: blur(24px) saturate(210%);
   box-shadow:
-    inset 0 1px 0 var(--glass-hi),
-    0 10px 26px -10px color-mix(in srgb, var(--acc) 48%, transparent);
+    inset 0 1.2px 0.6px var(--glass-hi),
+    inset 0 -1px 1px var(--glass-caustic),
+    0 10px 26px -10px color-mix(in srgb, var(--acc) 45%, var(--sh-2));
+}
+
+.shop-tab[aria-selected='true']::before {
+  opacity: 0.45;
 }
 
 .shop-tab[aria-selected='true'] b {
   color: var(--acc);
 }
 
+.shop-panel > h2 {
+  font-size: 20px;
+  font-weight: 720;
+  letter-spacing: -0.02em;
+  margin-bottom: 18px;
+}
+
+.shop-panel > .lead {
+  margin-top: -8px;
+  margin-bottom: 22px;
+}
+
 .plans {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 275px), 1fr));
-  gap: 16px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+  gap: 18px;
+  align-items: stretch;
+}
+
+.plans-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.plans-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+@media (max-width: 1180px) {
+  .plans-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 900px) {
+  .plans-3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .plans-4,
+  .plans-3 {
+    grid-template-columns: 1fr;
+  }
 }
 
 .plan {
   display: flex;
   flex-direction: column;
-  gap: 13px;
-  padding: 22px;
-  transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1), border-color 0.18s ease, box-shadow 0.2s ease;
+  gap: 14px;
+  padding: 24px 22px;
+  border-radius: 24px;
+  transition: transform 0.26s cubic-bezier(0.32, 1.56, 0.64, 1), border-color 0.2s ease, box-shadow 0.24s ease;
 }
 
 .plan:hover {
-  transform: translateY(-2px);
+  transform: translateY(-3px);
   border-color: var(--acc-border);
-  box-shadow: var(--shadow-md), inset 0 1px 0 var(--glass-hi);
+  box-shadow:
+    inset 0 1.2px 0.6px var(--glass-hi),
+    inset 0 -1px 1px var(--glass-caustic),
+    0 20px 44px -14px var(--sh-2);
 }
 
 .plan[aria-current] {
-  border-color: var(--acc);
-  background: linear-gradient(165deg, color-mix(in srgb, var(--accw) 130%, var(--card-solid)), var(--card) 58%);
-  box-shadow: inset 0 1px 0 var(--glass-hi), 0 12px 30px -12px color-mix(in srgb, var(--acc) 40%, transparent);
+  border-color: var(--acc-border);
+  background:
+    linear-gradient(155deg, color-mix(in srgb, var(--glass-hi) 28%, transparent) 0%, transparent 45%),
+    color-mix(in srgb, var(--accw) 70%, var(--card));
+  box-shadow:
+    inset 0 1.2px 0.6px var(--glass-hi),
+    inset 0 -1px 1px var(--glass-caustic),
+    0 16px 38px -12px color-mix(in srgb, var(--acc) 42%, var(--sh-2));
 }
 
 .plan h3 {
   font-size: 18px;
+  font-weight: 720;
+  letter-spacing: -0.015em;
+}
+
+.plan-note {
+  min-height: 2.95em;
+  line-height: 1.5;
+  font-size: 13px;
 }
 
 .plan .line > :first-child {
@@ -1486,16 +1585,17 @@ td.n {
 }
 
 .price {
-  font-size: 26px;
-  font-weight: 760;
-  letter-spacing: -0.028em;
+  font-size: 27px;
+  font-weight: 780;
+  letter-spacing: -0.03em;
   font-variant-numeric: tabular-nums;
   color: var(--ink);
+  white-space: nowrap;
 }
 
 .price small {
   font-size: 13px;
-  font-weight: 500;
+  font-weight: 520;
   letter-spacing: 0;
   color: var(--ink2);
 }
@@ -1508,27 +1608,36 @@ td.n {
 
 .plan dl {
   display: grid;
-  gap: 10px;
-  padding-top: 12px;
+  gap: 12px;
+  padding-top: 16px;
   border-top: 1px solid var(--line);
 }
 
 .plan dl > div {
   display: flex;
   justify-content: space-between;
-  align-items: baseline;
-  gap: 14px;
+  align-items: center;
+  gap: 10px;
 }
 
 .plan dt {
-  flex: 1 0 40%;
+  flex: 0 1 auto;
+  font-size: 13px;
+  color: var(--ink2);
+  white-space: nowrap;
 }
 
 .plan dd {
   text-align: right;
   font-weight: 660;
-  font-size: 15px;
+  font-size: 14px;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.plan dd[data-up='true'] {
+  color: var(--acc-strong);
+  font-weight: 730;
 }
 
 .plan dd small {
@@ -1539,7 +1648,32 @@ td.n {
 .plan > button {
   margin-top: auto;
   width: 100%;
-  min-height: 42px;
+  min-height: 44px;
+}
+
+.plan-foot {
+  margin-top: auto;
+  padding-top: 4px;
+}
+
+.plan-state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--line);
+  background: var(--sunk);
+  color: var(--ink2);
+  font-size: 13px;
+  font-weight: 620;
+}
+
+.plan-state.active {
+  border-color: var(--ok-border);
+  background: var(--okw);
+  color: var(--ok);
 }
 
 /* Tactile Checkout Presets & Channel Selector inside Payment Dialog */
@@ -2061,24 +2195,35 @@ summary {
   flex: 1 1 300px;
 }
 
-/* Liquid Glass Modal Dialogs & Toast */
+/* Apple iOS 26 Optical Liquid Glass Modal Dialogs & Toast */
 dialog {
   width: min(540px, calc(100vw - 24px));
   max-height: calc(100vh - 24px);
-  padding: 24px 26px;
+  padding: 26px 28px;
   color: var(--ink);
-  background: var(--card);
-  -webkit-backdrop-filter: blur(26px) saturate(185%);
-  backdrop-filter: blur(26px) saturate(185%);
-  border: 1px solid var(--line2);
-  border-radius: var(--r-lg);
-  box-shadow: var(--shadow-lg), inset 0 1px 0 var(--glass-hi);
+  background:
+    linear-gradient(
+      155deg,
+      color-mix(in srgb, var(--glass-hi) 24%, transparent) 0%,
+      transparent 42%,
+      color-mix(in srgb, var(--glass-caustic) 32%, transparent) 100%
+    ),
+    var(--card);
+  -webkit-backdrop-filter: blur(32px) saturate(220%);
+  backdrop-filter: blur(32px) saturate(220%);
+  border: 1px solid var(--glass-rim);
+  border-radius: 28px;
+  box-shadow:
+    inset 0 1.2px 0.6px var(--glass-hi),
+    inset 1px 0 0.5px var(--glass-rim-soft),
+    inset 0 -1px 1px var(--glass-caustic),
+    var(--shadow-lg);
 }
 
 dialog::backdrop {
-  background: rgba(4, 10, 18, 0.56);
-  -webkit-backdrop-filter: blur(8px);
-  backdrop-filter: blur(8px);
+  background: rgba(4, 10, 20, 0.52);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
 }
 
 dialog h2 {
@@ -2410,12 +2555,12 @@ dialog .foot {
   color: inherit;
 }
 
-/* Compact Liquid Glass Row Action Buttons */
+/* Compact Apple iOS 26 Liquid Glass Capsule Row Buttons */
 button.sm,
 .btn.sm {
   min-height: 30px;
-  padding: 3px 11px;
-  border-radius: 8px;
+  padding: 3px 13px;
+  border-radius: var(--r-pill);
   font-size: 12.5px;
 }
 
