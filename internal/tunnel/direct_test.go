@@ -1283,6 +1283,31 @@ func TestEarlierChangeOfNetworkDoesNotSkipThePause(t *testing.T) {
 	}
 }
 
+// When this end gives a session up for a dead path, the other end sees the
+// session end and lets go of the connection through the relay. By the time
+// this end looks, both have happened, and which of the two it finds first is
+// chance. The reason is the path either way: the pause before the next
+// meeting and the count kept of the address both depend on it.
+func TestGivenUpSessionEndsForThePathWhicheverIsFoundFirst(t *testing.T) {
+	l := setupWith(t, 16, func(role string, c *Config) { c.Direct = "" })
+	access := l.route(l.access)
+	directly(t, access)
+	link := access.direct.Load()
+	link.s.GiveUp()
+	select {
+	case <-link.s.Done():
+	case <-time.After(5 * time.Second):
+		t.Fatal("放弃之后，直连迟迟没有结束")
+	}
+	gone := make(chan struct{})
+	close(gone)
+	for i := range 200 {
+		if why := link.keep(access.g, gone); why != endPath {
+			t.Fatalf("自己放弃的直连，结束的原因应当是路径断了；第 %d 次得到的是：%s", i+1, why)
+		}
+	}
+}
+
 func TestShunned(t *testing.T) {
 	var s shunned
 	a, b := netip.MustParseAddr("192.0.2.1"), netip.MustParseAddr("2001:db8::1")

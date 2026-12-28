@@ -514,6 +514,15 @@ func (l *directLink) keep(g *Engine, gone <-chan struct{}) linkEnd {
 	for {
 		select {
 		case <-gone:
+			// When this end gives the session up for a path that carries
+			// nothing, the other end sees the session end and lets go of the
+			// connection through the relay. Both have happened by the time
+			// this end looks, and which of the two it finds first is chance.
+			// The reason is the path: the pause before the next meeting and
+			// the count kept of the address depend on it.
+			if !said && l.s.Lost() {
+				return endPath
+			}
 			return endLease
 		case <-l.s.Done():
 			if said {
