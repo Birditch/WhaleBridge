@@ -38,6 +38,7 @@ type relayCheck struct {
 	Accepted  bool     `json:"accepted"`            // it took this computer's certificate
 	OK        bool     `json:"ok"`
 	Error     string   `json:"error,omitempty"`
+	Formerly  string   `json:"formerly,omitempty"` // the relay this computer still has written down: the hub has another one for it by now
 }
 
 func ms(d time.Duration) float64 {
@@ -46,7 +47,22 @@ func ms(d time.Duration) float64 {
 
 // measureRelay connects to the relay once the way a tunnel would, with this
 // computer's certificate, and says how far it got and how long each step took.
-func measureRelay(ctx context.Context, m *agent.Machine) (r relayCheck) {
+// When the relay this computer has written down cannot be reached and the hub
+// has another one for it by now, that one is measured: the old address says
+// nothing about the network any more.
+func measureRelay(ctx context.Context, m *agent.Machine) relayCheck {
+	r := reachRelay(ctx, m)
+	if r.OK {
+		return r
+	}
+	if there := m.Elsewhere(ctx); there != nil {
+		r = reachRelay(ctx, there)
+		r.Formerly = m.State.Relay
+	}
+	return r
+}
+
+func reachRelay(ctx context.Context, m *agent.Machine) (r relayCheck) {
 	r.Address = m.State.Relay
 	host, _, _ := net.SplitHostPort(r.Address)
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
@@ -106,6 +122,9 @@ func measureRelay(ctx context.Context, m *agent.Machine) (r relayCheck) {
 func (r relayCheck) print(w io.Writer) {
 	p := term.For(w)
 	_, _ = fmt.Fprintf(w, "%s %s\n", p.Bold("中继"), r.Address)
+	if r.Formerly != "" {
+		_, _ = fmt.Fprintf(w, "  %s  门户已经把这台电脑换到这里，本机记的还是 %s。后台服务会自己换过去，也可以运行 whale login 马上换\n", p.Warn("换地址"), r.Formerly)
+	}
 	if len(r.Resolved) > 0 {
 		_, _ = fmt.Fprintf(w, "  %s  %s\n", p.Dim("解析  "), strings.Join(r.Resolved, "、"))
 	}
@@ -153,6 +172,13 @@ func Resolved(ctx context.Context, m *agent.Machine, ref string) (*agent.Service
 	}
 	if !tunnel.ValidID.MatchString(s.Route) {
 		return nil, errors.New("门户的回答格式不对，请确认两边版本一致")
+	}
+	if s.Server != "" && s.Server != m.State.Relay {
+		// Before the service is taken for one on a relay of its own: it may be
+		// this computer that has not heard of the relay's new address.
+		if v, e := m.Status(ctx); e == nil {
+			_, _ = m.Handed(v)
+		}
 	}
 	if s.Server != "" && s.Server != m.State.Relay {
 		return nil, fmt.Errorf("服务 %s 在另一台中继上（%s），这个版本还不能跨中继连接", s.Name, s.Server)

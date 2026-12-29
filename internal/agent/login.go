@@ -370,6 +370,17 @@ func Login(ctx context.Context, o LoginOptions) (*Standing, error) {
 		if name = m.State.Device.Name; e == nil && v.Device.Name != "" {
 			name = v.Device.Name
 		}
+		if e == nil {
+			// The service goes to the new relay by itself. Somebody who runs this
+			// command because the computer cannot be reached does not wait for it.
+			was := m.State.Relay
+			switch moved, bad := m.Handed(v); {
+			case bad != nil:
+				return nil, bad
+			case moved:
+				say("中继换了地址：%s（原来是 %s）。登记和服务都不变，后台服务几秒内自己换过去。", platform.Plain(v.Relay), platform.Plain(was))
+			}
+		}
 		switch {
 		case Forgotten(e) && again(ctx, m):
 			say(paint.Lead(term.Warn, "这台电脑的登记已经失效（在控制台里被移除），重新登录。它原来接出的服务随设备一起移除了，需要的话登录后重新添加。"))

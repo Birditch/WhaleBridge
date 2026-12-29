@@ -55,7 +55,7 @@ type directCheck struct {
 // reflectWait is how long the relay is given to answer on UDP.
 const reflectWait = 1500 * time.Millisecond
 
-func measureDirect(ctx context.Context, m *agent.Machine) *directCheck {
+func measureDirect(ctx context.Context, m *agent.Machine, relay string) *directCheck {
 	d := &directCheck{Off: m.State.Direct == "off"}
 	if d.Off {
 		return d
@@ -66,7 +66,7 @@ func measureDirect(ctx context.Context, m *agent.Machine) *directCheck {
 	}
 	defer ep.Close()
 	own := interfaceAddrs()
-	for _, at := range ep.Reflexive(ctx, m.State.Relay, reflectWait) {
+	for _, at := range ep.Reflexive(ctx, relay, reflectWait) {
 		d.OK = true
 		d.Seen = append(d.Seen, at.String())
 		d.Same = d.Same || at.Addr().IsLoopback()
@@ -165,7 +165,7 @@ func cmdNetcheck(ctx context.Context, args []string) error {
 		check := measureRelay(ctx, m)
 		r.Relay = &check
 		if check.OK {
-			r.Direct = measureDirect(ctx, m)
+			r.Direct = measureDirect(ctx, m, check.Address)
 		}
 	}
 	if *asJSON {
