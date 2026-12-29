@@ -93,7 +93,7 @@ services:
 
 ### What the background service reconciles
 
-The background service normally asks the hub every 15 minutes (every 1 minute when a service is paused or not connected, every 5 minutes once it has been offline for 1 minute, and immediately when a local setting changes). The hub is authoritative for: whether a service still exists, its name, its protocol, whether it is paused or out of quota, the account name, the device name, `pool` and the relay address. This machine is authoritative for: targets, templates, numbers of connections, `allow_lan`, and the update and sleep settings.
+The background service normally asks the hub every 15 minutes (every 1 minute when a service is paused or not connected, once the relay has been out of reach for 10 to 20 seconds, then every minute for the first 5 minutes and every 5 minutes after that; and immediately when a local setting changes). The hub is authoritative for: whether a service still exists, its name, its protocol, whether it is paused or out of quota, the account name, the device name, `pool` and the relay address. This machine is authoritative for: targets, templates, numbers of connections, `allow_lan`, and the update and sleep settings.
 
 **A service that does not exist on the hub is deleted from this machine's `whale.yaml`, together with its target.** Operators must pay particular attention to this when restoring the database from an old backup; see [operations.md (in Chinese)](../operations.md#恢复).
 
@@ -394,7 +394,7 @@ The hub looks at the files every 3 seconds.
 | `url`, `listen`, `database`, `database.secret` | Requires a restart. Until then the error `hub.yaml 的 url、listen 或 database 变化，请重新启动` (url, listen or database in hub.yaml changed, please restart) is logged and the old configuration stays in use |
 | Adding or removing `hub.yaml` | Requires a restart |
 
-A new `relay` is delivered at the device's next reconciliation. Changing `tunnel.domain` changes all web addresses with it.
+A new `relay` is delivered at the device's next reconciliation. A device whose old address no longer works asks within some 20 seconds instead of waiting for the 15 minutes to pass. Changing `tunnel.domain` changes all web addresses with it.
 
 ## Relay and manual mode: bridge.yaml
 

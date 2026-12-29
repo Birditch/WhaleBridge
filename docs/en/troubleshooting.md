@@ -279,6 +279,7 @@ The background service keeps retrying and recovers by itself once the cause is g
 - **TLS** fails: the clock is wrong, or the network takes TLS apart on the way.
 - **证书** (Certificate) is not accepted: the device was revoked or removed, or the certificate has expired. Look at `whale status`.
 - An HTTP proxy is set: access to the hub goes through the proxy; the tunnel to the relay does not, and must be able to connect directly.
+- There is a line **换地址** (Address changed): the operator gave the relay another address and this machine still has the old one. The background service goes to the new one by itself after some 20 seconds, `whale login` does so at once. 0.8.2 and earlier do not have this line and only say that the TLS handshake was not completed or that the name cannot be resolved; when the address `whale relay list` shows is not marked as the one this device uses, this is the case: run `whale restart`, and it recovers after a little over a minute.
 
 Right after switching networks or waking up, wait a few seconds before looking again.
 
