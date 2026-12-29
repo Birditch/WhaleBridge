@@ -103,7 +103,7 @@ func cmdConnect(ctx context.Context, args []string) error {
 	if e != nil {
 		return fmt.Errorf("%s 监听失败：端口可能已被占用，换一个 --listen", local)
 	}
-	defer svc.Close()
+	defer func() { svc.Close() }()
 	p := term.For(os.Stdout)
 	taken := p.OK("已接上 " + where.Device.Name + "/" + where.Name)
 	if datagrams {
@@ -119,8 +119,39 @@ func cmdConnect(ctx context.Context, args []string) error {
 	if cfg.Direct == "only" {
 		say(term.Bold, "只走直连：直连建立之前，连接会被直接关闭，不经中继。")
 	}
-	sayDirect(ctx, svc.Engine().ByRoute[where.Route])
-	return nil
+	// The port stays open for as long as the command runs, and the relay may
+	// get another address in that time. Then this end goes there too.
+	for {
+		t := svc.Engine().ByRoute[where.Route]
+		here, leave := context.WithCancel(ctx)
+		moved := make(chan bool, 1)
+		go func() {
+			defer leave()
+			moved <- m.Astray(here, func() bool {
+				// What goes directly to the other computer does not need the
+				// relay, and is not cut for the sake of finding it. How many
+				// connections there are says nothing: those that wait for a
+				// relay which is gone are among them.
+				st := t.Snapshot()
+				return st.Online || st.DirectState == "up"
+			})
+		}()
+		sayDirect(here, t)
+		if !<-moved {
+			return nil
+		}
+		say(term.Warn, "中继换了地址：%s。这个端口不变，接着用新的中继。", m.State.Relay)
+		svc.Close()
+		if cfg, e = AccessWith(m, route, ready); e != nil {
+			return e
+		}
+		directly(cfg, *way)
+		again, e := tunnel.Serve(cfg, false)
+		if e != nil {
+			return fmt.Errorf("%s 重新监听失败：端口可能已被占用，换一个 --listen", local)
+		}
+		svc = again
+	}
 }
 
 // directly applies what --direct said to the access side about to start. A
