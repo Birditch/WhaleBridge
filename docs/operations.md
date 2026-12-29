@@ -6,7 +6,7 @@
 - 结构与原理见 [architecture.md](architecture.md)，每个配置键见 [configuration.md](configuration.md)，安全模型见 [security.md](security.md)，构建、签名与发布见 [releasing.md](releasing.md)。
 - 命令、端口和数字取自源码与 `deploy/`、`scripts/` 下的文件。示例域名是 `bridge.example.com` 和 `t.example.net`，换成你自己的。
 - 没有在真实环境走通过的步骤会标出来，汇总在[尚未验证](#尚未验证)。
-- 官方门户的地址是 `https://whalebridge.dev`。它原来在 `https://bridge.birditch.net`，2026-12-26 随 0.6.0 按[更换门户的域名](#更换门户的域名)搬了过来；老地址写在 `aliases` 里，继续可用。中继的地址没有换，仍是 `bridge.birditch.net:30643`。自建运营配置中需要由运营者补充的项见[需要运营者提供](#需要运营者提供)。
+- 官方门户的地址是 `https://whalebridge.dev`。它原来在 `https://bridge.birditch.net`，2026-12-26 随 0.6.0 按[更换门户的域名](#更换门户的域名)搬了过来。中继的地址 2026-12-29 也换了，现在是 `relay.whalebridge.dev:30643`，中继证书同一天重新签发，到 2027-12-29。老域名从这一天起停用：解析、nginx 站点和网站证书的续期都撤了，还只认得老地址的电脑要用 `whale login --hub https://whalebridge.dev` 接回。自建运营配置中需要由运营者补充的项见[需要运营者提供](#需要运营者提供)。
 
 只是使用鲸桥的人不需要读这份文档，看 [guide.md](guide.md)。
 
@@ -1541,7 +1541,6 @@ docker compose -p whalebridge-device -f deploy/compose.device.yaml down
 | 开放注册还是邀请制（`allow`） | 谁能登录 |
 | 服务器所在地区（`region`）、带宽与流量计费方式 | 延迟、额度怎样定 |
 | 数据库的备份频率、保存位置和恢复演练安排 | 出事故时能找回什么 |
-| 老域名 `bridge.birditch.net` 保留到什么时候，中继的地址要不要也换到新域名 | 还停在老地址上的电脑什么时候必须手工接回；换中继地址要重新签发中继证书 |
 | 中继证书到期日与负责续签的人，离线 CA 由谁保管 | 一年一次的手工续签 |
 | 滥用举报与安全问题的联系方式 | `public` 服务开放之前必须有 |
 | 指标由谁收集，告警发给谁 | 仓库只提供 `/metrics` |
