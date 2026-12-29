@@ -94,6 +94,86 @@ func twoDoors(t *testing.T, r *hubRig) (old, next *doorway) {
 	return old, next
 }
 
+// The relay got another name and the old one leads nowhere. A computer that
+// loses the relay goes to the new address by itself, within moments, however
+// recently the hub was asked.
+func TestComputerFindsARelayThatMoved(t *testing.T) {
+	r := hubStage(t, nil)
+	old, next := twoDoors(t, r)
+	d, dir, m := enrolDesk(t, r, "mini")
+	if m.State.Relay != old.at() {
+		t.Fatalf("登记时拿到的应当是当时的中继地址：%s", m.State.Relay)
+	}
+	online := func() bool { return agent.Survey(context.Background(), dir).Online }
+	said := overhear(t)
+	s := d.start()
+	eventually(t, online)
+	eventually(t, func() bool { return r.seen(m).Device.Services[0].State == "ready" })
+
+	// A service that has just come up may have the hub asked once more. After
+	// that, while the old address works, the next question is a quarter of an
+	// hour away and nothing hurries it.
+	time.Sleep(5 * agent.TroubleWait)
+	r.reconfigure(func(c *hub.Config) { c.Relay = next.at() })
+	time.Sleep(5 * agent.TroubleWait)
+	if now := mustOpen(t, dir).State.Relay; now != old.at() {
+		t.Fatalf("老地址还通的时候不必提前去问：%s", now)
+	}
+
+	old.lose(true)
+	eventually(t, func() bool { return mustOpen(t, dir).State.Relay == next.at() })
+	eventually(t, online)
+	eventually(t, func() bool { return r.seen(m).Device.Services[0].State == "ready" })
+	if said.count("门户把这台电脑交给了另一台中继") != 1 || s.exited() {
+		t.Fatal("应当换一次中继，后台服务不必重新开始")
+	}
+}
+
+// The operator takes a while: the old address is gone before the hub knows
+// the new one. The computer goes on asking.
+func TestComputerWaitsForTheRelaysNewAddress(t *testing.T) {
+	r := hubStage(t, nil)
+	old, next := twoDoors(t, r)
+	d, dir, _ := enrolDesk(t, r, "mini")
+	online := func() bool { return agent.Survey(context.Background(), dir).Online }
+	d.start()
+	eventually(t, online)
+	old.lose(true)
+	eventually(t, func() bool { return !online() })
+	time.Sleep(5 * agent.TroubleWait)
+	r.reconfigure(func(c *hub.Config) { c.Relay = next.at() })
+	eventually(t, online)
+	if now := mustOpen(t, dir).State.Relay; now != next.at() {
+		t.Fatalf("应当已经换到新地址：%s", now)
+	}
+}
+
+// Connections from before go on over an address that takes no new ones. The
+// relay still has the computer then, and nobody can reach it.
+func TestComputerWithoutNewConnectionsAsksWhereTheRelayIs(t *testing.T) {
+	r := hubStage(t, nil)
+	old, next := twoDoors(t, r)
+	d, dir, m := enrolDesk(t, r, "mini")
+	office := r.visitor(t)
+	d.start()
+	r.ready(m, "orca")
+	time.Sleep(5 * agent.TroubleWait) // what a service that has just come up is asked about is over
+	old.lose(false)
+	r.reconfigure(func(c *hub.Config) { c.Relay = next.at() })
+	// The other computer comes by way of the new address. It takes every
+	// connection that was kept ready, and none comes after it.
+	local, e := r.reach(office, "mini/orca")
+	must(t, e)
+	for range 12 {
+		if c, e := net.Dial("tcp", local); e == nil {
+			defer c.Close()
+			_, _ = c.Write([]byte("x"))
+		}
+	}
+	eventually(t, func() bool { return mustOpen(t, dir).State.Relay == next.at() })
+	r.ready(m, "orca")
+}
+
 // Whoever looks into it is told that the relay has moved, and how the way to
 // the new one is, instead of that something is wrong with the old one. A
 // command that only looks changes nothing; whale login does.

@@ -153,6 +153,23 @@ func (f *Fleet) Lagging() (ids []string) {
 	return ids
 }
 
+// Dry reports whether a service the relay has is left without a single
+// connection ready there. A busy one may be for a moment; one that stays so
+// cannot make new connections.
+func (f *Fleet) Dry() bool {
+	if f == nil {
+		return false
+	}
+	for _, s := range f.Served {
+		for _, t := range s.Engine.Tunnels() {
+			if st := t.Snapshot(); st.Online && st.Spare == 0 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // Close ends every engine. Streams under way get a moment to finish.
 func (f *Fleet) Close() {
 	if f == nil {

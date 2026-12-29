@@ -48,10 +48,10 @@ const (
 
 // How often the hub is asked what it has of this device. Tests shorten them.
 var (
-	AskEvery    = 5 * time.Minute  // while the relay turns the device away
+	AskEvery    = 5 * time.Minute  // while the relay cannot be reached, or turns the device away: see askAgain
 	HaltedEvery = time.Minute      // while something is halted there, or a service does not come up
 	SyncEvery   = 15 * time.Minute // while all is well
-	TroubleWait = 10 * time.Second // how long a service may take to come up before the hub is asked about it
+	TroubleWait = 10 * time.Second // how long a service may take to come up, or the relay be out of reach, before the hub is asked about it
 )
 
 // PlaceRetry is how long the service waits before it gives the system
@@ -79,10 +79,13 @@ type Keeper struct {
 	born    os.FileInfo // the program file as it was when this process started
 
 	offline  time.Time         // since when the relay has not had this device
+	patience time.Duration     // how long that may last before the hub is asked about it
+	asked    time.Time         // when the hub was last asked
 	sync     time.Time         // next time the hub is asked what it has of this device
 	Halted   map[string]bool   // services the hub has halted: paused, or the allowance is used up
 	dirty    bool              // the hub has just been heard: what is served is looked over again
 	said     map[string]string // what was last written to the log about a service the hub halted
+	dry      time.Time         // since when a service has had no connection ready at the relay
 	lagging  time.Time         // since when a service has not come up
 	out      bool              // the hub says this computer's key is no longer its device's
 	Denied   int               // how often in a row it said the computer was removed
@@ -475,19 +478,29 @@ func (k *Keeper) Tick(ctx context.Context, now time.Time) (stop bool) {
 	// The hub is asked what it has of this device when the computer starts,
 	// when something was changed here, every quarter of an hour, and sooner
 	// when something is not as it should be: a service that does not come up
-	// may have been paused or removed, and a device the relay keeps turning
-	// away may have been removed from its owner's account. Only the hub
-	// saying so counts for that, and it has to say so several times over ten
-	// minutes; then this computer stops trying and forgets its enrolment. The
-	// program stays.
+	// may have been paused or removed, and a relay that is out of reach may be
+	// at another address by now, which only the hub can say: see relay.go. A
+	// device the relay keeps turning away may also have been removed from its
+	// owner's account. Only the hub saying so counts for that, and it has to
+	// say so several times over ten minutes; then this computer stops trying
+	// and forgets its enrolment. The program stays.
 	online := k.Fleet.Online()
 	switch {
 	case online:
 		k.offline, k.Denied, k.deniedAt, k.fine = time.Time{}, 0, time.Time{}, time.Time{}
 	case k.offline.IsZero():
-		k.offline = now
+		k.offline, k.patience = now, patience()
 	}
-	if late := len(k.Fleet.Lagging()) > 0; !late {
+	// A connection from before outlives the address it was made to. A relay
+	// that has this device and yet gets no new connection from it is out of
+	// reach as well.
+	switch {
+	case !k.Fleet.Dry():
+		k.dry = time.Time{}
+	case k.dry.IsZero():
+		k.dry = now
+	}
+	if late := len(k.Fleet.Lagging()) > 0 || !k.dry.IsZero() && now.Sub(k.dry) >= TroubleWait; !late {
 		k.lagging = time.Time{}
 	} else if k.lagging.IsZero() {
 		k.lagging = now
@@ -496,15 +509,21 @@ func (k *Keeper) Tick(ctx context.Context, now time.Time) (stop bool) {
 		}
 	}
 	vouched := false // the hub has just said that nothing is wrong with this computer
-	if !now.Before(k.sync) && (online || k.offline.IsZero() || now.Sub(k.offline) >= time.Minute || k.Fleet == nil) {
+	due := !now.Before(k.sync)
+	if !online && k.Fleet != nil {
+		// Whenever the next question was meant to be asked, the first one after
+		// the relay is lost does not wait for it.
+		due = now.Sub(k.offline) >= k.patience && (due || k.asked.Before(k.offline))
+	}
+	if due {
 		pause := SyncEvery
 		switch {
 		case !online:
-			pause = AskEvery
+			pause = askAgain(now.Sub(k.offline))
 		case len(k.Halted) > 0 || !k.lagging.IsZero():
 			pause = HaltedEvery
 		}
-		k.sync = now.Add(pause)
+		k.asked, k.sync = now, now.Add(pause)
 		if vouched, stop = k.Consult(ctx, now, online); stop {
 			return true
 		}
