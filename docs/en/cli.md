@@ -728,7 +728,7 @@ Since 0.5.0 there is one more item, `“直连”` ("Direct connection"); in the
 
 This item can only speak for this end. Whether two computers can connect directly in the end also depends on the network at the other end.
 
-When the relay has been given another address and the one this machine has written down does not work, `whale netcheck`, `whale relay status` and `whale doctor` learn the new address from the hub, check that one instead, and print one more line; in JSON, `relay.formerly` is the old address this machine still has. They only look and change nothing: the background service goes to the new address by itself after some 20 seconds, and `whale login` does so at once. Only versions after 0.8.2 have this.
+When the relay has been given another address and the one this machine has written down does not work, `whale netcheck`, `whale relay status` and `whale doctor` learn the new address from the hub, check that one instead, and print one more line; in JSON, `relay.formerly` is the old address this machine still has. They only look and change nothing: the background service goes to the new address by itself after some 20 seconds, and `whale login` does so at once. Since 0.8.3.
 
 ```console
 中继 relay.example.net:24443

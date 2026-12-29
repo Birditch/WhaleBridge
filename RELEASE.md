@@ -1,13 +1,14 @@
-## WhaleBridge 鲸桥 0.8.2
+## WhaleBridge 鲸桥 0.8.3
 
 把自己电脑上的服务安全地接出去：SSH、网页应用、HTTP 接口、WebSocket 应用、NAS 管理页、远程桌面，或者任何 TCP、UDP 服务。不需要公网 IP，不用在路由器上开端口。默认只有你自己账号里的其他设备能连。
 
 ### 这个版本变了什么
 
-这一版是 0.8.1 之后的纯黑白 shadcn/ui 组件与动效视觉升级，接口、配置和数据库均无变更。
+这一版修一件事：中继换了地址，电脑自己找过去。接口、配置和数据库均无变更。
 
-- **纯黑白 shadcn/ui（Zinc / New York）组件体系**：移除液态玻璃磨砂与彩色光晕，覆盖首页、使用方法、CLI 批准页、个人控制台、管理后台及中继本地控制台（`console.html`），浅色/深色双主题均保持高对比度与克制精致的边框层次；保留「套餐与用量」4 张平行套餐卡片与清晰呼吸间距。
-- **全站细腻微动效**：新增卡片与 4 列套餐交错入场动效、弹窗缩放浮现、Toast 滑入、柱状图生长动画、实时同步脉冲环与按钮弹性按压水波纹反馈，并完整支持 `prefers-reduced-motion`。
+- **连不上中继时，十几秒就去问门户它在哪里。** 以前要等到下一次对账，最长 15 分钟；电脑上开着会给每个域名都编一个地址的代理时，老域名看上去还能连，更看不出原因。
+- **`whale login` 真的会换到新中继，`whale connect` 跟着中继走**，本机端口不变。
+- **`whale netcheck`、`whale relay status`、`whale doctor` 说清楚是中继换了地址**，不再报“这个端口上的可能不是鲸桥中继”。
 
 完整的清单在下面的变更记录里。从 0.3 的开发版或 0.2.0 升级，请先读 [docs/migration.md](docs/migration.md)。
 
@@ -27,8 +28,8 @@ whale login
 Linux 服务器，装成整台机器的服务，用下面的安装包，或者[添加 APT、YUM 软件源](docs/guide.md#aptyum-软件源)：
 
 ```sh
-sudo apt-get install ./whalebridge_0.8.2_amd64.deb        # Debian、Ubuntu
-sudo dnf install ./whalebridge-0.8.2-1.x86_64.rpm         # Fedora、RHEL 系
+sudo apt-get install ./whalebridge_0.8.3_amd64.deb        # Debian、Ubuntu
+sudo dnf install ./whalebridge-0.8.3-1.x86_64.rpm         # Fedora、RHEL 系
 sudo whale --system login
 ```
 
@@ -53,13 +54,13 @@ Scoop：`scoop bucket add birditch https://github.com/Birditch/scoop-bucket`，�
 | `whalebridge-darwin-arm64`、`whalebridge-darwin-amd64` | macOS 程序 |
 | `whalebridge-linux-arm64`、`whalebridge-linux-amd64` | Linux 程序 |
 | `whalebridge-windows-arm64.exe`、`whalebridge-windows-amd64.exe` | Windows 程序 |
-| `whalebridge_0.8.2_amd64.deb`、`whalebridge_0.8.2_arm64.deb` | Debian、Ubuntu 安装包。包本身没有签名 |
-| `whalebridge-0.8.2-1.x86_64.rpm`、`whalebridge-0.8.2-1.aarch64.rpm` | Fedora、RHEL 系安装包。包本身没有签名 |
-| `whalebridge-0.8.2-x64.msi`、`whalebridge-0.8.2-arm64.msi` | Windows 安装包，实验性，没有代码签名 |
+| `whalebridge_0.8.3_amd64.deb`、`whalebridge_0.8.3_arm64.deb` | Debian、Ubuntu 安装包。包本身没有签名 |
+| `whalebridge-0.8.3-1.x86_64.rpm`、`whalebridge-0.8.3-1.aarch64.rpm` | Fedora、RHEL 系安装包。包本身没有签名 |
+| `whalebridge-0.8.3-x64.msi`、`whalebridge-0.8.3-arm64.msi` | Windows 安装包，实验性，没有代码签名 |
 | `whalebridge-docker-linux-arm64.tar.gz`、`whalebridge-docker-linux-amd64.tar.gz` | 中继与门户的镜像归档，用 `docker load` 导入。没有推送到任何镜像仓库 |
-| `whalebridge-v0.8.2.tar.gz` | 完整包：六个程序、源码、文档和部署模板 |
+| `whalebridge-v0.8.3.tar.gz` | 完整包：六个程序、源码、文档和部署模板 |
 | `SETUP.md` | 完整包的说明：怎样核对、试运行，以及用它部署一套不带门户的中继 |
-| `whalebridge-0.8.2.cdx.json` | CycloneDX 格式的依赖清单：Go 模块，和构建门户网页用到的 npm 包 |
+| `whalebridge-0.8.3.cdx.json` | CycloneDX 格式的依赖清单：Go 模块，和构建门户网页用到的 npm 包 |
 | `whalebridge.rb` | Homebrew 公式。正式版发布到 `Birditch/homebrew-tap` |
 | `RELEASE.json`、`RELEASE.json.sig` | 自动更新用的清单和它的签名，给已安装的程序和自建的门户用 |
 | `SHA256SUMS`、`SHA256SUMS.sig` | 以上各文件的校验和，和它的签名 |
@@ -111,6 +112,7 @@ ssh-keygen -Y verify -f allowed_signers -I whalebridge-release \
 - **“装着 Docker 的电脑反复下线上线”是在容器里复现和验证的**：给一块网卡增删地址六次，0.6.0 和 0.7.0 的候选版本各断开重连 30 次，修好之后 0 次。没有在碰到问题的那台真实电脑上验证过，它要更新到 0.7.0 或之后的版本。接管全部流量的 VPN 连上、断开时该重新登记的那一半，只在测试里用假的出口地址走过。
 - **接出之前检查常用端口**：认 SSH 对着容器里真正的 OpenSSH 10.0 试过；提问只在 macOS 的终端里看过，没有在 Windows 的终端里看过。VNC、远程桌面只用测试里扮演的程序走过。
 - **换域名在官方门户上做过一次。** 官方门户随 0.6.0 从 `bridge.birditch.net` 搬到了 `whalebridge.dev`，0.6.1 修了搬家后 `whale pair` 被拒的问题。电脑更新到 0.6.0 之后自己跟到新地址，在官方门户的日志里看到过一次。搬家期间用真实的 GitHub 账号经老地址转回来登录，只在测试里走过。0.5 和更早的电脑不会自己跟到新地址，要先更新。
+- **换中继的地址在官方门户上做过一次。** 2026-12-29 从 `bridge.birditch.net:30643` 换到 `relay.whalebridge.dev:30643`，那时在线的电脑是 0.6.0 到 0.8.2：一台手工重启了后台服务，其余都在下一次对账时自己换了过去，最慢的断了 13 分多钟。这一版十几秒就换的办法只在测试里走过，没有再拿官方门户换一次地址来试。
 - **合盖休眠的修复没有在真实的 MacBook 上合盖验证过**，只用测试里模拟的电源和盖子状态走过各种组合。
 - **颜色和 `whale pair` 的二维码没有在真实的 Windows 终端里看过。**
 - **真实应用只验证了一小部分。** 自动化测试用的是模拟的服务。OpenSSH（含 scp、sftp、rsync、端口转发）、nginx 和 PostgreSQL 经私有访问在一个容器里走通过，见 [docs/results/v0.4.0/apps/](docs/results/v0.4.0/apps/README.md)；真实的 UDP 应用（游戏服务器、WireGuard、DNS）、NAS、远程桌面、VNC，以及 `login`、`link`、`public` 方式下的真实应用都没有验证，也没有完整走通真实的 Orca 配对。

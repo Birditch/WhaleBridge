@@ -666,7 +666,7 @@ $ whale netcheck
 
 这一项只说得出这一头的情况。两台电脑最后能不能直连，还要看另一头的网络。
 
-中继换了地址、本机记的那个又不通时，`whale netcheck`、`whale relay status` 和 `whale doctor` 向门户问到新地址，改为检查新的，并多说一行；JSON 里 `relay.formerly` 是本机还记着的老地址。它们只看不改：后台服务会在十几秒后自己换过去，`whale login` 马上换。0.8.2 之后的版本才有。
+中继换了地址、本机记的那个又不通时，`whale netcheck`、`whale relay status` 和 `whale doctor` 向门户问到新地址，改为检查新的，并多说一行；JSON 里 `relay.formerly` 是本机还记着的老地址。它们只看不改：后台服务会在十几秒后自己换过去，`whale login` 马上换。0.8.3 起。
 
 ```console
 中继 relay.example.net:24443
